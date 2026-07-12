@@ -31,12 +31,12 @@ from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
 
 
-_WRIST_CAMERA_BASE_POS = np.array((-0.072, 0.0, 0.024))
+_WRIST_CAMERA_BASE_POS = np.array((0.072, 0.0, 0.024))
 _WRIST_CAMERA_BASE_QUAT = np.array((0.0, 1.0, 0.0, 0.0))
 
 
 def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
-    """Apply local joint7-mounted D435 calibration without changing the model XML."""
+    """Apply local flange/hand-frame D435 calibration without changing the XML."""
     half_angle = math.radians(pitch_deg) * 0.5
     # Base 180° X rotation composed with a local pitch about camera Y.
     pitch_quat = np.array((math.cos(half_angle), 0.0, math.sin(half_angle), 0.0))
