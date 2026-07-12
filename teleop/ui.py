@@ -139,7 +139,7 @@ class KeyboardPanel:
             self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9))
             self.chart.create_rectangle(170, y, 710, y + 17, fill="#263746", outline="")
             self.chart.create_rectangle(170, y, 170 + 5.4 * percent, y + 17, fill=color, outline="")
-            self.chart.create_text(730, y + 8, text=f"{percent:5.1f}%", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.chart.create_text(730, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _draw_timing_chart(self) -> None:
         self.timing_chart.delete("all")
