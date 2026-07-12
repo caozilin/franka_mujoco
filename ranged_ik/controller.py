@@ -82,6 +82,6 @@ class RangedIK:
         self._previous_state = xopt.copy()
         self._xopt = result.q.copy()
         state = self.kinematics.evaluate(result.q)
-        singular_values = np.linalg.svd(state.jacobian * self.kinematics._ROW_SCALE[:, None], compute_uv=False)
+        singular_values = np.linalg.svd(state.jacobian, compute_uv=False)
         diagnostics = RangedIKDiagnostics(float(singular_values[-1]), state.manipulability, 0.0, result.cost, result.iterations, result.gradient_norm, result.elapsed_ms, result.task_costs, objective.penalty_breakdown(result.task_costs))
         return result.q, diagnostics

@@ -21,8 +21,6 @@ class KinematicState:
 class PandaKinematics:
     """Side-effect-free MuJoCo FK queries used by the optimizer."""
 
-    _ROW_SCALE = np.array([1.0, 1.0, 1.0, 0.25, 0.25, 0.25])
-
     def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
         self.model = model
         self.handles = handles
@@ -48,8 +46,13 @@ class PandaKinematics:
         jacobian = np.vstack((jac_pos[:, self.handles.dof_ids], rotation.T @ jac_rot[:, self.handles.dof_ids]))
         manipulability = None
         if include_manipulability:
-            singular_values = np.linalg.svd(jacobian * self._ROW_SCALE[:, None], compute_uv=False)
-            manipulability = float(np.prod(singular_values))
+            # Match RelaxedIK Core's ``get_manipulability_immutable``:
+            # sqrt(clamp(det(J J^T), 0, 1)), using the unscaled base-frame
+            # 6-D geometric Jacobian.  The pose Jacobian above remains in
+            # the goal frame because that is a separate pose-error convention.
+            base_jacobian = np.vstack((jac_pos[:, self.handles.dof_ids], jac_rot[:, self.handles.dof_ids]))
+            determinant = float(np.linalg.det(base_jacobian @ base_jacobian.T))
+            manipulability = float(np.sqrt(np.clip(determinant, 0.0, 1.0)))
         link_points = self._data.xpos[self._link_body_ids].copy() if include_link_points else None
         return KinematicState(position, rotation, jacobian, manipulability, link_points)
 
