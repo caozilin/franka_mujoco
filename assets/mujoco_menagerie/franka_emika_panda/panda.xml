@@ -214,7 +214,9 @@
                       <!-- D435 bracket rotated 180° around the flange: the
                            camera orientation is unchanged; only its mounting
                            side is mirrored from -X to +X. -->
-                      <camera name="wrist_camera" pos="0.072 0 0.024" quat="0 1 0 0" fovy="58"/>
+                      <!-- 180° mount flip plus -90° optical-axis roll: in Home,
+                           the gripper appears at the bottom of the image. -->
+                      <camera name="wrist_camera" pos="0.072 0 0.024" quat="0 0.70710678 0.70710678 0" fovy="58"/>
                       <geom name="wrist_camera_bracket" type="box" pos="0.045 0 0.015" size="0.045 0.006 0.006"
                             rgba="0.08 0.10 0.12 1" contype="0" conaffinity="0"/>
                       <geom name="wrist_d435_housing" type="box" pos="0.090 0 0.015" size="0.012 0.020 0.010"

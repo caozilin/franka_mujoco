@@ -32,7 +32,7 @@ from ranged_ik.types import OptimizerSettings
 
 
 _WRIST_CAMERA_BASE_POS = np.array((0.072, 0.0, 0.024))
-_WRIST_CAMERA_BASE_QUAT = np.array((0.0, 1.0, 0.0, 0.0))
+_WRIST_CAMERA_BASE_QUAT = np.array((0.0, 0.70710678, 0.70710678, 0.0))
 
 
 def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
