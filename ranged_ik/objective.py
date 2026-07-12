@@ -22,6 +22,9 @@ _SELF_COLLISION_SECOND = np.fromiter((pair[1] for pair in _SELF_COLLISION_PAIRS)
 # Panda baseline.  Keep it explicit so diagnostics show variation about the
 # requested reference rather than a constant 1.70 contribution.
 _SELF_COLLISION_DISPLAY_OFFSET = 1.70
+# The original manipulability metric has a Panda-specific baseline near 0.9
+# in the zero-based task representation used by this UI.
+_MANIPULABILITY_DISPLAY_OFFSET = 0.90
 
 
 @dataclass(frozen=True)
@@ -154,7 +157,9 @@ class RangedObjective:
             parts["joint_limits"] = self.settings.joint_limit_weight * (float(np.sum(swamp(q, self.kinematics.handles.joint_lower, self.kinematics.handles.joint_upper, self.limit_loss))) + q.size)
         if use_manipulability:
             assert state.manipulability is not None
-            parts["manipulability"] = self.settings.manipulability_weight * (float(groove(state.manipulability, 1.0, self.manip_loss)) + 1.0)
+            # Constant diagnostic baseline; it leaves the objective gradient
+            # and therefore the optimized configuration unchanged.
+            parts["manipulability"] = self.settings.manipulability_weight * (float(groove(state.manipulability, 1.0, self.manip_loss)) + 1.0) - _MANIPULABILITY_DISPLAY_OFFSET
         collision_loss = 0.0
         # Equivalent to the author's loops j=0..n-3, k=j+2..n-1.
         # Each link is a centreline capsule whose radius is fixed at 5 cm.
