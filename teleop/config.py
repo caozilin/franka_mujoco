@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SCENE_PATH = PROJECT_ROOT / "scene.xml"
+
+FRANKA_HOME_Q = np.array(
+    [
+        0.0,
+        -math.pi / 4.0,
+        0.0,
+        -3.0 * math.pi / 4.0,
+        0.0,
+        math.pi / 2.0,
+        math.pi / 4.0,
+    ],
+    dtype=float,
+)
+
+DOF_LABELS = ("X", "Y", "Z", "Rx", "Ry", "Rz")
+ARM_ACTUATORS = tuple(f"actuator{i}" for i in range(1, 8))
+GRIPPER_ACTUATOR = "actuator8"
+GRIPPER_OPEN_CTRL = 255.0
+GRIPPER_CLOSED_CTRL = 0.0
+
+LINEAR_SPEED = 0.10  # m/s
+ANGULAR_SPEED = math.radians(45.0)  # rad/s
+TELEOP_HZ = 10.0
+TELEOP_DT = 1.0 / TELEOP_HZ
+VIEWER_REFRESH_HZ = 60.0
+
+GRIPPER_TRAVEL_TIME = 1.0
+DEFAULT_GRIPPER_FORCE_SCALE = 2.5
+MAX_SAFE_GRIPPER_FORCE_SCALE = 4.0
+DEFAULT_MAX_GRIPPER_FORCE = 20.0
+DEFAULT_FINGER_SLIDE_FRICTION = 1.5
+DEFAULT_FINGER_TORSIONAL_FRICTION = 0.01
+DEFAULT_FINGER_ROLLING_FRICTION = 0.001
+DEFAULT_MAX_PHYSICS_TIMESTEP = 0.001
+
+# Differential IK and global null-space policy.
+DLS_DAMPING = 0.08
+POSITION_GAIN = 4.0
+ROTATION_GAIN = 2.5
+POSTURE_GAIN = 0.55
+JOINT_LIMIT_GAIN = 0.10
+SINGULARITY_SIGMA_THRESHOLD = 0.10
+SINGULARITY_GAIN = 0.16
+MANIPULABILITY_EPSILON = 1e-6

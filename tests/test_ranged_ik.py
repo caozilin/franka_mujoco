@@ -1,0 +1,155 @@
+"""Dependency-free numerical regression checks for the local RangedIK port."""
+
+from __future__ import annotations
+
+import numpy as np
+import mujoco
+
+from ranged_ik import AxisTask, RangedIK, TaskKind
+from ranged_ik.losses import groove, swamp, wall
+from ranged_ik.solver import PANOCSolver
+from ranged_ik.types import LossParameters, OptimizerSettings
+from teleop.config import FRANKA_HOME_Q, SCENE_PATH
+from teleop.ik import TargetPose
+from teleop.math3d import axis_angle_matrix, update_target
+from teleop.model import ee_pose, find_handles, set_home
+
+
+def test_losses() -> None:
+    parameters = LossParameters(a1=2.0, n=20)
+    # Equation (7)'s calibration places 95% of the wall height at the bound.
+    assert np.isclose(wall(1.0, -1.0, 1.0, parameters), 1.9, atol=2e-6)
+    assert groove(0.0, 0.0, parameters) < groove(0.3, 0.0, parameters)
+    values = swamp(np.array((-0.5, 0.0, 0.5)), -1.0, 1.0, parameters)
+    assert np.ptp(values) < 1e-5, values
+
+
+def test_open_panoc_lbfgs_and_lipschitz_ports() -> None:
+    """Regression cases copied from the upstream lbfgs 0.2 documentation."""
+    solver = PANOCSolver()
+    # The crate documentation's rejection example configures this value to 1e-4
+    # (PANOCCache itself uses 1e-8, which the production solver retains).
+    solver._CBFGS_EPSILON = 1e-4
+    s_history: list[np.ndarray] = []
+    y_history: list[np.ndarray] = []
+    rho_history: list[float] = []
+    old_g, old_x, accepted = solver._lbfgs_update(
+        np.zeros(3), np.zeros(3), None, None, s_history, y_history, rho_history
+    )
+    assert accepted
+    # This pair is rejected by Li--Fukushima's C-BFGS condition upstream.
+    old_g_after, old_x_after, accepted = solver._lbfgs_update(
+        np.array((-0.838, 0.260, 0.479)), np.array((-0.5, 0.6, -1.2)),
+        old_g, old_x, s_history, y_history, rho_history,
+    )
+    assert not accepted
+    assert np.array_equal(old_g_after, old_g)
+    assert np.array_equal(old_x_after, old_x)
+    # The next reference pair is accepted and yields the documented H*g.
+    old_g, old_x, accepted = solver._lbfgs_update(
+        np.array((-0.5, 0.6, -1.2)), np.array((0.1, 0.2, -0.3)),
+        old_g_after, old_x_after, s_history, y_history, rho_history,
+    )
+    assert accepted
+    direction = solver._lbfgs_apply(np.array((-3.1, 1.5, 2.1)), s_history, y_history, rho_history)
+    assert np.allclose(direction, (-1.100601247872944, -0.086568349404424, 0.948633011911515), atol=1e-12)
+
+    class Quadratic:
+        def evaluate(self, q: np.ndarray, include_breakdown: bool = False):
+            value = 5.0 * float(q[0] ** 2)
+            return (value, {}) if include_breakdown else value
+
+    objective = Quadratic()
+    q = np.array((1.0,))
+    gradient = np.array((10.0,))
+    gamma, lip, _, _, _, changed = solver._update_lipschitz(
+        objective, q, 5.0, gradient, 9.5, 0.1, np.array((-100.0,)), np.array((100.0,))
+    )
+    assert changed and lip > 0.1 and gamma < 9.5
+
+
+def test_task_objective_is_zero_based() -> None:
+    """Task parts are now already shifted to their theoretical minima."""
+    from ranged_ik.objective import ObjectiveSettings, RangedObjective
+
+    settings = ObjectiveSettings.reference_defaults()
+    parts = {
+        **{f"pose_{index}_specific": 0.0 for index in range(6)},
+        "velocity": 0.0,
+        "acceleration": 0.0,
+        "jerk": 0.0,
+        "joint_limits": 0.0,
+        "manipulability": 0.0,
+        "self_collision": 0.0,
+    }
+    # Call the method without a kinematics instance: it depends only on settings.
+    breakdown = RangedObjective.penalty_breakdown(type("DiagnosticObjective", (), {"settings": settings})(), parts)
+    assert all(np.isclose(value, 0.0) for value in breakdown.values()), breakdown
+
+
+def test_batched_self_collision_matches_scalar_geometry() -> None:
+    from ranged_ik.objective import RangedObjective
+
+    rng = np.random.default_rng(42)
+    points = np.cumsum(rng.normal(size=(8, 3)), axis=0)
+    batched = RangedObjective._segment_distances(points)
+    scalar = np.array([
+        RangedObjective._segment_distance(points[first], points[first + 1], points[second], points[second + 1])
+        for first in range(6)
+        for second in range(first + 2, 7)
+    ])
+    assert np.allclose(batched, scalar, atol=1e-12), (batched, scalar)
+
+
+def test_base_frame_rotation_toggle() -> None:
+    rotation = axis_angle_matrix(np.array((0.0, 0.0, 1.0)), 0.4)
+    position = np.zeros(3)
+    active = np.ones(6, dtype=bool)
+    _, tool_rotation = update_target(position, rotation, {"q"}, active, 0.1, rotation_in_base=False)
+    _, base_rotation = update_target(position, rotation, {"q"}, active, 0.1, rotation_in_base=True)
+    assert not np.allclose(tool_rotation, base_rotation)
+    assert np.allclose(tool_rotation @ tool_rotation.T, np.eye(3), atol=1e-12)
+    assert np.allclose(base_rotation @ base_rotation.T, np.eye(3), atol=1e-12)
+
+
+def test_panda_solver() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    position, rotation = ee_pose(data, handles)
+    active = np.ones(6, dtype=bool)
+    controller = RangedIK(model, handles, OptimizerSettings(max_iterations=4, max_time_s=1.0))
+    q_star, diagnostics = controller.solve(data, TargetPose(position, rotation), active)
+    assert np.all(np.isfinite(q_star))
+    assert np.all(q_star >= handles.joint_lower)
+    assert np.all(q_star <= handles.joint_upper)
+    assert np.isfinite(diagnostics.cost)
+    assert diagnostics.manipulability is not None and diagnostics.manipulability > 0.0
+
+    # A released X axis must have no pose-loss dependence on the X target.
+    released_x = np.array((False, True, True, True, True, True))
+    target_a = TargetPose(position.copy(), rotation.copy())
+    target_b = TargetPose(position + np.array((0.15, 0.0, 0.0)), rotation.copy())
+    controller_a = RangedIK(model, handles, OptimizerSettings(max_iterations=4, max_time_s=1.0))
+    controller_b = RangedIK(model, handles, OptimizerSettings(max_iterations=4, max_time_s=1.0))
+    q_a, _ = controller_a.solve(data, target_a, released_x)
+    q_b, _ = controller_b.solve(data, target_b, released_x)
+    assert np.allclose(q_a, q_b, atol=1e-7)
+
+    # A Cartesian tolerance is a real ranged-goal task, not a special-case
+    # discontinuous dead zone.
+    controller_a.set_axis_task(0, AxisTask(TaskKind.PREFERRED_RANGE, lower=-0.02, upper=0.02, goal=0.0))
+    q_c, diag_c = controller_a.solve(data, target_b, active)
+    assert np.all(np.isfinite(q_c))
+    assert any("preferred_range" in name for name in diag_c.task_costs)
+
+
+if __name__ == "__main__":
+    test_losses()
+    test_open_panoc_lbfgs_and_lipschitz_ports()
+    test_task_objective_is_zero_based()
+    test_batched_self_collision_matches_scalar_geometry()
+    test_base_frame_rotation_toggle()
+    test_panda_solver()
+    print("RangedIK loss and Panda solver checks passed")

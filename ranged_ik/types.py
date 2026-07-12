@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+import numpy as np
+
+
+class TaskKind(str, Enum):
+    """The three task categories from RangedIK, plus an omitted task."""
+
+    SPECIFIC = "specific"
+    RANGE = "range"
+    PREFERRED_RANGE = "preferred_range"
+    FREE = "free"
+
+
+@dataclass(frozen=True)
+class AxisTask:
+    """One scalar Cartesian-error task; limits are expressed in error units."""
+
+    kind: TaskKind
+    goal: float = 0.0
+    lower: float = -1.0
+    upper: float = 1.0
+
+
+@dataclass(frozen=True)
+class LossParameters:
+    """Parameters Ω used by the paper's parametric loss functions."""
+
+    c: float = 0.10
+    a1: float = 1.0
+    a2: float = 0.05
+    a3: float = 100.0
+    m: int = 2
+    n: int = 20
+    b: float | None = None
+
+    @property
+    def wall_scale(self) -> float:
+        # Equation (7)'s paper setting: 95% of wall height at |x'| = 1.
+        if self.b is not None:
+            return self.b
+        return float((-1.0 / np.log(0.05)) ** (1.0 / self.n))
+
+
+@dataclass(frozen=True)
+class OptimizerSettings:
+    max_iterations: int = 100
+    gradient_epsilon: float = 1e-7
+    gradient_tolerance: float = 5e-4
+    initial_step: float = 1e-3
+    max_step: float = 0.10
+    max_time_s: float = 0.095

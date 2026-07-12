@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import argparse
+import time
+
+import mujoco
+import mujoco.viewer
+import numpy as np
+
+from .config import (
+    DEFAULT_FINGER_SLIDE_FRICTION,
+    DEFAULT_GRIPPER_FORCE_SCALE,
+    DEFAULT_MAX_GRIPPER_FORCE,
+    DEFAULT_MAX_PHYSICS_TIMESTEP,
+    DOF_LABELS,
+    FRANKA_HOME_Q,
+    GRIPPER_CLOSED_CTRL,
+    GRIPPER_OPEN_CTRL,
+    GRIPPER_TRAVEL_TIME,
+    SCENE_PATH,
+    TELEOP_DT,
+    VIEWER_REFRESH_HZ,
+)
+from .ik import IKDiagnostics, NullspaceIK, TargetPose
+from .math3d import rotation_vector, rpy_from_matrix, update_target
+from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from .ui import KeyboardPanel
+from ranged_ik import RangedIK
+from ranged_ik.objective import ObjectiveSettings
+from ranged_ik.types import OptimizerSettings
+
+
+def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
+    key_groups = (("w", "s"), ("a", "d"), ("i", "k"), ("q", "e"), ("u", "o"), ("j", "l"))
+    return any(active[index] and any(key in pressed for key in keys) for index, keys in enumerate(key_groups))
+
+
+def _reconcile_target_after_toggle(target: TargetPose, position: np.ndarray, rotation: np.ndarray, toggled: tuple[int, ...]) -> None:
+    """Prevent target jumps when a released dimension is recovered."""
+    for index in toggled:
+        if index < 3:
+            target.position[index] = position[index]
+    if any(index >= 3 for index in toggled):
+        # A rotation target is represented as a matrix; synchronizing it when
+        # changing angular constraints prevents re-enabling a stale orientation.
+        target.rotation = rotation.copy()
+
+
+def run(args: argparse.Namespace) -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    handles: RobotHandles = find_handles(model)
+    configure_contact_solver(model, args.physics_timestep)
+    configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+
+    position, rotation = ee_pose(data, handles)
+    target = TargetPose(position, rotation)
+    dls_ik = NullspaceIK(model, handles)
+    objective_settings = ObjectiveSettings.reference_defaults() if args.ranged_full_objective else ObjectiveSettings()
+    ranged_time_budget = float("inf") if args.ranged_max_time <= 0.0 else args.ranged_max_time
+    ranged_ik = RangedIK(
+        model,
+        handles,
+        OptimizerSettings(max_iterations=args.ranged_max_iterations, max_time_s=ranged_time_budget),
+        objective_settings,
+    )
+    joint_target = FRANKA_HOME_Q.copy()
+    # A 10 Hz planner produces joint-space waypoints.  The physics loop
+    # linearly interpolates the actuator command at every 1 kHz step.
+    joint_command = FRANKA_HOME_Q.copy()
+    interpolation_start = joint_command.copy()
+    interpolation_goal = joint_command.copy()
+    interpolation_elapsed = TELEOP_DT
+    panel = None if args.no_gui else KeyboardPanel()
+    # RealSense D435-style 16:9 wrist stream.
+    wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=270, width=480)
+    home_hold = False
+    active_dofs = np.ones(6, dtype=bool)
+    rotation_in_base = False
+    gripper_ctrl = GRIPPER_OPEN_CTRL
+    gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
+    physics_dt = float(model.opt.timestep)
+    teleop_accumulator = TELEOP_DT
+    telemetry_accumulator = TELEOP_DT
+    started = time.monotonic()
+    diagnostics = IKDiagnostics(None, None, 0.0)
+
+    def step() -> bool:
+        nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
+        nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
+        nonlocal teleop_accumulator, telemetry_accumulator, diagnostics
+        pressed: set[str] = set()
+        gripper_closed = False
+        reset = False
+        toggled: tuple[int, ...] = ()
+        if panel is not None:
+            snapshot = panel.snapshot()
+            if not panel.running:
+                return False
+            pressed = snapshot.pressed
+            gripper_closed = snapshot.gripper_closed
+            reset = snapshot.home_requested
+            toggled = snapshot.toggled_dofs
+            active_dofs = snapshot.active_dofs
+            rotation_in_base = snapshot.rotation_in_base
+            current_position, current_rotation = ee_pose(data, handles)
+            _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
+
+        if reset:
+            home_hold = True
+            joint_target = FRANKA_HOME_Q.copy()
+            interpolation_start = joint_command.copy()
+            interpolation_goal = FRANKA_HOME_Q.copy()
+            interpolation_elapsed = 0.0
+            ranged_ik.reset()
+            teleop_accumulator = 0.0
+        if home_hold and _has_enabled_command(pressed, active_dofs):
+            home_hold = False
+            joint_target = data.qpos[handles.qpos_ids].copy()
+            joint_command = joint_target.copy()
+            interpolation_start = joint_command.copy()
+            interpolation_goal = joint_command.copy()
+            interpolation_elapsed = TELEOP_DT
+            position, rotation = ee_pose(data, handles)
+            target.position = position
+            target.rotation = rotation
+            teleop_accumulator = TELEOP_DT
+
+        teleop_accumulator += physics_dt
+        if home_hold:
+            joint_target = FRANKA_HOME_Q.copy()
+            interpolation_goal = joint_target.copy()
+            diagnostics = IKDiagnostics(None, None, 0.0)
+            teleop_accumulator = 0.0
+        else:
+            while teleop_accumulator + 1e-12 >= TELEOP_DT:
+                target.position, target.rotation = update_target(target.position, target.rotation, pressed, active_dofs, TELEOP_DT, rotation_in_base)
+                if args.controller == "dls":
+                    qdot, diagnostics = dls_ik.solve(data, target, active_dofs)
+                    joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
+                else:
+                    joint_target, diagnostics = ranged_ik.solve(data, target, active_dofs)
+                # Start each segment at the last commanded point, so a new
+                # waypoint never introduces a discontinuity at 10 Hz.
+                interpolation_start = joint_command.copy()
+                interpolation_goal = joint_target.copy()
+                interpolation_elapsed = 0.0
+                teleop_accumulator -= TELEOP_DT
+
+        interpolation_elapsed = min(TELEOP_DT, interpolation_elapsed + physics_dt)
+        alpha = interpolation_elapsed / TELEOP_DT
+        joint_command = (1.0 - alpha) * interpolation_start + alpha * interpolation_goal
+        data.ctrl[handles.actuator_ids] = joint_command
+
+        gripper_target = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
+        max_step = gripper_speed * physics_dt
+        gripper_ctrl += float(np.clip(gripper_target - gripper_ctrl, -max_step, max_step))
+        data.ctrl[handles.gripper_id] = gripper_ctrl
+        mujoco.mj_step(model, data)
+
+        telemetry_accumulator += physics_dt
+        if panel is not None and telemetry_accumulator + 1e-12 >= TELEOP_DT:
+            telemetry_accumulator %= TELEOP_DT
+            position, rotation = ee_pose(data, handles)
+            # Goal minus actual, represented in the goal end-effector frame.
+            goal_error = np.concatenate((target.rotation.T @ (target.position - position), -rotation_vector(target.rotation.T @ rotation)))
+            # Released Cartesian dimensions are not tasks.  Show their task
+            # error as zero rather than a stale unconstrained pose difference.
+            goal_error[~active_dofs] = 0.0
+            panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold)
+            if wrist_renderer is not None:
+                wrist_renderer.update_scene(data, camera="wrist_camera")
+                panel.wrist_frame(wrist_renderer.render())
+        return True
+
+    if args.no_viewer:
+        while args.duration is None or time.monotonic() - started < args.duration:
+            if not step():
+                break
+        if panel is not None:
+            panel.close()
+        if wrist_renderer is not None:
+            wrist_renderer.close()
+        return
+
+    steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
+    simulated_frame_dt = steps_per_frame * physics_dt
+    with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as viewer:
+        front_camera = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
+        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
+        viewer.cam.fixedcamid = front_camera
+        while viewer.is_running():
+            if args.duration is not None and time.monotonic() - started >= args.duration:
+                break
+            frame_started = time.monotonic()
+            for _ in range(steps_per_frame):
+                if not step():
+                    return
+            viewer.sync()
+            remaining = simulated_frame_dt - (time.monotonic() - frame_started)
+            if remaining > 0.0:
+                time.sleep(remaining)
+    if panel is not None:
+        panel.close()
+    if wrist_renderer is not None:
+        wrist_renderer.close()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="MuJoCo Panda teleoperation with RangedIK optimisation and DLS comparison mode.")
+    parser.add_argument("--duration", type=float, default=None)
+    parser.add_argument("--no-viewer", action="store_true")
+    parser.add_argument("--no-gui", action="store_true")
+    parser.add_argument("--gripper-force-scale", type=float, default=DEFAULT_GRIPPER_FORCE_SCALE)
+    parser.add_argument("--max-gripper-force", type=float, default=DEFAULT_MAX_GRIPPER_FORCE)
+    parser.add_argument("--finger-friction", type=float, default=DEFAULT_FINGER_SLIDE_FRICTION)
+    parser.add_argument("--physics-timestep", type=float, default=DEFAULT_MAX_PHYSICS_TIMESTEP)
+    parser.add_argument("--controller", choices=("ranged", "dls"), default="dls", help="DLS is the low-latency default; ranged selects the pure-Python reference PANOC path.")
+    parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
+    parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
+    parser.add_argument("--ranged-full-objective", action="store_true", help="Enable the author RangedIK branch's non-pose weights, including self-collision.")
+    return parser.parse_args()

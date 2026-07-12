@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.uv-cache
+
+# Local source-study checkouts and rendered inspection output
+.reference_optimization_engine/
+.reference_relaxed_ik_core/
+wrist_preview.png

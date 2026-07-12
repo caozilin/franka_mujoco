@@ -1,0 +1,32 @@
+<mujoco model="Franka Panda teleoperation">
+  <include file="assets/mujoco_menagerie/franka_emika_panda/panda.xml"/>
+
+  <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <visual>
+    <global azimuth="135" elevation="-25"/>
+    <headlight diffuse="0.7 0.7 0.7" ambient="0.25 0.25 0.25"/>
+  </visual>
+
+  <worldbody>
+    <!-- Main viewer starts here: facing the Panda base from its front. -->
+    <camera name="front_view" pos="1.35 -0.02 0.82" xyaxes="0 1 0 -0.38 0 0.92"/>
+    <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
+    <body name="work_surface" pos="0.58 0 0.25">
+      <geom type="box" size="0.375 0.35 0.025" mass="20" rgba="0.30 0.34 0.40 1"
+            friction="1.2 0.01 0.001"/>
+    </body>
+    <body name="teleop_cube" pos="0.58 0 0.290">
+      <freejoint/>
+      <geom name="teleop_cube_geom" type="box" size="0.015 0.015 0.015" mass="0.03"
+            rgba="0.95 0.35 0.12 1" friction="1.2 0.01 0.001"/>
+    </body>
+    <!-- 3 cm × 3 cm × 9 cm upright block (height = 3 × base side). -->
+    <body name="teleop_tall_block" pos="0.70 0.12 0.320">
+      <freejoint/>
+      <geom name="teleop_tall_block_geom" type="box" size="0.015 0.015 0.045" mass="0.035"
+            rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
+    </body>
+  </worldbody>
+</mujoco>
