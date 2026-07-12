@@ -38,16 +38,17 @@ _WRIST_CAMERA_BASE_QUAT = np.array((0.0, 0.70710678, 0.70710678, 0.0))
 def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
     """Apply local flange/hand-frame D435 calibration without changing the XML."""
     half_angle = math.radians(pitch_deg) * 0.5
-    # Base 180° X rotation composed with a local pitch about camera Y.
+    # Left composition applies the calibration rotation about the flange/mount
+    # Y axis, independent of the camera's fixed roll correction.
     pitch_quat = np.array((math.cos(half_angle), 0.0, math.sin(half_angle), 0.0))
     w1, x1, y1, z1 = _WRIST_CAMERA_BASE_QUAT
     w2, x2, y2, z2 = pitch_quat
     model.cam_pos[camera_id] = _WRIST_CAMERA_BASE_POS + np.array((x_offset, 0.0, z_offset))
     model.cam_quat[camera_id] = np.array((
-        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
-        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
-        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        w2 * w1 - x2 * x1 - y2 * y1 - z2 * z1,
+        w2 * x1 + x2 * w1 + y2 * z1 - z2 * y1,
+        w2 * y1 - x2 * z1 + y2 * w1 + z2 * x1,
+        w2 * z1 + x2 * y1 - y2 * x1 + z2 * w1,
     ))
 
 
