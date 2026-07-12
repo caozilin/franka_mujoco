@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import time
 
 import mujoco
@@ -30,6 +31,26 @@ from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
 
 
+_WRIST_CAMERA_BASE_POS = np.array((-0.072, 0.0, 0.024))
+_WRIST_CAMERA_BASE_QUAT = np.array((0.0, 1.0, 0.0, 0.0))
+
+
+def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
+    """Apply local joint7-mounted D435 calibration without changing the model XML."""
+    half_angle = math.radians(pitch_deg) * 0.5
+    # Base 180° X rotation composed with a local pitch about camera Y.
+    pitch_quat = np.array((math.cos(half_angle), 0.0, math.sin(half_angle), 0.0))
+    w1, x1, y1, z1 = _WRIST_CAMERA_BASE_QUAT
+    w2, x2, y2, z2 = pitch_quat
+    model.cam_pos[camera_id] = _WRIST_CAMERA_BASE_POS + np.array((x_offset, 0.0, z_offset))
+    model.cam_quat[camera_id] = np.array((
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    ))
+
+
 def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
     key_groups = (("w", "s"), ("a", "d"), ("i", "k"), ("q", "e"), ("u", "o"), ("j", "l"))
     return any(active[index] and any(key in pressed for key in keys) for index, keys in enumerate(key_groups))
@@ -48,6 +69,9 @@ def _reconcile_target_after_toggle(target: TargetPose, position: np.ndarray, rot
 
 def run(args: argparse.Namespace) -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    wrist_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
+    if wrist_camera_id < 0:
+        raise RuntimeError("The Panda model is missing wrist_camera.")
     handles: RobotHandles = find_handles(model)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
@@ -104,6 +128,7 @@ def run(args: argparse.Namespace) -> None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
+            _set_wrist_camera_calibration(model, wrist_camera_id, snapshot.camera_x, snapshot.camera_z, snapshot.camera_pitch_deg)
             current_position, current_rotation = ee_pose(data, handles)
             _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
 

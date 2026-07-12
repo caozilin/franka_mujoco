@@ -19,12 +19,20 @@ class InputSnapshot:
     toggled_dofs: tuple[int, ...]
     active_dofs: np.ndarray
     rotation_in_base: bool
+    camera_x: float
+    camera_z: float
+    camera_pitch_deg: float
 
 
 class KeyboardPanel:
     """Keyboard input panel plus live RangedIK optimisation diagnostics."""
 
-    CONTROL_KEYS = set("wasdikqejuolcvh1234567")
+    CONTROL_KEYS = set("wasdikqejuolcvh1234567") | {"bracketleft", "bracketright", "semicolon", "apostrophe", "comma", "period"}
+    _CAMERA_STEPS = {
+        "bracketleft": ("x", -0.002), "bracketright": ("x", 0.002),
+        "semicolon": ("z", -0.002), "apostrophe": ("z", 0.002),
+        "comma": ("pitch", -1.0), "period": ("pitch", 1.0),
+    }
     PENALTY_TERMS = (
         "Pose tracking",
         "Motion smoothness",
@@ -42,6 +50,9 @@ class KeyboardPanel:
         self.closed = False
         self.home_requested = False
         self.rotation_in_base = False
+        self.camera_x = 0.0
+        self.camera_z = 0.0
+        self.camera_pitch_deg = 0.0
         self._wrist_photo: ImageTk.PhotoImage | None = None
 
         self.root = tk.Tk()
@@ -60,6 +71,7 @@ class KeyboardPanel:
         tk.Label(controls, text="Translation   W/S: X -/+    A/D: Y -/+    I/K: Z +/-", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=0, sticky="w", padx=(0, 44))
         tk.Label(controls, text="Tool rotation   Q/E: Rx    U/O: Ry    J/L: Rz", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=1, sticky="w")
         tk.Label(controls, text="1–6: enable/release axes   7: tool/base rotation frame   H: Home   Esc: quit", font=("Consolas", 9), fg="#b7c8d8", bg="#24313f").grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        tk.Label(controls, text="D435 calibration   [ / ]: X -/+   ; / ': Z -/+   , / .: pitch -/+", font=("Consolas", 9), fg="#b7c8d8", bg="#24313f").grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         actions = tk.Frame(self.root, bg="#18202a")
         actions.grid(row=3, column=0, pady=8)
@@ -209,6 +221,15 @@ class KeyboardPanel:
         elif name == "7" and not repeated:
             self.rotation_in_base = not self.rotation_in_base
             self._refresh_task_state()
+        elif name in self._CAMERA_STEPS:
+            variable, increment = self._CAMERA_STEPS[name]
+            if variable == "x":
+                self.camera_x += increment
+            elif variable == "z":
+                self.camera_z += increment
+            else:
+                self.camera_pitch_deg += increment
+            self._refresh_task_state()
         elif name in "123456" and not repeated:
             index = int(name) - 1
             self.active_dofs[index] = not self.active_dofs[index]
@@ -222,7 +243,11 @@ class KeyboardPanel:
         active = " ".join(label for label, enabled in zip(DOF_LABELS, self.active_dofs, strict=True) if enabled) or "none"
         released = " ".join(label for label, enabled in zip(DOF_LABELS, self.active_dofs, strict=True) if not enabled) or "none"
         frame = "base frame" if self.rotation_in_base else "tool frame"
-        self.task_state.set(f"Task constrained: {active}\nReleased / unconstrained: {released}\nRotation commands: {frame} (7 toggles)")
+        self.task_state.set(
+            f"Task constrained: {active}\nReleased / unconstrained: {released}\n"
+            f"Rotation commands: {frame} (7 toggles)\n"
+            f"D435 calib: X {self.camera_x * 1000.0:+.1f} mm   Z {self.camera_z * 1000.0:+.1f} mm   pitch {self.camera_pitch_deg:+.1f} deg"
+        )
         state = "CLOSED" if self.closed else "OPEN"
         self.status.set(f"Gripper: {state}    |    1–6 release/recover axes    |    7 rotation frame")
 
@@ -240,7 +265,7 @@ class KeyboardPanel:
         self._toggled_dofs.clear()
         home = self.home_requested
         self.home_requested = False
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base)
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, self.camera_x, self.camera_z, self.camera_pitch_deg)
 
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3)))
