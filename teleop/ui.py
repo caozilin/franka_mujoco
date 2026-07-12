@@ -46,7 +46,7 @@ class KeyboardPanel:
 
         self.root = tk.Tk()
         self.root.title("Franka Panda RangedIK Teleoperation")
-        self.root.geometry("840x1060+30+30")
+        self.root.geometry("840x1110+30+10")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
         self.root.configure(bg="#18202a")
@@ -96,11 +96,11 @@ class KeyboardPanel:
         telemetry = tk.Frame(self.root, bg="#24313f", padx=13, pady=9)
         telemetry.grid(row=7, column=0, sticky="ew", padx=18, pady=(10, 0))
         tk.Label(telemetry, text="Joint angles (deg)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=0, sticky="w")
-        tk.Label(telemetry, text="libfranka O_T_EE", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=1, sticky="w", padx=(76, 0))
         self.joints = tk.StringVar(value="Waiting for simulation...")
         self.pose = tk.StringVar(value="Waiting for simulation...")
         tk.Label(telemetry, textvariable=self.joints, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(5, 0))
-        tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=1, sticky="w", padx=(76, 0), pady=(5, 0))
+        tk.Label(telemetry, text="libfranka O_T_EE", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=2, column=0, sticky="w", pady=(7, 0))
+        tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=3, column=0, sticky="w", pady=(5, 0))
 
         error_frame = tk.Frame(self.root, bg="#18202a")
         error_frame.grid(row=8, column=0, sticky="ew", padx=18, pady=(10, 0))
@@ -137,9 +137,9 @@ class KeyboardPanel:
             percent = 0.0 if total <= 1e-12 else 100.0 * value / total
             y = 10 + row * 31
             self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9))
-            self.chart.create_rectangle(170, y, 710, y + 17, fill="#263746", outline="")
-            self.chart.create_rectangle(170, y, 170 + 5.4 * percent, y + 17, fill=color, outline="")
-            self.chart.create_text(730, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.chart.create_rectangle(170, y, 560, y + 17, fill="#263746", outline="")
+            self.chart.create_rectangle(170, y, 170 + 3.9 * percent, y + 17, fill=color, outline="")
+            self.chart.create_text(580, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _draw_timing_chart(self) -> None:
         self.timing_chart.delete("all")
