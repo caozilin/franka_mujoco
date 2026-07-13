@@ -95,7 +95,8 @@ def run(args: argparse.Namespace) -> None:
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
     dls_ik = NullspaceIK(model, handles)
-    objective_settings = ObjectiveSettings.reference_defaults() if args.ranged_full_objective else ObjectiveSettings()
+    # Full author-reference task weights are the single default experiment.
+    objective_settings = ObjectiveSettings.reference_defaults()
     ranged_time_budget = float("inf") if args.ranged_max_time <= 0.0 else args.ranged_max_time
     ranged_ik = RangedIK(
         model,
@@ -327,5 +328,4 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--physics-timestep", type=float, default=DEFAULT_MAX_PHYSICS_TIMESTEP)
     parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
     parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
-    parser.add_argument("--ranged-full-objective", action="store_true", help="Enable the author RangedIK branch's non-pose weights, including self-collision.")
     return parser.parse_args()

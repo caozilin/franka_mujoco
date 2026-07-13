@@ -58,12 +58,12 @@ weighted non-linear optimisation implementation of Wang et al. (ICRA 2023):
 exact Cartesian targets use a **Groove** loss; ranges can use **Swamp** or
 **Swamp-Groove** losses.  Its pure-Python PANOC backend follows the author's
 OpEn 0.7.7 path (dynamic Lipschitz update, C-BFGS L-BFGS and FBE line search).
-The default remains the requested pose-only experiment.  To enable the author
-branch's full weighted objective—velocity, acceleration, jerk, soft joint
-limits, manipulability and self-collision—run:
+The default uses the author branch's full weighted objective: velocity,
+acceleration, jerk, soft joint limits, manipulability and self-collision.
+Run:
 
 ```powershell
-uv run python main.py --ranged-full-objective
+uv run python main.py
 ```
 
 `1`--`6` keep their prior meaning: a released dimension has no Cartesian pose

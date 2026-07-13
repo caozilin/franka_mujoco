@@ -1,12 +1,9 @@
 # 在 PowerShell 中、项目目录 G:\Code\franka_mujoco 下运行
 
-# RangedIK：完整原版目标函数（位姿、平滑、关节限位、可操作度、自碰撞）
-uv run python main.py --ranged-full-objective
-
-# RangedIK：仅位姿追踪（较快）
+# 默认：RangedIK + 完整原版目标函数（位姿、平滑、关节限位、可操作度、自碰撞）
 uv run python main.py
 
-# DLS 对照控制器
+# DLS 对照控制器：启动后在 UI 中选择 Traditional DLS
 # Select Traditional DLS in the UI after startup.
 
 # 回归测试

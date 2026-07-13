@@ -46,9 +46,7 @@ remain incremented in the current tool frame.
 task vocabulary to experiments without changing keyboard semantics.  Example:
 `AxisTask(TaskKind.PREFERRED_RANGE, lower=-0.02, upper=0.02, goal=0.0)`.
 
-The default UI intentionally retains the user's pose-only experiment: all
-non-pose weights are zero but their original values are kept in code comments.
-Use `--ranged-full-objective` to enable the author branch's full objective
+The default UI configuration uses the author branch's full objective
 weights (including 0.01 per self-collision pair).  Environment collision is
 not included because it is also commented out in the author branch.
 

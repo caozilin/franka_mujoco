@@ -29,16 +29,16 @@ _MANIPULABILITY_DISPLAY_OFFSET = 0.90
 
 @dataclass(frozen=True)
 class ObjectiveSettings:
-    # Active experiment: pose tracking only.  Hard joint bounds in the PANOC
+    # Full source-reference objective. Hard joint bounds in the PANOC
     # projection remain enabled independently of these soft-task weights.
     position_weight: float = 50.0
     rotation_weight: float = 10.0
-    velocity_weight: float = 0.0  # Reference RangedIK weight: 0.7
-    acceleration_weight: float = 0.0  # Reference RangedIK weight: 0.5
-    jerk_weight: float = 0.0  # Reference RangedIK weight: 0.3
-    joint_limit_weight: float = 0.0  # Reference RangedIK weight: 0.1
-    manipulability_weight: float = 0.0  # Reference RangedIK weight: 1.0
-    self_collision_weight: float = 0.0  # Reference RangedIK weight: 0.01 per link pair
+    velocity_weight: float = 0.7
+    acceleration_weight: float = 0.5
+    jerk_weight: float = 0.3
+    joint_limit_weight: float = 0.1
+    manipulability_weight: float = 1.0
+    self_collision_weight: float = 0.01
 
     @classmethod
     def reference_defaults(cls) -> "ObjectiveSettings":
