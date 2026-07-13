@@ -10,6 +10,13 @@ from .config import (
     FRANKA_HOME_Q,
     JOINT_LIMIT_GAIN,
     MANIPULABILITY_EPSILON,
+    NULLSPACE_ACCELERATION_GAIN,
+    NULLSPACE_COLLISION_CLEARANCE,
+    NULLSPACE_COLLISION_GAIN,
+    NULLSPACE_JERK_GAIN,
+    NULLSPACE_LINK_RADIUS,
+    NULLSPACE_MAX_SPEED,
+    NULLSPACE_VELOCITY_GAIN,
     POSITION_GAIN,
     POSTURE_GAIN,
     ROTATION_GAIN,
@@ -34,7 +41,13 @@ class IKDiagnostics:
 
 
 class NullspaceIK:
-    """Selective Cartesian DLS IK with global posture/limit/singularity null space."""
+    """Selective Cartesian DLS with measurement-aligned null-space tasks.
+
+    The active Cartesian rows are always the primary task.  Joint limits,
+    self-collision, manipulability and temporal smoothness are evaluated in
+    joint space, then projected with ``I - J#J`` so they cannot deliberately
+    trade away an enabled end-effector degree of freedom.
+    """
 
     _MANIPULABILITY_ROW_SCALE = np.array([1.0, 1.0, 1.0, 0.25, 0.25, 0.25])
 
@@ -42,6 +55,18 @@ class NullspaceIK:
         self.model = model
         self.handles = handles
         self._scratch = mujoco.MjData(model)
+        self._link_body_ids = np.array(
+            [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, f"link{i}") for i in range(8)], dtype=int
+        )
+        if np.any(self._link_body_ids < 0):
+            raise RuntimeError("The Panda model is missing link0 through link7 bodies required for collision avoidance.")
+        self._previous_velocity = np.zeros(7)
+        self._previous_delta_velocity = np.zeros(7)
+
+    def reset(self) -> None:
+        """Clear temporal smoothness history after a controller-mode change."""
+        self._previous_velocity.fill(0.0)
+        self._previous_delta_velocity.fill(0.0)
 
     def _full_jacobian(self, data: mujoco.MjData) -> np.ndarray:
         jac_pos = np.zeros((3, self.model.nv))
@@ -81,14 +106,62 @@ class NullspaceIK:
             gradient[index] = (self._manipulability_metric(plus, active_indices) - self._manipulability_metric(minus, active_indices)) / denominator
         return np.clip(gradient, -5.0, 5.0)
 
+    @staticmethod
+    def _segment_distance(a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray) -> float:
+        """Minimum distance between two finite 3-D centreline segments."""
+        u, v, w = a1 - a0, b1 - b0, a0 - b0
+        uu, uv, vv = float(u @ u), float(u @ v), float(v @ v)
+        uw, vw = float(u @ w), float(v @ w)
+        denominator = uu * vv - uv * uv
+        candidates: list[tuple[float, float]] = []
+        if denominator > 1e-14:
+            s = (uv * vw - vv * uw) / denominator
+            t = (uv * vw - uu * uw) / denominator
+            if 0.0 <= s <= 1.0 and 0.0 <= t <= 1.0:
+                candidates.append((s, t))
+        if vv > 1e-14:
+            candidates.extend(((0.0, np.clip(vw / vv, 0.0, 1.0)), (1.0, np.clip((vw + uv) / vv, 0.0, 1.0))))
+        if uu > 1e-14:
+            candidates.extend(((np.clip(-uw / uu, 0.0, 1.0), 0.0), (np.clip((uv - uw) / uu, 0.0, 1.0), 1.0)))
+        if not candidates:
+            candidates.append((0.0, 0.0))
+        return min(float(np.linalg.norm(w + s * u - t * v)) for s, t in candidates)
+
+    def _collision_cost(self, q: np.ndarray) -> float:
+        """Squared clearance deficit for non-adjacent Panda link capsules."""
+        self._scratch.qpos[self.handles.qpos_ids] = q
+        mujoco.mj_forward(self.model, self._scratch)
+        points = self._scratch.xpos[self._link_body_ids]
+        deficits: list[float] = []
+        for first in range(6):
+            for second in range(first + 2, 7):
+                centre_distance = self._segment_distance(points[first], points[first + 1], points[second], points[second + 1])
+                clearance = centre_distance - NULLSPACE_LINK_RADIUS
+                deficits.append(max(0.0, NULLSPACE_COLLISION_CLEARANCE - clearance))
+        return 0.5 * float(np.dot(deficits, deficits))
+
+    def _collision_gradient(self, data: mujoco.MjData, q: np.ndarray) -> np.ndarray:
+        """Finite-difference descent direction for the capsule-clearance cost."""
+        self._scratch.qpos[:] = data.qpos
+        gradient = np.zeros(7)
+        epsilon = 2e-4
+        for index in range(7):
+            plus, minus = q.copy(), q.copy()
+            plus[index] = min(plus[index] + epsilon, self.handles.joint_upper[index])
+            minus[index] = max(minus[index] - epsilon, self.handles.joint_lower[index])
+            denominator = plus[index] - minus[index]
+            if denominator > 1e-10:
+                gradient[index] = (self._collision_cost(plus) - self._collision_cost(minus)) / denominator
+        return np.clip(gradient, -5.0, 5.0)
+
     def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray) -> tuple[np.ndarray, IKDiagnostics]:
         active_indices = self._active_indices(active_dofs)
         q = data.qpos[self.handles.qpos_ids].copy()
         if not len(active_indices):
-            # Temporary experiment: disable the global DLS null-space policy.
-            # secondary = self._secondary_velocity(q, None, None, data, active_indices)
-            # return np.clip(secondary, -1.5, 1.5), IKDiagnostics(None, None, float(np.linalg.norm(secondary)))
-            return np.zeros(7), IKDiagnostics(None, None, 0.0)
+            secondary = self._secondary_velocity(q, None, data, np.arange(6), np.zeros(7))
+            velocity = np.clip(secondary, -NULLSPACE_MAX_SPEED, NULLSPACE_MAX_SPEED)
+            self._update_motion_history(velocity)
+            return velocity, IKDiagnostics(None, None, float(np.linalg.norm(velocity)))
 
         position, rotation = ee_pose(data, self.handles)
         rotation_error_tool = rotation.T @ rotation_vector(target.rotation @ rotation.T)
@@ -101,32 +174,49 @@ class NullspaceIK:
             np.eye(len(active_indices)),
         )
         task_velocity = task_pinv @ task_error
-        # nullspace_projector = np.eye(7) - task_pinv @ task_jacobian
+        # Use the rank-revealing Moore-Penrose projector for the hierarchy,
+        # not the damped inverse used by the primary velocity solve.  A damped
+        # ``I - J#J`` is only approximately null and leaks secondary posture
+        # motion into a fully constrained end-effector task.
+        projector_pinv = np.linalg.pinv(task_jacobian, rcond=1e-5)
+        nullspace_projector = np.eye(7) - projector_pinv @ task_jacobian
 
         scaled = task_jacobian * self._MANIPULABILITY_ROW_SCALE[active_indices, None]
         singular_values = np.linalg.svd(scaled, compute_uv=False)
         sigma_min = float(singular_values[-1])
         metric = float(np.sum(np.log(singular_values * singular_values + MANIPULABILITY_EPSILON)))
-        # Temporary experiment: pure selective DLS task control.  Keep the
-        # original Home/limit/manipulability null-space path immediately below
-        # as comments so it can be restored without changing its definition.
-        # secondary = self._secondary_velocity(q, sigma_min, metric, data, active_indices)
-        # null_velocity = nullspace_projector @ secondary
-        null_velocity = np.zeros(7)
+        secondary = self._secondary_velocity(q, sigma_min, data, active_indices, task_velocity)
+        null_velocity = nullspace_projector @ secondary
+        null_velocity = np.clip(null_velocity, -NULLSPACE_MAX_SPEED, NULLSPACE_MAX_SPEED)
         velocity = task_velocity + null_velocity
-        return np.clip(velocity, -1.5, 1.5), IKDiagnostics(sigma_min, float(math_exp_half(metric)), float(np.linalg.norm(null_velocity)))
+        velocity = np.clip(velocity, -1.5, 1.5)
+        self._update_motion_history(velocity)
+        return velocity, IKDiagnostics(sigma_min, float(math_exp_half(metric)), float(np.linalg.norm(null_velocity)))
 
-    def _secondary_velocity(self, q: np.ndarray, sigma_min: float | None, metric: float | None, data: mujoco.MjData, active_indices: np.ndarray) -> np.ndarray:
+    def _update_motion_history(self, velocity: np.ndarray) -> None:
+        delta_velocity = velocity - self._previous_velocity
+        self._previous_delta_velocity = delta_velocity
+        self._previous_velocity = velocity.copy()
+
+    def _secondary_velocity(self, q: np.ndarray, sigma_min: float | None, data: mujoco.MjData, active_indices: np.ndarray, task_velocity: np.ndarray) -> np.ndarray:
+        """Combine secondary gradients before the caller projects them."""
         posture = POSTURE_GAIN * (FRANKA_HOME_Q - q)
         center = 0.5 * (self.handles.joint_lower + self.handles.joint_upper)
         half_range = 0.5 * (self.handles.joint_upper - self.handles.joint_lower)
         normalized = (q - center) / half_range
         joint_limit = -JOINT_LIMIT_GAIN * normalized / np.maximum(0.03, 1.0 - normalized * normalized)
-        singularity = np.zeros(7)
+        manipulability = np.zeros(7)
         if sigma_min is not None and sigma_min < SINGULARITY_SIGMA_THRESHOLD:
             urgency = min(1.0, SINGULARITY_SIGMA_THRESHOLD / max(sigma_min, 1e-4) - 1.0)
-            singularity = SINGULARITY_GAIN * urgency * self._manipulability_gradient(data, q, active_indices)
-        return posture + joint_limit + singularity
+            manipulability = SINGULARITY_GAIN * urgency * self._manipulability_gradient(data, q, active_indices)
+        collision = -NULLSPACE_COLLISION_GAIN * self._collision_gradient(data, q)
+        # These temporal terms minimise total joint velocity, then prefer the
+        # previous velocity and its previous change.  Projection ensures they
+        # smooth only redundant motion rather than slowing Cartesian tracking.
+        velocity_smoothing = -NULLSPACE_VELOCITY_GAIN * task_velocity
+        acceleration_smoothing = NULLSPACE_ACCELERATION_GAIN * (self._previous_velocity - task_velocity)
+        jerk_smoothing = NULLSPACE_JERK_GAIN * (self._previous_velocity + self._previous_delta_velocity - task_velocity)
+        return posture + joint_limit + manipulability + collision + velocity_smoothing + acceleration_smoothing + jerk_smoothing
 
 
 def math_exp_half(value: float) -> float:
