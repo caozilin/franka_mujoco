@@ -1,0 +1,13 @@
+# 在 PowerShell 中、项目目录 G:\Code\franka_mujoco 下运行
+
+# RangedIK：完整原版目标函数（位姿、平滑、关节限位、可操作度、自碰撞）
+uv run python main.py --controller ranged --ranged-full-objective
+
+# RangedIK：仅位姿追踪（较快）
+uv run python main.py --controller ranged
+
+# DLS 对照控制器
+uv run python main.py --controller dls
+
+# 回归测试
+uv run python -m tests.test_ranged_ik
