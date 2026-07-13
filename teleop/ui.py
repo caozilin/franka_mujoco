@@ -73,7 +73,7 @@ class KeyboardPanel:
         tk.Label(actions, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, sticky="e", pady=(7, 0))
         tk.Radiobutton(actions, text="RangedIK (PANOC)", variable=self._controller_mode, value="ranged", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=1, sticky="w", pady=(7, 0))
         tk.Radiobutton(actions, text="Traditional DLS", variable=self._controller_mode, value="dls", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=2, sticky="w", pady=(7, 0))
-        tk.Radiobutton(actions, text="Operational impedance (direct torque)", variable=self._controller_mode, value="impedance", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=2, column=1, columnspan=2, sticky="w", pady=(3, 0))
+        tk.Radiobutton(actions, text="Op-space impedance", variable=self._controller_mode, value="impedance", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(7, 0))
 
         summary = tk.Frame(self.root, bg="#203042", padx=12, pady=8)
         summary.grid(row=4, column=0, sticky="ew", padx=18)
