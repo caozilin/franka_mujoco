@@ -151,6 +151,19 @@ def test_panda_solver() -> None:
     assert np.isfinite(diagnostics.cost)
     assert diagnostics.manipulability is not None and diagnostics.manipulability > 0.0
 
+    # A held Cartesian setpoint must keep refining after the first 10 Hz
+    # waypoint.  This guards against treating the unscaled prox displacement
+    # as a gradient norm and leaving a multi-millimetre Z residual at rest.
+    stationary = RangedIK(model, handles, OptimizerSettings(max_iterations=100, max_time_s=1.0), ObjectiveSettings.reference_defaults())
+    held_target = TargetPose(position + np.array((0.0, 0.0, 0.020)), rotation)
+    q_first, first_diagnostics = stationary.solve(data, held_target, active)
+    data.qpos[handles.qpos_ids] = q_first
+    mujoco.mj_forward(model, data)
+    q_second, second_diagnostics = stationary.solve(data, held_target, active)
+    held_state = stationary.kinematics.evaluate(q_second)
+    assert first_diagnostics.iterations > 1 and second_diagnostics.iterations > 1
+    assert abs(held_state.position[2] - held_target.position[2]) < 0.001
+
     # Traditional DLS can sample the exact same objective without invoking
     # the optimizer; this supplies meaningful UI bars in comparison mode.
     sampled = controller.evaluate_objective(q_star, TargetPose(position, rotation), active)
