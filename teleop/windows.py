@@ -10,7 +10,10 @@ import time
 
 _VIEWER_TITLE = "MuJoCo : Franka Panda teleoperation"
 _SPI_GETWORKAREA = 48
-_HWND_TOPMOST = ctypes.c_void_p(-1)
+# Explicitly remove any previous topmost state while retaining the requested
+# initial bottom-right placement.  Other desktop applications should always
+# be able to cover the simulator.
+_HWND_NOTOPMOST = ctypes.c_void_p(-2)
 _SWP_NOACTIVATE = 0x0010
 
 
@@ -39,7 +42,7 @@ def place_mujoco_viewer_bottom_right() -> bool:
         return False
     width = min(1050, work.right - work.left)
     height = min(720, work.bottom - work.top)
-    return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_TOPMOST, work.right - width, work.bottom - height, width, height, _SWP_NOACTIVATE))
+    return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, work.right - width, work.bottom - height, width, height, _SWP_NOACTIVATE))
 
 
 def schedule_mujoco_viewer_placement() -> None:
