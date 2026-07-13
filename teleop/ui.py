@@ -169,7 +169,7 @@ class KeyboardPanel:
     def evaluation(self, summary: EvaluationSummary, recording: bool) -> None:
         state = "RECORDING" if recording else "LAST RESULT"
         self.evaluation_state.set(
-            f"{state}  samples={summary.samples}  tolerance: pos>10 mm or rot>0.10 rad\n"
+            f"{state}  samples={summary.samples}  tolerance: pos>10 mm or rot>0.10 rad; idle filter <0.002 rad\n"
             f"Mean Pos. Error: {summary.mean_position_error_m:.5f} m    Mean Rot. Error: {summary.mean_rotation_error_rad:.5f} rad\n"
             f"Mean Joint Vel.: {summary.mean_joint_velocity_rad_s:.4f} rad/s    Acc.: {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²    Jerk: {summary.mean_joint_jerk_rad_s3:.4f} rad/s³\n"
             f"Mean Manipulability: {summary.mean_manipulability:.5f}    # Exceed Tolerances: {summary.exceed_tolerances}    Mean Joint Movement: {summary.mean_joint_movement_rad:.5f} rad"

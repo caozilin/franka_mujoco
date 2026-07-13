@@ -27,6 +27,7 @@ from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
+from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .windows import place_mujoco_viewer_bottom_right
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
@@ -125,11 +126,13 @@ def run(args: argparse.Namespace) -> None:
     diagnostics = IKDiagnostics(None, None, 0.0)
     evaluation_recorder = EvaluationRecorder()
     trajectory_recorder = TrajectoryRecorder()
+    trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
+    evaluation_commanded = False
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
-        nonlocal teleop_accumulator, telemetry_accumulator, diagnostics
+        nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -148,6 +151,7 @@ def run(args: argparse.Namespace) -> None:
                 evaluation_recorder.toggle()
             if snapshot.toggle_trajectory:
                 trajectory_recorder.toggle_recording()
+                trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
             if snapshot.play_trajectory:
                 position, rotation = ee_pose(data, handles)
                 target.position, target.rotation = position, rotation
@@ -188,10 +192,15 @@ def run(args: argparse.Namespace) -> None:
                 if replay_step is not None:
                     target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base)
                     gripper_closed = replay_step.gripper_closed
+                    evaluation_commanded = True
                 else:
                     raw_action = action_from_pressed(pressed, TELEOP_DT)
                     target.position, target.rotation = apply_action(target.position, target.rotation, raw_action, active_dofs, rotation_in_base)
-                    trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base)
+                    evaluation_commanded = bool(np.any(raw_action))
+                    current_q = data.qpos[handles.qpos_ids]
+                    movement = float(np.linalg.norm(current_q - trajectory_previous_q))
+                    trajectory_previous_q = current_q.copy()
+                    trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
                 if args.controller == "dls":
                     qdot, diagnostics = dls_ik.solve(data, target, active_dofs)
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
@@ -225,7 +234,7 @@ def run(args: argparse.Namespace) -> None:
             # error as zero rather than a stale unconstrained pose difference.
             goal_error[~active_dofs] = 0.0
             panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold)
-            summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT)
+            summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT, commanded=evaluation_commanded)
             panel.evaluation(summary, evaluation_recorder.recording)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             if wrist_renderer is not None:

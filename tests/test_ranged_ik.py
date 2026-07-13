@@ -116,7 +116,9 @@ def test_base_frame_rotation_toggle() -> None:
 def test_evaluation_and_trajectory_recording() -> None:
     evaluator = EvaluationRecorder()
     assert evaluator.toggle()
-    summary = evaluator.sample(np.zeros(3), np.eye(3), np.array((0.02, 0.0, 0.0)), np.eye(3), np.zeros(7), 0.1, 0.1)
+    idle = evaluator.sample(np.zeros(3), np.eye(3), np.zeros(3), np.eye(3), np.zeros(7), 0.1, 0.1, commanded=False)
+    assert idle.samples == 0
+    summary = evaluator.sample(np.zeros(3), np.eye(3), np.array((0.02, 0.0, 0.0)), np.eye(3), np.zeros(7), 0.1, 0.1, commanded=True)
     assert summary.samples == 1 and summary.exceed_tolerances == 1
     assert not evaluator.toggle()
 

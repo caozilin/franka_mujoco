@@ -11,6 +11,7 @@ from .math3d import rotation_vector
 
 POSITION_TOLERANCE_M = 0.01
 ROTATION_TOLERANCE_RAD = 0.10
+IDLE_JOINT_MOVEMENT_THRESHOLD_RAD = 0.002
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,7 @@ class EvaluationRecorder:
             self._exceeded = 0
         return self.recording
 
-    def sample(self, target_position: np.ndarray, target_rotation: np.ndarray, actual_position: np.ndarray, actual_rotation: np.ndarray, q: np.ndarray, manipulability: float | None, dt: float) -> EvaluationSummary:
+    def sample(self, target_position: np.ndarray, target_rotation: np.ndarray, actual_position: np.ndarray, actual_rotation: np.ndarray, q: np.ndarray, manipulability: float | None, dt: float, *, commanded: bool) -> EvaluationSummary:
         if not self.recording:
             return self.summary
         position_error = float(np.linalg.norm(target_position - actual_position))
@@ -56,13 +57,17 @@ class EvaluationRecorder:
         acceleration = np.zeros_like(q) if self._previous_velocity is None else (velocity - self._previous_velocity) / dt
         jerk = np.zeros_like(q) if self._previous_acceleration is None else (acceleration - self._previous_acceleration) / dt
         movement = 0.0 if self._previous_q is None else float(np.linalg.norm(q - self._previous_q))
+        # Advance physical history even for excluded idle frames, so a later
+        # sample never reports an accumulated multi-frame velocity spike.
+        self._previous_q, self._previous_velocity, self._previous_acceleration = q.copy(), velocity, acceleration
+        if not commanded and movement < IDLE_JOINT_MOVEMENT_THRESHOLD_RAD:
+            return self.summary
         values = np.array((position_error, rotation_error, np.linalg.norm(velocity), np.linalg.norm(acceleration), np.linalg.norm(jerk), manipulability or 0.0, movement))
         self._sums += values
         self._exceeded += int(position_error > POSITION_TOLERANCE_M or rotation_error > ROTATION_TOLERANCE_RAD)
         count = self.summary.samples + 1
         means = self._sums / count
         self.summary = EvaluationSummary(count, *means[:6], self._exceeded, means[6])
-        self._previous_q, self._previous_velocity, self._previous_acceleration = q.copy(), velocity, acceleration
         return self.summary
 
 
@@ -90,8 +95,8 @@ class TrajectoryRecorder:
             self._index = 0
         return self.recording
 
-    def append(self, action: np.ndarray, gripper_closed: bool, rotation_in_base: bool) -> None:
-        if self.recording:
+    def append(self, action: np.ndarray, gripper_closed: bool, rotation_in_base: bool, *, include: bool = True) -> None:
+        if self.recording and include:
             self.steps.append(TrajectoryStep(action.copy(), gripper_closed, rotation_in_base))
 
     def start_playback(self) -> bool:
