@@ -30,27 +30,20 @@
       <geom name="teleop_tall_block_geom" type="box" size="0.015 0.015 0.045" mass="0.035"
             rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
     </body>
-    <!-- Blocks scene additions: a shallow plate, a restrained ball, and a cylinder. -->
+    <!-- Blocks scene additions: a normal round plate, a ball, and a cylinder. -->
     <body name="teleop_plate" pos="0.73 -0.14 0.275">
-      <geom name="teleop_plate_bottom" type="cylinder" size="0.075 0.004" pos="0 0 0.004"
+      <geom name="teleop_plate_bottom" type="cylinder" size="0.075 0.003" pos="0 0 0.003"
             mass="0.18" rgba="0.84 0.86 0.90 1" friction="1.4 0.01 0.001"/>
-      <!-- Four low walls give the visual dish a real collision boundary. -->
-      <geom name="teleop_plate_rim_xp" type="box" size="0.004 0.052 0.008" pos="0.071 0 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_plate_rim_xm" type="box" size="0.004 0.052 0.008" pos="-0.071 0 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_plate_rim_yp" type="box" size="0.052 0.004 0.008" pos="0 0.071 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_plate_rim_ym" type="box" size="0.052 0.004 0.008" pos="0 -0.071 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
-      <!-- Recessed locating bumps: they stop an idle ball rolling away, but a
-           gripper can lift it vertically out of the plate. -->
-      <geom name="teleop_ball_rest_xp" type="sphere" size="0.004" pos="0.025 0 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_ball_rest_xm" type="sphere" size="0.004" pos="-0.025 0 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_ball_rest_yp" type="sphere" size="0.004" pos="0 0.025 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
-      <geom name="teleop_ball_rest_ym" type="sphere" size="0.004" pos="0 -0.025 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
+      <!-- A thin concentric upper surface gives the plate a conventional rim. -->
+      <geom name="teleop_plate_top" type="cylinder" size="0.068 0.001" pos="0 0 0.007"
+            mass="0.04" rgba="0.94 0.95 0.97 1" friction="1.4 0.01 0.001"/>
     </body>
-    <body name="teleop_ball" pos="0.73 -0.14 0.303">
-      <!-- Damping only removes unwanted idle drift; this remains a free body. -->
-      <joint name="teleop_ball_freejoint" type="free" damping="0.25"/>
+    <body name="teleop_ball" pos="0.59 -0.14 0.295">
+      <!-- Damping only removes unwanted idle drift; this remains a free body
+           that can roll or be picked up after a deliberate interaction. -->
+      <joint name="teleop_ball_freejoint" type="free" damping="1.0"/>
       <geom name="teleop_ball_geom" type="sphere" size="0.020" mass="0.018"
-            rgba="0.23 0.76 0.38 1" friction="2.0 0.01 0.001"/>
+            rgba="0.23 0.76 0.38 1" friction="2.0 0.02 0.03"/>
     </body>
     <body name="teleop_cylinder" pos="0.56 0.17 0.315">
       <freejoint name="teleop_cylinder_freejoint"/>
