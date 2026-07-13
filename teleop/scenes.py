@@ -1,0 +1,75 @@
+"""Object-only scene variants sharing the Panda workcell, table and cameras."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import mujoco
+import numpy as np
+
+
+@dataclass(frozen=True)
+class _ObjectState:
+    body_name: str
+    scene_name: str
+    qpos: tuple[float, ...] | None = None
+
+
+class SceneManager:
+    """Toggle object groups without rebuilding the common workcell XML."""
+
+    NAMES = ("Blocks", "Pen + holder")
+    _OBJECTS = (
+        _ObjectState("teleop_cube", "Blocks", (0.58, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_tall_block", "Blocks", (0.70, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pen", "Pen + holder", (0.56, -0.13, 0.286, 0.70710678, 0.0, 0.70710678, 0.0)),
+        _ObjectState("teleop_pen_holder", "Pen + holder"),
+    )
+
+    def __init__(self, model: mujoco.MjModel) -> None:
+        self.model = model
+        self.current_name = self.NAMES[0]
+        self._geoms: dict[str, np.ndarray] = {}
+        self._joint_addresses: dict[str, tuple[int, int]] = {}
+        self._geom_contype = model.geom_contype.copy()
+        self._geom_conaffinity = model.geom_conaffinity.copy()
+        self._geom_rgba = model.geom_rgba.copy()
+        for object_state in self._OBJECTS:
+            body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, object_state.body_name)
+            if body_id < 0:
+                raise RuntimeError(f"Scene body not found: {object_state.body_name}")
+            self._geoms[object_state.body_name] = np.flatnonzero(model.geom_bodyid == body_id)
+            if object_state.qpos is not None:
+                joint_id = int(model.body_jntadr[body_id])
+                self._joint_addresses[object_state.body_name] = (
+                    int(model.jnt_qposadr[joint_id]), int(model.jnt_dofadr[joint_id]),
+                )
+
+    def activate(self, data: mujoco.MjData, scene_name: str) -> None:
+        """Reset and expose one object group; world/table/cameras never change."""
+        if scene_name not in self.NAMES:
+            raise ValueError(f"Unknown scene: {scene_name}")
+        for object_state in self._OBJECTS:
+            geom_ids = self._geoms[object_state.body_name]
+            active = object_state.scene_name == scene_name
+            if active:
+                self.model.geom_contype[geom_ids] = self._geom_contype[geom_ids]
+                self.model.geom_conaffinity[geom_ids] = self._geom_conaffinity[geom_ids]
+                self.model.geom_rgba[geom_ids] = self._geom_rgba[geom_ids]
+            else:
+                self.model.geom_contype[geom_ids] = 0
+                self.model.geom_conaffinity[geom_ids] = 0
+                self.model.geom_rgba[geom_ids] = self._geom_rgba[geom_ids]
+                self.model.geom_rgba[geom_ids, 3] = 0.0
+            if object_state.qpos is None:
+                continue
+            qpos_address, dof_address = self._joint_addresses[object_state.body_name]
+            if active:
+                data.qpos[qpos_address:qpos_address + 7] = object_state.qpos
+            else:
+                # Hidden dynamic objects remain below the workcell, where
+                # gravity cannot reintroduce an invisible collision.
+                data.qpos[qpos_address:qpos_address + 7] = (-10.0, -10.0, -10.0, 1.0, 0.0, 0.0, 0.0)
+            data.qvel[dof_address:dof_address + 6] = 0.0
+        self.current_name = scene_name
+        mujoco.mj_forward(self.model, data)

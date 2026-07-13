@@ -29,6 +29,7 @@ from .model import RobotHandles, configure_contact_solver, configure_gripper, ee
 from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
+from .scenes import SceneManager
 from .windows import mujoco_viewer_is_foreground, reveal_mujoco_viewer, schedule_mujoco_viewer_placement
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
@@ -92,6 +93,8 @@ def run(args: argparse.Namespace) -> None:
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
     data = mujoco.MjData(model)
     set_home(model, data, handles)
+    scene_manager = SceneManager(model)
+    scene_manager.activate(data, "Blocks")
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
@@ -135,13 +138,14 @@ def run(args: argparse.Namespace) -> None:
     dls_previous_q = joint_target.copy()
     dls_previous_q2 = joint_target.copy()
     previous_controller_mode = "ranged"
+    active_scene_name = scene_manager.current_name
     evaluation_commanded = False
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
-        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode
+        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -158,6 +162,9 @@ def run(args: argparse.Namespace) -> None:
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
             controller_mode = snapshot.controller_mode
+            if snapshot.scene_name != active_scene_name:
+                scene_manager.activate(data, snapshot.scene_name)
+                active_scene_name = snapshot.scene_name
             # In DLS mode these weights parameterise only the displayed
             # objective; they never enter the DLS velocity computation.
             ranged_ik.set_objective_weights(snapshot.objective_weights)

@@ -16,6 +16,7 @@ from teleop.impedance import OperationalSpaceImpedance
 from teleop.math3d import axis_angle_matrix, update_target
 from teleop.model import ee_pose, find_handles, set_home
 from teleop.recording import EvaluationRecorder, TrajectoryRecorder
+from teleop.scenes import SceneManager
 
 
 def test_losses() -> None:
@@ -200,6 +201,18 @@ def test_operational_space_impedance() -> None:
     assert np.array_equal(model.actuator_gainprm[handles.actuator_ids], original_gain)
 
 
+def test_object_only_scene_switching() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    scenes = SceneManager(model)
+    cube_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_cube_geom")
+    pen_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_pen_geom")
+    scenes.activate(data, "Pen + holder")
+    assert model.geom_rgba[cube_geom, 3] == 0.0 and model.geom_rgba[pen_geom, 3] > 0.0
+    scenes.activate(data, "Blocks")
+    assert model.geom_rgba[cube_geom, 3] > 0.0 and model.geom_rgba[pen_geom, 3] == 0.0
+
+
 if __name__ == "__main__":
     test_losses()
     test_open_panoc_lbfgs_and_lipschitz_ports()
@@ -209,5 +222,6 @@ if __name__ == "__main__":
     test_evaluation_and_trajectory_recording()
     test_direct_objective_weights()
     test_operational_space_impedance()
+    test_object_only_scene_switching()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")

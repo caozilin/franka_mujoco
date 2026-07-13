@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import tkinter as tk
+from tkinter import ttk
 
 import numpy as np
 from PIL import Image, ImageTk
@@ -25,6 +26,7 @@ class InputSnapshot:
     play_trajectory: bool
     objective_weights: np.ndarray
     controller_mode: str
+    scene_name: str
 
 
 class KeyboardPanel:
@@ -70,6 +72,11 @@ class KeyboardPanel:
         self.status = tk.StringVar()
         tk.Label(actions, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg="#f5b041", bg="#18202a").grid(row=0, column=2, padx=18)
         self._controller_mode = tk.StringVar(value="ranged")
+        self._scene_name = tk.StringVar(value="Blocks")
+        tk.Label(actions, text="Scene:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=0, column=3, sticky="e")
+        self._scene_selector = ttk.Combobox(actions, textvariable=self._scene_name, values=("Blocks", "Pen + holder"), state="readonly", width=14)
+        self._scene_selector.grid(row=0, column=4, sticky="w", padx=(4, 0))
+        self._scene_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
         tk.Label(actions, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, sticky="e", pady=(7, 0))
         tk.Radiobutton(actions, text="RangedIK (PANOC)", variable=self._controller_mode, value="ranged", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=1, sticky="w", pady=(7, 0))
         tk.Radiobutton(actions, text="Traditional DLS", variable=self._controller_mode, value="dls", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=2, sticky="w", pady=(7, 0))
@@ -244,7 +251,7 @@ class KeyboardPanel:
                 if np.isfinite(value): self._objective_weights[index] = np.clip(value, 0.0, 1000.0)
             except ValueError:
                 pass
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), self._controller_mode.get())
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), self._controller_mode.get(), self._scene_name.get())
 
     def recording_state(self, evaluation_recording: bool, trajectory_recording: bool, trajectory_playing: bool, progress: tuple[int, int]) -> None:
         metrics = "RECORDING" if evaluation_recording else "idle"
