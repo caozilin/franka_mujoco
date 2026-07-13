@@ -27,6 +27,7 @@ from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
+from .windows import place_mujoco_viewer_bottom_right
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
@@ -249,6 +250,7 @@ def run(args: argparse.Namespace) -> None:
     steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
     simulated_frame_dt = steps_per_frame * physics_dt
     with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as viewer:
+        place_mujoco_viewer_bottom_right()
         front_camera = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
         viewer.cam.fixedcamid = front_camera

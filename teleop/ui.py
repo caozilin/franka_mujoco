@@ -42,7 +42,7 @@ class KeyboardPanel:
 
         self.root = tk.Tk()
         self.root.title("Franka Panda RangedIK Teleoperation")
-        self.root.geometry("840x1160+30+10")
+        self.root.geometry("840x1160+10+10")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
         self.root.configure(bg="#18202a")
@@ -101,7 +101,7 @@ class KeyboardPanel:
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
-        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry("840x290+885+30"); self.wrist.configure(bg="#18202a")
+        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x290+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a"); self.wrist.attributes("-topmost", True)
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
