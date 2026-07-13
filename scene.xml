@@ -30,6 +30,33 @@
       <geom name="teleop_tall_block_geom" type="box" size="0.015 0.015 0.045" mass="0.035"
             rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
     </body>
+    <!-- Blocks scene additions: a shallow plate, a restrained ball, and a cylinder. -->
+    <body name="teleop_plate" pos="0.73 -0.14 0.275">
+      <geom name="teleop_plate_bottom" type="cylinder" size="0.075 0.004" pos="0 0 0.004"
+            mass="0.18" rgba="0.84 0.86 0.90 1" friction="1.4 0.01 0.001"/>
+      <!-- Four low walls give the visual dish a real collision boundary. -->
+      <geom name="teleop_plate_rim_xp" type="box" size="0.004 0.052 0.008" pos="0.071 0 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_plate_rim_xm" type="box" size="0.004 0.052 0.008" pos="-0.071 0 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_plate_rim_yp" type="box" size="0.052 0.004 0.008" pos="0 0.071 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_plate_rim_ym" type="box" size="0.052 0.004 0.008" pos="0 -0.071 0.012" mass="0.02" rgba="0.78 0.81 0.86 1"/>
+      <!-- Recessed locating bumps: they stop an idle ball rolling away, but a
+           gripper can lift it vertically out of the plate. -->
+      <geom name="teleop_ball_rest_xp" type="sphere" size="0.004" pos="0.025 0 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_ball_rest_xm" type="sphere" size="0.004" pos="-0.025 0 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_ball_rest_yp" type="sphere" size="0.004" pos="0 0.025 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
+      <geom name="teleop_ball_rest_ym" type="sphere" size="0.004" pos="0 -0.025 0.009" mass="0.001" rgba="0.78 0.81 0.86 1"/>
+    </body>
+    <body name="teleop_ball" pos="0.73 -0.14 0.303">
+      <!-- Damping only removes unwanted idle drift; this remains a free body. -->
+      <joint name="teleop_ball_freejoint" type="free" damping="0.25"/>
+      <geom name="teleop_ball_geom" type="sphere" size="0.020" mass="0.018"
+            rgba="0.23 0.76 0.38 1" friction="2.0 0.01 0.001"/>
+    </body>
+    <body name="teleop_cylinder" pos="0.56 0.17 0.315">
+      <freejoint name="teleop_cylinder_freejoint"/>
+      <geom name="teleop_cylinder_geom" type="cylinder" size="0.015 0.040" mass="0.035"
+            rgba="0.72 0.32 0.86 1" friction="1.6 0.01 0.001"/>
+    </body>
     <!-- Yellow glue-stick-and-holder scene; the common workcell, table and cameras persist. -->
     <body name="teleop_pen" pos="0.56 -0.13 0.293" quat="0.70710678 0 0.70710678 0">
       <freejoint name="teleop_pen_freejoint"/>
