@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import tkinter as tk
 
@@ -34,7 +35,7 @@ class KeyboardPanel:
     PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
     WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
 
-    def __init__(self, initial_weights: np.ndarray) -> None:
+    def __init__(self, initial_weights: np.ndarray, reveal_viewer: Callable[[], bool] | None = None, viewer_is_foreground: Callable[[], bool] | None = None) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
@@ -43,6 +44,9 @@ class KeyboardPanel:
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
         self._side_photo: ImageTk.PhotoImage | None = None
+        self._reveal_viewer = reveal_viewer
+        self._viewer_is_foreground = viewer_is_foreground
+        self._viewer_was_foreground = False
 
         self.root = tk.Tk()
         self.root.title("Franka Panda Teleoperation")
@@ -115,6 +119,7 @@ class KeyboardPanel:
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
         self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x290+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
+        self.wrist.transient(self.root)
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
@@ -122,6 +127,34 @@ class KeyboardPanel:
         tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, rowspan=2, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
+        self.root.bind("<FocusIn>", self._raise_window_group, add="+")
+        self.wrist.bind("<FocusIn>", self._raise_window_group, add="+")
+        self.root.after(200, self._watch_viewer_activation)
+
+    def _raise_window_group(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        """Reveal all three project windows without making them topmost."""
+        if not self.running:
+            return
+        if self._reveal_viewer is not None:
+            self._reveal_viewer()
+        try:
+            self.root.deiconify(); self.wrist.deiconify()
+            self.root.lift(); self.wrist.lift()
+        except tk.TclError:
+            self.running = False
+
+    def _watch_viewer_activation(self) -> None:
+        """Clicking the native MuJoCo view also reveals the two Tk panels."""
+        if not self.running:
+            return
+        foreground = bool(self._viewer_is_foreground and self._viewer_is_foreground())
+        if foreground and not self._viewer_was_foreground:
+            self._raise_window_group()
+        self._viewer_was_foreground = foreground
+        try:
+            self.root.after(200, self._watch_viewer_activation)
+        except tk.TclError:
+            self.running = False
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""

@@ -14,11 +14,24 @@ _SPI_GETWORKAREA = 48
 # initial bottom-right placement.  Other desktop applications should always
 # be able to cover the simulator.
 _HWND_NOTOPMOST = ctypes.c_void_p(-2)
+_HWND_TOP = ctypes.c_void_p(0)
 _SWP_NOACTIVATE = 0x0010
+_SWP_NOSIZE = 0x0001
+_SWP_NOMOVE = 0x0002
+_SW_RESTORE = 9
 
 
 class _RECT(ctypes.Structure):
     _fields_ = (("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long))
+
+
+def _viewer_window() -> int | None:
+    if sys.platform != "win32":
+        return None
+    user32 = ctypes.windll.user32
+    user32.FindWindowW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    user32.FindWindowW.restype = ctypes.c_void_p
+    return user32.FindWindowW(None, _VIEWER_TITLE)
 
 
 def place_mujoco_viewer_bottom_right() -> bool:
@@ -27,14 +40,12 @@ def place_mujoco_viewer_bottom_right() -> bool:
         return False
     user32 = ctypes.windll.user32
     # Explicit pointer-sized signatures are important on 64-bit Windows.
-    user32.FindWindowW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
-    user32.FindWindowW.restype = ctypes.c_void_p
     user32.SetWindowPos.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint)
     user32.SetWindowPos.restype = ctypes.c_bool
     user32.SystemParametersInfoW.argtypes = (ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(_RECT), ctypes.c_uint)
     user32.SystemParametersInfoW.restype = ctypes.c_bool
 
-    hwnd = user32.FindWindowW(None, _VIEWER_TITLE)
+    hwnd = _viewer_window()
     if not hwnd:
         return False
     work = _RECT()
@@ -43,6 +54,31 @@ def place_mujoco_viewer_bottom_right() -> bool:
     width = min(1050, work.right - work.left)
     height = min(720, work.bottom - work.top)
     return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, work.right - width, work.bottom - height, width, height, _SWP_NOACTIVATE))
+
+
+def reveal_mujoco_viewer() -> bool:
+    """Restore and raise the native viewer within the normal window layer."""
+    hwnd = _viewer_window()
+    if not hwnd:
+        return False
+    user32 = ctypes.windll.user32
+    user32.ShowWindow.argtypes = (ctypes.c_void_p, ctypes.c_int)
+    user32.ShowWindow.restype = ctypes.c_bool
+    user32.SetWindowPos.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint)
+    user32.SetWindowPos.restype = ctypes.c_bool
+    user32.ShowWindow(ctypes.c_void_p(hwnd), _SW_RESTORE)
+    return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_TOP, 0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE))
+
+
+def mujoco_viewer_is_foreground() -> bool:
+    """Whether the project's native viewer is the currently selected window."""
+    hwnd = _viewer_window()
+    if not hwnd:
+        return False
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.argtypes = ()
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    return int(user32.GetForegroundWindow() or 0) == int(hwnd)
 
 
 def schedule_mujoco_viewer_placement() -> None:

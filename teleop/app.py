@@ -28,7 +28,7 @@ from .model import RobotHandles, configure_contact_solver, configure_gripper, ee
 from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
-from .windows import schedule_mujoco_viewer_placement
+from .windows import mujoco_viewer_is_foreground, reveal_mujoco_viewer, schedule_mujoco_viewer_placement
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
@@ -112,7 +112,7 @@ def run(args: argparse.Namespace) -> None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
-    panel = None if args.no_gui else KeyboardPanel(initial_weights)
+    panel = None if args.no_gui else KeyboardPanel(initial_weights, reveal_mujoco_viewer, mujoco_viewer_is_foreground)
     # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
