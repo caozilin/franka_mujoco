@@ -22,7 +22,7 @@ class SceneManager:
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.58, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.70, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("teleop_pen", "Pen + holder", (0.56, -0.13, 0.286, 0.70710678, 0.0, 0.70710678, 0.0)),
+        _ObjectState("teleop_pen", "Pen + holder", (0.56, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
         _ObjectState("teleop_pen_holder", "Pen + holder"),
     )
 

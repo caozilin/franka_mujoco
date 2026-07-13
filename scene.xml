@@ -31,14 +31,19 @@
             rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
     </body>
     <!-- Yellow glue-stick-and-holder scene; the common workcell, table and cameras persist. -->
-    <body name="teleop_pen" pos="0.56 -0.13 0.286" quat="0.70710678 0 0.70710678 0">
+    <body name="teleop_pen" pos="0.56 -0.13 0.293" quat="0.70710678 0 0.70710678 0">
       <freejoint name="teleop_pen_freejoint"/>
-      <!-- A thick horizontal glue stick: radius 12 mm, body length 170 mm. -->
-      <geom name="teleop_pen_geom" type="cylinder" size="0.012 0.085" mass="0.025"
-            rgba="0.98 0.76 0.06 1" friction="1.4 0.01 0.001"/>
+      <!-- Short, thick horizontal glue stick: radius 18 mm, body length 100 mm. -->
+      <geom name="teleop_pen_geom" type="cylinder" size="0.018 0.050" mass="0.040"
+            rgba="0.98 0.76 0.06 1" friction="2.0 0.01 0.001"/>
       <!-- Slightly wider yellow cap, retained as part of the same graspable free body. -->
-      <geom name="teleop_pen_tip_geom" type="cylinder" size="0.013 0.010" pos="0 0 0.095"
-            mass="0.002" rgba="0.95 0.57 0.03 1" friction="1.4 0.01 0.001"/>
+      <geom name="teleop_pen_tip_geom" type="cylinder" size="0.019 0.009" pos="0 0 0.059"
+            mass="0.003" rgba="0.95 0.57 0.03 1" friction="2.0 0.01 0.001"/>
+      <!-- This small flat underside is visually recessed into the body.  It gives
+           the free object a planar table contact, so the round shell cannot roll
+           away by itself when released. -->
+      <geom name="teleop_pen_flat_base" type="box" size="0.004 0.012 0.045" pos="0.014 0 0"
+            mass="0.004" rgba="0.98 0.76 0.06 1" friction="2.0 0.01 0.001"/>
     </body>
     <body name="teleop_pen_holder" pos="0.72 0.12 0.275">
       <!-- Bottom plus four walls form a real, open-top holder. -->
