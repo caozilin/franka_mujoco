@@ -22,6 +22,7 @@ class InputSnapshot:
     toggle_evaluation: bool
     toggle_trajectory: bool
     play_trajectory: bool
+    weight_scales: np.ndarray
 
 
 class KeyboardPanel:
@@ -35,6 +36,7 @@ class KeyboardPanel:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
+        self._weight_scales = np.ones(5)
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
@@ -76,7 +78,10 @@ class KeyboardPanel:
         tk.Label(optimisation, text="Optimisation penalty composition", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         tk.Label(optimisation, text="Offset-adjusted excess loss above each atomic task's ideal minimum", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").pack(anchor="w")
         self.chart = tk.Canvas(optimisation, width=800, height=170, bg="#101820", highlightthickness=0)
-        self.chart.pack(pady=(5, 0)); self._draw_penalty_chart({})
+        self.chart.pack(pady=(5, 0))
+        self._weight_vars = [tk.StringVar(value="1.00") for _ in self.PENALTY_TERMS]
+        self._weight_entries = [tk.Entry(self.chart, textvariable=value, width=5, justify="right", font=("Consolas", 8)) for value in self._weight_vars]
+        self._draw_penalty_chart({})
 
         telemetry = tk.Frame(self.root, bg="#24313f", padx=13, pady=9)
         telemetry.grid(row=6, column=0, sticky="ew", padx=18, pady=(10, 0))
@@ -121,8 +126,9 @@ class KeyboardPanel:
         self.chart.delete("all"); values = tuple(max(0.0, float(penalties.get(n, 0.0))) for n in self.PENALTY_TERMS); total = sum(values)
         for row, (name, value, color) in enumerate(zip(self.PENALTY_TERMS, values, self.PENALTY_COLORS, strict=True)):
             percent, y = (0.0 if total <= 1e-12 else 100.0 * value / total), 10 + row * 31
-            self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9)); self.chart.create_rectangle(170, y, 560, y + 17, fill="#263746", outline="")
-            self.chart.create_rectangle(170, y, 170 + 3.9 * percent, y + 17, fill=color, outline=""); self.chart.create_text(580, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9)); self.chart.create_text(106, y + 8, text="×", anchor="w", fill="#aab7c4", font=("Consolas", 9)); self.chart.create_window(145, y + 8, window=self._weight_entries[row])
+            self.chart.create_rectangle(190, y, 560, y + 17, fill="#263746", outline="")
+            self.chart.create_rectangle(190, y, 190 + 3.7 * percent, y + 17, fill=color, outline=""); self.chart.create_text(580, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         self.error_chart.delete("all"); labels = ("X", "Y", "Z", "Rx", "Ry", "Rz"); scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3)); center = 420.0
@@ -159,7 +165,13 @@ class KeyboardPanel:
         evaluation, self._toggle_evaluation = self._toggle_evaluation, False
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback)
+        for index, variable in enumerate(self._weight_vars):
+            try:
+                value = float(variable.get())
+                if np.isfinite(value): self._weight_scales[index] = np.clip(value, 0.0, 1000.0)
+            except ValueError:
+                pass
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._weight_scales.copy())
 
     def recording_state(self, evaluation_recording: bool, trajectory_recording: bool, trajectory_playing: bool, progress: tuple[int, int]) -> None:
         metrics = "RECORDING" if evaluation_recording else "idle"

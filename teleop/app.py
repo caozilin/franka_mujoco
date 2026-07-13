@@ -147,6 +147,8 @@ def run(args: argparse.Namespace) -> None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
+            if args.controller == "ranged":
+                ranged_ik.set_group_weight_scales(snapshot.weight_scales)
             if snapshot.toggle_evaluation:
                 evaluation_recorder.toggle()
             if snapshot.toggle_trajectory:

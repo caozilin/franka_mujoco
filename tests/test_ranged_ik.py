@@ -7,6 +7,7 @@ import mujoco
 
 from ranged_ik import AxisTask, RangedIK, TaskKind
 from ranged_ik.losses import groove, swamp, wall
+from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.solver import PANOCSolver
 from ranged_ik.types import LossParameters, OptimizerSettings
 from teleop.config import FRANKA_HOME_Q, SCENE_PATH
@@ -166,6 +167,16 @@ def test_panda_solver() -> None:
     assert any("preferred_range" in name for name in diag_c.task_costs)
 
 
+def test_group_weight_scales() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    controller = RangedIK(model, find_handles(model), objective_settings=ObjectiveSettings.reference_defaults())
+    controller.set_group_weight_scales(np.array((2.0, 3.0, 4.0, 5.0, 6.0)))
+    weights = controller.objective_settings
+    assert weights.position_weight == 100.0 and weights.rotation_weight == 20.0
+    assert np.isclose(weights.velocity_weight, 2.1) and np.isclose(weights.joint_limit_weight, 0.4)
+    assert np.isclose(weights.manipulability_weight, 5.0) and np.isclose(weights.self_collision_weight, 0.06)
+
+
 if __name__ == "__main__":
     test_losses()
     test_open_panoc_lbfgs_and_lipschitz_ports()
@@ -173,5 +184,6 @@ if __name__ == "__main__":
     test_batched_self_collision_matches_scalar_geometry()
     test_base_frame_rotation_toggle()
     test_evaluation_and_trajectory_recording()
+    test_group_weight_scales()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")
