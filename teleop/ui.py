@@ -18,18 +18,21 @@ class InputSnapshot:
     toggled_dofs: tuple[int, ...]
     active_dofs: np.ndarray
     rotation_in_base: bool
+    side_camera_delta: tuple[float, float]
 
 
 class KeyboardPanel:
     """Keyboard input panel and live RangedIK diagnostics."""
 
     CONTROL_KEYS = set("wasdikqejuolcvh1234567")
+    _SIDE_CAMERA_STEP_M = 0.02
     PENALTY_TERMS = ("Pose tracking", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
 
     def __init__(self) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
+        self._side_camera_delta = np.zeros(2)
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
@@ -91,9 +94,11 @@ class KeyboardPanel:
         self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry("840x290+885+30"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
-        tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 3))
-        self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, padx=(0, 8))
-        self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=1, column=1)
+        tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
+        self.side_camera_state = tk.StringVar(value="Arrow keys: ←/→ back/front, ↑/↓ down/up")
+        tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
+        self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, rowspan=2, padx=(0, 8))
+        self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
@@ -101,6 +106,12 @@ class KeyboardPanel:
         self._side_photo = ImageTk.PhotoImage(Image.fromarray(side_rgb))
         self.wrist_image.configure(image=self._wrist_photo)
         self.side_image.configure(image=self._side_photo)
+
+    def side_camera_pose(self, position: np.ndarray) -> None:
+        """Show the adjustable fixed side camera's world-frame position."""
+        self.side_camera_state.set(
+            f"←/→ back/front, ↑/↓ down/up   Y={position[1]:+.3f} m  Z={position[2]:+.3f} m"
+        )
 
     def _draw_penalty_chart(self, penalties: dict[str, float]) -> None:
         self.chart.delete("all"); values = tuple(max(0.0, float(penalties.get(n, 0.0))) for n in self.PENALTY_TERMS); total = sum(values)
@@ -119,6 +130,18 @@ class KeyboardPanel:
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
         name = event.keysym.lower()
+        if name == "left":
+            self._side_camera_delta[0] -= self._SIDE_CAMERA_STEP_M
+            return
+        if name == "right":
+            self._side_camera_delta[0] += self._SIDE_CAMERA_STEP_M
+            return
+        if name == "up":
+            self._side_camera_delta[1] += self._SIDE_CAMERA_STEP_M
+            return
+        if name == "down":
+            self._side_camera_delta[1] -= self._SIDE_CAMERA_STEP_M
+            return
         if name == "escape": self.running = False; return
         if name not in self.CONTROL_KEYS: return
         repeated = name in self._pressed; self._pressed.add(name)
@@ -138,7 +161,8 @@ class KeyboardPanel:
         try: self.root.update_idletasks(); self.root.update()
         except tk.TclError: self.running = False
         toggles, self._toggled_dofs = tuple(self._toggled_dofs), []; home, self.home_requested = self.home_requested, False
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base)
+        side_delta, self._side_camera_delta = tuple(self._side_camera_delta), np.zeros(2)
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, side_delta)
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("XYZ: mm   Rx/Ry/Rz: deg   green: positive goal direction   red: negative"); self._draw_goal_error(goal_error)
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})

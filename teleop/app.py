@@ -99,6 +99,10 @@ def run(args: argparse.Namespace) -> None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     panel = None if args.no_gui else KeyboardPanel()
+    side_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "table_side_view")
+    side_camera_position = model.cam_pos[side_camera_id].copy()
+    if panel is not None:
+        panel.side_camera_pose(side_camera_position)
     # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
@@ -116,7 +120,7 @@ def run(args: argparse.Namespace) -> None:
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
-        nonlocal teleop_accumulator, telemetry_accumulator, diagnostics
+        nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, side_camera_position
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -131,6 +135,11 @@ def run(args: argparse.Namespace) -> None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
+            side_camera_position[1] += snapshot.side_camera_delta[0]
+            side_camera_position[2] += snapshot.side_camera_delta[1]
+            model.cam_pos[side_camera_id] = side_camera_position
+            if snapshot.side_camera_delta != (0.0, 0.0):
+                panel.side_camera_pose(side_camera_position)
             current_position, current_rotation = ee_pose(data, handles)
             _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
 
