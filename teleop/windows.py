@@ -21,11 +21,17 @@ def place_mujoco_viewer_bottom_right() -> None:
     kernel32 = ctypes.windll.kernel32
     pid = kernel32.GetCurrentProcessId()
     candidate = ctypes.c_void_p()
+    fallback = ctypes.c_void_p()
+    fallback_area = 0
+
+    class RECT(ctypes.Structure):
+        _fields_ = (("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long))
 
     CALLBACK = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
     @CALLBACK
     def find_viewer(hwnd: ctypes.c_void_p, _lparam: ctypes.c_void_p) -> bool:
+        nonlocal fallback_area
         window_pid = ctypes.c_ulong()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
         if window_pid.value != pid or not user32.IsWindowVisible(hwnd):
@@ -33,22 +39,35 @@ def place_mujoco_viewer_bottom_right() -> None:
         length = user32.GetWindowTextLengthW(hwnd)
         title = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, title, len(title))
-        if "mujoco" in title.value.lower() or "simulate" in title.value.lower():
+        title_lower = title.value.lower()
+        if "mujoco" in title_lower or "simulate" in title_lower:
             candidate.value = hwnd
             return False
+        # Recent MuJoCo GLFW builds can expose an empty title.  Ignore our
+        # two deliberately named Tk windows and use the largest remaining
+        # top-level window in this Python process as a robust fallback.
+        if title.value in ("Franka Panda RangedIK Teleoperation", "Panda cameras"):
+            return True
+        rect = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        area = max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
+        if area > fallback_area:
+            fallback.value = hwnd
+            fallback_area = area
         return True
 
     for _ in range(20):
         candidate.value = None
+        fallback.value = None
+        fallback_area = 0
         user32.EnumWindows(find_viewer, 0)
         if candidate.value:
             break
         time.sleep(0.05)
     if not candidate.value:
+        candidate.value = fallback.value
+    if not candidate.value:
         return
-
-    class RECT(ctypes.Structure):
-        _fields_ = (("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long))
 
     work = RECT()
     user32.SystemParametersInfoW(48, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
