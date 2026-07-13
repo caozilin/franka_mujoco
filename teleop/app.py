@@ -128,16 +128,21 @@ def run(args: argparse.Namespace) -> None:
     evaluation_recorder = EvaluationRecorder()
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
+    dls_previous_q = joint_target.copy()
+    dls_previous_q2 = joint_target.copy()
+    previous_controller_mode = "ranged"
     evaluation_commanded = False
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
+        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
         toggled: tuple[int, ...] = ()
+        controller_mode = "ranged"
         if panel is not None:
             snapshot = panel.snapshot()
             if not panel.running:
@@ -148,8 +153,23 @@ def run(args: argparse.Namespace) -> None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
-            if args.controller == "ranged":
-                ranged_ik.set_objective_weights(snapshot.objective_weights)
+            controller_mode = snapshot.controller_mode
+            # In DLS mode these weights parameterise only the displayed
+            # objective; they never enter the DLS velocity computation.
+            ranged_ik.set_objective_weights(snapshot.objective_weights)
+            if controller_mode != previous_controller_mode:
+                # Both controller implementations own internal motion state.
+                # Restarting from the actual configuration prevents a stale
+                # PANOC warm start or DLS history from causing a mode-change
+                # jump in the interpolated actuator command.
+                current_q = data.qpos[handles.qpos_ids].copy()
+                joint_target = joint_command = current_q.copy()
+                interpolation_start = interpolation_goal = current_q.copy()
+                interpolation_elapsed = TELEOP_DT
+                dls_previous_q = current_q.copy()
+                dls_previous_q2 = current_q.copy()
+                ranged_ik.reset()
+                previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
                 evaluation_recorder.toggle()
             if snapshot.toggle_trajectory:
@@ -170,6 +190,8 @@ def run(args: argparse.Namespace) -> None:
             interpolation_goal = FRANKA_HOME_Q.copy()
             interpolation_elapsed = 0.0
             ranged_ik.reset()
+            dls_previous_q = FRANKA_HOME_Q.copy()
+            dls_previous_q2 = FRANKA_HOME_Q.copy()
             teleop_accumulator = 0.0
         if home_hold and _has_enabled_command(pressed, active_dofs):
             home_hold = False
@@ -204,9 +226,15 @@ def run(args: argparse.Namespace) -> None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                if args.controller == "dls":
-                    qdot, diagnostics = dls_ik.solve(data, target, active_dofs)
+                if controller_mode == "dls":
+                    qdot, dls_diagnostics = dls_ik.solve(data, target, active_dofs)
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
+                    diagnostics = ranged_ik.evaluate_objective(
+                        joint_target, target, active_dofs, dls_previous_q, dls_previous_q2,
+                        nullspace_speed=dls_diagnostics.nullspace_speed,
+                    )
+                    dls_previous_q2 = dls_previous_q.copy()
+                    dls_previous_q = joint_target.copy()
                 else:
                     joint_target, diagnostics = ranged_ik.solve(data, target, active_dofs)
                 # Start each segment at the last commanded point, so a new
@@ -289,7 +317,7 @@ def run(args: argparse.Namespace) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="MuJoCo Panda teleoperation with RangedIK optimisation and DLS comparison mode.")
+    parser = argparse.ArgumentParser(description="MuJoCo Panda teleoperation with live RangedIK and DLS selection.")
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--no-viewer", action="store_true")
     parser.add_argument("--no-gui", action="store_true")
@@ -297,7 +325,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-gripper-force", type=float, default=DEFAULT_MAX_GRIPPER_FORCE)
     parser.add_argument("--finger-friction", type=float, default=DEFAULT_FINGER_SLIDE_FRICTION)
     parser.add_argument("--physics-timestep", type=float, default=DEFAULT_MAX_PHYSICS_TIMESTEP)
-    parser.add_argument("--controller", choices=("ranged", "dls"), default="dls", help="DLS is the low-latency default; ranged selects the pure-Python reference PANOC path.")
     parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
     parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
     parser.add_argument("--ranged-full-objective", action="store_true", help="Enable the author RangedIK branch's non-pose weights, including self-collision.")

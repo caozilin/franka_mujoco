@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import time
 
 import mujoco
 import numpy as np
@@ -26,6 +27,8 @@ class RangedIKDiagnostics:
     elapsed_ms: float
     task_costs: dict[str, float]
     task_penalties: dict[str, float]
+    # ``dls`` means the objective was sampled for visualisation, not minimized.
+    controller_mode: str = "ranged"
 
 
 class RangedIK:
@@ -74,6 +77,34 @@ class RangedIK:
     def _resolve_axis_tasks(self, active_dofs: np.ndarray) -> tuple[AxisTask, ...]:
         return tuple(task if task is not None else AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for task, active in zip(self._axis_tasks, active_dofs, strict=True))
 
+    def evaluate_objective(
+        self, q: np.ndarray, target: TargetPose, active_dofs: np.ndarray,
+        previous_q: np.ndarray | None = None, previous_q2: np.ndarray | None = None,
+        nullspace_speed: float = 0.0,
+    ) -> RangedIKDiagnostics:
+        """Evaluate all RangedIK terms once, without invoking PANOC.
+
+        Traditional DLS uses this only for a comparable live loss chart: the
+        weights do not participate in its Cartesian or null-space command.
+        """
+        started = time.perf_counter()
+        q = np.asarray(q, dtype=float).copy()
+        previous_q = q.copy() if previous_q is None else np.asarray(previous_q, dtype=float)
+        previous_q2 = previous_q.copy() if previous_q2 is None else np.asarray(previous_q2, dtype=float)
+        objective = RangedObjective(
+            self.kinematics, target, active_dofs,
+            MotionState(q, previous_q, previous_q2), self.objective_settings,
+            self._resolve_axis_tasks(active_dofs),
+        )
+        cost, task_costs = objective.evaluate(q, include_breakdown=True)
+        state = self.kinematics.evaluate(q)
+        singular_values = np.linalg.svd(state.jacobian, compute_uv=False)
+        return RangedIKDiagnostics(
+            float(singular_values[-1]), state.manipulability, float(nullspace_speed),
+            float(cost), 0, 0.0, (time.perf_counter() - started) * 1000.0,
+            task_costs, objective.penalty_breakdown(task_costs), "dls",
+        )
+
     def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray) -> tuple[np.ndarray, RangedIKDiagnostics]:
         q = data.qpos[self.handles.qpos_ids].copy()
         xopt = q.copy() if self._xopt is None else self._xopt
@@ -95,5 +126,5 @@ class RangedIK:
         self._xopt = result.q.copy()
         state = self.kinematics.evaluate(result.q)
         singular_values = np.linalg.svd(state.jacobian, compute_uv=False)
-        diagnostics = RangedIKDiagnostics(float(singular_values[-1]), state.manipulability, 0.0, result.cost, result.iterations, result.gradient_norm, result.elapsed_ms, result.task_costs, objective.penalty_breakdown(result.task_costs))
+        diagnostics = RangedIKDiagnostics(float(singular_values[-1]), state.manipulability, 0.0, result.cost, result.iterations, result.gradient_norm, result.elapsed_ms, result.task_costs, objective.penalty_breakdown(result.task_costs), "ranged")
         return result.q, diagnostics

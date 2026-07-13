@@ -149,6 +149,12 @@ def test_panda_solver() -> None:
     assert np.isfinite(diagnostics.cost)
     assert diagnostics.manipulability is not None and diagnostics.manipulability > 0.0
 
+    # Traditional DLS can sample the exact same objective without invoking
+    # the optimizer; this supplies meaningful UI bars in comparison mode.
+    sampled = controller.evaluate_objective(q_star, TargetPose(position, rotation), active)
+    assert sampled.controller_mode == "dls" and sampled.iterations == 0
+    assert np.isfinite(sampled.cost)
+
     # A released X axis must have no pose-loss dependence on the X target.
     released_x = np.array((False, True, True, True, True, True))
     target_a = TargetPose(position.copy(), rotation.copy())

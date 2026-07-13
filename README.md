@@ -36,9 +36,11 @@ For a non-rendered physics smoke test:
 uv run python main.py --no-viewer --no-gui --duration 1
 ```
 
-## DLS comparison controller: selective task space and null space
+## Live controller selection: selective task space and null space
 
-When launched with `--controller dls`, `1`–`6` toggle the six Cartesian task dimensions. A released dimension is
+The control panel starts in `RangedIK (PANOC)` mode. Switch it live to
+`Traditional DLS` for comparison; there is no controller command-line option.
+`1`–`6` toggle the six Cartesian task dimensions. A released dimension is
 neither updated by keyboard input nor added to the IK task Jacobian, so it is
 available to the null-space policy. Re-enabling a dimension synchronizes its
 target to the current pose to avoid a jump.
@@ -51,7 +53,7 @@ dimensions, minimum singular value and null-space speed.
 
 ## RangedIK optimisation mode
 
-`RangedIK` is available with `--controller ranged`.  It is a per-instant, bounded,
+`RangedIK` is the default live controller. It is a per-instant, bounded,
 weighted non-linear optimisation implementation of Wang et al. (ICRA 2023):
 exact Cartesian targets use a **Groove** loss; ranges can use **Swamp** or
 **Swamp-Groove** losses.  Its pure-Python PANOC backend follows the author's
@@ -61,7 +63,7 @@ branch's full weighted objective—velocity, acceleration, jerk, soft joint
 limits, manipulability and self-collision—run:
 
 ```powershell
-uv run python main.py --controller ranged --ranged-full-objective
+uv run python main.py --ranged-full-objective
 ```
 
 `1`--`6` keep their prior meaning: a released dimension has no Cartesian pose
@@ -72,11 +74,9 @@ presets/experiments.
 Press `7` to switch Q/E, U/O and J/L between tool-frame rotation increments
 (default) and base-frame rotation increments.
 
-Use the earlier differential null-space implementation for comparison:
-
-```powershell
-uv run python main.py --controller dls
-```
+While `Traditional DLS` is selected, the RangedIK objective is still evaluated
+once at every 10 Hz DLS waypoint for the five displayed loss bars. This is
+display-only: PANOC does not iterate, and editable weights do not alter DLS.
 
 Run the RangedIK numerical checks:
 
