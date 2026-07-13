@@ -85,8 +85,10 @@ class NullspaceIK:
         active_indices = self._active_indices(active_dofs)
         q = data.qpos[self.handles.qpos_ids].copy()
         if not len(active_indices):
-            secondary = self._secondary_velocity(q, None, None, data, active_indices)
-            return np.clip(secondary, -1.5, 1.5), IKDiagnostics(None, None, float(np.linalg.norm(secondary)))
+            # Temporary experiment: disable the global DLS null-space policy.
+            # secondary = self._secondary_velocity(q, None, None, data, active_indices)
+            # return np.clip(secondary, -1.5, 1.5), IKDiagnostics(None, None, float(np.linalg.norm(secondary)))
+            return np.zeros(7), IKDiagnostics(None, None, 0.0)
 
         position, rotation = ee_pose(data, self.handles)
         rotation_error_tool = rotation.T @ rotation_vector(target.rotation @ rotation.T)
@@ -99,14 +101,18 @@ class NullspaceIK:
             np.eye(len(active_indices)),
         )
         task_velocity = task_pinv @ task_error
-        nullspace_projector = np.eye(7) - task_pinv @ task_jacobian
+        # nullspace_projector = np.eye(7) - task_pinv @ task_jacobian
 
         scaled = task_jacobian * self._MANIPULABILITY_ROW_SCALE[active_indices, None]
         singular_values = np.linalg.svd(scaled, compute_uv=False)
         sigma_min = float(singular_values[-1])
         metric = float(np.sum(np.log(singular_values * singular_values + MANIPULABILITY_EPSILON)))
-        secondary = self._secondary_velocity(q, sigma_min, metric, data, active_indices)
-        null_velocity = nullspace_projector @ secondary
+        # Temporary experiment: pure selective DLS task control.  Keep the
+        # original Home/limit/manipulability null-space path immediately below
+        # as comments so it can be restored without changing its definition.
+        # secondary = self._secondary_velocity(q, sigma_min, metric, data, active_indices)
+        # null_velocity = nullspace_projector @ secondary
+        null_velocity = np.zeros(7)
         velocity = task_velocity + null_velocity
         return np.clip(velocity, -1.5, 1.5), IKDiagnostics(sigma_min, float(math_exp_half(metric)), float(np.linalg.norm(null_velocity)))
 
