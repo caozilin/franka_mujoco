@@ -142,12 +142,23 @@ class KeyboardPanel:
             self.chart.create_rectangle(310, y, 310 + 2.5 * percent, y + 17, fill=color, outline=""); self.chart.create_text(580, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
-        self.error_chart.delete("all"); labels = ("X", "Y", "Z", "Rx", "Ry", "Rz"); scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3)); center = 420.0
+        """Draw position and orientation errors as two compact 3-row columns."""
+        self.error_chart.delete("all")
+        labels = ("X", "Y", "Z", "Rx", "Ry", "Rz")
+        scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3))
         for index, (label, value, scale) in enumerate(zip(labels, error, scales, strict=True)):
-            y, ratio = 8 + index * 22, float(np.clip(value / scale, -1.0, 1.0)); color = "#58d68d" if ratio >= 0.0 else "#ec7063"
-            self.error_chart.create_text(8, y + 7, text=label, anchor="w", fill="#e8edf2", font=("Consolas", 9)); self.error_chart.create_line(170, y + 8, 670, y + 8, fill="#314454"); self.error_chart.create_line(center, y + 1, center, y + 15, fill="#aab7c4")
-            self.error_chart.create_rectangle(min(center, center + 245 * ratio), y + 2, max(center, center + 245 * ratio), y + 14, fill=color, outline="")
-            shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg"); self.error_chart.create_text(690, y + 7, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            column, row = divmod(index, 3)
+            column_left, y = 8 + column * 400, 10 + row * 42
+            bar_left, bar_right = column_left + 30, column_left + 265
+            center = 0.5 * (bar_left + bar_right)
+            ratio = float(np.clip(value / scale, -1.0, 1.0))
+            color = "#58d68d" if ratio >= 0.0 else "#ec7063"
+            self.error_chart.create_text(column_left, y + 8, text=label, anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.error_chart.create_line(bar_left, y + 8, bar_right, y + 8, fill="#314454")
+            self.error_chart.create_line(center, y + 1, center, y + 15, fill="#aab7c4")
+            self.error_chart.create_rectangle(min(center, center + 115 * ratio), y + 2, max(center, center + 115 * ratio), y + 14, fill=color, outline="")
+            shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg")
+            self.error_chart.create_text(column_left + 275, y + 8, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
         # Numeric entry widgets own their editing keys; their dedicated
@@ -215,7 +226,7 @@ class KeyboardPanel:
             f"Mean Manipulability: {summary.mean_manipulability:.5f}    # Exceed Tolerances: {summary.exceed_tolerances}    Mean Joint Movement: {summary.mean_joint_movement_rad:.5f} rad"
         )
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
-        self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("XYZ: mm   Rx/Ry/Rz: deg   green: positive goal direction   red: negative"); self._draw_goal_error(goal_error)
+        self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
         elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
         elif hasattr(diagnostics, "iterations"): self.ik_state.set(f"DLS  objective={diagnostics.cost:.3f}   no iteration   eval={diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
