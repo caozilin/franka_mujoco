@@ -5,10 +5,11 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import threading
 import time
 
 
-def place_mujoco_viewer_bottom_right() -> None:
+def place_mujoco_viewer_bottom_right() -> bool:
     """Move this process's MuJoCo/Simulate GLFW window to bottom-right, on top.
 
     Tk owns the control/camera windows, while MuJoCo creates its native GLFW
@@ -16,7 +17,7 @@ def place_mujoco_viewer_bottom_right() -> None:
     unrelated desktop windows.
     """
     if sys.platform != "win32":
-        return
+        return False
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
     pid = kernel32.GetCurrentProcessId()
@@ -71,7 +72,7 @@ def place_mujoco_viewer_bottom_right() -> None:
     if not candidate.value:
         candidate.value = fallback.value
     if not candidate.value:
-        return
+        return False
 
     work = RECT()
     user32.SystemParametersInfoW(48, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
@@ -80,3 +81,15 @@ def place_mujoco_viewer_bottom_right() -> None:
     HWND_TOPMOST = -1
     SWP_NOACTIVATE = 0x0010
     user32.SetWindowPos(candidate, HWND_TOPMOST, work.right - width, work.bottom - height, width, height, SWP_NOACTIVATE)
+    return True
+
+
+def schedule_mujoco_viewer_placement() -> None:
+    """Handle delayed creation of MuJoCo's child-process GLFW window."""
+    def wait_for_viewer() -> None:
+        for _ in range(12):
+            if place_mujoco_viewer_bottom_right():
+                return
+            time.sleep(0.25)
+
+    threading.Thread(target=wait_for_viewer, name="mujoco-window-placement", daemon=True).start()
