@@ -34,15 +34,19 @@ def place_mujoco_viewer_bottom_right() -> None:
         nonlocal fallback_area
         window_pid = ctypes.c_ulong()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
-        if window_pid.value != pid or not user32.IsWindowVisible(hwnd):
+        if not user32.IsWindowVisible(hwnd):
             return True
         length = user32.GetWindowTextLengthW(hwnd)
         title = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, title, len(title))
         title_lower = title.value.lower()
-        if "mujoco" in title_lower or "simulate" in title_lower:
+        # MuJoCo's Windows GUI runs in a child interpreter process.  Match
+        # this project's model title before applying the PID-only fallback.
+        if title_lower == "mujoco : franka panda teleoperation":
             candidate.value = hwnd
             return False
+        if window_pid.value != pid:
+            return True
         # Recent MuJoCo GLFW builds can expose an empty title.  Ignore our
         # two deliberately named Tk windows and use the largest remaining
         # top-level window in this Python process as a robust fallback.
