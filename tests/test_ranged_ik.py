@@ -12,6 +12,7 @@ from ranged_ik.solver import PANOCSolver
 from ranged_ik.types import LossParameters, OptimizerSettings
 from teleop.config import FRANKA_HOME_Q, SCENE_PATH
 from teleop.ik import TargetPose
+from teleop.impedance import OperationalSpaceImpedance
 from teleop.math3d import axis_angle_matrix, update_target
 from teleop.model import ee_pose, find_handles, set_home
 from teleop.recording import EvaluationRecorder, TrajectoryRecorder
@@ -183,6 +184,22 @@ def test_direct_objective_weights() -> None:
     assert np.isclose(weights.manipulability_weight, 5.0) and np.isclose(weights.self_collision_weight, 0.06)
 
 
+def test_operational_space_impedance() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    position, rotation = ee_pose(data, handles)
+    controller = OperationalSpaceImpedance(model, handles)
+    original_gain = model.actuator_gainprm[handles.actuator_ids].copy()
+    controller.set_enabled(True)
+    torque, diagnostics = controller.torque(data, TargetPose(position, rotation), np.ones(6, dtype=bool))
+    assert np.all(np.isfinite(torque)) and np.all(np.abs(torque) <= controller._TORQUE_LIMITS)
+    assert diagnostics.controller_mode == "impedance" and diagnostics.sigma_min > 0.0
+    controller.set_enabled(False)
+    assert np.array_equal(model.actuator_gainprm[handles.actuator_ids], original_gain)
+
+
 if __name__ == "__main__":
     test_losses()
     test_open_panoc_lbfgs_and_lipschitz_ports()
@@ -191,5 +208,6 @@ if __name__ == "__main__":
     test_base_frame_rotation_toggle()
     test_evaluation_and_trajectory_recording()
     test_direct_objective_weights()
+    test_operational_space_impedance()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")

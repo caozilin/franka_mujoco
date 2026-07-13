@@ -23,6 +23,7 @@ from .config import (
     VIEWER_REFRESH_HZ,
 )
 from .ik import IKDiagnostics, NullspaceIK, TargetPose
+from .impedance import OperationalSpaceImpedance
 from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from_matrix, update_target
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .ui import KeyboardPanel
@@ -94,7 +95,9 @@ def run(args: argparse.Namespace) -> None:
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
+    home_position, home_rotation = position.copy(), rotation.copy()
     dls_ik = NullspaceIK(model, handles)
+    impedance = OperationalSpaceImpedance(model, handles)
     # Full author-reference task weights are the single default experiment.
     objective_settings = ObjectiveSettings.reference_defaults()
     ranged_time_budget = float("inf") if args.ranged_max_time <= 0.0 else args.ranged_max_time
@@ -170,6 +173,7 @@ def run(args: argparse.Namespace) -> None:
                 dls_previous_q = current_q.copy()
                 dls_previous_q2 = current_q.copy()
                 ranged_ik.reset()
+                home_hold = False
                 previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
                 evaluation_recorder.toggle()
@@ -185,15 +189,25 @@ def run(args: argparse.Namespace) -> None:
             _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
 
         if reset:
-            home_hold = True
-            joint_target = FRANKA_HOME_Q.copy()
-            interpolation_start = joint_command.copy()
-            interpolation_goal = FRANKA_HOME_Q.copy()
-            interpolation_elapsed = 0.0
-            ranged_ik.reset()
-            dls_previous_q = FRANKA_HOME_Q.copy()
-            dls_previous_q2 = FRANKA_HOME_Q.copy()
-            teleop_accumulator = 0.0
+            if controller_mode == "impedance":
+                # Torque mode has no joint-space Home servo.  H therefore
+                # restores the official Home *end-effector* task pose.
+                home_hold = False
+                target.position, target.rotation = home_position.copy(), home_rotation.copy()
+                current_q = data.qpos[handles.qpos_ids].copy()
+                joint_target = joint_command = current_q
+                interpolation_start = interpolation_goal = current_q.copy()
+                interpolation_elapsed = TELEOP_DT
+            else:
+                home_hold = True
+                joint_target = FRANKA_HOME_Q.copy()
+                interpolation_start = joint_command.copy()
+                interpolation_goal = FRANKA_HOME_Q.copy()
+                interpolation_elapsed = 0.0
+                ranged_ik.reset()
+                dls_previous_q = FRANKA_HOME_Q.copy()
+                dls_previous_q2 = FRANKA_HOME_Q.copy()
+                teleop_accumulator = 0.0
         if home_hold and _has_enabled_command(pressed, active_dofs):
             home_hold = False
             joint_target = data.qpos[handles.qpos_ids].copy()
@@ -227,7 +241,11 @@ def run(args: argparse.Namespace) -> None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                if controller_mode == "dls":
+                if controller_mode == "impedance":
+                    # The 1 kHz loop below directly produces J.T @ wrench;
+                    # there is intentionally no IK update at this layer.
+                    pass
+                elif controller_mode == "dls":
                     qdot, dls_diagnostics = dls_ik.solve(data, target, active_dofs)
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
                     diagnostics = ranged_ik.evaluate_objective(
@@ -248,7 +266,15 @@ def run(args: argparse.Namespace) -> None:
         interpolation_elapsed = min(TELEOP_DT, interpolation_elapsed + physics_dt)
         alpha = interpolation_elapsed / TELEOP_DT
         joint_command = (1.0 - alpha) * interpolation_start + alpha * interpolation_goal
-        data.ctrl[handles.actuator_ids] = joint_command
+        if controller_mode == "impedance":
+            impedance.set_enabled(True)
+            data.ctrl[handles.actuator_ids] = 0.0
+            arm_torque, diagnostics = impedance.torque(data, target, active_dofs)
+            data.qfrc_applied[handles.dof_ids] = arm_torque
+        else:
+            impedance.set_enabled(False)
+            data.ctrl[handles.actuator_ids] = joint_command
+            data.qfrc_applied[handles.dof_ids] = 0.0
 
         gripper_target = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
         max_step = gripper_speed * physics_dt

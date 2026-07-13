@@ -73,6 +73,7 @@ class KeyboardPanel:
         tk.Label(actions, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, sticky="e", pady=(7, 0))
         tk.Radiobutton(actions, text="RangedIK (PANOC)", variable=self._controller_mode, value="ranged", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=1, sticky="w", pady=(7, 0))
         tk.Radiobutton(actions, text="Traditional DLS", variable=self._controller_mode, value="dls", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=2, sticky="w", pady=(7, 0))
+        tk.Radiobutton(actions, text="Operational impedance (direct torque)", variable=self._controller_mode, value="impedance", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=2, column=1, columnspan=2, sticky="w", pady=(3, 0))
 
         summary = tk.Frame(self.root, bg="#203042", padx=12, pady=8)
         summary.grid(row=4, column=0, sticky="ew", padx=18)
@@ -261,6 +262,7 @@ class KeyboardPanel:
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
+        elif getattr(diagnostics, "controller_mode", "") == "impedance": self.ik_state.set(f"Operational impedance  |wrench|={diagnostics.wrench_norm:.2f} N/Nm   |tau|={diagnostics.torque_norm:.2f} Nm   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart({})
         elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
         elif hasattr(diagnostics, "iterations"): self.ik_state.set(f"DLS  objective={diagnostics.cost:.3f}   no iteration   eval={diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
         elif diagnostics.sigma_min is None: self.ik_state.set(f"DLS: all Cartesian DOFs released | null speed {diagnostics.nullspace_speed:.3f} rad/s"); self._draw_penalty_chart({})
