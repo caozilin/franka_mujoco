@@ -39,11 +39,11 @@
             mass="0.04" rgba="0.94 0.95 0.97 1" friction="1.4 0.01 0.001"/>
     </body>
     <body name="teleop_ball" pos="0.59 -0.14 0.295">
-      <!-- Damping only removes unwanted idle drift; this remains a free body
-           that can roll or be picked up after a deliberate interaction. -->
-      <joint name="teleop_ball_freejoint" type="free" damping="1.0"/>
-      <geom name="teleop_ball_geom" type="sphere" size="0.020" mass="0.018"
-            rgba="0.23 0.76 0.38 1" friction="2.0 0.02 0.03"/>
+      <!-- Keep a plain free joint: large scalar free-joint damping also damps
+           the ball's tiny rotational inertia and can make hard impacts unstable. -->
+      <freejoint name="teleop_ball_freejoint"/>
+      <geom name="teleop_ball_geom" type="sphere" size="0.020" mass="0.030"
+            rgba="0.23 0.76 0.38 1" friction="1.6 0.01 0.005"/>
     </body>
     <body name="teleop_cylinder" pos="0.56 0.17 0.315">
       <freejoint name="teleop_cylinder_freejoint"/>
