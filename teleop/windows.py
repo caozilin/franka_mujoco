@@ -9,7 +9,7 @@ import time
 
 
 def place_mujoco_viewer_bottom_right() -> None:
-    """Move this process's MuJoCo/Simulate GLFW window to bottom-right.
+    """Move this process's MuJoCo/Simulate GLFW window to bottom-right, on top.
 
     Tk owns the control/camera windows, while MuJoCo creates its native GLFW
     window in a worker thread.  Searching by this process ID avoids touching
@@ -54,6 +54,6 @@ def place_mujoco_viewer_bottom_right() -> None:
     user32.SystemParametersInfoW(48, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
     width = min(1050, work.right - work.left)
     height = min(720, work.bottom - work.top)
-    HWND_BOTTOM = 1
+    HWND_TOPMOST = -1
     SWP_NOACTIVATE = 0x0010
-    user32.SetWindowPos(candidate, HWND_BOTTOM, work.right - width, work.bottom - height, width, height, SWP_NOACTIVATE)
+    user32.SetWindowPos(candidate, HWND_TOPMOST, work.right - width, work.bottom - height, width, height, SWP_NOACTIVATE)
