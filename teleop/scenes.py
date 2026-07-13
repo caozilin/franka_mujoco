@@ -29,6 +29,8 @@ class SceneManager:
         _ObjectState("teleop_pen_holder", "Pen + holder"),
         _ObjectState("teleop_pot", "Pot + lid"),
         _ObjectState("teleop_pot_lid", "Pot + lid", (0.64, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift", "Pot + lid"),
+        _ObjectState("teleop_pot_lift_lid", "Pot + lid", (0.64, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:

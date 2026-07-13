@@ -106,5 +106,34 @@
       <geom name="teleop_pot_lid_knob" type="cylinder" size="0.018 0.012" pos="0 0 0.035" mass="0.03"
             rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
     </body>
+    <!-- Identical second pot with a U-shaped lift handle on its lid. -->
+    <body name="teleop_pot_lift" pos="0.64 0.18 0.275">
+      <geom name="teleop_pot_lift_bottom" type="cylinder" size="0.100 0.005" pos="0 0 0.005"
+            mass="0.70" rgba="0.20 0.23 0.27 1" friction="1.4 0.01 0.001"/>
+      <geom name="teleop_pot_lift_wall_0" type="box" size="0.040 0.005 0.040" pos="0 0.095 0.045" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_1" type="box" size="0.040 0.005 0.040" pos="0.067 0.067 0.045" quat="0.382683 0 0 0.923880" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_2" type="box" size="0.040 0.005 0.040" pos="0.095 0 0.045" quat="0.707107 0 0 0.707107" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_3" type="box" size="0.040 0.005 0.040" pos="0.067 -0.067 0.045" quat="0.923880 0 0 0.382683" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_4" type="box" size="0.040 0.005 0.040" pos="0 -0.095 0.045" quat="1 0 0 0" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_5" type="box" size="0.040 0.005 0.040" pos="-0.067 -0.067 0.045" quat="0.923880 0 0 -0.382683" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_6" type="box" size="0.040 0.005 0.040" pos="-0.095 0 0.045" quat="0.707107 0 0 -0.707107" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_wall_7" type="box" size="0.040 0.005 0.040" pos="-0.067 0.067 0.045" quat="0.382683 0 0 -0.923880" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_lift_handle" type="capsule" size="0.013 0.050" pos="0.155 0 0.048" quat="0.707107 0 0.707107 0"
+            mass="0.06" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
+    </body>
+    <body name="teleop_pot_lift_lid" pos="0.64 0.18 0.365">
+      <freejoint name="teleop_pot_lift_lid_freejoint"/>
+      <geom name="teleop_pot_lift_lid_rim" type="cylinder" size="0.103 0.004" mass="0.10"
+            rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
+      <geom name="teleop_pot_lift_lid_glass" type="cylinder" size="0.093 0.002" pos="0 0 0.005" mass="0.03"
+            rgba="0.65 0.76 0.82 0.72" friction="1.5 0.01 0.001"/>
+      <!-- Rounded U loop: the lid closes its bottom, like a cup handle. -->
+      <geom name="teleop_pot_lift_lid_handle_left" type="capsule" size="0.008 0.020" pos="-0.038 0 0.031" mass="0.015"
+            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
+      <geom name="teleop_pot_lift_lid_handle_right" type="capsule" size="0.008 0.020" pos="0.038 0 0.031" mass="0.015"
+            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
+      <geom name="teleop_pot_lift_lid_handle_bar" type="capsule" size="0.008 0.030" pos="0 0 0.059" quat="0.707107 0 0.707107 0"
+            mass="0.035" rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
+    </body>
   </worldbody>
 </mujoco>
