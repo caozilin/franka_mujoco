@@ -244,7 +244,10 @@ def run(args: argparse.Namespace) -> None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None
                 side_renderer.update_scene(data, camera="table_side_view")
-                panel.camera_frames(wrist_renderer.render(), side_renderer.render())
+                # The fixed side camera is mounted from the opposite side of
+                # the workcell; mirror only its horizontal image axis so the
+                # UI retains the requested left/right convention.
+                panel.camera_frames(wrist_renderer.render(), np.flip(side_renderer.render(), axis=1))
         return True
 
     if args.no_viewer:
