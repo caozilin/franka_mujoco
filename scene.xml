@@ -30,13 +30,15 @@
       <geom name="teleop_tall_block_geom" type="box" size="0.015 0.015 0.045" mass="0.035"
             rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
     </body>
-    <!-- Pen-and-holder scene; the common workcell, table and cameras persist. -->
+    <!-- Yellow glue-stick-and-holder scene; the common workcell, table and cameras persist. -->
     <body name="teleop_pen" pos="0.56 -0.13 0.286" quat="0.70710678 0 0.70710678 0">
       <freejoint name="teleop_pen_freejoint"/>
-      <geom name="teleop_pen_geom" type="cylinder" size="0.006 0.065" mass="0.008"
-            rgba="0.10 0.22 0.72 1" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pen_tip_geom" type="cylinder" size="0.004 0.008" pos="0 0 0.073"
-            mass="0.0005" rgba="0.12 0.12 0.14 1" friction="1.4 0.01 0.001"/>
+      <!-- A thick horizontal glue stick: radius 12 mm, body length 170 mm. -->
+      <geom name="teleop_pen_geom" type="cylinder" size="0.012 0.085" mass="0.025"
+            rgba="0.98 0.76 0.06 1" friction="1.4 0.01 0.001"/>
+      <!-- Slightly wider yellow cap, retained as part of the same graspable free body. -->
+      <geom name="teleop_pen_tip_geom" type="cylinder" size="0.013 0.010" pos="0 0 0.095"
+            mass="0.002" rgba="0.95 0.57 0.03 1" friction="1.4 0.01 0.001"/>
     </body>
     <body name="teleop_pen_holder" pos="0.72 0.12 0.275">
       <!-- Bottom plus four walls form a real, open-top holder. -->
