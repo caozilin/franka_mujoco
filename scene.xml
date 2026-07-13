@@ -78,5 +78,33 @@
       <geom name="teleop_pen_holder_wall_ym" type="box" size="0.024 0.003 0.035" pos="0 -0.027 0.038"
             mass="0.03" rgba="0.18 0.20 0.24 1" friction="1.2 0.01 0.001"/>
     </body>
+    <!-- Pot-and-lid scene.  The pot is fixed to the table; the lid and its
+         knob are one free, graspable rigid body. -->
+    <body name="teleop_pot" pos="0.64 -0.05 0.275">
+      <geom name="teleop_pot_bottom" type="cylinder" size="0.100 0.005" pos="0 0 0.005"
+            mass="0.70" rgba="0.20 0.23 0.27 1" friction="1.4 0.01 0.001"/>
+      <!-- Eight tangential facets approximate a round, open-top metal pot. -->
+      <geom name="teleop_pot_wall_0" type="box" size="0.040 0.005 0.040" pos="0 0.095 0.045" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_1" type="box" size="0.040 0.005 0.040" pos="0.067 0.067 0.045" quat="0.382683 0 0 0.923880" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_2" type="box" size="0.040 0.005 0.040" pos="0.095 0 0.045" quat="0.707107 0 0 0.707107" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_3" type="box" size="0.040 0.005 0.040" pos="0.067 -0.067 0.045" quat="0.923880 0 0 0.382683" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_4" type="box" size="0.040 0.005 0.040" pos="0 -0.095 0.045" quat="1 0 0 0" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_5" type="box" size="0.040 0.005 0.040" pos="-0.067 -0.067 0.045" quat="0.923880 0 0 -0.382683" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_6" type="box" size="0.040 0.005 0.040" pos="-0.095 0 0.045" quat="0.707107 0 0 -0.707107" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_wall_7" type="box" size="0.040 0.005 0.040" pos="-0.067 0.067 0.045" quat="0.382683 0 0 -0.923880" mass="0.08" rgba="0.27 0.30 0.34 1"/>
+      <geom name="teleop_pot_handle" type="capsule" size="0.013 0.050" pos="0.155 0 0.048" quat="0.707107 0 0.707107 0"
+            mass="0.06" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
+    </body>
+    <body name="teleop_pot_lid" pos="0.64 -0.05 0.365">
+      <freejoint name="teleop_pot_lid_freejoint"/>
+      <geom name="teleop_pot_lid_rim" type="cylinder" size="0.103 0.004" mass="0.10"
+            rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
+      <geom name="teleop_pot_lid_glass" type="cylinder" size="0.093 0.002" pos="0 0 0.005" mass="0.03"
+            rgba="0.65 0.76 0.82 0.72" friction="1.5 0.01 0.001"/>
+      <geom name="teleop_pot_lid_neck" type="cylinder" size="0.010 0.012" pos="0 0 0.015" mass="0.01"
+            rgba="0.12 0.14 0.16 1" friction="1.8 0.01 0.001"/>
+      <geom name="teleop_pot_lid_knob" type="cylinder" size="0.018 0.012" pos="0 0 0.035" mass="0.03"
+            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
+    </body>
   </worldbody>
 </mujoco>

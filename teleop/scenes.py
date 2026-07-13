@@ -18,7 +18,7 @@ class _ObjectState:
 class SceneManager:
     """Toggle object groups without rebuilding the common workcell XML."""
 
-    NAMES = ("Blocks", "Pen + holder")
+    NAMES = ("Blocks", "Pen + holder", "Pot + lid")
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.58, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.70, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
@@ -27,6 +27,8 @@ class SceneManager:
         _ObjectState("teleop_cylinder", "Blocks", (0.56, 0.17, 0.315, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pen", "Pen + holder", (0.56, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
         _ObjectState("teleop_pen_holder", "Pen + holder"),
+        _ObjectState("teleop_pot", "Pot + lid"),
+        _ObjectState("teleop_pot_lid", "Pot + lid", (0.64, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:
