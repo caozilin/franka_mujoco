@@ -35,29 +35,22 @@ class RangedIK:
         self.handles = handles
         self.kinematics = PandaKinematics(model, handles)
         self.solver = PANOCSolver(settings)
-        self._base_objective_settings = objective_settings or ObjectiveSettings()
-        self.objective_settings = self._base_objective_settings
+        self.objective_settings = objective_settings or ObjectiveSettings()
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
         self._previous_state2: np.ndarray | None = None
         self._axis_tasks: list[AxisTask | None] = [None] * 6
 
-    def set_group_weight_scales(self, scales: np.ndarray) -> None:
-        """Apply UI group multipliers while preserving source weight ratios."""
-        scales = np.clip(np.asarray(scales, dtype=float), 0.0, 1000.0)
-        if scales.shape != (5,):
-            raise ValueError("Expected five objective group scales.")
-        base = self._base_objective_settings
+    def set_objective_weights(self, weights: np.ndarray) -> None:
+        """Set the eight actual RangedIK objective weights from the UI."""
+        weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
+        if weights.shape != (8,):
+            raise ValueError("Expected eight objective weights.")
         self.objective_settings = replace(
-            base,
-            position_weight=base.position_weight * scales[0],
-            rotation_weight=base.rotation_weight * scales[0],
-            velocity_weight=base.velocity_weight * scales[1],
-            acceleration_weight=base.acceleration_weight * scales[1],
-            jerk_weight=base.jerk_weight * scales[1],
-            joint_limit_weight=base.joint_limit_weight * scales[2],
-            manipulability_weight=base.manipulability_weight * scales[3],
-            self_collision_weight=base.self_collision_weight * scales[4],
+            self.objective_settings,
+            position_weight=weights[0], rotation_weight=weights[1],
+            velocity_weight=weights[2], acceleration_weight=weights[3], jerk_weight=weights[4],
+            joint_limit_weight=weights[5], manipulability_weight=weights[6], self_collision_weight=weights[7],
         )
 
     def reset(self) -> None:

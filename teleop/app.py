@@ -110,7 +110,8 @@ def run(args: argparse.Namespace) -> None:
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
-    panel = None if args.no_gui else KeyboardPanel()
+    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
+    panel = None if args.no_gui else KeyboardPanel(initial_weights)
     # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
@@ -148,7 +149,7 @@ def run(args: argparse.Namespace) -> None:
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
             if args.controller == "ranged":
-                ranged_ik.set_group_weight_scales(snapshot.weight_scales)
+                ranged_ik.set_objective_weights(snapshot.objective_weights)
             if snapshot.toggle_evaluation:
                 evaluation_recorder.toggle()
             if snapshot.toggle_trajectory:

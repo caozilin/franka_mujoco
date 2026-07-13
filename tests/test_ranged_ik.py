@@ -167,13 +167,13 @@ def test_panda_solver() -> None:
     assert any("preferred_range" in name for name in diag_c.task_costs)
 
 
-def test_group_weight_scales() -> None:
+def test_direct_objective_weights() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     controller = RangedIK(model, find_handles(model), objective_settings=ObjectiveSettings.reference_defaults())
-    controller.set_group_weight_scales(np.array((2.0, 3.0, 4.0, 5.0, 6.0)))
+    controller.set_objective_weights(np.array((100.0, 20.0, 2.1, 1.5, 0.9, 0.4, 5.0, 0.06)))
     weights = controller.objective_settings
     assert weights.position_weight == 100.0 and weights.rotation_weight == 20.0
-    assert np.isclose(weights.velocity_weight, 2.1) and np.isclose(weights.joint_limit_weight, 0.4)
+    assert np.isclose(weights.velocity_weight, 2.1) and np.isclose(weights.acceleration_weight, 1.5)
     assert np.isclose(weights.manipulability_weight, 5.0) and np.isclose(weights.self_collision_weight, 0.06)
 
 
@@ -184,6 +184,6 @@ if __name__ == "__main__":
     test_batched_self_collision_matches_scalar_geometry()
     test_base_frame_rotation_toggle()
     test_evaluation_and_trajectory_recording()
-    test_group_weight_scales()
+    test_direct_objective_weights()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")
