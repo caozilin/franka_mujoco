@@ -100,11 +100,11 @@ class KeyboardPanel:
         tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=3, column=0, sticky="w", pady=(5, 0))
 
         errors = tk.Frame(self.root, bg="#18202a")
-        errors.grid(row=7, column=0, sticky="ew", padx=18, pady=(10, 0))
+        errors.grid(row=7, column=0, sticky="ew", padx=18, pady=(6, 0))
         tk.Label(errors, text="Goal ↔ actual end-effector error (goal frame)", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 9), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(2, 3))
-        self.error_chart = tk.Canvas(errors, width=800, height=142, bg="#101820", highlightthickness=0); self.error_chart.pack()
+        self.error_chart = tk.Canvas(errors, width=800, height=104, bg="#101820", highlightthickness=0); self.error_chart.pack()
 
         evaluation = tk.Frame(self.root, bg="#24313f", padx=13, pady=8)
         evaluation.grid(row=8, column=0, sticky="ew", padx=18, pady=(10, 0))
@@ -148,7 +148,7 @@ class KeyboardPanel:
         scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3))
         for index, (label, value, scale) in enumerate(zip(labels, error, scales, strict=True)):
             column, row = divmod(index, 3)
-            column_left, y = 8 + column * 400, 10 + row * 42
+            column_left, y = 8 + column * 400, 4 + row * 33
             bar_left, bar_right = column_left + 30, column_left + 265
             center = 0.5 * (bar_left + bar_right)
             ratio = float(np.clip(value / scale, -1.0, 1.0))
