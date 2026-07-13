@@ -33,6 +33,7 @@ class KeyboardPanel:
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
+        self._side_photo: ImageTk.PhotoImage | None = None
 
         self.root = tk.Tk()
         self.root.title("Franka Panda RangedIK Teleoperation")
@@ -87,12 +88,19 @@ class KeyboardPanel:
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
-        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda wrist camera"); self.wrist.geometry("500x320+885+30"); self.wrist.configure(bg="#18202a")
-        tk.Label(self.wrist, text="Wrist camera (D435-style 16:9, lateral bracket)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(pady=(7, 3))
-        self.wrist_image = tk.Label(self.wrist, bg="#101820"); self.wrist_image.pack(padx=8, pady=(0, 8))
+        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry("840x290+885+30"); self.wrist.configure(bg="#18202a")
+        camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
+        tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
+        tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 3))
+        self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, padx=(0, 8))
+        self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=1, column=1)
 
-    def wrist_frame(self, rgb: np.ndarray) -> None:
-        self._wrist_photo = ImageTk.PhotoImage(Image.fromarray(rgb)); self.wrist_image.configure(image=self._wrist_photo)
+    def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
+        """Update the wrist and fixed tabletop-side camera previews together."""
+        self._wrist_photo = ImageTk.PhotoImage(Image.fromarray(wrist_rgb))
+        self._side_photo = ImageTk.PhotoImage(Image.fromarray(side_rgb))
+        self.wrist_image.configure(image=self._wrist_photo)
+        self.side_image.configure(image=self._side_photo)
 
     def _draw_penalty_chart(self, penalties: dict[str, float]) -> None:
         self.chart.delete("all"); values = tuple(max(0.0, float(penalties.get(n, 0.0))) for n in self.PENALTY_TERMS); total = sum(values)

@@ -99,8 +99,9 @@ def run(args: argparse.Namespace) -> None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     panel = None if args.no_gui else KeyboardPanel()
-    # RealSense D435-style 16:9 wrist stream.
-    wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=270, width=480)
+    # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
+    wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
+    side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
     home_hold = False
     active_dofs = np.ones(6, dtype=bool)
     rotation_in_base = False
@@ -197,7 +198,9 @@ def run(args: argparse.Namespace) -> None:
             panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold)
             if wrist_renderer is not None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
-                panel.wrist_frame(wrist_renderer.render())
+                assert side_renderer is not None
+                side_renderer.update_scene(data, camera="table_side_view")
+                panel.camera_frames(wrist_renderer.render(), side_renderer.render())
         return True
 
     if args.no_viewer:
@@ -208,6 +211,8 @@ def run(args: argparse.Namespace) -> None:
             panel.close()
         if wrist_renderer is not None:
             wrist_renderer.close()
+        if side_renderer is not None:
+            side_renderer.close()
         return
 
     steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
@@ -231,6 +236,8 @@ def run(args: argparse.Namespace) -> None:
         panel.close()
     if wrist_renderer is not None:
         wrist_renderer.close()
+    if side_renderer is not None:
+        side_renderer.close()
 
 
 def parse_args() -> argparse.Namespace:
