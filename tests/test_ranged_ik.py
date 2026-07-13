@@ -13,6 +13,7 @@ from teleop.config import FRANKA_HOME_Q, SCENE_PATH
 from teleop.ik import TargetPose
 from teleop.math3d import axis_angle_matrix, update_target
 from teleop.model import ee_pose, find_handles, set_home
+from teleop.recording import EvaluationRecorder, TrajectoryRecorder
 
 
 def test_losses() -> None:
@@ -112,6 +113,24 @@ def test_base_frame_rotation_toggle() -> None:
     assert np.allclose(base_rotation @ base_rotation.T, np.eye(3), atol=1e-12)
 
 
+def test_evaluation_and_trajectory_recording() -> None:
+    evaluator = EvaluationRecorder()
+    assert evaluator.toggle()
+    summary = evaluator.sample(np.zeros(3), np.eye(3), np.array((0.02, 0.0, 0.0)), np.eye(3), np.zeros(7), 0.1, 0.1)
+    assert summary.samples == 1 and summary.exceed_tolerances == 1
+    assert not evaluator.toggle()
+
+    trajectory = TrajectoryRecorder()
+    assert trajectory.toggle_recording()
+    raw_action = np.array((0.01, 0.02, 0.03, 0.1, 0.2, 0.3))
+    trajectory.append(raw_action, True, False)
+    assert not trajectory.toggle_recording()
+    assert trajectory.start_playback()
+    step = trajectory.next_step()
+    assert step is not None and step.gripper_closed and np.array_equal(step.action, raw_action)
+    assert trajectory.next_step() is None and not trajectory.playing
+
+
 def test_panda_solver() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     data = mujoco.MjData(model)
@@ -151,5 +170,6 @@ if __name__ == "__main__":
     test_task_objective_is_zero_based()
     test_batched_self_collision_matches_scalar_geometry()
     test_base_frame_rotation_toggle()
+    test_evaluation_and_trajectory_recording()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")

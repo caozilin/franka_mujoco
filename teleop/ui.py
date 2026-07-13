@@ -8,6 +8,7 @@ from PIL import Image, ImageTk
 
 from .config import DOF_LABELS
 from .ik import IKDiagnostics
+from .recording import EvaluationSummary
 
 
 @dataclass(frozen=True)
@@ -18,18 +19,22 @@ class InputSnapshot:
     toggled_dofs: tuple[int, ...]
     active_dofs: np.ndarray
     rotation_in_base: bool
+    toggle_evaluation: bool
+    toggle_trajectory: bool
+    play_trajectory: bool
 
 
 class KeyboardPanel:
     """Keyboard input panel and live RangedIK diagnostics."""
 
-    CONTROL_KEYS = set("wasdikqejuolcvh1234567")
+    CONTROL_KEYS = set("wasdikqejuolcvh1234567890")
     PENALTY_TERMS = ("Pose tracking", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
 
     def __init__(self) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
+        self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
@@ -37,7 +42,7 @@ class KeyboardPanel:
 
         self.root = tk.Tk()
         self.root.title("Franka Panda RangedIK Teleoperation")
-        self.root.geometry("840x995+30+10")
+        self.root.geometry("840x1160+30+10")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
         self.root.configure(bg="#18202a")
@@ -63,6 +68,8 @@ class KeyboardPanel:
         self.task_state, self.ik_state = tk.StringVar(), tk.StringVar(value="RangedIK: waiting for simulation")
         tk.Label(summary, textvariable=self.task_state, font=("Consolas", 10), justify="left", fg="#58d68d", bg="#203042").grid(row=0, column=0, sticky="w")
         tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 10), justify="right", fg="#d7dee7", bg="#203042").grid(row=0, column=1, sticky="e", padx=(70, 0))
+        self.record_state = tk.StringVar(value="Metrics: idle (8)    Trajectory: idle (9 record, 0 replay)")
+        tk.Label(summary, textvariable=self.record_state, font=("Consolas", 9), justify="left", fg="#f5b041", bg="#203042").grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
 
         optimisation = tk.Frame(self.root, bg="#18202a")
         optimisation.grid(row=5, column=0, sticky="ew", padx=18, pady=(12, 4))
@@ -85,6 +92,12 @@ class KeyboardPanel:
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 9), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(2, 3))
         self.error_chart = tk.Canvas(errors, width=800, height=142, bg="#101820", highlightthickness=0); self.error_chart.pack()
+
+        evaluation = tk.Frame(self.root, bg="#24313f", padx=13, pady=8)
+        evaluation.grid(row=8, column=0, sticky="ew", padx=18, pady=(10, 0))
+        tk.Label(evaluation, text="RangedIK evaluation (actual state, 10 Hz)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
+        self.evaluation_state = tk.StringVar(value="Press 8 to start measurement")
+        tk.Label(evaluation, textvariable=self.evaluation_state, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").pack(anchor="w", pady=(4, 0))
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
@@ -128,6 +141,9 @@ class KeyboardPanel:
         elif name == "v": self.set_gripper(False)
         elif name == "h": self.home_requested = True
         elif name == "7" and not repeated: self.rotation_in_base = not self.rotation_in_base; self._refresh_task_state()
+        elif name == "8" and not repeated: self._toggle_evaluation = True
+        elif name == "9" and not repeated: self._toggle_trajectory = True
+        elif name == "0" and not repeated: self._play_trajectory = True
         elif name in "123456" and not repeated:
             index = int(name) - 1; self.active_dofs[index] = not self.active_dofs[index]; self._toggled_dofs.append(index); self._refresh_task_state()
 
@@ -140,7 +156,24 @@ class KeyboardPanel:
         try: self.root.update_idletasks(); self.root.update()
         except tk.TclError: self.running = False
         toggles, self._toggled_dofs = tuple(self._toggled_dofs), []; home, self.home_requested = self.home_requested, False
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base)
+        evaluation, self._toggle_evaluation = self._toggle_evaluation, False
+        trajectory, self._toggle_trajectory = self._toggle_trajectory, False
+        playback, self._play_trajectory = self._play_trajectory, False
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback)
+
+    def recording_state(self, evaluation_recording: bool, trajectory_recording: bool, trajectory_playing: bool, progress: tuple[int, int]) -> None:
+        metrics = "RECORDING" if evaluation_recording else "idle"
+        trajectory = f"PLAY {progress[0]}/{progress[1]}" if trajectory_playing else (f"RECORDING {progress[1]} steps" if trajectory_recording else "idle")
+        self.record_state.set(f"Metrics: {metrics} (8)    Trajectory: {trajectory} (9 record, 0 replay)")
+
+    def evaluation(self, summary: EvaluationSummary, recording: bool) -> None:
+        state = "RECORDING" if recording else "LAST RESULT"
+        self.evaluation_state.set(
+            f"{state}  samples={summary.samples}  tolerance: pos>10 mm or rot>0.10 rad\n"
+            f"Mean Pos. Error: {summary.mean_position_error_m:.5f} m    Mean Rot. Error: {summary.mean_rotation_error_rad:.5f} rad\n"
+            f"Mean Joint Vel.: {summary.mean_joint_velocity_rad_s:.4f} rad/s    Acc.: {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²    Jerk: {summary.mean_joint_jerk_rad_s3:.4f} rad/s³\n"
+            f"Mean Manipulability: {summary.mean_manipulability:.5f}    # Exceed Tolerances: {summary.exceed_tolerances}    Mean Joint Movement: {summary.mean_joint_movement_rad:.5f} rad"
+        )
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("XYZ: mm   Rx/Ry/Rz: deg   green: positive goal direction   red: negative"); self._draw_goal_error(goal_error)
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})

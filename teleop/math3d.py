@@ -44,17 +44,21 @@ def update_target(
     dt: float,
     rotation_in_base: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Apply enabled Cartesian controls to the task target in the selected frame."""
+    return apply_action(position, rotation, action_from_pressed(pressed, dt), active_dofs, rotation_in_base)
+
+
+def action_from_pressed(pressed: set[str], dt: float) -> np.ndarray:
+    """Return the complete 6-D keyboard increment, without a DoF mask."""
+    translation_signs = np.array((int("s" in pressed) - int("w" in pressed), int("d" in pressed) - int("a" in pressed), int("i" in pressed) - int("k" in pressed)), dtype=float)
+    rotation_signs = np.array((int("q" in pressed) - int("e" in pressed), int("u" in pressed) - int("o" in pressed), int("j" in pressed) - int("l" in pressed)), dtype=float)
+    return np.concatenate((LINEAR_SPEED * dt * translation_signs, ANGULAR_SPEED * dt * rotation_signs))
+
+
+def apply_action(position: np.ndarray, rotation: np.ndarray, action: np.ndarray, active_dofs: np.ndarray, rotation_in_base: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Apply a raw 6-D action after masking it by the currently active DoFs."""
     position = position.copy()
-    translation_signs = np.array(
-        [
-            int("s" in pressed) - int("w" in pressed),
-            int("d" in pressed) - int("a" in pressed),
-            int("i" in pressed) - int("k" in pressed),
-        ],
-        dtype=float,
-    )
-    position += LINEAR_SPEED * dt * translation_signs * active_dofs[:3]
+    action = np.asarray(action) * active_dofs
+    position += action[:3]
     position = np.clip(position, [0.15, -0.60, 0.18], [0.90, 0.60, 0.95])
 
     delta = np.eye(3)
@@ -66,6 +70,6 @@ def update_target(
     for index, (axis, plus, minus) in enumerate(axes, start=3):
         if not active_dofs[index]:
             continue
-        angle = ANGULAR_SPEED * dt * (int(plus in pressed) - int(minus in pressed))
+        angle = action[index]
         delta = delta @ axis_angle_matrix(axis, angle)
     return position, delta @ rotation if rotation_in_base else rotation @ delta

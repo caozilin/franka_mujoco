@@ -23,9 +23,10 @@ from .config import (
     VIEWER_REFRESH_HZ,
 )
 from .ik import IKDiagnostics, NullspaceIK, TargetPose
-from .math3d import rotation_vector, rpy_from_matrix, update_target
+from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from_matrix, update_target
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .ui import KeyboardPanel
+from .recording import EvaluationRecorder, TrajectoryRecorder
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
@@ -121,6 +122,8 @@ def run(args: argparse.Namespace) -> None:
     telemetry_accumulator = TELEOP_DT
     started = time.monotonic()
     diagnostics = IKDiagnostics(None, None, 0.0)
+    evaluation_recorder = EvaluationRecorder()
+    trajectory_recorder = TrajectoryRecorder()
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
@@ -140,6 +143,15 @@ def run(args: argparse.Namespace) -> None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
+            if snapshot.toggle_evaluation:
+                evaluation_recorder.toggle()
+            if snapshot.toggle_trajectory:
+                trajectory_recorder.toggle_recording()
+            if snapshot.play_trajectory:
+                position, rotation = ee_pose(data, handles)
+                target.position, target.rotation = position, rotation
+                trajectory_recorder.start_playback()
+            panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             current_position, current_rotation = ee_pose(data, handles)
             _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
 
@@ -171,7 +183,14 @@ def run(args: argparse.Namespace) -> None:
             teleop_accumulator = 0.0
         else:
             while teleop_accumulator + 1e-12 >= TELEOP_DT:
-                target.position, target.rotation = update_target(target.position, target.rotation, pressed, active_dofs, TELEOP_DT, rotation_in_base)
+                replay_step = trajectory_recorder.next_step()
+                if replay_step is not None:
+                    target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base)
+                    gripper_closed = replay_step.gripper_closed
+                else:
+                    raw_action = action_from_pressed(pressed, TELEOP_DT)
+                    target.position, target.rotation = apply_action(target.position, target.rotation, raw_action, active_dofs, rotation_in_base)
+                    trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base)
                 if args.controller == "dls":
                     qdot, diagnostics = dls_ik.solve(data, target, active_dofs)
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
@@ -205,6 +224,9 @@ def run(args: argparse.Namespace) -> None:
             # error as zero rather than a stale unconstrained pose difference.
             goal_error[~active_dofs] = 0.0
             panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold)
+            summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT)
+            panel.evaluation(summary, evaluation_recorder.recording)
+            panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             if wrist_renderer is not None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None
