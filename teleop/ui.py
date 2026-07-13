@@ -82,6 +82,9 @@ class KeyboardPanel:
         self.chart.pack(pady=(5, 0))
         self._weight_vars = [tk.StringVar(value=f"{value:g}") for value in self._objective_weights]
         self._weight_entries = [tk.Entry(self.chart, textvariable=value, width=5, justify="right", font=("Consolas", 8)) for value in self._weight_vars]
+        for entry in self._weight_entries:
+            entry.bind("<KeyPress>", self._weight_entry_keypress)
+            entry.bind("<Return>", lambda _event: self.root.focus_force())
         self._draw_penalty_chart({})
 
         telemetry = tk.Frame(self.root, bg="#24313f", padx=13, pady=9)
@@ -143,6 +146,10 @@ class KeyboardPanel:
             shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg"); self.error_chart.create_text(690, y + 7, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
+        # Numeric entry widgets own their editing keys; their dedicated
+        # handler below returns focus to the teleop panel for motion keys.
+        if isinstance(event.widget, tk.Entry):
+            return
         name = event.keysym.lower()
         if name == "escape": self.running = False; return
         if name not in self.CONTROL_KEYS: return
@@ -156,6 +163,19 @@ class KeyboardPanel:
         elif name == "0" and not repeated: self._play_trajectory = True
         elif name in "123456" and not repeated:
             index = int(name) - 1; self.active_dofs[index] = not self.active_dofs[index]; self._toggled_dofs.append(index); self._refresh_task_state()
+
+    def _weight_entry_keypress(self, event: tk.Event[tk.Misc]) -> str | None:
+        """Do not let continuous teleop letters end up in a weight field."""
+        name = event.keysym.lower()
+        if name not in set("wasdikqejuolcvh"):
+            return None
+        repeated = name in self._pressed
+        self._pressed.add(name)
+        if name == "c": self.set_gripper(True)
+        elif name == "v": self.set_gripper(False)
+        elif name == "h": self.home_requested = True
+        self.root.focus_force()
+        return "break"
 
     def _on_release(self, event: tk.Event[tk.Misc]) -> None: self._pressed.discard(event.keysym.lower())
     def _refresh_task_state(self) -> None:
