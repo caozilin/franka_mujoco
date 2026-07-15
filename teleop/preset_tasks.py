@@ -38,7 +38,7 @@ class PresetTaskExecutor:
         "Pen + holder": (),
         "Pot + lid": (),
     }
-    _LINEAR_SPEED = 0.070  # m/s
+    _LINEAR_SPEED = 0.200  # m/s
     _ANGULAR_SPEED = math.radians(45.0)  # rad/s
     _POSITION_GATE = 0.018  # m
     _ROTATION_GATE = math.radians(12.0)
