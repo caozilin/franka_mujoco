@@ -5,13 +5,11 @@
   <asset>
     <!-- Pale beech laminate matching the real workbench reference. -->
     <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
-    <texture name="white_cloth_screen" type="2d" file="assets/textures/white_cloth_screen.png"/>
+    <texture name="white_cloth_screen" type="2d" file="assets/textures/white_cloth_screen_sim.png"/>
     <material name="light_wood_tabletop" texture="light_wood_table"
               texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
     <material name="whiteboard_surface" texture="white_cloth_screen" rgba="1 1 1 1"
               texrepeat="1 1" texuniform="false" specular="0.02" shininess="0.03" emission="0.04"/>
-    <material name="whiteboard_frame" rgba="0.18 0.20 0.23 1"
-              specular="0.10" shininess="0.12"/>
   </asset>
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
@@ -29,16 +27,11 @@
     <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
     <!-- Fixed visual-only whiteboard behind the Panda, used as a clean screen. -->
     <body name="whiteboard_screen" pos="-0.40 0 0.78">
-      <geom name="whiteboard_panel" type="box" size="0.018 0.72 0.62"
+      <!-- Rotate the box's local XY-textured face toward the camera; otherwise
+           an X-normal side face collapses the 2-D cloth map into color bands. -->
+      <geom name="whiteboard_panel" type="box" size="0.72 0.62 0.018"
+            quat="0.5 0.5 0.5 0.5"
             material="whiteboard_surface" contype="0" conaffinity="0"/>
-      <geom name="whiteboard_frame_top" type="box" pos="0 0 0.64" size="0.024 0.75 0.020"
-            material="whiteboard_frame" contype="0" conaffinity="0"/>
-      <geom name="whiteboard_frame_bottom" type="box" pos="0 0 -0.64" size="0.024 0.75 0.020"
-            material="whiteboard_frame" contype="0" conaffinity="0"/>
-      <geom name="whiteboard_frame_left" type="box" pos="0 -0.73 0" size="0.024 0.020 0.62"
-            material="whiteboard_frame" contype="0" conaffinity="0"/>
-      <geom name="whiteboard_frame_right" type="box" pos="0 0.73 0" size="0.024 0.020 0.62"
-            material="whiteboard_frame" contype="0" conaffinity="0"/>
     </body>
     <body name="work_surface" pos="0.47 0 0.25">
       <!-- 20% smaller, still 1:2: 0.56 m deep x 1.12 m wide. -->
