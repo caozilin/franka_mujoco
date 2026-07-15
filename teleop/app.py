@@ -42,11 +42,7 @@ _WRIST_CAMERA_BASE_QUAT = np.array((0.110616, 0.698401, 0.698401, 0.110616))
 
 
 def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
-    """Optional offline/code API for local flange-frame D435 calibration.
-
-    The interactive application deliberately uses the fixed XML calibration
-    (X=-36 mm, Z=+28 mm, Ry=-18°) and never calls this helper.
-    """
+    """Apply interactive trims relative to the fixed XML D435 calibration."""
     half_angle = math.radians(pitch_deg) * 0.5
     # Left composition applies the calibration rotation about the flange/mount
     # Y axis, independent of the camera's fixed roll correction.
@@ -89,6 +85,9 @@ def _reconcile_target_after_toggle(target: TargetPose, position: np.ndarray, rot
 
 def run(args: argparse.Namespace) -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    wrist_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
+    if wrist_camera_id < 0:
+        raise RuntimeError("The Panda model is missing wrist_camera.")
     handles: RobotHandles = find_handles(model)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
@@ -165,6 +164,13 @@ def run(args: argparse.Namespace) -> None:
             active_dofs = snapshot.active_dofs
             rotation_in_base = snapshot.rotation_in_base
             controller_mode = snapshot.controller_mode
+            _set_wrist_camera_calibration(
+                model,
+                wrist_camera_id,
+                snapshot.camera_x_offset,
+                snapshot.camera_z_offset,
+                snapshot.camera_pitch_offset_deg,
+            )
             if snapshot.scene_name != active_scene_name:
                 preset_task.cancel("cancelled by scene change")
                 scene_manager.activate(data, snapshot.scene_name)

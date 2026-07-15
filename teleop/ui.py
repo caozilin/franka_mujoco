@@ -29,12 +29,22 @@ class InputSnapshot:
     scene_name: str
     preset_task_name: str
     execute_preset_task: bool
+    camera_x_offset: float
+    camera_z_offset: float
+    camera_pitch_offset_deg: float
 
 
 class KeyboardPanel:
     """Keyboard input panel with live RangedIK and DLS comparison controls."""
 
-    CONTROL_KEYS = set("wasdikqejuolcvh1234567890")
+    CONTROL_KEYS = set("wasdikqejuolcvh1234567890") | {
+        "bracketleft", "bracketright", "semicolon", "apostrophe", "comma", "period",
+    }
+    _CAMERA_STEPS = {
+        "bracketleft": ("x", -0.002), "bracketright": ("x", 0.002),
+        "semicolon": ("z", -0.002), "apostrophe": ("z", 0.002),
+        "comma": ("pitch", -1.0), "period": ("pitch", 1.0),
+    }
     PENALTY_TERMS = ("Pose tracking", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
     WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
@@ -52,6 +62,9 @@ class KeyboardPanel:
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
+        self.camera_x_offset = 0.0
+        self.camera_z_offset = 0.0
+        self.camera_pitch_offset_deg = 0.0
         self._wrist_photo: ImageTk.PhotoImage | None = None
         self._side_photo: ImageTk.PhotoImage | None = None
 
@@ -143,13 +156,15 @@ class KeyboardPanel:
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
-        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x290+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
+        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x315+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
+        self.wrist_camera_state = tk.StringVar(value="Fixed: X=-36 mm  Z=+28 mm  pitch=-18 deg   |   trim: dX=+0 mm  dZ=+0 mm  dP=+0 deg\n[ / ]: X    ; / ': Z    , / .: pitch")
+        tk.Label(camera_grid, textvariable=self.wrist_camera_state, font=("Consolas", 8), justify="left", fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 3))
         self.side_camera_state = tk.StringVar(value="Fixed: X=+0.400  Y=+0.910  Z=+0.920 m  P=-2.0 deg")
         tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
-        self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, rowspan=2, padx=(0, 8))
+        self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=2, column=0, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
@@ -205,6 +220,12 @@ class KeyboardPanel:
         elif name == "8" and not repeated: self._toggle_evaluation = True
         elif name == "9" and not repeated: self._toggle_trajectory = True
         elif name == "0" and not repeated: self._play_trajectory = True
+        elif name in self._CAMERA_STEPS:
+            variable, increment = self._CAMERA_STEPS[name]
+            if variable == "x": self.camera_x_offset += increment
+            elif variable == "z": self.camera_z_offset += increment
+            else: self.camera_pitch_offset_deg += increment
+            self._refresh_camera_state()
         elif name in "123456" and not repeated:
             index = int(name) - 1; self.active_dofs[index] = not self.active_dofs[index]; self._toggled_dofs.append(index); self._refresh_task_state()
 
@@ -234,6 +255,13 @@ class KeyboardPanel:
             self._execute_preset_task = True
             self._preset_task_status.set("queued")
         self.root.focus_force()
+    def _refresh_camera_state(self) -> None:
+        self.wrist_camera_state.set(
+            "Fixed: X=-36 mm  Z=+28 mm  pitch=-18 deg   |   "
+            f"trim: dX={self.camera_x_offset * 1000.0:+.0f} mm  "
+            f"dZ={self.camera_z_offset * 1000.0:+.0f} mm  dP={self.camera_pitch_offset_deg:+.0f} deg\n"
+            "[ / ]: X    ; / ': Z    , / .: pitch"
+        )
     def _refresh_task_state(self) -> None:
         active = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"; released = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if not e) or "none"; frame = "base frame" if self.rotation_in_base else "tool frame"
         self.task_state.set(f"Task constrained: {active}\nReleased / unconstrained: {released}\nRotation commands: {frame} (7 toggles)"); self.status.set(f"Gripper: {'CLOSED' if self.closed else 'OPEN'}    |    1–6 release/recover axes    |    7 rotation frame")
@@ -253,7 +281,7 @@ class KeyboardPanel:
             except ValueError:
                 pass
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset)
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
