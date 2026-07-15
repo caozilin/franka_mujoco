@@ -149,16 +149,13 @@ class PresetTaskExecutor:
             float(block_center[2] + vertical_half_extent + 0.125),
             float(destination_center[2] + vertical_half_extent + 0.125),
         )
-        pregrasp = np.array((block_center[0], block_center[1], safe_z))
         preplace = np.array((plate_center[0], plate_center[1], safe_z))
 
         frames: list[TaskFrame] = []
         self._append_dwell(frames, current_position, current_rotation, False, "Open gripper", 10)
-        self._append_motion(frames, current_position, current_rotation, pregrasp, grasp_rotation, False, "Approach block")
-        self._append_motion(frames, pregrasp, grasp_rotation, grasp_position, grasp_rotation, False, "Descend to grasp")
+        self._append_motion(frames, current_position, current_rotation, grasp_position, grasp_rotation, False, "Approach and descend")
         self._append_dwell(frames, grasp_position, grasp_rotation, True, "Close gripper", 12)
-        self._append_motion(frames, grasp_position, grasp_rotation, pregrasp, grasp_rotation, True, "Lift block")
-        self._append_motion(frames, pregrasp, grasp_rotation, preplace, grasp_rotation, True, "Transfer above plate")
+        self._append_motion(frames, grasp_position, grasp_rotation, preplace, grasp_rotation, True, "Lift and transfer")
         self._append_motion(frames, preplace, grasp_rotation, place_position, grasp_rotation, True, "Lower into plate")
         self._append_dwell(frames, place_position, grasp_rotation, False, "Release block", 12)
         self._append_motion(frames, place_position, grasp_rotation, preplace, grasp_rotation, False, "Retreat")

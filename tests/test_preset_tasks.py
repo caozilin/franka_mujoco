@@ -40,7 +40,7 @@ def test_block_to_plate_plan_uses_live_geometry() -> None:
     assert any(frame.gripper_closed for frame in executor.frames)
     assert not executor.frames[-1].gripper_closed
 
-    grasp_frames = [frame for frame in executor.frames if frame.phase == "Descend to grasp"]
+    grasp_frames = [frame for frame in executor.frames if frame.phase == "Approach and descend"]
     place_frames = [frame for frame in executor.frames if frame.phase == "Lower into plate"]
     assert np.allclose(grasp_frames[-1].position[:2], moved_center[:2])
     plate_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
