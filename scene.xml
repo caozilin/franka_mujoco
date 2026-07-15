@@ -11,7 +11,7 @@
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
     <global azimuth="135" elevation="-25"/>
-    <headlight diffuse="0.7 0.7 0.7" ambient="0.25 0.25 0.25"/>
+    <headlight diffuse="0.42 0.42 0.42" ambient="0.12 0.12 0.12" specular="0.12 0.12 0.12"/>
   </visual>
 
   <worldbody>
@@ -19,7 +19,8 @@
     <camera name="front_view" pos="1.35 -0.02 0.82" xyaxes="0 1 0 -0.38 0 0.92"/>
     <!-- Fixed side camera for the combined wrist/table preview panel. -->
     <camera name="table_side_view" pos="0.40 0.91 0.92" quat="0 0 0.508876297 0.860839657" fovy="45"/>
-    <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"/>
+    <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"
+           diffuse="0.38 0.38 0.38" ambient="0.03 0.03 0.03" specular="0.10 0.10 0.10"/>
     <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
     <body name="work_surface" pos="0.58 0 0.25">
       <!-- MuJoCo box sizes are half extents: 0.70 m deep x 1.40 m wide. -->
