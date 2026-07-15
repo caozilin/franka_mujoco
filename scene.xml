@@ -7,6 +7,10 @@
     <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
     <material name="light_wood_tabletop" texture="light_wood_table"
               texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
+    <material name="whiteboard_surface" rgba="0.93 0.94 0.95 1"
+              specular="0.04" shininess="0.05" emission="0.06"/>
+    <material name="whiteboard_frame" rgba="0.18 0.20 0.23 1"
+              specular="0.10" shininess="0.12"/>
   </asset>
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
@@ -22,6 +26,19 @@
     <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"
            diffuse="0.38 0.38 0.38" ambient="0.03 0.03 0.03" specular="0.10 0.10 0.10"/>
     <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
+    <!-- Fixed visual-only whiteboard behind the Panda, used as a clean screen. -->
+    <body name="whiteboard_screen" pos="-0.20 0 0.78">
+      <geom name="whiteboard_panel" type="box" size="0.018 0.72 0.62"
+            material="whiteboard_surface" contype="0" conaffinity="0"/>
+      <geom name="whiteboard_frame_top" type="box" pos="0 0 0.64" size="0.024 0.75 0.020"
+            material="whiteboard_frame" contype="0" conaffinity="0"/>
+      <geom name="whiteboard_frame_bottom" type="box" pos="0 0 -0.64" size="0.024 0.75 0.020"
+            material="whiteboard_frame" contype="0" conaffinity="0"/>
+      <geom name="whiteboard_frame_left" type="box" pos="0 -0.73 0" size="0.024 0.020 0.62"
+            material="whiteboard_frame" contype="0" conaffinity="0"/>
+      <geom name="whiteboard_frame_right" type="box" pos="0 0.73 0" size="0.024 0.020 0.62"
+            material="whiteboard_frame" contype="0" conaffinity="0"/>
+    </body>
     <body name="work_surface" pos="0.58 0 0.25">
       <!-- MuJoCo box sizes are half extents: 0.70 m deep x 1.40 m wide. -->
       <geom type="box" size="0.35 0.70 0.025" mass="20" material="light_wood_tabletop"
