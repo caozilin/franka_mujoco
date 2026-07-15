@@ -158,7 +158,7 @@ class KeyboardPanel:
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
         self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x315+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
-        tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
+        tk.Label(camera_grid, text="Wrist camera (D435 RGB 1280x720)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
         self.wrist_camera_state = tk.StringVar(value="Fixed: X=-36 mm  Z=+28 mm  pitch=-18 deg   |   trim: dX=+0 mm  dZ=+0 mm  dP=+0 deg\n[ / ]: X    ; / ': Z    , / .: pitch")
         tk.Label(camera_grid, textvariable=self.wrist_camera_state, font=("Consolas", 8), justify="left", fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 3))
