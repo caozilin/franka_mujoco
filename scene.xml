@@ -4,7 +4,7 @@
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <asset>
     <!-- Pale beech laminate matching the real workbench reference. -->
-    <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood.png"/>
+    <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
     <material name="light_wood_tabletop" texture="light_wood_table"
               texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
   </asset>
