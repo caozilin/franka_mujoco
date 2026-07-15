@@ -8,3 +8,8 @@ uv run python main.py
 
 # 回归测试
 uv run python -m tests.test_ranged_ik
+
+# Camera adjustment is disabled by default.
+# Use one of these only when calibrating a camera:
+uv run python main.py --camera-adjust main
+uv run python main.py --camera-adjust wrist

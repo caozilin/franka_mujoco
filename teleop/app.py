@@ -37,7 +37,7 @@ from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
 
 
-_WRIST_CAMERA_BASE_POS = np.array((0.036, 0.0, 0.052))
+_WRIST_CAMERA_BASE_POS = np.array((0.058, 0.0, 0.010))
 _WRIST_CAMERA_BASE_QUAT = np.array((0.110616, 0.698401, 0.698401, 0.110616))
 
 
@@ -67,6 +67,20 @@ def _camera_local_pitch(base_quat: np.ndarray, pitch_deg: float) -> np.ndarray:
     return result
 
 
+def _set_front_camera_calibration(
+    model: mujoco.MjModel,
+    camera_id: int,
+    base_pos: np.ndarray,
+    base_quat: np.ndarray,
+    x_offset: float,
+    z_offset: float,
+    pitch_deg: float,
+) -> None:
+    """Apply world-X/Z translation and image-horizontal pitch to the main camera."""
+    model.cam_pos[camera_id] = base_pos + np.array((x_offset, 0.0, z_offset))
+    model.cam_quat[camera_id] = _camera_local_pitch(base_quat, pitch_deg)
+
+
 def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
     key_groups = (("w", "s"), ("a", "d"), ("i", "k"), ("q", "e"), ("u", "o"), ("j", "l"))
     return any(active[index] and any(key in pressed for key in keys) for index, keys in enumerate(key_groups))
@@ -86,8 +100,13 @@ def _reconcile_target_after_toggle(target: TargetPose, position: np.ndarray, rot
 def run(args: argparse.Namespace) -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     wrist_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
+    front_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
     if wrist_camera_id < 0:
         raise RuntimeError("The Panda model is missing wrist_camera.")
+    if front_camera_id < 0:
+        raise RuntimeError("The scene is missing front_view.")
+    front_camera_base_pos = model.cam_pos[front_camera_id].copy()
+    front_camera_base_quat = model.cam_quat[front_camera_id].copy()
     handles: RobotHandles = find_handles(model)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
@@ -119,7 +138,7 @@ def run(args: argparse.Namespace) -> None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
-    panel = None if args.no_gui else KeyboardPanel(initial_weights)
+    panel = None if args.no_gui else KeyboardPanel(initial_weights, camera_adjust_mode=args.camera_adjust)
     # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
@@ -170,6 +189,15 @@ def run(args: argparse.Namespace) -> None:
                 snapshot.camera_x_offset,
                 snapshot.camera_z_offset,
                 snapshot.camera_pitch_offset_deg,
+            )
+            _set_front_camera_calibration(
+                model,
+                front_camera_id,
+                front_camera_base_pos,
+                front_camera_base_quat,
+                snapshot.main_camera_x_offset,
+                snapshot.main_camera_z_offset,
+                snapshot.main_camera_pitch_offset_deg,
             )
             if snapshot.scene_name != active_scene_name:
                 preset_task.cancel("cancelled by scene change")
@@ -374,9 +402,8 @@ def run(args: argparse.Namespace) -> None:
     simulated_frame_dt = steps_per_frame * physics_dt
     with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as viewer:
         schedule_mujoco_viewer_placement()
-        front_camera = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
-        viewer.cam.fixedcamid = front_camera
+        viewer.cam.fixedcamid = front_camera_id
         while viewer.is_running():
             if args.duration is not None and time.monotonic() - started >= args.duration:
                 break
@@ -401,6 +428,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--no-viewer", action="store_true")
     parser.add_argument("--no-gui", action="store_true")
+    parser.add_argument("--camera-adjust", choices=("none", "main", "wrist"), default="none", help="Enable keyboard camera calibration for the selected view; default: none.")
     parser.add_argument("--gripper-force-scale", type=float, default=DEFAULT_GRIPPER_FORCE_SCALE)
     parser.add_argument("--max-gripper-force", type=float, default=DEFAULT_MAX_GRIPPER_FORCE)
     parser.add_argument("--finger-friction", type=float, default=DEFAULT_FINGER_SLIDE_FRICTION)

@@ -32,6 +32,9 @@ class InputSnapshot:
     camera_x_offset: float
     camera_z_offset: float
     camera_pitch_offset_deg: float
+    main_camera_x_offset: float
+    main_camera_z_offset: float
+    main_camera_pitch_offset_deg: float
 
 
 class KeyboardPanel:
@@ -53,8 +56,7 @@ class KeyboardPanel:
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
     }
-
-    def __init__(self, initial_weights: np.ndarray) -> None:
+    def __init__(self, initial_weights: np.ndarray, camera_adjust_mode: str = "none") -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
@@ -65,6 +67,12 @@ class KeyboardPanel:
         self.camera_x_offset = 0.0
         self.camera_z_offset = 0.0
         self.camera_pitch_offset_deg = 0.0
+        self.main_camera_x_offset = 0.0
+        self.main_camera_z_offset = 0.0
+        self.main_camera_pitch_offset_deg = 0.0
+        if camera_adjust_mode not in {"none", "main", "wrist"}:
+            raise ValueError(f"Unknown camera adjustment mode: {camera_adjust_mode}")
+        self.camera_adjust_mode = camera_adjust_mode
         self._wrist_photo: ImageTk.PhotoImage | None = None
         self._side_photo: ImageTk.PhotoImage | None = None
 
@@ -160,12 +168,13 @@ class KeyboardPanel:
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
-        self.wrist_camera_state = tk.StringVar(value="Fixed: X=-36 mm  Z=+28 mm  pitch=-18 deg   |   trim: dX=+0 mm  dZ=+0 mm  dP=+0 deg\n[ / ]: X    ; / ': Z    , / .: pitch")
+        self.wrist_camera_state = tk.StringVar(value="Fixed trim: dX=+22 mm  dZ=-42 mm  pitch=-18 deg   |   live: dX=+0 mm  dZ=+0 mm  dP=+0 deg")
         tk.Label(camera_grid, textvariable=self.wrist_camera_state, font=("Consolas", 8), justify="left", fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 3))
         self.side_camera_state = tk.StringVar(value="Fixed: X=+0.400  Y=+0.910  Z=+0.920 m  P=-2.0 deg")
         tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=2, column=0, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
+        self._refresh_camera_state()
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
@@ -221,10 +230,18 @@ class KeyboardPanel:
         elif name == "9" and not repeated: self._toggle_trajectory = True
         elif name == "0" and not repeated: self._play_trajectory = True
         elif name in self._CAMERA_STEPS:
+            adjust_target = self.camera_adjust_mode
+            if adjust_target == "none":
+                return
             variable, increment = self._CAMERA_STEPS[name]
-            if variable == "x": self.camera_x_offset += increment
-            elif variable == "z": self.camera_z_offset += increment
-            else: self.camera_pitch_offset_deg += increment
+            if adjust_target == "wrist":
+                if variable == "x": self.camera_x_offset += increment
+                elif variable == "z": self.camera_z_offset += increment
+                else: self.camera_pitch_offset_deg += increment
+            else:
+                if variable == "x": self.main_camera_x_offset += increment
+                elif variable == "z": self.main_camera_z_offset += increment
+                else: self.main_camera_pitch_offset_deg += increment
             self._refresh_camera_state()
         elif name in "123456" and not repeated:
             index = int(name) - 1; self.active_dofs[index] = not self.active_dofs[index]; self._toggled_dofs.append(index); self._refresh_task_state()
@@ -256,12 +273,16 @@ class KeyboardPanel:
             self._preset_task_status.set("queued")
         self.root.focus_force()
     def _refresh_camera_state(self) -> None:
-        self.wrist_camera_state.set(
-            "Fixed: X=-36 mm  Z=+28 mm  pitch=-18 deg   |   "
-            f"trim: dX={self.camera_x_offset * 1000.0:+.0f} mm  "
-            f"dZ={self.camera_z_offset * 1000.0:+.0f} mm  dP={self.camera_pitch_offset_deg:+.0f} deg\n"
-            "[ / ]: X    ; / ': Z    , / .: pitch"
-        )
+        if self.camera_adjust_mode == "main":
+            text = (f"Adjust MAIN: dX={self.main_camera_x_offset * 1000.0:+.0f} mm  "
+                    f"dZ={self.main_camera_z_offset * 1000.0:+.0f} mm  dP={self.main_camera_pitch_offset_deg:+.0f} deg  |  [ ] ; ' , .")
+        elif self.camera_adjust_mode == "wrist":
+            text = ("Fixed dX=+22 mm dZ=-42 mm pitch=-18 deg | "
+                    f"Adjust WRIST: dX={self.camera_x_offset * 1000.0:+.0f} mm  "
+                    f"dZ={self.camera_z_offset * 1000.0:+.0f} mm  dP={self.camera_pitch_offset_deg:+.0f} deg")
+        else:
+            text = "Fixed dX=+22 mm  dZ=-42 mm  pitch=-18 deg  |  camera adjustment disabled"
+        self.wrist_camera_state.set(text)
     def _refresh_task_state(self) -> None:
         active = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"; released = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if not e) or "none"; frame = "base frame" if self.rotation_in_base else "tool frame"
         self.task_state.set(f"Task constrained: {active}\nReleased / unconstrained: {released}\nRotation commands: {frame} (7 toggles)"); self.status.set(f"Gripper: {'CLOSED' if self.closed else 'OPEN'}    |    1–6 release/recover axes    |    7 rotation frame")
@@ -281,7 +302,7 @@ class KeyboardPanel:
             except ValueError:
                 pass
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg)
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
