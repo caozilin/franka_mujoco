@@ -51,8 +51,12 @@ def place_mujoco_viewer_bottom_right() -> bool:
     work = _RECT()
     if not user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(work), 0):
         return False
+    # Match the main viewport to the D435 RGB camera's native 16:9 framing.
     width = min(1050, work.right - work.left)
-    height = min(720, work.bottom - work.top)
+    height = round(width * 9 / 16)
+    if height > work.bottom - work.top:
+        height = work.bottom - work.top
+        width = round(height * 16 / 9)
     return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, work.right - width, work.bottom - height, width, height, _SWP_NOACTIVATE))
 
 
