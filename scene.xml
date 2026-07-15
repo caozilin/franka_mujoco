@@ -3,12 +3,10 @@
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <asset>
-    <!-- One-dimensional checker texture: a single texel row turns the checker
-         into alternating warm-yellow bands instead of a two-axis grid. -->
-    <texture name="yellow_table_stripes" type="2d" builtin="checker"
-             rgb1="0.98 0.76 0.16" rgb2="0.66 0.40 0.035" width="256" height="1"/>
-    <material name="yellow_striped_table" texture="yellow_table_stripes"
-              texrepeat="9 1" texuniform="true" specular="0.12" shininess="0.18"/>
+    <!-- Pale beech laminate matching the real workbench reference. -->
+    <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood.png"/>
+    <material name="light_wood_tabletop" texture="light_wood_table"
+              texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
   </asset>
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
@@ -24,7 +22,7 @@
     <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"/>
     <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
     <body name="work_surface" pos="0.58 0 0.25">
-      <geom type="box" size="0.375 0.35 0.025" mass="20" material="yellow_striped_table"
+      <geom type="box" size="0.375 0.35 0.025" mass="20" material="light_wood_tabletop"
             friction="1.2 0.01 0.001"/>
     </body>
     <body name="teleop_cube" pos="0.58 0 0.290">
