@@ -5,10 +5,11 @@
   <asset>
     <!-- Pale beech laminate matching the real workbench reference. -->
     <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
+    <texture name="white_cloth_screen" type="2d" file="assets/textures/white_cloth_screen.png"/>
     <material name="light_wood_tabletop" texture="light_wood_table"
               texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
-    <material name="whiteboard_surface" rgba="0.93 0.94 0.95 1"
-              specular="0.04" shininess="0.05" emission="0.06"/>
+    <material name="whiteboard_surface" texture="white_cloth_screen" rgba="1 1 1 1"
+              texrepeat="1 1" texuniform="false" specular="0.02" shininess="0.03" emission="0.04"/>
     <material name="whiteboard_frame" rgba="0.18 0.20 0.23 1"
               specular="0.10" shininess="0.12"/>
   </asset>
@@ -20,14 +21,14 @@
 
   <worldbody>
     <!-- Main viewer starts here: facing the Panda base from its front. -->
-    <camera name="front_view" pos="1.35 -0.02 0.82" xyaxes="0 1 0 -0.38 0 0.92"/>
+    <camera name="front_view" pos="1.35 -0.02 0.82" xyaxes="0 1 0 -0.48 0 0.877268"/>
     <!-- Fixed side camera for the combined wrist/table preview panel. -->
     <camera name="table_side_view" pos="0.40 0.91 0.92" quat="0 0 0.508876297 0.860839657" fovy="45"/>
     <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"
            diffuse="0.38 0.38 0.38" ambient="0.03 0.03 0.03" specular="0.10 0.10 0.10"/>
     <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
     <!-- Fixed visual-only whiteboard behind the Panda, used as a clean screen. -->
-    <body name="whiteboard_screen" pos="-0.20 0 0.78">
+    <body name="whiteboard_screen" pos="-0.40 0 0.78">
       <geom name="whiteboard_panel" type="box" size="0.018 0.72 0.62"
             material="whiteboard_surface" contype="0" conaffinity="0"/>
       <geom name="whiteboard_frame_top" type="box" pos="0 0 0.64" size="0.024 0.75 0.020"
@@ -39,44 +40,44 @@
       <geom name="whiteboard_frame_right" type="box" pos="0 0.73 0" size="0.024 0.020 0.62"
             material="whiteboard_frame" contype="0" conaffinity="0"/>
     </body>
-    <body name="work_surface" pos="0.58 0 0.25">
-      <!-- MuJoCo box sizes are half extents: 0.70 m deep x 1.40 m wide. -->
-      <geom type="box" size="0.35 0.70 0.025" mass="20" material="light_wood_tabletop"
+    <body name="work_surface" pos="0.47 0 0.25">
+      <!-- 20% smaller, still 1:2: 0.56 m deep x 1.12 m wide. -->
+      <geom type="box" size="0.28 0.56 0.025" mass="20" material="light_wood_tabletop"
             friction="1.2 0.01 0.001"/>
     </body>
-    <body name="teleop_cube" pos="0.58 0 0.290">
+    <body name="teleop_cube" pos="0.47 0 0.290">
       <freejoint name="teleop_cube_freejoint"/>
       <geom name="teleop_cube_geom" type="box" size="0.015 0.015 0.015" mass="0.03"
             rgba="0.95 0.35 0.12 1" friction="1.2 0.01 0.001"/>
     </body>
     <!-- 3 cm × 3 cm × 9 cm upright block (height = 3 × base side). -->
-    <body name="teleop_tall_block" pos="0.70 0.12 0.320">
+    <body name="teleop_tall_block" pos="0.59 0.12 0.320">
       <freejoint name="teleop_tall_block_freejoint"/>
       <geom name="teleop_tall_block_geom" type="box" size="0.015 0.015 0.045" mass="0.035"
             rgba="0.18 0.58 0.92 1" friction="1.2 0.01 0.001"/>
     </body>
     <!-- Blocks scene additions: a normal round plate, a ball, and a cylinder. -->
-    <body name="teleop_plate" pos="0.73 -0.14 0.275">
+    <body name="teleop_plate" pos="0.62 -0.14 0.275">
       <geom name="teleop_plate_bottom" type="cylinder" size="0.075 0.003" pos="0 0 0.003"
             mass="0.18" rgba="0.84 0.86 0.90 1" friction="1.4 0.01 0.001"/>
       <!-- A thin concentric upper surface gives the plate a conventional rim. -->
       <geom name="teleop_plate_top" type="cylinder" size="0.068 0.001" pos="0 0 0.007"
             mass="0.04" rgba="0.94 0.95 0.97 1" friction="1.4 0.01 0.001"/>
     </body>
-    <body name="teleop_ball" pos="0.59 -0.14 0.295">
+    <body name="teleop_ball" pos="0.48 -0.14 0.295">
       <!-- Keep a plain free joint: large scalar free-joint damping also damps
            the ball's tiny rotational inertia and can make hard impacts unstable. -->
       <freejoint name="teleop_ball_freejoint"/>
       <geom name="teleop_ball_geom" type="sphere" size="0.020" mass="0.030"
             rgba="0.23 0.76 0.38 1" friction="1.6 0.01 0.005"/>
     </body>
-    <body name="teleop_cylinder" pos="0.56 0.17 0.315">
+    <body name="teleop_cylinder" pos="0.45 0.17 0.315">
       <freejoint name="teleop_cylinder_freejoint"/>
       <geom name="teleop_cylinder_geom" type="cylinder" size="0.015 0.040" mass="0.035"
             rgba="0.72 0.32 0.86 1" friction="1.6 0.01 0.001"/>
     </body>
     <!-- Yellow glue-stick-and-holder scene; the common workcell, table and cameras persist. -->
-    <body name="teleop_pen" pos="0.56 -0.13 0.293" quat="0.70710678 0 0.70710678 0">
+    <body name="teleop_pen" pos="0.45 -0.13 0.293" quat="0.70710678 0 0.70710678 0">
       <freejoint name="teleop_pen_freejoint"/>
       <!-- Short, thick horizontal glue stick: radius 18 mm, body length 100 mm. -->
       <geom name="teleop_pen_geom" type="cylinder" size="0.018 0.050" mass="0.040"
@@ -90,7 +91,7 @@
       <geom name="teleop_pen_flat_base" type="box" size="0.004 0.012 0.045" pos="0.014 0 0"
             mass="0.004" rgba="0.98 0.76 0.06 1" friction="2.0 0.01 0.001"/>
     </body>
-    <body name="teleop_pen_holder" pos="0.72 0.12 0.275">
+    <body name="teleop_pen_holder" pos="0.61 0.12 0.275">
       <!-- Bottom plus four walls form a real, open-top holder. -->
       <geom name="teleop_pen_holder_bottom" type="cylinder" size="0.027 0.003" pos="0 0 0.003"
             mass="0.08" rgba="0.18 0.20 0.24 1" friction="1.2 0.01 0.001"/>
@@ -105,7 +106,7 @@
     </body>
     <!-- Pot-and-lid scene.  The pot is fixed to the table; the lid and its
          knob are one free, graspable rigid body. -->
-    <body name="teleop_pot" pos="0.64 -0.05 0.275">
+    <body name="teleop_pot" pos="0.53 -0.05 0.275">
       <geom name="teleop_pot_bottom" type="cylinder" size="0.100 0.005" pos="0 0 0.005"
             mass="0.70" rgba="0.20 0.23 0.27 1" friction="1.4 0.01 0.001"/>
       <!-- Eight tangential facets approximate a round, open-top metal pot. -->
@@ -120,7 +121,7 @@
       <geom name="teleop_pot_handle" type="capsule" size="0.013 0.050" pos="0.155 0 0.048" quat="0.707107 0 0.707107 0"
             mass="0.06" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
     </body>
-    <body name="teleop_pot_lid" pos="0.64 -0.05 0.365">
+    <body name="teleop_pot_lid" pos="0.53 -0.05 0.365">
       <freejoint name="teleop_pot_lid_freejoint"/>
       <geom name="teleop_pot_lid_rim" type="cylinder" size="0.103 0.004" mass="0.10"
             rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
@@ -132,7 +133,7 @@
             rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
     </body>
     <!-- Identical second pot with a U-shaped lift handle on its lid. -->
-    <body name="teleop_pot_lift" pos="0.64 0.18 0.275">
+    <body name="teleop_pot_lift" pos="0.53 0.18 0.275">
       <geom name="teleop_pot_lift_bottom" type="cylinder" size="0.100 0.005" pos="0 0 0.005"
             mass="0.70" rgba="0.20 0.23 0.27 1" friction="1.4 0.01 0.001"/>
       <geom name="teleop_pot_lift_wall_0" type="box" size="0.040 0.005 0.040" pos="0 0.095 0.045" mass="0.08" rgba="0.27 0.30 0.34 1"/>
@@ -146,7 +147,7 @@
       <geom name="teleop_pot_lift_handle" type="capsule" size="0.013 0.050" pos="0.155 0 0.048" quat="0.707107 0 0.707107 0"
             mass="0.06" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
     </body>
-    <body name="teleop_pot_lift_lid" pos="0.64 0.18 0.365">
+    <body name="teleop_pot_lift_lid" pos="0.53 0.18 0.365">
       <freejoint name="teleop_pot_lift_lid_freejoint"/>
       <geom name="teleop_pot_lift_lid_rim" type="cylinder" size="0.103 0.004" mass="0.10"
             rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
