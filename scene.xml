@@ -19,7 +19,7 @@
 
   <worldbody>
     <!-- Main viewer starts here: facing the Panda base from its front. -->
-    <camera name="front_view" pos="1.35 -0.02 0.82" xyaxes="0 1 0 -0.48 0 0.877268"/>
+    <camera name="front_view" pos="1.35 -0.02 0.90" xyaxes="0 1 0 -0.48 0 0.877268"/>
     <!-- Fixed side camera for the combined wrist/table preview panel. -->
     <camera name="table_side_view" pos="0.40 0.91 0.92" quat="0 0 0.508876297 0.860839657" fovy="45"/>
     <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"
