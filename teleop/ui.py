@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 import tkinter as tk
 from tkinter import ttk
@@ -10,6 +9,7 @@ from PIL import Image, ImageTk
 
 from .config import DOF_LABELS
 from .ik import IKDiagnostics
+from .preset_tasks import BLOCK_TO_PLATE_TASK, PresetTaskExecutor
 from .recording import EvaluationSummary
 
 
@@ -27,6 +27,8 @@ class InputSnapshot:
     objective_weights: np.ndarray
     controller_mode: str
     scene_name: str
+    preset_task_name: str
+    execute_preset_task: bool
 
 
 class KeyboardPanel:
@@ -36,22 +38,27 @@ class KeyboardPanel:
     PENALTY_TERMS = ("Pose tracking", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
     WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
+    CONTROLLER_CHOICES = {
+        "RangedIK (PANOC)": "ranged",
+        "Traditional DLS": "dls",
+        "Op-space impedance": "impedance",
+    }
 
-    def __init__(self, initial_weights: np.ndarray, reveal_viewer: Callable[[], bool] | None = None, viewer_is_foreground: Callable[[], bool] | None = None) -> None:
+    def __init__(self, initial_weights: np.ndarray) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
+        self._execute_preset_task = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self._wrist_photo: ImageTk.PhotoImage | None = None
         self._side_photo: ImageTk.PhotoImage | None = None
-        self._reveal_viewer = reveal_viewer
-        self._viewer_is_foreground = viewer_is_foreground
-        self._viewer_was_foreground = False
 
         self.root = tk.Tk()
         self.root.title("Franka Panda Teleoperation")
+        self._scene_name = tk.StringVar(master=self.root, value="Blocks")
+        self._preset_task_name = tk.StringVar(master=self.root, value=BLOCK_TO_PLATE_TASK)
         self.root.geometry("840x1160+10+10")
         self.root.resizable(False, False)
         self.root.configure(bg="#18202a")
@@ -63,7 +70,13 @@ class KeyboardPanel:
         controls.grid(row=2, column=0, sticky="ew", padx=18)
         tk.Label(controls, text="Translation   W/S: X -/+    A/D: Y -/+    I/K: Z +/-", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=0, sticky="w", padx=(0, 44))
         tk.Label(controls, text="Tool rotation   Q/E: Rx    U/O: Ry    J/L: Rz", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=1, sticky="w")
-        tk.Label(controls, text="1–6: enable/release axes   7: tool/base rotation frame   H: Home   Esc: quit", font=("Consolas", 9), fg="#b7c8d8", bg="#24313f").grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        tk.Label(controls, text="1–6: enable/release axes   7: tool/base rotation frame   H: Home   Esc: quit", font=("Consolas", 9), fg="#b7c8d8", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(5, 0))
+        scene_controls = tk.Frame(controls, bg="#24313f")
+        scene_controls.grid(row=1, column=1, sticky="e", pady=(4, 0))
+        tk.Label(scene_controls, text="Scene:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left")
+        self._scene_selector = ttk.Combobox(scene_controls, textvariable=self._scene_name, values=("Blocks", "Pen + holder", "Pot + lid"), state="readonly", width=13)
+        self._scene_selector.pack(side="left", padx=(4, 0))
+        self._scene_selector.bind("<<ComboboxSelected>>", self._on_scene_selected)
 
         actions = tk.Frame(self.root, bg="#18202a")
         actions.grid(row=3, column=0, pady=8)
@@ -71,16 +84,20 @@ class KeyboardPanel:
         tk.Button(actions, text="OPEN  (V)", width=18, command=lambda: self.set_gripper(False)).grid(row=0, column=1, padx=7)
         self.status = tk.StringVar()
         tk.Label(actions, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg="#f5b041", bg="#18202a").grid(row=0, column=2, padx=18)
-        self._controller_mode = tk.StringVar(value="ranged")
-        self._scene_name = tk.StringVar(value="Blocks")
-        tk.Label(actions, text="Scene:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=0, column=3, sticky="e")
-        self._scene_selector = ttk.Combobox(actions, textvariable=self._scene_name, values=("Blocks", "Pen + holder"), state="readonly", width=14)
-        self._scene_selector.grid(row=0, column=4, sticky="w", padx=(4, 0))
-        self._scene_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
-        tk.Label(actions, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, sticky="e", pady=(7, 0))
-        tk.Radiobutton(actions, text="RangedIK (PANOC)", variable=self._controller_mode, value="ranged", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=1, sticky="w", pady=(7, 0))
-        tk.Radiobutton(actions, text="Traditional DLS", variable=self._controller_mode, value="dls", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=2, sticky="w", pady=(7, 0))
-        tk.Radiobutton(actions, text="Op-space impedance", variable=self._controller_mode, value="impedance", selectcolor="#24313f", fg="#e8edf2", bg="#18202a", activebackground="#18202a", activeforeground="#e8edf2").grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(7, 0))
+        self._controller_mode = tk.StringVar(value="RangedIK (PANOC)")
+        controller_row = tk.Frame(actions, bg="#18202a")
+        controller_row.grid(row=1, column=0, columnspan=3, sticky="w", pady=(7, 0))
+        tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
+        self._controller_selector = ttk.Combobox(controller_row, textvariable=self._controller_mode, values=tuple(self.CONTROLLER_CHOICES), state="readonly", width=21)
+        self._controller_selector.pack(side="left")
+        self._controller_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
+        tk.Label(controller_row, text="Task:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(22, 6))
+        self._preset_task_selector = ttk.Combobox(controller_row, textvariable=self._preset_task_name, values=(BLOCK_TO_PLATE_TASK,), state="readonly", width=19)
+        self._preset_task_selector.pack(side="left")
+        self._preset_task_button = tk.Button(controller_row, text="EXECUTE", width=8, command=self._request_preset_task)
+        self._preset_task_button.pack(side="left", padx=(6, 0))
+        self._preset_task_status = tk.StringVar(value="idle")
+        tk.Label(controller_row, textvariable=self._preset_task_status, font=("Segoe UI", 8), fg="#58d68d", bg="#18202a").pack(side="left", padx=(7, 0))
 
         summary = tk.Frame(self.root, bg="#203042", padx=12, pady=8)
         summary.grid(row=4, column=0, sticky="ew", padx=18)
@@ -127,7 +144,6 @@ class KeyboardPanel:
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
         self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x290+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
-        self.wrist.transient(self.root)
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435-style)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
@@ -135,34 +151,6 @@ class KeyboardPanel:
         tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=1, column=0, rowspan=2, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
-        self.root.bind("<FocusIn>", self._raise_window_group, add="+")
-        self.wrist.bind("<FocusIn>", self._raise_window_group, add="+")
-        self.root.after(200, self._watch_viewer_activation)
-
-    def _raise_window_group(self, _event: tk.Event[tk.Misc] | None = None) -> None:
-        """Reveal all three project windows without making them topmost."""
-        if not self.running:
-            return
-        if self._reveal_viewer is not None:
-            self._reveal_viewer()
-        try:
-            self.root.deiconify(); self.wrist.deiconify()
-            self.root.lift(); self.wrist.lift()
-        except tk.TclError:
-            self.running = False
-
-    def _watch_viewer_activation(self) -> None:
-        """Clicking the native MuJoCo view also reveals the two Tk panels."""
-        if not self.running:
-            return
-        foreground = bool(self._viewer_is_foreground and self._viewer_is_foreground())
-        if foreground and not self._viewer_was_foreground:
-            self._raise_window_group()
-        self._viewer_was_foreground = foreground
-        try:
-            self.root.after(200, self._watch_viewer_activation)
-        except tk.TclError:
-            self.running = False
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
@@ -234,6 +222,18 @@ class KeyboardPanel:
         return "break"
 
     def _on_release(self, event: tk.Event[tk.Misc]) -> None: self._pressed.discard(event.keysym.lower())
+    def _on_scene_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        tasks = PresetTaskExecutor.task_names(self._scene_name.get())
+        values = tasks if tasks else ("(no preset task)",)
+        self._preset_task_selector.configure(values=values)
+        self._preset_task_name.set(values[0])
+        self._preset_task_status.set("idle")
+        self.root.focus_force()
+    def _request_preset_task(self) -> None:
+        if self._preset_task_name.get() != "(no preset task)":
+            self._execute_preset_task = True
+            self._preset_task_status.set("queued")
+        self.root.focus_force()
     def _refresh_task_state(self) -> None:
         active = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"; released = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if not e) or "none"; frame = "base frame" if self.rotation_in_base else "tool frame"
         self.task_state.set(f"Task constrained: {active}\nReleased / unconstrained: {released}\nRotation commands: {frame} (7 toggles)"); self.status.set(f"Gripper: {'CLOSED' if self.closed else 'OPEN'}    |    1–6 release/recover axes    |    7 rotation frame")
@@ -245,13 +245,18 @@ class KeyboardPanel:
         evaluation, self._toggle_evaluation = self._toggle_evaluation, False
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
+        execute_preset, self._execute_preset_task = self._execute_preset_task, False
         for index, variable in enumerate(self._weight_vars):
             try:
                 value = float(variable.get())
                 if np.isfinite(value): self._objective_weights[index] = np.clip(value, 0.0, 1000.0)
             except ValueError:
                 pass
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), self._controller_mode.get(), self._scene_name.get())
+        controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset)
+
+    def preset_task_status(self, status: str) -> None:
+        self._preset_task_status.set(status.removeprefix("Preset task: "))
 
     def recording_state(self, evaluation_recording: bool, trajectory_recording: bool, trajectory_playing: bool, progress: tuple[int, int]) -> None:
         metrics = "RECORDING" if evaluation_recording else "idle"

@@ -26,11 +26,12 @@ from .ik import IKDiagnostics, NullspaceIK, TargetPose
 from .impedance import OperationalSpaceImpedance
 from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from_matrix, update_target
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from .preset_tasks import PresetTaskExecutor
 from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .scenes import SceneManager
-from .windows import mujoco_viewer_is_foreground, reveal_mujoco_viewer, schedule_mujoco_viewer_placement
+from .windows import schedule_mujoco_viewer_placement
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.types import OptimizerSettings
@@ -95,6 +96,7 @@ def run(args: argparse.Namespace) -> None:
     set_home(model, data, handles)
     scene_manager = SceneManager(model)
     scene_manager.activate(data, "Blocks")
+    preset_task = PresetTaskExecutor(model)
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
@@ -118,7 +120,7 @@ def run(args: argparse.Namespace) -> None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
-    panel = None if args.no_gui else KeyboardPanel(initial_weights, reveal_mujoco_viewer, mujoco_viewer_is_foreground)
+    panel = None if args.no_gui else KeyboardPanel(initial_weights)
     # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
@@ -140,12 +142,13 @@ def run(args: argparse.Namespace) -> None:
     previous_controller_mode = "ranged"
     active_scene_name = scene_manager.current_name
     evaluation_commanded = False
+    task_gripper_closed = False
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
-        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name
+        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -163,6 +166,7 @@ def run(args: argparse.Namespace) -> None:
             rotation_in_base = snapshot.rotation_in_base
             controller_mode = snapshot.controller_mode
             if snapshot.scene_name != active_scene_name:
+                preset_task.cancel("cancelled by scene change")
                 scene_manager.activate(data, snapshot.scene_name)
                 active_scene_name = snapshot.scene_name
             # In DLS mode these weights parameterise only the displayed
@@ -179,6 +183,7 @@ def run(args: argparse.Namespace) -> None:
                 interpolation_elapsed = TELEOP_DT
                 dls_previous_q = current_q.copy()
                 dls_previous_q2 = current_q.copy()
+                dls_ik.reset()
                 ranged_ik.reset()
                 home_hold = False
                 previous_controller_mode = controller_mode
@@ -191,11 +196,36 @@ def run(args: argparse.Namespace) -> None:
                 position, rotation = ee_pose(data, handles)
                 target.position, target.rotation = position, rotation
                 trajectory_recorder.start_playback()
+            if snapshot.execute_preset_task:
+                current_position, current_rotation = ee_pose(data, handles)
+                try:
+                    preset_task.start(snapshot.preset_task_name, active_scene_name, data, current_position, current_rotation)
+                    task_gripper_closed = False
+                    home_hold = False
+                    trajectory_recorder.playing = False
+                    current_q = data.qpos[handles.qpos_ids].copy()
+                    joint_target = joint_command = current_q.copy()
+                    interpolation_start = interpolation_goal = current_q.copy()
+                    interpolation_elapsed = TELEOP_DT
+                    dls_previous_q = current_q.copy()
+                    dls_previous_q2 = current_q.copy()
+                    dls_ik.reset()
+                    ranged_ik.reset()
+                    teleop_accumulator = TELEOP_DT
+                except (RuntimeError, ValueError) as error:
+                    preset_task.cancel(str(error))
+            if preset_task.active and any(key in pressed for key in "wasdikqejuol"):
+                preset_task.cancel("cancelled by manual motion")
+            if preset_task.active:
+                active_dofs = np.ones(6, dtype=bool)
+                gripper_closed = task_gripper_closed
+            panel.preset_task_status(preset_task.status)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             current_position, current_rotation = ee_pose(data, handles)
             _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
 
         if reset:
+            preset_task.cancel("cancelled by Home")
             if controller_mode == "impedance":
                 # Torque mode has no joint-space Home servo.  H therefore
                 # restores the official Home *end-effector* task pose.
@@ -235,8 +265,19 @@ def run(args: argparse.Namespace) -> None:
             teleop_accumulator = 0.0
         else:
             while teleop_accumulator + 1e-12 >= TELEOP_DT:
-                replay_step = trajectory_recorder.next_step()
-                if replay_step is not None:
+                task_command = None
+                if preset_task.active:
+                    current_position, current_rotation = ee_pose(data, handles)
+                    task_command = preset_task.command(current_position, current_rotation)
+                replay_step = None if task_command is not None else trajectory_recorder.next_step()
+                if task_command is not None:
+                    target.position = task_command.position
+                    target.rotation = task_command.rotation
+                    task_gripper_closed = task_command.gripper_closed
+                    gripper_closed = task_gripper_closed
+                    active_dofs = np.ones(6, dtype=bool)
+                    evaluation_commanded = True
+                elif replay_step is not None:
                     target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base)
                     gripper_closed = replay_step.gripper_closed
                     evaluation_commanded = True
@@ -302,6 +343,7 @@ def run(args: argparse.Namespace) -> None:
             summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT, commanded=evaluation_commanded)
             panel.evaluation(summary, evaluation_recorder.recording)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
+            panel.preset_task_status(preset_task.status)
             if wrist_renderer is not None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None
