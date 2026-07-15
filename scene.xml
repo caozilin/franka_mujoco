@@ -13,7 +13,7 @@
   </asset>
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
-    <global azimuth="135" elevation="-25" offwidth="1280" offheight="720"/>
+    <global azimuth="135" elevation="-25" offwidth="640" offheight="480"/>
     <headlight diffuse="0.42 0.42 0.42" ambient="0.12 0.12 0.12" specular="0.12 0.12 0.12"/>
   </visual>
 

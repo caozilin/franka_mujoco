@@ -216,7 +216,7 @@
                            side is mirrored from -X to +X. -->
                       <!-- Fixed D435 calibration: X=-36 mm, Z=+28 mm,
                            Ry=-18° relative to the rotated flange bracket. -->
-                      <!-- D435 RGB: default 1280x720 profile, approximately 69 x 42 deg FOV. -->
+                      <!-- D435 RGB 640x480 profile: 4:3 crop with 42 deg vertical FOV. -->
                       <camera name="wrist_camera" pos="0.036 0 0.052" quat="0.110616 0.698401 0.698401 0.110616" fovy="42"/>
                       <geom name="wrist_camera_bracket" type="capsule" fromto="0 0 0.024  0.036 0 0.052" size="0.006"
                             rgba="0.08 0.10 0.12 1" contype="0" conaffinity="0"/>

@@ -120,9 +120,9 @@ def run(args: argparse.Namespace) -> None:
     interpolation_elapsed = TELEOP_DT
     initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
     panel = None if args.no_gui else KeyboardPanel(initial_weights)
-    # Side-by-side 16:9 wrist and fixed tabletop-side camera streams.
-    wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
-    side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=225, width=400)
+    # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
+    wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
+    side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
     home_hold = False
     active_dofs = np.ones(6, dtype=bool)
     rotation_in_base = False
