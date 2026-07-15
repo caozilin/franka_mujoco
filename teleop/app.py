@@ -217,7 +217,6 @@ def run(args: argparse.Namespace) -> None:
             if preset_task.active and any(key in pressed for key in "wasdikqejuol"):
                 preset_task.cancel("cancelled by manual motion")
             if preset_task.active:
-                active_dofs = np.ones(6, dtype=bool)
                 gripper_closed = task_gripper_closed
             panel.preset_task_status(preset_task.status)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
@@ -268,14 +267,13 @@ def run(args: argparse.Namespace) -> None:
                 task_command = None
                 if preset_task.active:
                     current_position, current_rotation = ee_pose(data, handles)
-                    task_command = preset_task.command(current_position, current_rotation)
+                    task_command = preset_task.command(current_position, current_rotation, active_dofs)
                 replay_step = None if task_command is not None else trajectory_recorder.next_step()
                 if task_command is not None:
                     target.position = task_command.position
                     target.rotation = task_command.rotation
                     task_gripper_closed = task_command.gripper_closed
                     gripper_closed = task_gripper_closed
-                    active_dofs = np.ones(6, dtype=bool)
                     evaluation_commanded = True
                 elif replay_step is not None:
                     target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base)

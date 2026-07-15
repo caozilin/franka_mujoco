@@ -49,6 +49,19 @@ def test_block_to_plate_plan_uses_live_geometry() -> None:
         assert np.all(np.isfinite(frame.position))
         assert np.allclose(frame.rotation.T @ frame.rotation, np.eye(3), atol=1e-10)
 
+    # Released task axes must neither be controlled nor stall waypoint gating.
+    executor.index = next(index for index, frame in enumerate(executor.frames) if frame.phase == "Approach and descend")
+    gated_index = executor.index
+    gated_frame = executor.frames[gated_index]
+    displaced_position = gated_frame.position.copy()
+    displaced_position[0] += 1.0
+    executor.command(displaced_position, gated_frame.rotation, np.ones(6, dtype=bool))
+    assert executor.index == gated_index
+    released_x = np.ones(6, dtype=bool)
+    released_x[0] = False
+    executor.command(displaced_position, gated_frame.rotation, released_x)
+    assert executor.index == gated_index + 1
+
 
 def test_block_to_plate_executes_in_physics() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))

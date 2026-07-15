@@ -80,12 +80,20 @@ class PresetTaskExecutor:
         self.active = True
         self.status = f"Preset task: running 1/{len(self.frames)} - {self.frames[0].phase}"
 
-    def command(self, actual_position: np.ndarray, actual_rotation: np.ndarray) -> TaskCommand | None:
+    def command(
+        self,
+        actual_position: np.ndarray,
+        actual_rotation: np.ndarray,
+        active_dofs: np.ndarray | None = None,
+    ) -> TaskCommand | None:
         if not self.active or not self.frames:
             return None
+        constrained = np.ones(6, dtype=bool) if active_dofs is None else np.asarray(active_dofs, dtype=bool)
+        if constrained.shape != (6,):
+            raise ValueError("active_dofs must contain six Cartesian-axis flags")
         frame = self.frames[self.index]
-        position_error = float(np.linalg.norm(frame.position - actual_position))
-        rotation_error = float(np.linalg.norm(rotation_vector(frame.rotation.T @ actual_rotation)))
+        position_error = float(np.linalg.norm((frame.position - actual_position)[constrained[:3]]))
+        rotation_error = float(np.linalg.norm(rotation_vector(frame.rotation.T @ actual_rotation)[constrained[3:]]))
         reached = position_error <= self._POSITION_GATE and rotation_error <= self._ROTATION_GATE
         self._gate_ticks += 1
         if reached or self._gate_ticks >= self._MAX_GATE_TICKS:
