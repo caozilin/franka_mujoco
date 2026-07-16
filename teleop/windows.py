@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from .window_layout import apply_saved_layout
+from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, find_window, window_rect
 
 
 _VIEWER_TITLE = "MuJoCo : Franka Panda teleoperation"
@@ -58,7 +58,21 @@ def place_mujoco_viewer_bottom_right() -> bool:
     work = _RECT()
     if not user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(work), 0):
         return False
-    # Keep the main 4:3 viewport fully below the camera-preview panel.
+    # Stack both view windows flush against the operation panel's right edge.
+    main_rect = window_rect(find_window(MAIN_WINDOW_TITLE))
+    cameras_rect = window_rect(find_window(CAMERAS_WINDOW_TITLE))
+    if main_rect is not None and cameras_rect is not None:
+        x = main_rect["x"] + main_rect["width"]
+        y = cameras_rect["y"] + cameras_rect["height"]
+        available_width = work.right - x
+        available_height = work.bottom - y
+        if available_width > 0 and available_height > 0:
+            width = min(1050, available_width)
+            height = min(round(width * 3 / 4), available_height)
+            width = round(height * 4 / 3)
+            return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, x, y, width, height, _SWP_NOACTIVATE))
+
+    # Fallback when running without the operation/camera UI.
     width = min(1050, work.right - work.left)
     available_height = max(1, work.bottom - work.top - _CAMERA_PANEL_RESERVED_HEIGHT)
     height = min(round(width * 3 / 4), available_height)

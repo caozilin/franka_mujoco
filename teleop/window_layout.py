@@ -71,6 +71,47 @@ def apply_saved_layout(hwnd: int, name: str) -> bool:
     return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, rect["x"], rect["y"], rect["width"], rect["height"], _SWP_NOACTIVATE))
 
 
+def find_window(title: str) -> int:
+    """Return a top-level window handle for an exact title, or zero."""
+    if sys.platform != "win32":
+        return 0
+    return int(_user32().FindWindowW(None, title) or 0)
+
+
+def window_rect(hwnd: int) -> dict[str, int] | None:
+    """Return an outer window rectangle, so neighbouring windows can touch exactly."""
+    if not hwnd or sys.platform != "win32":
+        return None
+    rect = _RECT()
+    if not _user32().GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rect)):
+        return None
+    return {
+        "x": int(rect.left),
+        "y": int(rect.top),
+        "width": int(rect.right - rect.left),
+        "height": int(rect.bottom - rect.top),
+    }
+
+
+def place_window_right_of(reference_hwnd: int, target_hwnd: int) -> bool:
+    """Place target flush against the reference window's right outer edge."""
+    reference = window_rect(reference_hwnd)
+    target = window_rect(target_hwnd)
+    if reference is None or target is None:
+        return False
+    return bool(
+        _user32().SetWindowPos(
+            ctypes.c_void_p(target_hwnd),
+            _HWND_NOTOPMOST,
+            reference["x"] + reference["width"],
+            reference["y"],
+            target["width"],
+            target["height"],
+            _SWP_NOACTIVATE,
+        )
+    )
+
+
 def capture_current_layout() -> dict[str, dict[str, int]]:
     """Read all three visible project windows from the current interactive desktop."""
     user32 = _user32()

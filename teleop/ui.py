@@ -11,7 +11,7 @@ from .config import DOF_LABELS
 from .ik import IKDiagnostics
 from .preset_tasks import BLOCK_TO_PLATE_TASK, PresetTaskExecutor
 from .recording import EvaluationSummary
-from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout
+from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, load_layout, place_window_right_of
 
 
 @dataclass(frozen=True)
@@ -177,8 +177,12 @@ class KeyboardPanel:
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
         self._refresh_camera_state()
         self.root.update_idletasks()
-        apply_saved_layout(self.root.winfo_id(), "main")
-        apply_saved_layout(self.wrist.winfo_id(), "cameras")
+        saved_layout = load_layout()
+        if "main" in saved_layout or "cameras" in saved_layout:
+            apply_saved_layout(self.root.winfo_id(), "main")
+            apply_saved_layout(self.wrist.winfo_id(), "cameras")
+        else:
+            place_window_right_of(self.root.winfo_id(), self.wrist.winfo_id())
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
