@@ -18,6 +18,9 @@ _SPI_GETWORKAREA = 48
 _HWND_NOTOPMOST = ctypes.c_void_p(-2)
 _HWND_TOP = ctypes.c_void_p(0)
 _SWP_NOACTIVATE = 0x0010
+# The camera panel starts at y=10 and has a 390 px client height.  Reserve
+# 430 px at the top of the working area for its title bar and a small gap.
+_CAMERA_PANEL_RESERVED_HEIGHT = 430
 _SWP_NOSIZE = 0x0001
 _SWP_NOMOVE = 0x0002
 _SW_RESTORE = 9
@@ -55,12 +58,11 @@ def place_mujoco_viewer_bottom_right() -> bool:
     work = _RECT()
     if not user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(work), 0):
         return False
-    # Use the requested 4:3 RGB framing for the main viewport.
+    # Keep the main 4:3 viewport fully below the camera-preview panel.
     width = min(1050, work.right - work.left)
-    height = round(width * 3 / 4)
-    if height > work.bottom - work.top:
-        height = work.bottom - work.top
-        width = round(height * 4 / 3)
+    available_height = max(1, work.bottom - work.top - _CAMERA_PANEL_RESERVED_HEIGHT)
+    height = min(round(width * 3 / 4), available_height)
+    width = round(height * 4 / 3)
     return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, work.right - width, work.bottom - height, width, height, _SWP_NOACTIVATE))
 
 
