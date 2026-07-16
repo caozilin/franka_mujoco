@@ -165,7 +165,9 @@ class KeyboardPanel:
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
-        self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry(f"840x390+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
+        # Start beside the operation panel; after mapping, the callback below
+        # corrects for the native title-bar width and makes the edges flush.
+        self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry("840x390+850+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
@@ -177,6 +179,10 @@ class KeyboardPanel:
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
         self._refresh_camera_state()
         self.root.update_idletasks()
+        self.root.after_idle(self._place_initial_windows)
+
+    def _place_initial_windows(self) -> None:
+        """Restore a captured layout, or make the camera panel flush to the right."""
         saved_layout = load_layout()
         if "main" in saved_layout or "cameras" in saved_layout:
             apply_saved_layout(self.root.winfo_id(), "main")
