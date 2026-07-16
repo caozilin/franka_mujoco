@@ -42,6 +42,10 @@ class InputSnapshot:
 class KeyboardPanel:
     """Keyboard input panel with live RangedIK and DLS comparison controls."""
 
+    PANEL_WIDTH = 960
+    CHART_WIDTH = PANEL_WIDTH - 40
+    CAMERA_PANEL_WIDTH = 840
+
     CONTROL_KEYS = set("wasdikqejuolcvh1234567890") | {
         "bracketleft", "bracketright", "semicolon", "apostrophe", "comma", "period",
     }
@@ -83,7 +87,7 @@ class KeyboardPanel:
         self.root.title(MAIN_WINDOW_TITLE)
         self._scene_name = tk.StringVar(master=self.root, value="Blocks")
         self._preset_task_name = tk.StringVar(master=self.root, value=BLOCK_TO_PLATE_TASK)
-        self.root.geometry("840x1160+10+10")
+        self.root.geometry(f"{self.PANEL_WIDTH}x1160+10+10")
         self.root.resizable(False, False)
         self.root.configure(bg="#18202a")
         self.root.columnconfigure(0, weight=1)
@@ -135,7 +139,7 @@ class KeyboardPanel:
         optimisation.grid(row=5, column=0, sticky="ew", padx=18, pady=(12, 4))
         tk.Label(optimisation, text="Optimisation penalty composition", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         tk.Label(optimisation, text="Offset-adjusted excess loss above each atomic task's ideal minimum", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").pack(anchor="w")
-        self.chart = tk.Canvas(optimisation, width=800, height=170, bg="#101820", highlightthickness=0)
+        self.chart = tk.Canvas(optimisation, width=self.CHART_WIDTH, height=170, bg="#101820", highlightthickness=0)
         self.chart.pack(pady=(5, 0))
         self._weight_vars = [tk.StringVar(value=f"{value:g}") for value in self._objective_weights]
         self._weight_entries = [tk.Entry(self.chart, textvariable=value, width=5, justify="right", font=("Consolas", 8)) for value in self._weight_vars]
@@ -162,7 +166,7 @@ class KeyboardPanel:
         tk.Label(errors, text="Goal ↔ actual task error (Base XYZ / rotation task frame)", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 9), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(2, 3))
-        self.error_chart = tk.Canvas(errors, width=800, height=104, bg="#101820", highlightthickness=0); self.error_chart.pack()
+        self.error_chart = tk.Canvas(errors, width=self.CHART_WIDTH, height=104, bg="#101820", highlightthickness=0); self.error_chart.pack()
 
         evaluation = tk.Frame(self.root, bg="#24313f", padx=13, pady=8)
         evaluation.grid(row=8, column=0, sticky="ew", padx=18, pady=(10, 0))
@@ -174,7 +178,8 @@ class KeyboardPanel:
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
         # Start beside the operation panel; after mapping, the callback below
         # corrects for the native title-bar width and makes the edges flush.
-        self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry("840x390+850+10"); self.wrist.configure(bg="#18202a")
+        camera_x = 10 + self.PANEL_WIDTH
+        self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry(f"{self.CAMERA_PANEL_WIDTH}x390+{camera_x}+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
@@ -206,33 +211,37 @@ class KeyboardPanel:
 
     def _draw_penalty_chart(self, penalties: dict[str, float]) -> None:
         self.chart.delete("all"); values = tuple(max(0.0, float(penalties.get(n, 0.0))) for n in self.PENALTY_TERMS); total = sum(values)
+        bar_left, bar_right = 310, self.CHART_WIDTH - 240
+        bar_width = bar_right - bar_left
         for row, (name, value, color) in enumerate(zip(self.PENALTY_TERMS, values, self.PENALTY_COLORS, strict=True)):
             percent, y = (0.0 if total <= 1e-12 else 100.0 * value / total), 10 + row * 31
             self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9))
             for column, (label, weight_index) in enumerate(self.WEIGHT_FIELDS[row]):
                 x = 96 + 56 * column
                 self.chart.create_text(x, y + 8, text=label, anchor="w", fill="#aab7c4", font=("Consolas", 8)); self.chart.create_window(x + 30, y + 8, window=self._weight_entries[weight_index])
-            self.chart.create_rectangle(310, y, 560, y + 17, fill="#263746", outline="")
-            self.chart.create_rectangle(310, y, 310 + 2.5 * percent, y + 17, fill=color, outline=""); self.chart.create_text(580, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.chart.create_rectangle(bar_left, y, bar_right, y + 17, fill="#263746", outline="")
+            self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 17, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         """Draw position and orientation errors as two compact 3-row columns."""
         self.error_chart.delete("all")
         labels = ("X", "Y", "Z", "Rx", "Ry", "Rz")
         scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3))
+        column_width = self.CHART_WIDTH / 2.0
         for index, (label, value, scale) in enumerate(zip(labels, error, scales, strict=True)):
             column, row = divmod(index, 3)
-            column_left, y = 8 + column * 400, 4 + row * 33
-            bar_left, bar_right = column_left + 30, column_left + 265
+            column_left, y = 8 + column * column_width, 4 + row * 33
+            bar_left, bar_right = column_left + 30, column_left + column_width - 135
             center = 0.5 * (bar_left + bar_right)
+            half_bar = 0.5 * (bar_right - bar_left) - 3
             ratio = float(np.clip(value / scale, -1.0, 1.0))
             color = "#58d68d" if ratio >= 0.0 else "#ec7063"
             self.error_chart.create_text(column_left, y + 8, text=label, anchor="w", fill="#e8edf2", font=("Consolas", 9))
             self.error_chart.create_line(bar_left, y + 8, bar_right, y + 8, fill="#314454")
             self.error_chart.create_line(center, y + 1, center, y + 15, fill="#aab7c4")
-            self.error_chart.create_rectangle(min(center, center + 115 * ratio), y + 2, max(center, center + 115 * ratio), y + 14, fill=color, outline="")
+            self.error_chart.create_rectangle(min(center, center + half_bar * ratio), y + 2, max(center, center + half_bar * ratio), y + 14, fill=color, outline="")
             shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg")
-            self.error_chart.create_text(column_left + 275, y + 8, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.error_chart.create_text(bar_right + 10, y + 8, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
         # Numeric entry widgets own their editing keys; their dedicated
