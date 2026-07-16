@@ -8,7 +8,7 @@ import math
 import mujoco
 import numpy as np
 
-from .math3d import axis_angle_matrix, rotation_vector
+from .math3d import axis_angle_matrix, project_rotation_target, rotation_error_in_frame, rotation_vector
 
 
 BLOCK_TO_PLATE_TASK = "Blue block -> plate"
@@ -85,6 +85,7 @@ class PresetTaskExecutor:
         actual_position: np.ndarray,
         actual_rotation: np.ndarray,
         active_dofs: np.ndarray | None = None,
+        tolerance_rotation: np.ndarray | None = None,
     ) -> TaskCommand | None:
         if not self.active or not self.frames:
             return None
@@ -92,8 +93,13 @@ class PresetTaskExecutor:
         if constrained.shape != (6,):
             raise ValueError("active_dofs must contain six Cartesian-axis flags")
         frame = self.frames[self.index]
+        frame_rotation = frame.rotation if tolerance_rotation is None else project_rotation_target(frame.rotation, tolerance_rotation, constrained[3:])
         position_error = float(np.linalg.norm((frame.position - actual_position)[constrained[:3]]))
-        rotation_error = float(np.linalg.norm(rotation_vector(frame.rotation.T @ actual_rotation)[constrained[3:]]))
+        if tolerance_rotation is None:
+            rotation_components = rotation_vector(frame_rotation.T @ actual_rotation)
+        else:
+            rotation_components = rotation_error_in_frame(actual_rotation, frame_rotation, tolerance_rotation)
+        rotation_error = float(np.linalg.norm(rotation_components[constrained[3:]]))
         reached = position_error <= self._POSITION_GATE and rotation_error <= self._ROTATION_GATE
         self._gate_ticks += 1
         if reached or self._gate_ticks >= self._MAX_GATE_TICKS:
@@ -102,10 +108,11 @@ class PresetTaskExecutor:
             if self.index >= len(self.frames):
                 self.active = False
                 self.status = "Preset task: completed"
-                return TaskCommand(frame.position.copy(), frame.rotation.copy(), frame.gripper_closed, self.status)
+                return TaskCommand(frame.position.copy(), frame_rotation.copy(), frame.gripper_closed, self.status)
             frame = self.frames[self.index]
+            frame_rotation = frame.rotation if tolerance_rotation is None else project_rotation_target(frame.rotation, tolerance_rotation, constrained[3:])
         self.status = f"Preset task: running {self.index + 1}/{len(self.frames)} - {frame.phase}"
-        return TaskCommand(frame.position.copy(), frame.rotation.copy(), frame.gripper_closed, self.status)
+        return TaskCommand(frame.position.copy(), frame_rotation.copy(), frame.gripper_closed, self.status)
 
     def _body_id(self, name: str) -> int:
         body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, name)

@@ -24,7 +24,7 @@ from .config import (
 )
 from .ik import IKDiagnostics, NullspaceIK, TargetPose
 from .impedance import OperationalSpaceImpedance
-from .math3d import action_from_pressed, apply_action, rotation_vector, rpy_from_matrix, update_target
+from .math3d import action_from_pressed, apply_action, project_rotation_target, rotation_error_in_frame, rotation_matrix, rotation_vector, rpy_from_matrix
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .preset_tasks import PresetTaskExecutor
 from .ui import KeyboardPanel
@@ -86,12 +86,28 @@ def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
     return any(active[index] and any(key in pressed for key in keys) for index, keys in enumerate(key_groups))
 
 
-def _reconcile_target_after_toggle(target: TargetPose, position: np.ndarray, rotation: np.ndarray, toggled: tuple[int, ...]) -> None:
+def _reconcile_target_after_toggle(
+    target: TargetPose,
+    position: np.ndarray,
+    rotation: np.ndarray,
+    toggled: tuple[int, ...],
+    active_dofs: np.ndarray,
+    tolerance_rotation: np.ndarray | None,
+) -> None:
     """Prevent target jumps when a released dimension is recovered."""
     for index in toggled:
         if index < 3:
             target.position[index] = position[index]
-    if any(index >= 3 for index in toggled):
+    if tolerance_rotation is not None and any(index >= 3 for index in toggled):
+        goal_relative = rotation_vector(tolerance_rotation.T @ target.rotation)
+        actual_relative = rotation_vector(tolerance_rotation.T @ rotation)
+        for index in toggled:
+            if index >= 3:
+                local_index = index - 3
+                goal_relative[local_index] = actual_relative[local_index] if active_dofs[index] else 0.0
+        goal_relative *= active_dofs[3:]
+        target.rotation = tolerance_rotation @ rotation_matrix(goal_relative)
+    elif any(index >= 3 for index in toggled):
         # A rotation target is represented as a matrix; synchronizing it when
         # changing angular constraints prevents re-enabling a stale orientation.
         target.rotation = rotation.copy()
@@ -145,6 +161,7 @@ def run(args: argparse.Namespace) -> None:
     home_hold = False
     active_dofs = np.ones(6, dtype=bool)
     rotation_in_base = False
+    tolerance_rotation: np.ndarray | None = None
     gripper_ctrl = GRIPPER_OPEN_CTRL
     gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
     physics_dt = float(model.opt.timestep)
@@ -163,7 +180,7 @@ def run(args: argparse.Namespace) -> None:
     task_gripper_closed = False
 
     def step() -> bool:
-        nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
+        nonlocal active_dofs, rotation_in_base, tolerance_rotation, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
@@ -228,7 +245,8 @@ def run(args: argparse.Namespace) -> None:
                 trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
             if snapshot.play_trajectory:
                 position, rotation = ee_pose(data, handles)
-                target.position, target.rotation = position, rotation
+                target.position = position
+                target.rotation = rotation if tolerance_rotation is None else project_rotation_target(rotation, tolerance_rotation, active_dofs[3:])
                 trajectory_recorder.start_playback()
             if snapshot.execute_preset_task:
                 current_position, current_rotation = ee_pose(data, handles)
@@ -255,7 +273,12 @@ def run(args: argparse.Namespace) -> None:
             panel.preset_task_status(preset_task.status)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             current_position, current_rotation = ee_pose(data, handles)
-            _reconcile_target_after_toggle(target, current_position, current_rotation, toggled)
+            if snapshot.set_tolerance_frame:
+                tolerance_rotation = current_rotation.copy()
+                target.rotation = current_rotation.copy()
+                ranged_ik.reset()
+                dls_ik.reset()
+            _reconcile_target_after_toggle(target, current_position, current_rotation, toggled, active_dofs, tolerance_rotation)
 
         if reset:
             preset_task.cancel("cancelled by Home")
@@ -264,6 +287,8 @@ def run(args: argparse.Namespace) -> None:
                 # restores the official Home *end-effector* task pose.
                 home_hold = False
                 target.position, target.rotation = home_position.copy(), home_rotation.copy()
+                if tolerance_rotation is not None:
+                    target.rotation = project_rotation_target(target.rotation, tolerance_rotation, active_dofs[3:])
                 current_q = data.qpos[handles.qpos_ids].copy()
                 joint_target = joint_command = current_q
                 interpolation_start = interpolation_goal = current_q.copy()
@@ -287,7 +312,7 @@ def run(args: argparse.Namespace) -> None:
             interpolation_elapsed = TELEOP_DT
             position, rotation = ee_pose(data, handles)
             target.position = position
-            target.rotation = rotation
+            target.rotation = rotation if tolerance_rotation is None else project_rotation_target(rotation, tolerance_rotation, active_dofs[3:])
             teleop_accumulator = TELEOP_DT
 
         teleop_accumulator += physics_dt
@@ -301,21 +326,23 @@ def run(args: argparse.Namespace) -> None:
                 task_command = None
                 if preset_task.active:
                     current_position, current_rotation = ee_pose(data, handles)
-                    task_command = preset_task.command(current_position, current_rotation, active_dofs)
+                    task_command = preset_task.command(current_position, current_rotation, active_dofs, tolerance_rotation)
                 replay_step = None if task_command is not None else trajectory_recorder.next_step()
                 if task_command is not None:
                     target.position = task_command.position
                     target.rotation = task_command.rotation
+                    if tolerance_rotation is not None:
+                        target.rotation = project_rotation_target(target.rotation, tolerance_rotation, active_dofs[3:])
                     task_gripper_closed = task_command.gripper_closed
                     gripper_closed = task_gripper_closed
                     evaluation_commanded = True
                 elif replay_step is not None:
-                    target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base)
+                    target.position, target.rotation = apply_action(target.position, target.rotation, replay_step.action, active_dofs, replay_step.rotation_in_base, tolerance_rotation)
                     gripper_closed = replay_step.gripper_closed
                     evaluation_commanded = True
                 else:
                     raw_action = action_from_pressed(pressed, TELEOP_DT)
-                    target.position, target.rotation = apply_action(target.position, target.rotation, raw_action, active_dofs, rotation_in_base)
+                    target.position, target.rotation = apply_action(target.position, target.rotation, raw_action, active_dofs, rotation_in_base, tolerance_rotation)
                     evaluation_commanded = bool(np.any(raw_action))
                     current_q = data.qpos[handles.qpos_ids]
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
@@ -326,16 +353,16 @@ def run(args: argparse.Namespace) -> None:
                     # there is intentionally no IK update at this layer.
                     pass
                 elif controller_mode == "dls":
-                    qdot, dls_diagnostics = dls_ik.solve(data, target, active_dofs)
+                    qdot, dls_diagnostics = dls_ik.solve(data, target, active_dofs, tolerance_rotation)
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
                     diagnostics = ranged_ik.evaluate_objective(
                         joint_target, target, active_dofs, dls_previous_q, dls_previous_q2,
-                        nullspace_speed=dls_diagnostics.nullspace_speed,
+                        nullspace_speed=dls_diagnostics.nullspace_speed, tolerance_rotation=tolerance_rotation,
                     )
                     dls_previous_q2 = dls_previous_q.copy()
                     dls_previous_q = joint_target.copy()
                 else:
-                    joint_target, diagnostics = ranged_ik.solve(data, target, active_dofs)
+                    joint_target, diagnostics = ranged_ik.solve(data, target, active_dofs, tolerance_rotation)
                 # Start each segment at the last commanded point, so a new
                 # waypoint never introduces a discontinuity at 10 Hz.
                 interpolation_start = joint_command.copy()
@@ -349,7 +376,7 @@ def run(args: argparse.Namespace) -> None:
         if controller_mode == "impedance":
             impedance.set_enabled(True)
             data.ctrl[handles.actuator_ids] = 0.0
-            arm_torque, diagnostics = impedance.torque(data, target, active_dofs)
+            arm_torque, diagnostics = impedance.torque(data, target, active_dofs, tolerance_rotation)
             data.qfrc_applied[handles.dof_ids] = arm_torque
         else:
             impedance.set_enabled(False)
@@ -366,12 +393,20 @@ def run(args: argparse.Namespace) -> None:
         if panel is not None and telemetry_accumulator + 1e-12 >= TELEOP_DT:
             telemetry_accumulator %= TELEOP_DT
             position, rotation = ee_pose(data, handles)
-            # Goal minus actual, represented in the goal end-effector frame.
-            goal_error = np.concatenate((target.rotation.T @ (target.position - position), -rotation_vector(target.rotation.T @ rotation)))
+            # Translation is always base-frame. Rotation switches from the
+            # legacy goal frame to the fixed tolerance frame after activation.
+            if tolerance_rotation is None:
+                rotation_goal_error = -rotation_vector(target.rotation.T @ rotation)
+                tolerance_deg = None
+            else:
+                tolerated_rotation = rotation_error_in_frame(rotation, target.rotation, tolerance_rotation)
+                rotation_goal_error = -tolerated_rotation
+                tolerance_deg = np.degrees(tolerated_rotation)
+            goal_error = np.concatenate((target.position - position, rotation_goal_error))
             # Released Cartesian dimensions are not tasks.  Show their task
             # error as zero rather than a stale unconstrained pose difference.
             goal_error[~active_dofs] = 0.0
-            panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold)
+            panel.telemetry(np.degrees(data.qpos[handles.qpos_ids]), position, np.degrees(rpy_from_matrix(rotation)), goal_error, diagnostics, home_hold, tolerance_deg)
             summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT, commanded=evaluation_commanded)
             panel.evaluation(summary, evaluation_recorder.recording)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)

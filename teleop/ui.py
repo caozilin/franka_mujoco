@@ -36,6 +36,7 @@ class InputSnapshot:
     main_camera_x_offset: float
     main_camera_z_offset: float
     main_camera_pitch_offset_deg: float
+    set_tolerance_frame: bool
 
 
 class KeyboardPanel:
@@ -62,6 +63,7 @@ class KeyboardPanel:
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self._execute_preset_task = False
+        self._set_tolerance_frame = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
@@ -149,10 +151,15 @@ class KeyboardPanel:
         tk.Label(telemetry, textvariable=self.joints, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(5, 0))
         tk.Label(telemetry, text="libfranka O_T_EE", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=2, column=0, sticky="w", pady=(7, 0))
         tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=3, column=0, sticky="w", pady=(5, 0))
+        tolerance_panel = tk.Frame(telemetry, bg="#24313f")
+        tolerance_panel.grid(row=2, column=1, rowspan=2, sticky="e", padx=(34, 0), pady=(7, 0))
+        tk.Button(tolerance_panel, text="SET ROT TOL FRAME", width=19, command=self._request_tolerance_frame).pack(anchor="e")
+        self.rotation_tolerance_state = tk.StringVar(value="Rotation tolerance: inactive")
+        tk.Label(tolerance_panel, textvariable=self.rotation_tolerance_state, font=("Consolas", 9), justify="left", fg="#f5b041", bg="#24313f").pack(anchor="e", pady=(6, 0))
 
         errors = tk.Frame(self.root, bg="#18202a")
         errors.grid(row=7, column=0, sticky="ew", padx=18, pady=(6, 0))
-        tk.Label(errors, text="Goal ↔ actual end-effector error (goal frame)", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
+        tk.Label(errors, text="Goal ↔ actual task error (Base XYZ / rotation task frame)", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 9), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(2, 3))
         self.error_chart = tk.Canvas(errors, width=800, height=104, bg="#101820", highlightthickness=0); self.error_chart.pack()
@@ -286,6 +293,10 @@ class KeyboardPanel:
             self._execute_preset_task = True
             self._preset_task_status.set("queued")
         self.root.focus_force()
+    def _request_tolerance_frame(self) -> None:
+        self._set_tolerance_frame = True
+        self.root.focus_force()
+
     def _refresh_camera_state(self) -> None:
         if self.camera_adjust_mode == "main":
             text = (f"Adjust MAIN: dX={self.main_camera_x_offset * 1000.0:+.0f} mm  "
@@ -309,6 +320,7 @@ class KeyboardPanel:
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
         execute_preset, self._execute_preset_task = self._execute_preset_task, False
+        set_tolerance, self._set_tolerance_frame = self._set_tolerance_frame, False
         for index, variable in enumerate(self._weight_vars):
             try:
                 value = float(variable.get())
@@ -316,7 +328,7 @@ class KeyboardPanel:
             except ValueError:
                 pass
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg)
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, set_tolerance)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -334,8 +346,9 @@ class KeyboardPanel:
             f"Mean Joint Vel.: {summary.mean_joint_velocity_rad_s:.4f} rad/s    Acc.: {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²    Jerk: {summary.mean_joint_jerk_rad_s3:.4f} rad/s³\n"
             f"Mean Manipulability: {summary.mean_manipulability:.5f}    # Exceed Tolerances: {summary.exceed_tolerances}    Mean Joint Movement: {summary.mean_joint_movement_rad:.5f} rad"
         )
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None) -> None:
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
+        self.rotation_tolerance_state.set("Rotation tolerance: inactive" if tolerance_deg is None else f"Tolerance used (T): Rx {tolerance_deg[0]:+.2f}  Ry {tolerance_deg[1]:+.2f}  Rz {tolerance_deg[2]:+.2f} deg")
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
         elif getattr(diagnostics, "controller_mode", "") == "impedance": self.ik_state.set(f"Operational impedance  |wrench|={diagnostics.wrench_norm:.2f} N/Nm   |tau|={diagnostics.torque_norm:.2f} Nm   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart({})
         elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)

@@ -80,7 +80,7 @@ class RangedIK:
     def evaluate_objective(
         self, q: np.ndarray, target: TargetPose, active_dofs: np.ndarray,
         previous_q: np.ndarray | None = None, previous_q2: np.ndarray | None = None,
-        nullspace_speed: float = 0.0,
+        nullspace_speed: float = 0.0, tolerance_rotation: np.ndarray | None = None,
     ) -> RangedIKDiagnostics:
         """Evaluate all RangedIK terms once, without invoking PANOC.
 
@@ -94,7 +94,7 @@ class RangedIK:
         objective = RangedObjective(
             self.kinematics, target, active_dofs,
             MotionState(q, previous_q, previous_q2), self.objective_settings,
-            self._resolve_axis_tasks(active_dofs),
+            self._resolve_axis_tasks(active_dofs), tolerance_rotation,
         )
         cost, task_costs = objective.evaluate(q, include_breakdown=True)
         state = self.kinematics.evaluate(q)
@@ -105,7 +105,7 @@ class RangedIK:
             task_costs, objective.penalty_breakdown(task_costs), "dls",
         )
 
-    def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray) -> tuple[np.ndarray, RangedIKDiagnostics]:
+    def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, RangedIKDiagnostics]:
         q = data.qpos[self.handles.qpos_ids].copy()
         xopt = q.copy() if self._xopt is None else self._xopt
         previous_state = xopt.copy() if self._previous_state is None else self._previous_state
@@ -116,7 +116,7 @@ class RangedIK:
         lower = self.handles.joint_lower
         upper = self.handles.joint_upper
         axis_tasks = self._resolve_axis_tasks(active_dofs)
-        objective = RangedObjective(self.kinematics, target, active_dofs, motion, self.objective_settings, axis_tasks)
+        objective = RangedObjective(self.kinematics, target, active_dofs, motion, self.objective_settings, axis_tasks, tolerance_rotation)
         # The reference RangedIK pipeline warm-starts each per-instant solve
         # from the previous optimisation result; it does not inject DLS.
         seed = np.clip(xopt, lower, upper)

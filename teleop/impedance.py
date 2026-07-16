@@ -60,20 +60,21 @@ class OperationalSpaceImpedance:
             self.model.actuator_biasprm[self.handles.actuator_ids] = self._servo_bias
         self._enabled = enabled
 
-    def torque(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray) -> tuple[np.ndarray, ImpedanceDiagnostics]:
+    def torque(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, ImpedanceDiagnostics]:
         """Return arm torques from the current 6D task-space error at 1 kHz."""
         position, rotation = ee_pose(data, self.handles)
         jac_pos = np.zeros((3, self.model.nv))
         jac_rot = np.zeros((3, self.model.nv))
         mujoco.mj_jacSite(self.model, data, jac_pos, jac_rot, self.handles.ee_site_id)
-        jacobian = np.vstack((jac_pos[:, self.handles.dof_ids], jac_rot[:, self.handles.dof_ids]))
+        rotation_frame = np.eye(3) if tolerance_rotation is None else tolerance_rotation
+        jacobian = np.vstack((jac_pos[:, self.handles.dof_ids], rotation_frame.T @ jac_rot[:, self.handles.dof_ids]))
         qvel = data.qvel[self.handles.dof_ids]
         twist = jacobian @ qvel
 
-        # Both orientation error and angular Jacobian are represented in the
-        # world/base frame, so the rotational wrench is coordinate-consistent.
+        # Translation stays in base. Rotation is either base (legacy) or the
+        # fixed tolerance frame; error, twist and wrench share that frame.
         position_error = target.position - position
-        rotation_error = rotation_vector(target.rotation @ rotation.T)
+        rotation_error = rotation_frame.T @ rotation_vector(target.rotation @ rotation.T)
         wrench = np.concatenate((
             self._POSITION_STIFFNESS * position_error - self._POSITION_DAMPING * twist[:3],
             self._ROTATION_STIFFNESS * rotation_error - self._ROTATION_DAMPING * twist[3:],

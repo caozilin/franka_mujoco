@@ -57,7 +57,17 @@ class PandaKinematics:
         return KinematicState(position, rotation, jacobian, manipulability, link_points)
 
     @staticmethod
-    def pose_error(state: KinematicState, goal_position: np.ndarray, goal_rotation: np.ndarray) -> np.ndarray:
-        position_error = goal_rotation.T @ (state.position - goal_position)
+    def pose_error(
+        state: KinematicState,
+        goal_position: np.ndarray,
+        goal_rotation: np.ndarray,
+        tolerance_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
+        # Translation tasks are always the base/world X, Y and Z axes.
+        position_error = state.position - goal_position
         rotation_error = rotation_vector(goal_rotation.T @ state.rotation)
+        if tolerance_rotation is not None:
+            # Convert the actual-minus-goal rotation vector from the goal frame
+            # through world into the fixed rotational tolerance frame.
+            rotation_error = tolerance_rotation.T @ goal_rotation @ rotation_error
         return np.concatenate((position_error, rotation_error))

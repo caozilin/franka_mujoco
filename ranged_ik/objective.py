@@ -65,13 +65,14 @@ class MotionState:
 class RangedObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
-    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None) -> None:
+    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None) -> None:
         self.kinematics = kinematics
         self.target = target
         self.active_dofs = active_dofs
         self.motion = motion
         self.settings = settings
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
+        self.tolerance_rotation = None if tolerance_rotation is None else np.asarray(tolerance_rotation, dtype=float).copy()
         if len(self.axis_tasks) != 6:
             raise ValueError("RangedIK requires exactly six Cartesian axis tasks.")
         self.groove_loss = LossParameters(c=0.1, a2=10.0)
@@ -127,7 +128,7 @@ class RangedObjective:
         use_manipulability = self.settings.manipulability_weight != 0.0
         use_self_collision = self.settings.self_collision_weight != 0.0
         state = self.kinematics.evaluate(q, include_manipulability=use_manipulability, include_link_points=use_self_collision)
-        pose_error = self.kinematics.pose_error(state, self.target.position, self.target.rotation)
+        pose_error = self.kinematics.pose_error(state, self.target.position, self.target.rotation, self.tolerance_rotation)
         parts: dict[str, float] = {}
         for index in range(6):
             task = self.axis_tasks[index]

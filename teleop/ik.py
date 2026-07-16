@@ -68,29 +68,29 @@ class NullspaceIK:
         self._previous_velocity.fill(0.0)
         self._previous_delta_velocity.fill(0.0)
 
-    def _full_jacobian(self, data: mujoco.MjData) -> np.ndarray:
+    def _full_jacobian(self, data: mujoco.MjData, tolerance_rotation: np.ndarray | None = None) -> np.ndarray:
         jac_pos = np.zeros((3, self.model.nv))
         jac_rot = np.zeros((3, self.model.nv))
         mujoco.mj_jacSite(self.model, data, jac_pos, jac_rot, self.handles.ee_site_id)
-        # MuJoCo returns angular velocity in the world frame. Convert it to
-        # the current tool frame so Rx/Ry/Rz release keys agree with the
-        # tool-frame rotation keyboard commands.
+        # MuJoCo returns angular velocity in the world frame.  A locked
+        # tolerance frame replaces the moving tool frame only for rotation.
         _, tool_rotation = ee_pose(data, self.handles)
-        return np.vstack((jac_pos[:, self.handles.dof_ids], tool_rotation.T @ jac_rot[:, self.handles.dof_ids]))
+        rotation_frame = tool_rotation if tolerance_rotation is None else tolerance_rotation
+        return np.vstack((jac_pos[:, self.handles.dof_ids], rotation_frame.T @ jac_rot[:, self.handles.dof_ids]))
 
     @staticmethod
     def _active_indices(active_dofs: np.ndarray) -> np.ndarray:
         return np.flatnonzero(active_dofs)
 
-    def _manipulability_metric(self, q: np.ndarray, active_indices: np.ndarray) -> float:
+    def _manipulability_metric(self, q: np.ndarray, active_indices: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> float:
         self._scratch.qpos[self.handles.qpos_ids] = q
         mujoco.mj_forward(self.model, self._scratch)
-        jacobian = self._full_jacobian(self._scratch)[active_indices]
+        jacobian = self._full_jacobian(self._scratch, tolerance_rotation)[active_indices]
         scaled = jacobian * self._MANIPULABILITY_ROW_SCALE[active_indices, None]
         singular_values = np.linalg.svd(scaled, compute_uv=False)
         return float(np.sum(np.log(singular_values * singular_values + MANIPULABILITY_EPSILON)))
 
-    def _manipulability_gradient(self, data: mujoco.MjData, q: np.ndarray, active_indices: np.ndarray) -> np.ndarray:
+    def _manipulability_gradient(self, data: mujoco.MjData, q: np.ndarray, active_indices: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> np.ndarray:
         """Central-difference log manipulability in separate scratch state."""
         self._scratch.qpos[:] = data.qpos
         gradient = np.zeros(7)
@@ -103,7 +103,7 @@ class NullspaceIK:
             denominator = plus[index] - minus[index]
             if denominator <= 1e-10:
                 continue
-            gradient[index] = (self._manipulability_metric(plus, active_indices) - self._manipulability_metric(minus, active_indices)) / denominator
+            gradient[index] = (self._manipulability_metric(plus, active_indices, tolerance_rotation) - self._manipulability_metric(minus, active_indices, tolerance_rotation)) / denominator
         return np.clip(gradient, -5.0, 5.0)
 
     @staticmethod
@@ -154,19 +154,21 @@ class NullspaceIK:
                 gradient[index] = (self._collision_cost(plus) - self._collision_cost(minus)) / denominator
         return np.clip(gradient, -5.0, 5.0)
 
-    def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray) -> tuple[np.ndarray, IKDiagnostics]:
+    def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, IKDiagnostics]:
         active_indices = self._active_indices(active_dofs)
         q = data.qpos[self.handles.qpos_ids].copy()
         if not len(active_indices):
-            secondary = self._secondary_velocity(q, None, data, np.arange(6), np.zeros(7))
+            secondary = self._secondary_velocity(q, None, data, np.arange(6), np.zeros(7), tolerance_rotation)
             velocity = np.clip(secondary, -NULLSPACE_MAX_SPEED, NULLSPACE_MAX_SPEED)
             self._update_motion_history(velocity)
             return velocity, IKDiagnostics(None, None, float(np.linalg.norm(velocity)))
 
         position, rotation = ee_pose(data, self.handles)
-        rotation_error_tool = rotation.T @ rotation_vector(target.rotation @ rotation.T)
-        full_error = np.concatenate((POSITION_GAIN * (target.position - position), ROTATION_GAIN * rotation_error_tool))
-        full_jacobian = self._full_jacobian(data)
+        rotation_error_world = rotation_vector(target.rotation @ rotation.T)
+        rotation_frame = rotation if tolerance_rotation is None else tolerance_rotation
+        rotation_error_task = rotation_frame.T @ rotation_error_world
+        full_error = np.concatenate((POSITION_GAIN * (target.position - position), ROTATION_GAIN * rotation_error_task))
+        full_jacobian = self._full_jacobian(data, tolerance_rotation)
         task_jacobian = full_jacobian[active_indices]
         task_error = full_error[active_indices]
         task_pinv = task_jacobian.T @ np.linalg.solve(
@@ -185,7 +187,7 @@ class NullspaceIK:
         singular_values = np.linalg.svd(scaled, compute_uv=False)
         sigma_min = float(singular_values[-1])
         metric = float(np.sum(np.log(singular_values * singular_values + MANIPULABILITY_EPSILON)))
-        secondary = self._secondary_velocity(q, sigma_min, data, active_indices, task_velocity)
+        secondary = self._secondary_velocity(q, sigma_min, data, active_indices, task_velocity, tolerance_rotation)
         null_velocity = nullspace_projector @ secondary
         null_velocity = np.clip(null_velocity, -NULLSPACE_MAX_SPEED, NULLSPACE_MAX_SPEED)
         velocity = task_velocity + null_velocity
@@ -198,7 +200,7 @@ class NullspaceIK:
         self._previous_delta_velocity = delta_velocity
         self._previous_velocity = velocity.copy()
 
-    def _secondary_velocity(self, q: np.ndarray, sigma_min: float | None, data: mujoco.MjData, active_indices: np.ndarray, task_velocity: np.ndarray) -> np.ndarray:
+    def _secondary_velocity(self, q: np.ndarray, sigma_min: float | None, data: mujoco.MjData, active_indices: np.ndarray, task_velocity: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> np.ndarray:
         """Combine secondary gradients before the caller projects them."""
         posture = POSTURE_GAIN * (FRANKA_HOME_Q - q)
         center = 0.5 * (self.handles.joint_lower + self.handles.joint_upper)
@@ -208,7 +210,7 @@ class NullspaceIK:
         manipulability = np.zeros(7)
         if sigma_min is not None and sigma_min < SINGULARITY_SIGMA_THRESHOLD:
             urgency = min(1.0, SINGULARITY_SIGMA_THRESHOLD / max(sigma_min, 1e-4) - 1.0)
-            manipulability = SINGULARITY_GAIN * urgency * self._manipulability_gradient(data, q, active_indices)
+            manipulability = SINGULARITY_GAIN * urgency * self._manipulability_gradient(data, q, active_indices, tolerance_rotation)
         collision = -NULLSPACE_COLLISION_GAIN * self._collision_gradient(data, q)
         # These temporal terms minimise total joint velocity, then prefer the
         # previous velocity and its previous change.  Projection ensures they
