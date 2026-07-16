@@ -11,6 +11,7 @@ from .config import DOF_LABELS
 from .ik import IKDiagnostics
 from .preset_tasks import BLOCK_TO_PLATE_TASK, PresetTaskExecutor
 from .recording import EvaluationSummary
+from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class KeyboardPanel:
         self._side_photo: ImageTk.PhotoImage | None = None
 
         self.root = tk.Tk()
-        self.root.title("Franka Panda Teleoperation")
+        self.root.title(MAIN_WINDOW_TITLE)
         self._scene_name = tk.StringVar(master=self.root, value="Blocks")
         self._preset_task_name = tk.StringVar(master=self.root, value=BLOCK_TO_PLATE_TASK)
         self.root.geometry("840x1160+10+10")
@@ -164,7 +165,7 @@ class KeyboardPanel:
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
-        self.wrist = tk.Toplevel(self.root); self.wrist.title("Panda cameras"); self.wrist.geometry(f"840x390+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
+        self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry(f"840x390+{max(0, self.root.winfo_screenwidth() - 850)}+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
@@ -175,6 +176,9 @@ class KeyboardPanel:
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=2, column=0, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
         self._refresh_camera_state()
+        self.root.update_idletasks()
+        apply_saved_layout(self.root.winfo_id(), "main")
+        apply_saved_layout(self.wrist.winfo_id(), "cameras")
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""

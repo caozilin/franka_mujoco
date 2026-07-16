@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 
+from .window_layout import apply_saved_layout
+
 
 _VIEWER_TITLE = "MuJoCo : Franka Panda teleoperation"
 _SPI_GETWORKAREA = 48
@@ -48,6 +50,8 @@ def place_mujoco_viewer_bottom_right() -> bool:
     hwnd = _viewer_window()
     if not hwnd:
         return False
+    if apply_saved_layout(int(hwnd), "viewer"):
+        return True
     work = _RECT()
     if not user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(work), 0):
         return False
