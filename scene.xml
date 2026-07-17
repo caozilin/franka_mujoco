@@ -1,6 +1,6 @@
 <mujoco model="Franka Panda teleoperation">
   <include file="assets/mujoco_menagerie/franka_emika_panda/panda.xml"/>
-  <include file="assets/objects/nongfu_water_bottle/model.xml"/>
+  <include file="assets/objects/water_bottles/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <asset>

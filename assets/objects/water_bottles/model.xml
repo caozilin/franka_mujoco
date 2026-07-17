@@ -1,0 +1,108 @@
+<mujoco model="chinese_water_bottles">
+  <asset>
+    <mesh name="nongfu_shell" file="../../../objects/water_bottles/nongfu_550/bottle_shell.obj"/>
+    <mesh name="nongfu_label_mesh" file="../../../objects/water_bottles/nongfu_550/label_sleeve.obj"/>
+    <mesh name="cestbon_shell" file="../../../objects/water_bottles/cestbon_555/bottle_shell.obj"/>
+    <mesh name="cestbon_label_mesh" file="../../../objects/water_bottles/cestbon_555/label_sleeve.obj"/>
+    <mesh name="ganten_shell" file="../../../objects/water_bottles/ganten_570/bottle_shell.obj"/>
+    <mesh name="ganten_label_mesh" file="../../../objects/water_bottles/ganten_570/label_sleeve.obj"/>
+    <texture name="nongfu_label_texture" type="2d" file="assets/objects/water_bottles/nongfu_550/label.png"/>
+    <texture name="cestbon_label_texture" type="2d" file="assets/objects/water_bottles/cestbon_555/label.png"/>
+    <texture name="ganten_label_texture" type="2d" file="assets/objects/water_bottles/ganten_570/label.png"/>
+    <material name="water_bottle_pet" rgba="0.78 0.91 0.98 0.27" specular="0.9" shininess="0.75" reflectance="0.08"/>
+    <material name="water_bottle_water" rgba="0.52 0.78 0.92 0.27" specular="0.65" shininess="0.45"/>
+    <material name="nongfu_label_material" texture="nongfu_label_texture" texuniform="false" specular="0.2" shininess="0.15"/>
+    <material name="cestbon_label_material" texture="cestbon_label_texture" texuniform="false" specular="0.2" shininess="0.15"/>
+    <material name="ganten_label_material" texture="ganten_label_texture" texuniform="false" specular="0.25" shininess="0.2"/>
+    <material name="nongfu_cap" rgba="0.86 0.025 0.035 1" specular="0.35" shininess="0.25"/>
+    <material name="white_cap" rgba="0.93 0.95 0.96 1" specular="0.3" shininess="0.2"/>
+  </asset>
+
+  <default>
+    <default class="bottle_contact">
+      <geom rgba="0 0 0 0" friction="1.35 0.02 0.002" solref="0.008 1" solimp="0.95 0.99 0.002"/>
+    </default>
+    <default class="bottle_visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Branded row: closest to the front camera. -->
+    <body name="water_nongfu_550" pos="0.56 -0.18 0.275">
+      <freejoint/><inertial pos="0 0 0.102" mass="0.56" diaginertia="0.00235 0.00235 0.00029"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.080" size="0.031 0.080"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.151 0 0 0.188" size="0.019"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2155" size="0.0157 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="nongfu_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.077" size="0.0292 0.073" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="mesh" mesh="nongfu_label_mesh" material="nongfu_label_material"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2155" size="0.0157 0.0115" material="nongfu_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.206" size="0.0162 0.0009" material="nongfu_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.213" size="0.0162 0.0007" rgba="0.72 0.015 0.02 1"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.220" size="0.0162 0.0007" rgba="0.72 0.015 0.02 1"/>
+    </body>
+
+    <body name="water_cestbon_555" pos="0.56 0 0.275">
+      <freejoint/><inertial pos="0 0 0.101" mass="0.565" diaginertia="0.00236 0.00236 0.00030"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.080" size="0.0315 0.080"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.151 0 0 0.188" size="0.019"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2135" size="0.0158 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="cestbon_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.077" size="0.0296 0.073" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="mesh" mesh="cestbon_label_mesh" material="cestbon_label_material"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2135" size="0.0158 0.0115" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.204" size="0.0162 0.0009" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.211" size="0.0161 0.0007" rgba="0.78 0.82 0.84 1"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.218" size="0.0161 0.0007" rgba="0.78 0.82 0.84 1"/>
+    </body>
+
+    <body name="water_ganten_570" pos="0.56 0.18 0.275">
+      <freejoint/><inertial pos="0 0 0.108" mass="0.58" diaginertia="0.00260 0.00260 0.00034"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.083" size="0.033 0.083"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.158 0 0 0.202" size="0.020"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2265" size="0.016 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="ganten_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.080" size="0.0308 0.076" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="mesh" mesh="ganten_label_mesh" material="ganten_label_material"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2265" size="0.016 0.0115" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.217" size="0.0165 0.0009" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.224" size="0.0164 0.0007" rgba="0.78 0.82 0.84 1"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.231" size="0.0164 0.0007" rgba="0.78 0.82 0.84 1"/>
+    </body>
+
+    <!-- Label-removed row: identical geometry and dynamics, label omitted. -->
+    <body name="water_nongfu_550_bare" pos="0.39 -0.18 0.275">
+      <freejoint/><inertial pos="0 0 0.102" mass="0.56" diaginertia="0.00235 0.00235 0.00029"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.080" size="0.031 0.080"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.151 0 0 0.188" size="0.019"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2155" size="0.0157 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="nongfu_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.077" size="0.0292 0.073" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2155" size="0.0157 0.0115" material="nongfu_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.206" size="0.0162 0.0009" material="nongfu_cap"/>
+    </body>
+
+    <body name="water_cestbon_555_bare" pos="0.39 0 0.275">
+      <freejoint/><inertial pos="0 0 0.101" mass="0.565" diaginertia="0.00236 0.00236 0.00030"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.080" size="0.0315 0.080"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.151 0 0 0.188" size="0.019"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2135" size="0.0158 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="cestbon_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.077" size="0.0296 0.073" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2135" size="0.0158 0.0115" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.204" size="0.0162 0.0009" material="white_cap"/>
+    </body>
+
+    <body name="water_ganten_570_bare" pos="0.39 0.18 0.275">
+      <freejoint/><inertial pos="0 0 0.108" mass="0.58" diaginertia="0.00260 0.00260 0.00034"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.083" size="0.033 0.083"/>
+      <geom class="bottle_contact" type="capsule" fromto="0 0 0.158 0 0 0.202" size="0.020"/>
+      <geom class="bottle_contact" type="cylinder" pos="0 0 0.2265" size="0.016 0.0115"/>
+      <geom class="bottle_visual" type="mesh" mesh="ganten_shell" material="water_bottle_pet"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.080" size="0.0308 0.076" material="water_bottle_water"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.2265" size="0.016 0.0115" material="white_cap"/>
+      <geom class="bottle_visual" type="cylinder" pos="0 0 0.217" size="0.0165 0.0009" material="white_cap"/>
+    </body>
+  </worldbody>
+</mujoco>
