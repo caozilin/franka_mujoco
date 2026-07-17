@@ -5,6 +5,7 @@
   <include file="assets/objects/ycb_selected/model.xml"/>
   <include file="assets/objects/gso_cylindrical/model.xml"/>
   <include file="assets/objects/gso_rectangular/model.xml"/>
+  <include file="assets/objects/robocasa_saucepans/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <asset>

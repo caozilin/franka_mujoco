@@ -1,0 +1,486 @@
+<mujoco model="Six representative RoboCasa saucepan sets">
+  <asset>
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/visual/Saucepan002.obj" name="rc_sp002_Saucepan002_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/visual/prop.obj" name="rc_sp002_Saucepan002_prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_0.obj" name="rc_sp002_Saucepan002_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_1.obj" name="rc_sp002_Saucepan002_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_2.obj" name="rc_sp002_Saucepan002_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_3.obj" name="rc_sp002_Saucepan002_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_4.obj" name="rc_sp002_Saucepan002_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_5.obj" name="rc_sp002_Saucepan002_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_6.obj" name="rc_sp002_Saucepan002_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_7.obj" name="rc_sp002_Saucepan002_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_8.obj" name="rc_sp002_Saucepan002_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_9.obj" name="rc_sp002_Saucepan002_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_10.obj" name="rc_sp002_Saucepan002_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_11.obj" name="rc_sp002_Saucepan002_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_12.obj" name="rc_sp002_Saucepan002_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_13.obj" name="rc_sp002_Saucepan002_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/collision/collision_mesh_collision_14.obj" name="rc_sp002_Saucepan002_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan002/visual/T_BC001.png" name="rc_sp002_Saucepan002_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan002/visual/T_BC001.png" name="rc_sp002_Saucepan002_prop_material" type="2d" />
+    <material name="rc_sp002_Saucepan002_material" rgba="1 1 1 1.0" texture="rc_sp002_Saucepan002_material" shininess="0.1" specular="0.4" />
+    <material name="rc_sp002_Saucepan002_prop_material" rgba="1 1 1 1.0" texture="rc_sp002_Saucepan002_prop_material" shininess="0.1" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/Saucepan002_Lid.obj" name="rc_lid002_Saucepan002_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/Clear.obj" name="rc_lid002_Saucepan002_Lid_Clear_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/prop.obj" name="rc_lid002_Saucepan002_Lid_prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid002_Saucepan002_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid002_Saucepan002_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid002_Saucepan002_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid002_Saucepan002_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid002_Saucepan002_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid002_Saucepan002_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid002_Saucepan002_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid002_Saucepan002_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/T_BC001.png" name="rc_lid002_Saucepan002_Lid_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/T_BC001.png" name="rc_lid002_Saucepan002_Lid_Clear_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan002/Saucepan002_Lid/visual/T_BC001.png" name="rc_lid002_Saucepan002_Lid_prop_material" type="2d" />
+    <material name="rc_lid002_Saucepan002_Lid_material" rgba="1 1 1 1.0" texture="rc_lid002_Saucepan002_Lid_material" shininess="0.1" specular="0.3103448502657381" />
+    <material name="rc_lid002_Saucepan002_Lid_Clear_material" rgba="1 1 1 0.699999988079071" texture="rc_lid002_Saucepan002_Lid_Clear_material" shininess="0.1" specular="0.4" />
+    <material name="rc_lid002_Saucepan002_Lid_prop_material" rgba="1 1 1 1.0" texture="rc_lid002_Saucepan002_Lid_prop_material" shininess="0.1" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/visual/Saucepan003.obj" name="rc_sp003_Saucepan003_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/visual/Prop.obj" name="rc_sp003_Saucepan003_Prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_0.obj" name="rc_sp003_Saucepan003_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_1.obj" name="rc_sp003_Saucepan003_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_2.obj" name="rc_sp003_Saucepan003_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_3.obj" name="rc_sp003_Saucepan003_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_4.obj" name="rc_sp003_Saucepan003_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_5.obj" name="rc_sp003_Saucepan003_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_6.obj" name="rc_sp003_Saucepan003_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_7.obj" name="rc_sp003_Saucepan003_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_8.obj" name="rc_sp003_Saucepan003_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_9.obj" name="rc_sp003_Saucepan003_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_10.obj" name="rc_sp003_Saucepan003_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_11.obj" name="rc_sp003_Saucepan003_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_12.obj" name="rc_sp003_Saucepan003_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_13.obj" name="rc_sp003_Saucepan003_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_14.obj" name="rc_sp003_Saucepan003_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/collision/collision_mesh_collision_15.obj" name="rc_sp003_Saucepan003_collision_mesh_15" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan003/visual/T_BC001.png" name="rc_sp003_Saucepan003_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan003/visual/T_BC001.png" name="rc_sp003_Saucepan003_Prop_material" type="2d" />
+    <material name="rc_sp003_Saucepan003_material" rgba="1 1 1 1.0" texture="rc_sp003_Saucepan003_material" shininess="0.4472135901451111" specular="0.3103448502657381" />
+    <material name="rc_sp003_Saucepan003_Prop_material" rgba="1 1 1 1.0" texture="rc_sp003_Saucepan003_Prop_material" shininess="0.1" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/visual/Saucepan003_Lid.obj" name="rc_lid003_Saucepan003_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid003_Saucepan003_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid003_Saucepan003_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid003_Saucepan003_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid003_Saucepan003_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid003_Saucepan003_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid003_Saucepan003_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid003_Saucepan003_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid003_Saucepan003_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan003/Saucepan003_Lid/visual/T_BC001.png" name="rc_lid003_Saucepan003_Lid_material" type="2d" />
+    <material name="rc_lid003_Saucepan003_Lid_material" rgba="1 1 1 1.0" texture="rc_lid003_Saucepan003_Lid_material" shininess="0.4472135901451111" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/visual/Saucepan004.obj" name="rc_sp004_Saucepan004_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/visual/Prop.obj" name="rc_sp004_Saucepan004_Prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_0.obj" name="rc_sp004_Saucepan004_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_1.obj" name="rc_sp004_Saucepan004_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_2.obj" name="rc_sp004_Saucepan004_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_3.obj" name="rc_sp004_Saucepan004_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_4.obj" name="rc_sp004_Saucepan004_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_5.obj" name="rc_sp004_Saucepan004_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_6.obj" name="rc_sp004_Saucepan004_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_7.obj" name="rc_sp004_Saucepan004_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_8.obj" name="rc_sp004_Saucepan004_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_9.obj" name="rc_sp004_Saucepan004_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_10.obj" name="rc_sp004_Saucepan004_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_11.obj" name="rc_sp004_Saucepan004_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_12.obj" name="rc_sp004_Saucepan004_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_13.obj" name="rc_sp004_Saucepan004_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_14.obj" name="rc_sp004_Saucepan004_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/collision/collision_mesh_collision_15.obj" name="rc_sp004_Saucepan004_collision_mesh_15" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan004/visual/T_BC001.png" name="rc_sp004_Saucepan004_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan004/visual/T_BC001.png" name="rc_sp004_Saucepan004_Prop_material" type="2d" />
+    <material name="rc_sp004_Saucepan004_material" rgba="1 1 1 1.0" texture="rc_sp004_Saucepan004_material" shininess="0.4472135901451111" specular="0.3103448502657381" />
+    <material name="rc_sp004_Saucepan004_Prop_material" rgba="1 1 1 1.0" texture="rc_sp004_Saucepan004_Prop_material" shininess="0.1472135901451111" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/visual/Saucepan004_Lid.obj" name="rc_lid004_Saucepan004_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/visual/Clear.obj" name="rc_lid004_Saucepan004_Lid_Clear_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid004_Saucepan004_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid004_Saucepan004_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid004_Saucepan004_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid004_Saucepan004_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid004_Saucepan004_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid004_Saucepan004_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid004_Saucepan004_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid004_Saucepan004_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan004/Saucepan004_Lid/visual/T_BC001.png" name="rc_lid004_Saucepan004_Lid_material" type="2d" />
+    <material name="rc_lid004_Saucepan004_Lid_material" rgba="1 1 1 1.0" texture="rc_lid004_Saucepan004_Lid_material" shininess="0.1" specular="0.4" />
+    <material name="rc_lid004_Saucepan004_Lid_Clear_material" rgba="0.800000011920929 0.800000011920929 0.800000011920929 0.800000011920929" shininess="0.4472135901451111" specular="0.0" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/visual/Saucepan006.obj" name="rc_sp006_Saucepan006_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_0.obj" name="rc_sp006_Saucepan006_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_1.obj" name="rc_sp006_Saucepan006_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_2.obj" name="rc_sp006_Saucepan006_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_3.obj" name="rc_sp006_Saucepan006_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_4.obj" name="rc_sp006_Saucepan006_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_5.obj" name="rc_sp006_Saucepan006_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_6.obj" name="rc_sp006_Saucepan006_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_7.obj" name="rc_sp006_Saucepan006_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_8.obj" name="rc_sp006_Saucepan006_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_9.obj" name="rc_sp006_Saucepan006_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_10.obj" name="rc_sp006_Saucepan006_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_11.obj" name="rc_sp006_Saucepan006_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_12.obj" name="rc_sp006_Saucepan006_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_13.obj" name="rc_sp006_Saucepan006_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/collision/collision_mesh_collision_14.obj" name="rc_sp006_Saucepan006_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan006/visual/T_BC001.png" name="rc_sp006_Saucepan006_material" type="2d" />
+    <material name="rc_sp006_Saucepan006_material" rgba="1 1 1 1.0" texture="rc_sp006_Saucepan006_material" shininess="0.1" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/visual/Saucepan006_Lid.obj" name="rc_lid006_Saucepan006_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/visual/Clear.obj" name="rc_lid006_Saucepan006_Lid_Clear_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid006_Saucepan006_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid006_Saucepan006_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid006_Saucepan006_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid006_Saucepan006_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid006_Saucepan006_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid006_Saucepan006_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid006_Saucepan006_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid006_Saucepan006_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/visual/T_BC001.png" name="rc_lid006_Saucepan006_Lid_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan006/Saucepan006_Lid/visual/T_BC001.png" name="rc_lid006_Saucepan006_Lid_Clear_material" type="2d" />
+    <material name="rc_lid006_Saucepan006_Lid_material" rgba="1 1 1 1.0" texture="rc_lid006_Saucepan006_Lid_material" shininess="0.1" specular="0.4" />
+    <material name="rc_lid006_Saucepan006_Lid_Clear_material" rgba="1 1 1 0.800000011920929" texture="rc_lid006_Saucepan006_Lid_Clear_material" shininess="0.4472135901451111" specular="0.1" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/visual/Saucepan008.obj" name="rc_sp008_Saucepan008_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_0.obj" name="rc_sp008_Saucepan008_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_1.obj" name="rc_sp008_Saucepan008_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_2.obj" name="rc_sp008_Saucepan008_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_3.obj" name="rc_sp008_Saucepan008_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_4.obj" name="rc_sp008_Saucepan008_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_5.obj" name="rc_sp008_Saucepan008_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_6.obj" name="rc_sp008_Saucepan008_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_7.obj" name="rc_sp008_Saucepan008_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_8.obj" name="rc_sp008_Saucepan008_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_9.obj" name="rc_sp008_Saucepan008_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_10.obj" name="rc_sp008_Saucepan008_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_11.obj" name="rc_sp008_Saucepan008_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_12.obj" name="rc_sp008_Saucepan008_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_13.obj" name="rc_sp008_Saucepan008_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/collision/collision_mesh_collision_14.obj" name="rc_sp008_Saucepan008_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan008/visual/T_BC001.png" name="rc_sp008_Saucepan008_material" type="2d" />
+    <material name="rc_sp008_Saucepan008_material" rgba="1 1 1 1.0" texture="rc_sp008_Saucepan008_material" shininess="0.2512328028678894" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/visual/Saucepan008_Lid.obj" name="rc_lid008_Saucepan008_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/visual/Clear.obj" name="rc_lid008_Saucepan008_Lid_Clear_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid008_Saucepan008_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid008_Saucepan008_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid008_Saucepan008_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid008_Saucepan008_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid008_Saucepan008_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid008_Saucepan008_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid008_Saucepan008_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid008_Saucepan008_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan008/Saucepan008_Lid/visual/T_BC001.png" name="rc_lid008_Saucepan008_Lid_material" type="2d" />
+    <material name="rc_lid008_Saucepan008_Lid_material" rgba="1 1 1 1.0" texture="rc_lid008_Saucepan008_Lid_material" shininess="0.2512328028678894" specular="0.4" />
+    <material name="rc_lid008_Saucepan008_Lid_Clear_material" rgba="0.09514757990837097 0.09514757990837097 0.09514757990837097 0.699999988079071" shininess="0.2512328028678894" specular="0.3103448502657381" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/visual/Saucepan013.obj" name="rc_sp013_Saucepan013_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/visual/Prop.obj" name="rc_sp013_Saucepan013_Prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_0.obj" name="rc_sp013_Saucepan013_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_1.obj" name="rc_sp013_Saucepan013_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_2.obj" name="rc_sp013_Saucepan013_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_3.obj" name="rc_sp013_Saucepan013_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_4.obj" name="rc_sp013_Saucepan013_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_5.obj" name="rc_sp013_Saucepan013_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_6.obj" name="rc_sp013_Saucepan013_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_7.obj" name="rc_sp013_Saucepan013_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_8.obj" name="rc_sp013_Saucepan013_collision_mesh_8" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_9.obj" name="rc_sp013_Saucepan013_collision_mesh_9" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_10.obj" name="rc_sp013_Saucepan013_collision_mesh_10" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_11.obj" name="rc_sp013_Saucepan013_collision_mesh_11" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_12.obj" name="rc_sp013_Saucepan013_collision_mesh_12" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_13.obj" name="rc_sp013_Saucepan013_collision_mesh_13" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_14.obj" name="rc_sp013_Saucepan013_collision_mesh_14" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/collision/collision_mesh_collision_15.obj" name="rc_sp013_Saucepan013_collision_mesh_15" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan013/visual/T_BC001.png" name="rc_sp013_Saucepan013_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan013/visual/T_BC001.png" name="rc_sp013_Saucepan013_Prop_material" type="2d" />
+    <material name="rc_sp013_Saucepan013_material" rgba="1 1 1 1.0" texture="rc_sp013_Saucepan013_material" shininess="0.4472135901451111" specular="0.3103448502657381" />
+    <material name="rc_sp013_Saucepan013_Prop_material" rgba="1 1 1 1.0" texture="rc_sp013_Saucepan013_Prop_material" shininess="0.4472135901451111" specular="0.4" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/visual/Saucepan013_Lid.obj" name="rc_lid013_Saucepan013_Lid_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/visual/Prop.obj" name="rc_lid013_Saucepan013_Lid_Prop_vis" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_0.obj" name="rc_lid013_Saucepan013_collision_mesh_0" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_1.obj" name="rc_lid013_Saucepan013_collision_mesh_1" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_2.obj" name="rc_lid013_Saucepan013_collision_mesh_2" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_3.obj" name="rc_lid013_Saucepan013_collision_mesh_3" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_4.obj" name="rc_lid013_Saucepan013_collision_mesh_4" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_5.obj" name="rc_lid013_Saucepan013_collision_mesh_5" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_6.obj" name="rc_lid013_Saucepan013_collision_mesh_6" scale="0.5 0.5 0.5" />
+    <mesh file="../../../objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/collision/collision_mesh_collision_7.obj" name="rc_lid013_Saucepan013_collision_mesh_7" scale="0.5 0.5 0.5" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/visual/T_BC001.png" name="rc_lid013_Saucepan013_Lid_material" type="2d" />
+    <texture file="assets/objects/robocasa/saucepans/Saucepan013/Saucepan013_Lid/visual/T_BC001.png" name="rc_lid013_Saucepan013_Lid_Prop_material" type="2d" />
+    <material name="rc_lid013_Saucepan013_Lid_material" rgba="1 1 1 1.0" texture="rc_lid013_Saucepan013_Lid_material" shininess="0.4472135901451111" specular="0.3103448502657381" />
+    <material name="rc_lid013_Saucepan013_Lid_Prop_material" rgba="1 1 1 1.0" texture="rc_lid013_Saucepan013_Lid_Prop_material" shininess="0.4472135901451111" specular="0.4" />
+  </asset>
+  <default>
+    <default class="robocasa_saucepan_contact">
+      <geom rgba="0 0 0 0" friction="1.15 0.012 0.0025" solref="0.008 1" solimp="0.95 0.99 0.002" mass="0" />
+    </default>
+    <default class="robocasa_saucepan_visual">
+      <geom contype="0" conaffinity="0" group="1" type="mesh" />
+    </default>
+  </default>
+  <worldbody>
+    <body name="robocasa_saucepan_002" pos="-12 -10 -10" quat="0.707106781 0 0 -0.707106781">
+      <freejoint />
+      <inertial pos="-6.175e-07 -0.044181 -0.0001448675" mass="0.18" diaginertia="0.000766733554 0.000328212727 0.000844615336" />
+      <body name="rc_sp002_rc_sp002_model">
+        <body pos="0 -0.0440045 0">
+          <geom mesh="rc_sp002_Saucepan002_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp002_Saucepan002_material" />
+          <body name="rc_sp002_Saucepan002_prop">
+            <geom mesh="rc_sp002_Saucepan002_prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp002_Saucepan002_prop_material" />
+          </body>
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_2" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_3" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_4" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_5" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_6" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_7" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_8" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_9" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_10" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_11" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_12" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_13" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_14" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_15" />
+          <geom mesh="rc_sp002_Saucepan002_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp002_collision_16" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_002" pos="-11.2 -10 -10" quat="0.707379623 0 0 -0.706833834">
+      <freejoint />
+      <inertial pos="-3e-08 -5e-09 0.0004717525" mass="0.06" diaginertia="7.33996132e-05 7.34011248e-05 0.000139468565" />
+      <body name="rc_lid002_rc_lid002_model">
+        <geom mesh="rc_lid002_Saucepan002_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid002_Saucepan002_Lid_material" />
+        <body name="rc_lid002_Saucepan002_Lid_Clear">
+          <geom mesh="rc_lid002_Saucepan002_Lid_Clear_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid002_Saucepan002_Lid_Clear_material" />
+        </body>
+        <body name="rc_lid002_Saucepan002_Lid_prop">
+          <geom mesh="rc_lid002_Saucepan002_Lid_prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid002_Saucepan002_Lid_prop_material" />
+        </body>
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_3" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_4" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_5" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_6" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_7" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_8" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_9" />
+        <geom mesh="rc_lid002_Saucepan002_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid002_collision_10" />
+      </body>
+    </body>
+    <body name="robocasa_saucepan_003" pos="-14 -10 -10" quat="0.707106781 0 0 -0.707106781">
+      <freejoint />
+      <inertial pos="7.2e-07 -0.0507325 -2.33025e-05" mass="0.18" diaginertia="0.000796164498 0.000288898575 0.000909193352" />
+      <body name="rc_sp003_rc_sp003_model">
+        <body pos="0 -0.050808 0">
+          <geom mesh="rc_sp003_Saucepan003_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp003_Saucepan003_material" />
+          <body name="rc_sp003_Saucepan003_Prop">
+            <geom mesh="rc_sp003_Saucepan003_Prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp003_Saucepan003_Prop_material" />
+          </body>
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_2" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_3" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_4" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_5" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_6" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_7" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_8" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_9" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_10" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_11" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_12" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_13" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_14" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_15" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_16" />
+          <geom mesh="rc_sp003_Saucepan003_collision_mesh_15" type="mesh" class="robocasa_saucepan_contact" name="rc_sp003_collision_17" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_003" pos="-13.2 -10 -10" quat="0.707354986 0 0 -0.706858489">
+      <freejoint />
+      <inertial pos="-3.825e-07 5.75e-08 7.9075e-06" mass="0.06" diaginertia="7.7265486e-05 7.72649502e-05 0.000135666481" />
+      <body name="rc_lid003_rc_lid003_model">
+        <geom mesh="rc_lid003_Saucepan003_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid003_Saucepan003_Lid_material" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_1" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_2" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_3" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_4" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_5" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_6" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_7" />
+        <geom mesh="rc_lid003_Saucepan003_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid003_collision_8" />
+      </body>
+    </body>
+    <body name="robocasa_saucepan_004" pos="-16 -10 -10" quat="0.707106781 0 0 -0.707106781">
+      <freejoint />
+      <inertial pos="7.2725e-06 -0.04775235 -5.33825e-05" mass="0.18" diaginertia="0.000763438058 0.000307272268 0.00083076385" />
+      <body name="rc_sp004_rc_sp004_model">
+        <body pos="0 -0.0478155 0">
+          <geom mesh="rc_sp004_Saucepan004_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp004_Saucepan004_material" />
+          <body name="rc_sp004_Saucepan004_Prop">
+            <geom mesh="rc_sp004_Saucepan004_Prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp004_Saucepan004_Prop_material" />
+          </body>
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_2" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_3" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_4" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_5" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_6" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_7" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_8" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_9" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_10" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_11" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_12" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_13" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_14" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_15" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_16" />
+          <geom mesh="rc_sp004_Saucepan004_collision_mesh_15" type="mesh" class="robocasa_saucepan_contact" name="rc_sp004_collision_17" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_004" pos="-15.2 -10 -10" quat="0.736699616 0 0 -0.676220138">
+      <freejoint />
+      <inertial pos="2.75e-08 -3.65e-07 0.00010779" mass="0.06" diaginertia="6.88532952e-05 6.88408133e-05 0.000126562483" />
+      <body name="rc_lid004_rc_lid004_model">
+        <geom mesh="rc_lid004_Saucepan004_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid004_Saucepan004_Lid_material" />
+        <body name="rc_lid004_Saucepan004_Lid_Clear">
+          <geom mesh="rc_lid004_Saucepan004_Lid_Clear_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid004_Saucepan004_Lid_Clear_material" />
+        </body>
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_2" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_3" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_4" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_5" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_6" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_7" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_8" />
+        <geom mesh="rc_lid004_Saucepan004_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid004_collision_9" />
+      </body>
+    </body>
+    <body name="robocasa_saucepan_006" pos="-18 -10 -10" quat="0.707106781 0 0 0.707106781">
+      <freejoint />
+      <inertial pos="-6.4e-07 -0.04785585 -0.00015295" mass="0.18" diaginertia="0.000754544331 0.000254453766 0.00089182346" />
+      <body name="rc_sp006_rc_sp006_model">
+        <body pos="0 -0.0478155 0">
+          <geom mesh="rc_sp006_Saucepan006_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp006_Saucepan006_material" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_1" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_2" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_3" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_4" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_5" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_6" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_7" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_8" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_9" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_10" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_11" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_12" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_13" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_14" />
+          <geom mesh="rc_sp006_Saucepan006_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp006_collision_15" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_006" pos="-17.2 -10 -10" quat="0.707153475 0 0 0.707060085">
+      <freejoint />
+      <inertial pos="5.75e-08 3.425e-07 -0.0005247025" mass="0.06" diaginertia="6.96167443e-05 6.96176158e-05 0.00013149288" />
+      <body name="rc_lid006_rc_lid006_model">
+        <geom mesh="rc_lid006_Saucepan006_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid006_Saucepan006_Lid_material" />
+        <body name="rc_lid006_Saucepan006_Lid_Clear">
+          <geom mesh="rc_lid006_Saucepan006_Lid_Clear_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid006_Saucepan006_Lid_Clear_material" />
+        </body>
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_2" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_3" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_4" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_5" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_6" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_7" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_8" />
+        <geom mesh="rc_lid006_Saucepan006_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid006_collision_9" />
+      </body>
+    </body>
+    <body name="robocasa_saucepan_008" pos="-20 -10 -10" quat="0.707106781 0 0 0.707106781">
+      <freejoint />
+      <inertial pos="-9.725e-06 -0.0606135 -0.00017277" mass="0.18" diaginertia="0.00104944163 0.000303929022 0.001162876" />
+      <body name="rc_sp008_rc_sp008_model">
+        <body pos="0 -0.061 0">
+          <geom mesh="rc_sp008_Saucepan008_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp008_Saucepan008_material" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_1" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_2" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_3" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_4" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_5" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_6" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_7" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_8" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_9" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_10" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_11" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_12" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_13" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_14" />
+          <geom mesh="rc_sp008_Saucepan008_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp008_collision_15" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_008" pos="-19.2 -10 -10" quat="0.707172573 0 0 0.707040983">
+      <freejoint />
+      <inertial pos="-5.13e-06 1.37e-06 0.0009451025" mass="0.06" diaginertia="7.87218777e-05 7.87129313e-05 0.000141535135" />
+      <body name="rc_lid008_rc_lid008_model">
+        <geom mesh="rc_lid008_Saucepan008_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid008_Saucepan008_Lid_material" />
+        <body name="rc_lid008_Saucepan008_Lid_Clear">
+          <geom mesh="rc_lid008_Saucepan008_Lid_Clear_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid008_Saucepan008_Lid_Clear_material" />
+        </body>
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_2" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_3" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_4" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_5" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_6" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_7" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_8" />
+        <geom mesh="rc_lid008_Saucepan008_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid008_collision_9" />
+      </body>
+    </body>
+    <body name="robocasa_saucepan_013" pos="-22 -10 -10" quat="0.707106781 0 0 0.707106781">
+      <freejoint />
+      <inertial pos="5.95e-07 -0.0427992 -1.45675e-05" mass="0.18" diaginertia="0.000669099701 0.000272607204 0.000763679398" />
+      <body name="rc_sp013_rc_sp013_model">
+        <body pos="0 -0.042538 0">
+          <geom mesh="rc_sp013_Saucepan013_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp013_Saucepan013_material" />
+          <body name="rc_sp013_Saucepan013_Prop">
+            <geom mesh="rc_sp013_Saucepan013_Prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_sp013_Saucepan013_Prop_material" />
+          </body>
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_2" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_3" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_4" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_5" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_6" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_7" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_8" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_9" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_8" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_10" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_9" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_11" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_10" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_12" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_11" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_13" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_12" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_14" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_13" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_15" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_14" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_16" />
+          <geom mesh="rc_sp013_Saucepan013_collision_mesh_15" type="mesh" class="robocasa_saucepan_contact" name="rc_sp013_collision_17" />
+        </body>
+      </body>
+    </body>
+    <body name="robocasa_lid_013" pos="-21.2 -10 -10" quat="0.704091946 0 0 0.710108817">
+      <freejoint />
+      <inertial pos="4.35e-07 1.9e-07 -0.0004016825" mass="0.06" diaginertia="6.94473264e-05 6.93738825e-05 0.000126575741" />
+      <body name="rc_lid013_rc_lid013_model">
+        <geom mesh="rc_lid013_Saucepan013_Lid_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid013_Saucepan013_Lid_material" />
+        <body name="rc_lid013_Saucepan013_Lid_Prop">
+          <geom mesh="rc_lid013_Saucepan013_Lid_Prop_vis" type="mesh" solimp="0.998 0.998 0.001" solref="0.001 1" friction="0.95 0.3 0.1" class="robocasa_saucepan_visual" material="rc_lid013_Saucepan013_Lid_Prop_material" />
+        </body>
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_0" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_2" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_1" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_3" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_2" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_4" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_3" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_5" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_4" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_6" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_5" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_7" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_6" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_8" />
+        <geom mesh="rc_lid013_Saucepan013_collision_mesh_7" type="mesh" class="robocasa_saucepan_contact" name="rc_lid013_collision_9" />
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
