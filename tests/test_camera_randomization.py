@@ -1,0 +1,52 @@
+"""Determinism and geometric constraints for front-camera randomization."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from teleop.camera_randomization import (
+    CameraRandomizationLimits,
+    FrontCameraRandomizer,
+    focus_on_world_x,
+    optical_forward,
+)
+from teleop.config import SCENE_PATH
+
+
+def main() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
+    center_position = model.cam_pos[camera_id].copy()
+    center_quaternion = model.cam_quat[camera_id].copy()
+    focus = focus_on_world_x(center_position, center_quaternion, 0.47)
+    limits = CameraRandomizationLimits()
+    randomizer = FrontCameraRandomizer(center_position, center_quaternion, focus, limits)
+
+    first = randomizer.sample(123456)
+    repeated = randomizer.sample(123456)
+    different = randomizer.sample(123457)
+    np.testing.assert_array_equal(first.position, repeated.position)
+    np.testing.assert_array_equal(first.quaternion, repeated.quaternion)
+    assert not np.array_equal(first.position, different.position)
+    assert not np.array_equal(first.quaternion, different.quaternion)
+
+    scales = np.array((limits.lateral_m, limits.vertical_m, limits.depth_m))
+    assert float(np.sum((first.local_translation / scales) ** 2)) <= 1.0 + 1e-12
+    assert abs(first.local_angles_deg[0]) <= limits.tilt_x_deg
+    assert abs(first.local_angles_deg[1]) <= limits.tilt_y_deg
+    assert abs(first.local_angles_deg[2]) <= limits.roll_deg
+    assert first.aim_error_deg <= np.hypot(limits.tilt_x_deg, limits.tilt_y_deg) + 0.05
+    assert np.isclose(np.linalg.norm(first.quaternion), 1.0)
+    assert float(optical_forward(first.quaternion) @ (focus - first.position)) > 0.0
+
+    poses = [randomizer.sample(seed) for seed in range(32)]
+    translations = np.array([pose.local_translation for pose in poses])
+    angles = np.array([pose.local_angles_deg for pose in poses])
+    assert np.all(np.ptp(translations, axis=0) > 0.5 * scales)
+    assert np.all(np.ptp(angles, axis=0) > np.array((2.0, 2.0, 3.0)))
+    print("Deterministic 6DoF front-camera randomization checks passed")
+
+
+if __name__ == "__main__":
+    main()

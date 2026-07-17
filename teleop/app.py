@@ -24,6 +24,7 @@ from .config import (
 )
 from .ik import IKDiagnostics, NullspaceIK, TargetPose
 from .impedance import OperationalSpaceImpedance
+from .camera_randomization import FrontCameraRandomizer, focus_on_world_x
 from .math3d import action_from_pressed, apply_action, project_rotation_target, rotation_error_in_frame, rotation_matrix, rotation_vector, rpy_from_matrix
 from .model import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
 from .preset_tasks import PresetTaskExecutor
@@ -67,18 +68,16 @@ def _camera_local_pitch(base_quat: np.ndarray, pitch_deg: float) -> np.ndarray:
     return result
 
 
-def _set_front_camera_calibration(
-    model: mujoco.MjModel,
-    camera_id: int,
+def _front_camera_center_pose(
     base_pos: np.ndarray,
     base_quat: np.ndarray,
     x_offset: float,
     z_offset: float,
     pitch_deg: float,
-) -> None:
-    """Apply world-X/Z translation and image-horizontal pitch to the main camera."""
-    model.cam_pos[camera_id] = base_pos + np.array((x_offset, 0.0, z_offset))
-    model.cam_quat[camera_id] = _camera_local_pitch(base_quat, pitch_deg)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the optional calibration-adjusted centre of domain randomization."""
+    position = base_pos + np.array((x_offset, 0.0, z_offset))
+    return position, _camera_local_pitch(base_quat, pitch_deg)
 
 
 def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
@@ -123,6 +122,17 @@ def run(args: argparse.Namespace) -> None:
         raise RuntimeError("The scene is missing front_view.")
     front_camera_base_pos = model.cam_pos[front_camera_id].copy()
     front_camera_base_quat = model.cam_quat[front_camera_id].copy()
+    work_surface_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
+    if work_surface_id < 0:
+        raise RuntimeError("The scene is missing work_surface for camera focus calibration.")
+    front_camera_focus = focus_on_world_x(
+        front_camera_base_pos,
+        front_camera_base_quat,
+        float(model.body_pos[work_surface_id, 0]),
+    )
+    front_camera_randomizer = FrontCameraRandomizer(
+        front_camera_base_pos, front_camera_base_quat, front_camera_focus,
+    )
     handles: RobotHandles = find_handles(model)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
@@ -178,12 +188,14 @@ def run(args: argparse.Namespace) -> None:
     active_scene_name = scene_manager.current_name
     evaluation_commanded = False
     task_gripper_closed = False
+    previous_front_camera_config: tuple[int, float, float, float] | None = None
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, tolerance_rotation, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
+        nonlocal previous_front_camera_config
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -207,15 +219,26 @@ def run(args: argparse.Namespace) -> None:
                 snapshot.camera_z_offset,
                 snapshot.camera_pitch_offset_deg,
             )
-            _set_front_camera_calibration(
-                model,
-                front_camera_id,
-                front_camera_base_pos,
-                front_camera_base_quat,
+            front_camera_config = (
+                snapshot.main_camera_seed,
                 snapshot.main_camera_x_offset,
                 snapshot.main_camera_z_offset,
                 snapshot.main_camera_pitch_offset_deg,
             )
+            if front_camera_config != previous_front_camera_config:
+                center_position, center_quaternion = _front_camera_center_pose(
+                    front_camera_base_pos,
+                    front_camera_base_quat,
+                    snapshot.main_camera_x_offset,
+                    snapshot.main_camera_z_offset,
+                    snapshot.main_camera_pitch_offset_deg,
+                )
+                randomized_pose = front_camera_randomizer.sample(
+                    snapshot.main_camera_seed, center_position, center_quaternion,
+                )
+                model.cam_pos[front_camera_id] = randomized_pose.position
+                model.cam_quat[front_camera_id] = randomized_pose.quaternion
+                previous_front_camera_config = front_camera_config
             if snapshot.scene_name != active_scene_name:
                 preset_task.cancel("cancelled by scene change")
                 scene_manager.activate(data, snapshot.scene_name)
