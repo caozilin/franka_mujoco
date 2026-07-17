@@ -18,7 +18,7 @@ class _ObjectState:
 class SceneManager:
     """Toggle object groups without rebuilding the common workcell XML."""
 
-    NAMES = ("Blocks", "Pen + holder", "Pot + lid", "Water bottles")
+    NAMES = ("Blocks", "Pen + holder", "Pot + lid", "Water bottles", "Fruits")
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.59, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
@@ -37,6 +37,10 @@ class SceneManager:
         _ObjectState("water_nongfu_550_bare", "Water bottles", (0.39, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_cestbon_555_bare", "Water bottles", (0.39, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_ganten_570_bare", "Water bottles", (0.39, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_banana", "Fruits", (0.45, -0.17, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_strawberry", "Fruits", (0.42, 0.035, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_pear", "Fruits", (0.56, 0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_apple", "Fruits", (0.57, -0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:
