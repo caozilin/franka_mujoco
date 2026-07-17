@@ -74,7 +74,7 @@ class KeyboardPanel:
         self.active_dofs = np.ones(6, dtype=bool)
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self.camera_x_offset = 0.0
-        self.camera_z_offset = 0.0
+        self.camera_z_offset = 0.004
         self.camera_pitch_offset_deg = 0.0
         self.main_camera_x_offset = 0.0
         self.main_camera_z_offset = 0.0
@@ -191,7 +191,7 @@ class KeyboardPanel:
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
         tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
         tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
-        self.wrist_camera_state = tk.StringVar(value="Fixed trim: dX=+22 mm  dZ=-42 mm  pitch=-18 deg   |   live: dX=+0 mm  dZ=+0 mm  dP=+0 deg")
+        self.wrist_camera_state = tk.StringVar(value="Fixed trim: dX=+22 mm  dZ=-42 mm  pitch=-18 deg   |   live: dX=+0 mm  dZ=+4 mm  dP=+0 deg")
         tk.Label(camera_grid, textvariable=self.wrist_camera_state, font=("Consolas", 8), justify="left", fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 3))
         self.side_camera_state = tk.StringVar(value="Fixed: X=+0.400  Y=+0.910  Z=+0.920 m  P=-2.0 deg")
         tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
@@ -323,7 +323,7 @@ class KeyboardPanel:
                     f"Adjust WRIST: dX={self.camera_x_offset * 1000.0:+.0f} mm  "
                     f"dZ={self.camera_z_offset * 1000.0:+.0f} mm  dP={self.camera_pitch_offset_deg:+.0f} deg")
         else:
-            text = "Fixed dX=+22 mm  dZ=-42 mm  pitch=-18 deg  |  camera adjustment disabled"
+            text = "Fixed dX=+22 mm  dZ=-42 mm  pitch=-18 deg  |  default live dZ=+4 mm; adjustment disabled"
         self.wrist_camera_state.set(text)
     def _refresh_task_state(self) -> None:
         active = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"; released = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if not e) or "none"; frame = "base frame" if self.rotation_in_base else "tool frame"
