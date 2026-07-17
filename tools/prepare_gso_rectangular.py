@@ -28,7 +28,6 @@ class GSOAsset:
 
 
 ASSETS = (
-    GSOAsset("cardboard_package", "Google_Cardboard_Original_package", "wide flat box", 0.200),
     GSOAsset(
         "cracker_box", "VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE",
         "wide tall food box", 0.250,
@@ -36,10 +35,6 @@ ASSETS = (
     GSOAsset(
         "fondant_box", "ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box",
         "medium slender food box", 0.680,
-    ),
-    GSOAsset(
-        "sponge_pack", "Big_O_Sponges_Assorted_Cellulose_12_pack",
-        "small flat pack", 0.080,
     ),
     GSOAsset(
         "ink_cartridge", "Epson_273XL_Ink_Cartridge_Magenta",

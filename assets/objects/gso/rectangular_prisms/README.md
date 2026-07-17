@@ -1,16 +1,17 @@
 # Rectangular grasp-object scans
 
-This scene contains seven CC BY 4.0 Google Scanned Objects plus the already
-imported `Black_Elderberry_Syrup_54_oz_Gaia_Herbs` package. The eight objects
-cover flat packs, narrow cartridge boxes, medium food boxes, a broad invitation
-kit and a tall near-square carton. Every object has at least one rectangular
-grasp section thinner than the Panda gripper's 80 mm opening.
+This scene contains five dedicated CC BY 4.0 Google Scanned Objects plus the
+already imported `Black_Elderberry_Syrup_54_oz_Gaia_Herbs` package. The six
+objects cover narrow cartridge boxes, medium food boxes, a broad invitation kit
+and a tall near-square carton. The four objects in the rear row use a uniform
+0.5 visual scale. Every object has at least one rectangular grasp section
+thinner than the Panda gripper's 80 mm opening.
 
 Each asset directory contains a normalized `visual.obj`, a 1024 px
 `albedo.png`, and `metadata.json`. Hidden box geoms provide stable collision
 geometry matched to the scan bounds.
 
-Regenerate the seven dedicated assets with:
+Regenerate the five dedicated assets with:
 
 ```powershell
 uv run python tools/prepare_gso_rectangular.py

@@ -14,14 +14,24 @@ from teleop.scenes import SceneManager
 
 
 OBJECTS = {
-    "rect_cardboard_package": ("rect_cardboard_collision", 0.200),
-    "rect_cracker_box": ("rect_cracker_collision", 0.250),
-    "rect_fondant_box": ("rect_fondant_collision", 0.680),
-    "rect_sponge_pack": ("rect_sponge_collision", 0.080),
-    "rect_ink_cartridge": ("rect_ink_collision", 0.080),
-    "rect_invitation_kit": ("rect_invitation_collision", 0.250),
-    "rect_three_ink_pack": ("rect_three_ink_collision", 0.150),
-    "rect_elderberry_box": ("rect_elderberry_collision", 0.200),
+    "rect_cracker_box": ("rect_cracker_collision", 0.03125, 1),
+    "rect_fondant_box": ("rect_fondant_collision", 0.085, 1),
+    "rect_ink_cartridge": ("rect_ink_collision", 0.080, 3),
+    "rect_invitation_kit": ("rect_invitation_collision", 0.03125, 1),
+    "rect_three_ink_pack": ("rect_three_ink_collision", 0.01875, 2),
+    "rect_elderberry_box": ("rect_elderberry_collision", 0.200, 1),
+}
+
+COLLISION_HALF_SIZES = {
+    "rect_cracker_collision": (0.0349, 0.0149, 0.052294),
+    "rect_fondant_collision": (0.0304, 0.0118, 0.042165),
+    "rect_ink_collision": (0.0380, 0.0130, 0.06415),
+    "rect_ink_upper_collision": (0.0378, 0.0069, 0.0080),
+    "rect_ink_tab_collision": (0.0372, 0.0015, 0.0080),
+    "rect_invitation_collision": (0.0380, 0.0096, 0.049113),
+    "rect_three_ink_collision": (0.0247, 0.0134, 0.03260),
+    "rect_three_ink_tab_collision": (0.0093, 0.0027, 0.00363),
+    "rect_elderberry_collision": (0.028566, 0.029545, 0.072553),
 }
 
 
@@ -33,7 +43,7 @@ def main() -> None:
     body_ids: dict[str, int] = {}
     full_extents: list[np.ndarray] = []
 
-    for body_name, (collision_name, mass) in OBJECTS.items():
+    for body_name, (collision_name, mass, collision_count) in OBJECTS.items():
         body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, body_name)
         collision_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, collision_name)
         assert body_id >= 0 and collision_id >= 0
@@ -46,13 +56,20 @@ def main() -> None:
         assert np.min(extent) < 0.080, (body_name, extent)
         geom_ids = np.flatnonzero(model.geom_bodyid == body_id)
         mesh_geoms = geom_ids[model.geom_dataid[geom_ids] >= 0]
+        collision_geoms = geom_ids[model.geom_contype[geom_ids] != 0]
         assert mesh_geoms.size == 1
+        assert collision_geoms.size == collision_count
         assert np.all(model.geom_contype[mesh_geoms] == 0)
         assert np.all(model.geom_conaffinity[mesh_geoms] == 0)
 
+    for geom_name, expected_size in COLLISION_HALF_SIZES.items():
+        geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, geom_name)
+        assert geom_id >= 0
+        np.testing.assert_allclose(model.geom_size[geom_id], expected_size, atol=1e-6)
+
     aspect_ratios = [float(np.max(extent) / np.min(extent)) for extent in full_extents]
     assert min(aspect_ratios) < 3.0
-    assert max(aspect_ratios) > 8.0
+    assert max(aspect_ratios) > 4.0
 
     root = Path(SCENE_PATH).parent / "assets" / "objects" / "gso"
     for asset_dir in (root / "rectangular_prisms").iterdir():
