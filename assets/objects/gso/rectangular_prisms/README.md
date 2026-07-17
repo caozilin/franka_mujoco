@@ -2,7 +2,7 @@
 
 This scene contains five CC BY 4.0 Google Scanned Objects. They cover narrow
 cartridge boxes, medium food boxes, a broad invitation kit and the tall
-near-square `Black_Elderberry_Syrup_54_oz_Gaia_Herbs` carton. The three objects
+near-square `Black_Elderberry_Syrup_54_oz_Gaia_Herbs` carton. The four objects
 in the rear row use a uniform 0.5 visual scale. Every object has at least one rectangular grasp section
 thinner than the Panda gripper's 80 mm opening.
 

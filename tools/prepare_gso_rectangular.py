@@ -33,12 +33,12 @@ ASSETS = (
         "tall near-square carton", 0.200,
     ),
     GSOAsset(
-        "fondant_box", "ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box",
-        "medium slender food box", 0.680,
+        "cracker_box", "VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE",
+        "wide tall food box", 0.250,
     ),
     GSOAsset(
-        "ink_cartridge", "Epson_273XL_Ink_Cartridge_Magenta",
-        "narrow cartridge box", 0.080,
+        "fondant_box", "ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box",
+        "medium slender food box", 0.680,
     ),
     GSOAsset("invitation_kit", "HP_Card_Invitation_Kit", "broad thin box", 0.250),
     GSOAsset(

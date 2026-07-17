@@ -75,11 +75,11 @@ class SceneManager:
         _ObjectState("container_pet_dophilus_powder", "Cylindrical containers", (0.58, -0.07, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("container_beta_glucan", "Cylindrical containers", (0.58, 0.07, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("container_bifidus_balance", "Cylindrical containers", (0.58, 0.21, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("rect_fondant_box", "Rectangular objects", (0.60, -0.16, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("rect_ink_cartridge", "Rectangular objects", (0.42, -0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("rect_invitation_kit", "Rectangular objects", (0.60, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("rect_three_ink_pack", "Rectangular objects", (0.60, 0.16, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("rect_elderberry_box", "Rectangular objects", (0.42, 0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_cracker_box", "Rectangular objects", (0.60, -0.24, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_fondant_box", "Rectangular objects", (0.60, -0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_invitation_kit", "Rectangular objects", (0.60, 0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_three_ink_pack", "Rectangular objects", (0.60, 0.24, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_elderberry_box", "Rectangular objects", (0.42, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:

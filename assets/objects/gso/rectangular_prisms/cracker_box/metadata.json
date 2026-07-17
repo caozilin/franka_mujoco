@@ -1,0 +1,42 @@
+{
+  "object_id": "VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE",
+  "role": "wide tall food box",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.25,
+  "source_bounds_m": [
+    [
+      -0.070014,
+      -0.030397,
+      -8e-06
+    ],
+    [
+      0.070089,
+      0.029939,
+      0.209166
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.0700515,
+      -0.030168,
+      0.0
+    ],
+    [
+      0.0700515,
+      0.030168,
+      0.209174
+    ]
+  ],
+  "translation_m": [
+    -3.749999999999587e-05,
+    0.00022900000000000004,
+    8e-06
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

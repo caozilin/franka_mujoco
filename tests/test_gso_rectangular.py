@@ -14,18 +14,16 @@ from teleop.scenes import SceneManager
 
 
 OBJECTS = {
+    "rect_cracker_box": ("rect_cracker_collision", 0.03125, 1),
     "rect_fondant_box": ("rect_fondant_collision", 0.085, 1),
-    "rect_ink_cartridge": ("rect_ink_collision", 0.080, 3),
     "rect_invitation_kit": ("rect_invitation_collision", 0.03125, 1),
     "rect_three_ink_pack": ("rect_three_ink_collision", 0.01875, 2),
     "rect_elderberry_box": ("rect_elderberry_collision", 0.200, 1),
 }
 
 COLLISION_HALF_SIZES = {
+    "rect_cracker_collision": (0.0349, 0.0149, 0.052294),
     "rect_fondant_collision": (0.0304, 0.0118, 0.042165),
-    "rect_ink_collision": (0.0380, 0.0130, 0.06415),
-    "rect_ink_upper_collision": (0.0378, 0.0069, 0.0080),
-    "rect_ink_tab_collision": (0.0372, 0.0015, 0.0080),
     "rect_invitation_collision": (0.0380, 0.0096, 0.049113),
     "rect_three_ink_collision": (0.0247, 0.0134, 0.03260),
     "rect_three_ink_tab_collision": (0.0093, 0.0027, 0.00363),

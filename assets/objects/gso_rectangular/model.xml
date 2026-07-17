@@ -1,20 +1,20 @@
 <mujoco model="Rectangular grasp objects">
   <asset>
     <mesh name="rect_elderberry_mesh" file="../../../objects/gso/rectangular_prisms/elderberry_box/visual.obj"/>
+    <mesh name="rect_cracker_mesh" file="../../../objects/gso/rectangular_prisms/cracker_box/visual.obj" scale="0.5 0.5 0.5"/>
     <mesh name="rect_fondant_mesh" file="../../../objects/gso/rectangular_prisms/fondant_box/visual.obj" scale="0.5 0.5 0.5"/>
-    <mesh name="rect_ink_mesh" file="../../../objects/gso/rectangular_prisms/ink_cartridge/visual.obj"/>
     <mesh name="rect_invitation_mesh" file="../../../objects/gso/rectangular_prisms/invitation_kit/visual.obj" scale="0.5 0.5 0.5"/>
     <mesh name="rect_three_ink_mesh" file="../../../objects/gso/rectangular_prisms/three_ink_pack/visual.obj" scale="0.5 0.5 0.5"/>
 
     <texture name="rect_elderberry_tex" type="2d" file="assets/objects/gso/rectangular_prisms/elderberry_box/albedo.png"/>
+    <texture name="rect_cracker_tex" type="2d" file="assets/objects/gso/rectangular_prisms/cracker_box/albedo.png"/>
     <texture name="rect_fondant_tex" type="2d" file="assets/objects/gso/rectangular_prisms/fondant_box/albedo.png"/>
-    <texture name="rect_ink_tex" type="2d" file="assets/objects/gso/rectangular_prisms/ink_cartridge/albedo.png"/>
     <texture name="rect_invitation_tex" type="2d" file="assets/objects/gso/rectangular_prisms/invitation_kit/albedo.png"/>
     <texture name="rect_three_ink_tex" type="2d" file="assets/objects/gso/rectangular_prisms/three_ink_pack/albedo.png"/>
 
     <material name="rect_elderberry_mat" texture="rect_elderberry_tex" specular="0.16" shininess="0.10"/>
+    <material name="rect_cracker_mat" texture="rect_cracker_tex" specular="0.16" shininess="0.10"/>
     <material name="rect_fondant_mat" texture="rect_fondant_tex" specular="0.16" shininess="0.10"/>
-    <material name="rect_ink_mat" texture="rect_ink_tex" specular="0.16" shininess="0.10"/>
     <material name="rect_invitation_mat" texture="rect_invitation_tex" specular="0.16" shininess="0.10"/>
     <material name="rect_three_ink_mat" texture="rect_three_ink_tex" specular="0.16" shininess="0.10"/>
   </asset>
@@ -30,30 +30,28 @@
   </default>
 
   <worldbody>
-    <body name="rect_fondant_box" pos="0.60 -0.16 0.275">
+    <body name="rect_cracker_box" pos="0.60 -0.24 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.052294" mass="0.03125" diaginertia="0.00003086 0.00004126 0.00001515"/>
+      <geom name="rect_cracker_collision" class="rectangular_contact" type="box" pos="0 0 0.052294" size="0.0349 0.0149 0.052294"/>
+      <geom class="rectangular_visual" type="mesh" mesh="rect_cracker_mesh" material="rect_cracker_mat"/>
+    </body>
+
+    <body name="rect_fondant_box" pos="0.60 -0.08 0.275">
       <freejoint/>
       <inertial pos="0 0 0.042165" mass="0.085" diaginertia="0.00005465 0.00007659 0.00003049"/>
       <geom name="rect_fondant_collision" class="rectangular_contact" type="box" pos="0 0 0.042165" size="0.0304 0.0118 0.042165"/>
       <geom class="rectangular_visual" type="mesh" mesh="rect_fondant_mesh" material="rect_fondant_mat"/>
     </body>
 
-    <body name="rect_ink_cartridge" pos="0.42 -0.08 0.275">
-      <freejoint/>
-      <inertial pos="0 0 0.080163" mass="0.080" diaginertia="0.0001773 0.0002098 0.0000443"/>
-      <geom name="rect_ink_collision" class="rectangular_contact" type="box" pos="0 0 0.06415" size="0.0380 0.0130 0.06415"/>
-      <geom name="rect_ink_upper_collision" class="rectangular_contact" type="box" pos="0 0 0.1363" size="0.0378 0.0069 0.0080"/>
-      <geom name="rect_ink_tab_collision" class="rectangular_contact" type="box" pos="0 0 0.1523" size="0.0372 0.0015 0.0080"/>
-      <geom class="rectangular_visual" type="mesh" mesh="rect_ink_mesh" material="rect_ink_mat"/>
-    </body>
-
-    <body name="rect_invitation_kit" pos="0.60 0.0 0.275">
+    <body name="rect_invitation_kit" pos="0.60 0.08 0.275">
       <freejoint/>
       <inertial pos="0 0 0.049113" mass="0.03125" diaginertia="0.00002619 0.00004040 0.00001633"/>
       <geom name="rect_invitation_collision" class="rectangular_contact" type="box" pos="0 0 0.049113" size="0.0380 0.0096 0.049113"/>
       <geom class="rectangular_visual" type="mesh" mesh="rect_invitation_mesh" material="rect_invitation_mat"/>
     </body>
 
-    <body name="rect_three_ink_pack" pos="0.60 0.16 0.275">
+    <body name="rect_three_ink_pack" pos="0.60 0.24 0.275">
       <freejoint/>
       <inertial pos="0 0 0.036230" mass="0.01875" diaginertia="0.00000940 0.00001202 0.00000502"/>
       <geom name="rect_three_ink_collision" class="rectangular_contact" type="box" pos="0 0 0.03260" size="0.0247 0.0134 0.03260"/>
@@ -61,7 +59,7 @@
       <geom class="rectangular_visual" type="mesh" mesh="rect_three_ink_mesh" material="rect_three_ink_mat"/>
     </body>
 
-    <body name="rect_elderberry_box" pos="0.42 0.08 0.275">
+    <body name="rect_elderberry_box" pos="0.42 0.0 0.275">
       <freejoint/>
       <inertial pos="0 0 0.072553" mass="0.200" diaginertia="0.0004091 0.0004053 0.0001126"/>
       <geom name="rect_elderberry_collision" class="rectangular_contact" type="box" pos="0 0 0.072553" size="0.028566 0.029545 0.072553"/>
