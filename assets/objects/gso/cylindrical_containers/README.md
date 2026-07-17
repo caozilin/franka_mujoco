@@ -1,10 +1,9 @@
 # Cylindrical container scan assets
 
-This scene combines eight Google Scanned Objects with two YCB cans. Alongside
+This scene combines seven Google Scanned Objects with two YCB cans. Alongside
 the original allergen-free and probiotic bottles, the GSO selection contains
 `5_HTP`, `Borage_GLA240Gamma_Tocopherol`,
-`Black_Elderberry_Syrup_54_oz_Gaia_Herbs`, `Pet_Dophilus_powder`,
-`Beta_Glucan` and `Bifidus_Balance_FOS`. The YCB asset directory supplies the
+`Pet_Dophilus_powder`, `Beta_Glucan` and `Bifidus_Balance_FOS`. The YCB asset directory supplies the
 short tuna can and tomato can. The former mustard and bleach-cleanser objects
 were removed because they were the two largest entries in this scene.
 

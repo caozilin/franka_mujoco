@@ -6,7 +6,6 @@
     <mesh name="container_tomato_mesh" file="../../../objects/ycb/005_tomato_soup_can/visual.obj"/>
     <mesh name="container_5_htp_mesh" file="../../../objects/gso/cylindrical_containers/5_htp/visual.obj"/>
     <mesh name="container_borage_mesh" file="../../../objects/gso/cylindrical_containers/borage_gla/visual.obj"/>
-    <mesh name="container_elderberry_mesh" file="../../../objects/gso/cylindrical_containers/elderberry_syrup/visual.obj"/>
     <mesh name="container_pet_dophilus_mesh" file="../../../objects/gso/cylindrical_containers/pet_dophilus_powder/visual.obj"/>
     <mesh name="container_beta_glucan_mesh" file="../../../objects/gso/cylindrical_containers/beta_glucan/visual.obj"/>
     <mesh name="container_bifidus_mesh" file="../../../objects/gso/cylindrical_containers/bifidus_balance/visual.obj"/>
@@ -17,7 +16,6 @@
     <texture name="container_tomato_tex" type="2d" file="assets/objects/ycb/005_tomato_soup_can/albedo.png"/>
     <texture name="container_5_htp_tex" type="2d" file="assets/objects/gso/cylindrical_containers/5_htp/albedo.png"/>
     <texture name="container_borage_tex" type="2d" file="assets/objects/gso/cylindrical_containers/borage_gla/albedo.png"/>
-    <texture name="container_elderberry_tex" type="2d" file="assets/objects/gso/cylindrical_containers/elderberry_syrup/albedo.png"/>
     <texture name="container_pet_dophilus_tex" type="2d" file="assets/objects/gso/cylindrical_containers/pet_dophilus_powder/albedo.png"/>
     <texture name="container_beta_glucan_tex" type="2d" file="assets/objects/gso/cylindrical_containers/beta_glucan/albedo.png"/>
     <texture name="container_bifidus_tex" type="2d" file="assets/objects/gso/cylindrical_containers/bifidus_balance/albedo.png"/>
@@ -28,7 +26,6 @@
     <material name="container_tomato_mat" texture="container_tomato_tex" specular="0.20" shininess="0.14"/>
     <material name="container_5_htp_mat" texture="container_5_htp_tex" specular="0.18" shininess="0.12"/>
     <material name="container_borage_mat" texture="container_borage_tex" specular="0.18" shininess="0.12"/>
-    <material name="container_elderberry_mat" texture="container_elderberry_tex" specular="0.18" shininess="0.12"/>
     <material name="container_pet_dophilus_mat" texture="container_pet_dophilus_tex" specular="0.18" shininess="0.12"/>
     <material name="container_beta_glucan_mat" texture="container_beta_glucan_tex" specular="0.18" shininess="0.12"/>
     <material name="container_bifidus_mat" texture="container_bifidus_tex" specular="0.18" shininess="0.12"/>
@@ -86,7 +83,7 @@
       <geom class="container_visual" type="mesh" mesh="container_5_htp_mesh" material="container_5_htp_mat"/>
     </body>
 
-    <body name="container_borage_gla" pos="0.58 -0.28 0.275">
+    <body name="container_borage_gla" pos="0.58 -0.21 0.275">
       <freejoint/>
       <inertial pos="0 0 0.05547" mass="0.075" diaginertia="0.0000950 0.0000950 0.0000362"/>
       <geom name="container_borage_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0430" size="0.0311 0.0430"/>
@@ -95,14 +92,7 @@
       <geom class="container_visual" type="mesh" mesh="container_borage_mesh" material="container_borage_mat"/>
     </body>
 
-    <body name="container_elderberry_syrup" pos="0.58 -0.14 0.275">
-      <freejoint/>
-      <inertial pos="0 0 0.07255" mass="0.200" diaginertia="0.000395 0.000395 0.0000873"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.07255" size="0.02955 0.07255"/>
-      <geom class="container_visual" type="mesh" mesh="container_elderberry_mesh" material="container_elderberry_mat"/>
-    </body>
-
-    <body name="container_pet_dophilus_powder" pos="0.58 0.0 0.275">
+    <body name="container_pet_dophilus_powder" pos="0.58 -0.07 0.275">
       <freejoint/>
       <inertial pos="0 0 0.05114" mass="0.100" diaginertia="0.000107 0.000107 0.0000389"/>
       <geom name="container_pet_dophilus_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0400" size="0.0279 0.0400"/>
@@ -111,7 +101,7 @@
       <geom class="container_visual" type="mesh" mesh="container_pet_dophilus_mesh" material="container_pet_dophilus_mat"/>
     </body>
 
-    <body name="container_beta_glucan" pos="0.58 0.14 0.275">
+    <body name="container_beta_glucan" pos="0.58 0.07 0.275">
       <freejoint/>
       <inertial pos="0 0 0.04881" mass="0.075" diaginertia="0.0000733 0.0000733 0.0000274"/>
       <geom name="container_beta_glucan_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0380" size="0.0270 0.0380"/>
@@ -120,7 +110,7 @@
       <geom class="container_visual" type="mesh" mesh="container_beta_glucan_mesh" material="container_beta_glucan_mat"/>
     </body>
 
-    <body name="container_bifidus_balance" pos="0.58 0.28 0.275">
+    <body name="container_bifidus_balance" pos="0.58 0.21 0.275">
       <freejoint/>
       <inertial pos="0 0 0.04823" mass="0.075" diaginertia="0.0000718 0.0000718 0.0000273"/>
       <geom name="container_bifidus_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0375" size="0.0270 0.0375"/>

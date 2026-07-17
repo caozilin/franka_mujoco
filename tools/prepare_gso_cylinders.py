@@ -42,10 +42,6 @@ ASSETS = (
         "standard slender container", 0.075,
     ),
     GSOAsset(
-        "elderberry_syrup", "Black_Elderberry_Syrup_54_oz_Gaia_Herbs",
-        "thicker container", 0.200,
-    ),
-    GSOAsset(
         "pet_dophilus_powder", "Pet_Dophilus_powder",
         "cylindrical variant", 0.100,
     ),

@@ -29,8 +29,8 @@ class GSOAsset:
 
 ASSETS = (
     GSOAsset(
-        "cracker_box", "VANS_FIRE_ROASTED_VEGGIE_CRACKERS_GLUTEN_FREE",
-        "wide tall food box", 0.250,
+        "elderberry_box", "Black_Elderberry_Syrup_54_oz_Gaia_Herbs",
+        "tall near-square carton", 0.200,
     ),
     GSOAsset(
         "fondant_box", "ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box",
