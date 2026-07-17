@@ -215,11 +215,9 @@
                            camera orientation is unchanged; only its mounting
                            side is mirrored from -X to +X. -->
                       <!-- Fixed D435 calibration: original X=-36 mm, Z=+28 mm,
-                           then visual trim dX=+22 mm, dZ=-42 mm. The former
-                           live -18 deg pitch trim is baked into the original
-                           -18 deg mounting pitch, for a final Ry=-36 deg. -->
+                           then visual trim dX=+22 mm, dZ=-42 mm; Ry=-18°. -->
                       <!-- D435 RGB 640x480 profile: 4:3 crop with 42 deg vertical FOV. -->
-                      <camera name="wrist_camera" pos="0.058 0 0.010" quat="0.218508152 0.672498467 0.672498467 0.218508152" fovy="42"/>
+                      <camera name="wrist_camera" pos="0.058 0 0.010" quat="0.110616 0.698401 0.698401 0.110616" fovy="42"/>
                       <geom name="wrist_camera_bracket" type="capsule" fromto="0 0 0.024  0.058 0 0.010" size="0.006"
                             rgba="0.08 0.10 0.12 1" contype="0" conaffinity="0"/>
                       <geom name="wrist_d435_housing" type="box" pos="0.058 0 0.010" size="0.012 0.020 0.010"
