@@ -11,6 +11,7 @@ from .config import DOF_LABELS
 from .ik import IKDiagnostics
 from .preset_tasks import BLOCK_TO_PLATE_TASK, PresetTaskExecutor
 from .recording import EvaluationSummary
+from .scenes import SceneManager
 from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, load_layout, place_window_right_of
 
 
@@ -102,7 +103,7 @@ class KeyboardPanel:
         scene_controls = tk.Frame(controls, bg="#24313f")
         scene_controls.grid(row=1, column=1, sticky="e", pady=(4, 0))
         tk.Label(scene_controls, text="Scene:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left")
-        self._scene_selector = ttk.Combobox(scene_controls, textvariable=self._scene_name, values=("Blocks", "Pen + holder", "Pot + lid"), state="readonly", width=13)
+        self._scene_selector = ttk.Combobox(scene_controls, textvariable=self._scene_name, values=SceneManager.NAMES, state="readonly", width=13)
         self._scene_selector.pack(side="left", padx=(4, 0))
         self._scene_selector.bind("<<ComboboxSelected>>", self._on_scene_selected)
 
