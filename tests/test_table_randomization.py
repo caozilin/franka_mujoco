@@ -1,9 +1,12 @@
-"""Reproducibility and bounds for horizontal table randomization."""
+"""Reproducibility and bounds for three-axis table randomization."""
 
 from __future__ import annotations
 
 import numpy as np
+import mujoco
 
+from teleop.config import SCENE_PATH
+from teleop.scenes import SceneManager
 from teleop.table_randomization import TableRandomizer
 
 
@@ -13,21 +16,20 @@ def main() -> None:
 
     disabled = randomizer.sample(-1)
     np.testing.assert_array_equal(disabled.position, center)
-    np.testing.assert_array_equal(disabled.xy_offset, np.zeros(2))
+    np.testing.assert_array_equal(disabled.offset, np.zeros(3))
 
     first = randomizer.sample(123456)
     repeated = randomizer.sample(123456)
     different = randomizer.sample(123457)
     np.testing.assert_array_equal(first.position, repeated.position)
-    np.testing.assert_array_equal(first.xy_offset, repeated.xy_offset)
-    assert not np.array_equal(first.xy_offset, different.xy_offset)
-    assert np.all(np.abs(first.xy_offset) <= TableRandomizer.MAX_XY_OFFSET_M)
-    assert first.position[2] == center[2]
+    np.testing.assert_array_equal(first.offset, repeated.offset)
+    assert not np.array_equal(first.offset, different.offset)
+    assert np.all(np.abs(first.offset) <= TableRandomizer.MAX_OFFSET_M)
 
-    samples = np.array([randomizer.sample(seed).xy_offset for seed in range(4096)])
+    samples = np.array([randomizer.sample(seed).offset for seed in range(4096)])
     assert np.all(np.abs(np.mean(samples, axis=0)) < 0.002)
-    assert np.all(np.min(samples, axis=0) < -0.058)
-    assert np.all(np.max(samples, axis=0) > 0.058)
+    assert np.all(np.min(samples, axis=0) < -0.97 * TableRandomizer.MAX_OFFSET_M)
+    assert np.all(np.max(samples, axis=0) > 0.97 * TableRandomizer.MAX_OFFSET_M)
 
     try:
         randomizer.sample(-2)
@@ -35,6 +37,22 @@ def main() -> None:
         pass
     else:
         raise AssertionError("Seeds below -1 must be rejected")
+
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    scenes = SceneManager(model)
+    scenes.activate(data, "Blocks")
+    plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
+    block_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block")
+    plate_center = data.xpos[plate_id].copy()
+    block_center = data.xpos[block_id].copy()
+    scenes.set_workspace_offset(data, first.offset)
+    np.testing.assert_allclose(data.xpos[plate_id], plate_center + first.offset)
+    np.testing.assert_allclose(data.xpos[block_id], block_center + first.offset)
+
+    scenes.set_workspace_offset(data, np.zeros(3))
+    np.testing.assert_allclose(data.xpos[plate_id], plate_center)
+    np.testing.assert_allclose(data.xpos[block_id], block_center)
     print("Deterministic uniform table-randomization checks passed")
 
 

@@ -43,7 +43,10 @@ class SceneManager:
         self.model = model
         self.current_name = self.NAMES[0]
         self._geoms: dict[str, np.ndarray] = {}
+        self._body_ids: dict[str, int] = {}
+        self._body_positions: dict[str, np.ndarray] = {}
         self._joint_addresses: dict[str, tuple[int, int]] = {}
+        self._workspace_offset = np.zeros(3)
         self._geom_contype = model.geom_contype.copy()
         self._geom_conaffinity = model.geom_conaffinity.copy()
         self._geom_rgba = model.geom_rgba.copy()
@@ -51,6 +54,8 @@ class SceneManager:
             body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, object_state.body_name)
             if body_id < 0:
                 raise RuntimeError(f"Scene body not found: {object_state.body_name}")
+            self._body_ids[object_state.body_name] = body_id
+            self._body_positions[object_state.body_name] = model.body_pos[body_id].copy()
             self._geoms[object_state.body_name] = np.flatnonzero(model.geom_bodyid == body_id)
             if object_state.qpos is not None:
                 joint_id = int(model.body_jntadr[body_id])
@@ -59,10 +64,11 @@ class SceneManager:
                 )
 
     def activate(self, data: mujoco.MjData, scene_name: str) -> None:
-        """Reset and expose one object group; world/table/cameras never change."""
+        """Reset and expose one object group at the current workspace offset."""
         if scene_name not in self.NAMES:
             raise ValueError(f"Unknown scene: {scene_name}")
         for object_state in self._OBJECTS:
+            body_id = self._body_ids[object_state.body_name]
             geom_ids = self._geoms[object_state.body_name]
             active = object_state.scene_name == scene_name
             if active:
@@ -75,10 +81,15 @@ class SceneManager:
                 self.model.geom_rgba[geom_ids] = self._geom_rgba[geom_ids]
                 self.model.geom_rgba[geom_ids, 3] = 0.0
             if object_state.qpos is None:
+                self.model.body_pos[body_id] = (
+                    self._body_positions[object_state.body_name] + self._workspace_offset
+                )
                 continue
             qpos_address, dof_address = self._joint_addresses[object_state.body_name]
             if active:
-                data.qpos[qpos_address:qpos_address + 7] = object_state.qpos
+                initial_qpos = np.asarray(object_state.qpos, dtype=float).copy()
+                initial_qpos[:3] += self._workspace_offset
+                data.qpos[qpos_address:qpos_address + 7] = initial_qpos
             else:
                 # Hidden dynamic objects remain below the workcell, where
                 # gravity cannot reintroduce an invisible collision.
@@ -86,3 +97,11 @@ class SceneManager:
             data.qvel[dof_address:dof_address + 6] = 0.0
         self.current_name = scene_name
         mujoco.mj_forward(self.model, data)
+
+    def set_workspace_offset(self, data: mujoco.MjData, offset: np.ndarray) -> None:
+        """Move all tabletop objects with the randomized work surface."""
+        offset = np.asarray(offset, dtype=float)
+        if offset.shape != (3,):
+            raise ValueError("Workspace offset must contain X, Y and Z")
+        self._workspace_offset = offset.copy()
+        self.activate(data, self.current_name)

@@ -23,10 +23,10 @@ class CameraRandomizationLimits:
     depth_std_m: float = 0.09
     tilt_x_deg: float = 7.0
     tilt_y_deg: float = 7.0
-    roll_deg: float = 10.0
+    roll_deg: float = 3.0
     tilt_x_std_deg: float = 3.0
     tilt_y_std_deg: float = 3.0
-    roll_std_deg: float = 4.0
+    roll_std_deg: float = 1.2
 
 
 @dataclass(frozen=True)

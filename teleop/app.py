@@ -191,13 +191,14 @@ def run(args: argparse.Namespace) -> None:
     evaluation_commanded = False
     task_gripper_closed = False
     previous_front_camera_config: tuple[int, float, float, float] | None = None
+    previous_domain_seed: int | None = None
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, tolerance_rotation, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
-        nonlocal previous_front_camera_config
+        nonlocal previous_front_camera_config, previous_domain_seed
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -240,10 +241,13 @@ def run(args: argparse.Namespace) -> None:
                 )
                 model.cam_pos[front_camera_id] = randomized_pose.position
                 model.cam_quat[front_camera_id] = randomized_pose.quaternion
+                previous_front_camera_config = front_camera_config
+            if snapshot.domain_seed != previous_domain_seed:
+                preset_task.cancel("cancelled by domain change")
                 randomized_table = table_randomizer.sample(snapshot.domain_seed)
                 model.body_pos[work_surface_id] = randomized_table.position
-                mujoco.mj_forward(model, data)
-                previous_front_camera_config = front_camera_config
+                scene_manager.set_workspace_offset(data, randomized_table.offset)
+                previous_domain_seed = snapshot.domain_seed
             if snapshot.scene_name != active_scene_name:
                 preset_task.cancel("cancelled by scene change")
                 scene_manager.activate(data, snapshot.scene_name)
