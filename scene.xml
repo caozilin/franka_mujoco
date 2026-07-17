@@ -23,6 +23,9 @@
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
     <global azimuth="135" elevation="-25" offwidth="640" offheight="480"/>
+    <!-- With extent=2.5 m this yields a 5 mm near plane and 5 m far plane,
+         preserving wrist-close geometry without wasting depth precision. -->
+    <map znear="0.002" zfar="2"/>
     <headlight diffuse="0.42 0.42 0.42" ambient="0.12 0.12 0.12" specular="0.12 0.12 0.12"/>
   </visual>
 
