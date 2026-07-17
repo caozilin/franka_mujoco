@@ -1,90 +1,88 @@
-<mujoco model="common_fruits">
+<mujoco model="YCB fruits">
   <asset>
-    <material name="fruit_banana_yellow" rgba="0.96 0.78 0.08 1" specular="0.18" shininess="0.12"/>
-    <material name="fruit_banana_light" rgba="1.00 0.88 0.18 1" specular="0.16" shininess="0.10"/>
-    <material name="fruit_strawberry_red" rgba="0.82 0.035 0.025 1" specular="0.30" shininess="0.22"/>
-    <material name="fruit_pear_green" rgba="0.64 0.76 0.13 1" specular="0.20" shininess="0.16"/>
-    <material name="fruit_pear_light" rgba="0.76 0.84 0.20 1" specular="0.18" shininess="0.14"/>
-    <material name="fruit_apple_red" rgba="0.72 0.025 0.025 1" specular="0.34" shininess="0.28"/>
-    <material name="fruit_apple_light" rgba="0.91 0.08 0.035 1" specular="0.30" shininess="0.24"/>
-    <material name="fruit_leaf_green" rgba="0.12 0.39 0.055 1" specular="0.12" shininess="0.08"/>
-    <material name="fruit_stem_brown" rgba="0.25 0.105 0.035 1" specular="0.08" shininess="0.05"/>
-    <material name="fruit_seed_gold" rgba="0.96 0.73 0.20 1" specular="0.10" shininess="0.06"/>
+    <!-- Visual meshes retain the YCB UVs; textures are extracted from the
+         official google_16k GLBs.  Mesh paths are relative to compiler.meshdir. -->
+    <mesh name="ycb_banana_visual" file="../../../objects/fruits/ycb/011_banana/visual.obj"/>
+    <mesh name="ycb_strawberry_visual" file="../../../objects/fruits/ycb/012_strawberry/visual.obj"/>
+    <mesh name="ycb_apple_visual" file="../../../objects/fruits/ycb/013_apple/visual.obj"/>
+    <mesh name="ycb_pear_visual" file="../../../objects/fruits/ycb/016_pear/visual.obj"/>
+    <texture name="ycb_banana_albedo" type="2d" file="assets/objects/fruits/ycb/011_banana/albedo.png"/>
+    <texture name="ycb_strawberry_albedo" type="2d" file="assets/objects/fruits/ycb/012_strawberry/albedo.png"/>
+    <texture name="ycb_apple_albedo" type="2d" file="assets/objects/fruits/ycb/013_apple/albedo.png"/>
+    <texture name="ycb_pear_albedo" type="2d" file="assets/objects/fruits/ycb/016_pear/albedo.png"/>
+    <material name="ycb_banana_material" texture="ycb_banana_albedo" specular="0.12" shininess="0.10"/>
+    <material name="ycb_strawberry_material" texture="ycb_strawberry_albedo" specular="0.18" shininess="0.14"/>
+    <material name="ycb_apple_material" texture="ycb_apple_albedo" specular="0.18" shininess="0.14"/>
+    <material name="ycb_pear_material" texture="ycb_pear_albedo" specular="0.14" shininess="0.10"/>
   </asset>
 
   <default>
+    <!-- Collision primitives carry contact parameters but remain invisible. -->
     <default class="fruit_contact">
-      <geom rgba="0 0 0 0" friction="1.55 0.015 0.003" solref="0.008 1" solimp="0.95 0.99 0.002"/>
+      <geom rgba="0 0 0 0" friction="1.45 0.015 0.003"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
     </default>
+    <!-- Textured YCB meshes render only; they never enter contact detection. -->
     <default class="fruit_visual">
       <geom contype="0" conaffinity="0" group="1"/>
     </default>
   </default>
 
   <worldbody>
-    <!-- Approximately 190 mm long, naturally curved and lying on its side. -->
     <body name="fruit_banana" pos="0.45 -0.17 0.275">
       <freejoint/>
-      <inertial pos="0 0 0.020" mass="0.120" diaginertia="0.000055 0.00034 0.00034"/>
-      <geom class="fruit_contact" type="capsule" fromto="-0.088 0.011 0.020 -0.056 -0.007 0.018" size="0.0155"/>
-      <geom class="fruit_contact" type="capsule" fromto="-0.056 -0.007 0.018 -0.020 -0.018 0.017" size="0.0165"/>
-      <geom class="fruit_contact" type="capsule" fromto="-0.020 -0.018 0.017 0.020 -0.018 0.017" size="0.0170"/>
-      <geom class="fruit_contact" type="capsule" fromto="0.020 -0.018 0.017 0.056 -0.007 0.018" size="0.0165"/>
-      <geom class="fruit_contact" type="capsule" fromto="0.056 -0.007 0.018 0.088 0.011 0.020" size="0.0155"/>
-      <geom class="fruit_visual" type="capsule" fromto="-0.091 0.013 0.021 -0.056 -0.007 0.019" size="0.0175" material="fruit_banana_yellow"/>
-      <geom class="fruit_visual" type="capsule" fromto="-0.056 -0.007 0.019 -0.020 -0.019 0.018" size="0.0185" material="fruit_banana_light"/>
-      <geom class="fruit_visual" type="capsule" fromto="-0.020 -0.019 0.018 0.020 -0.019 0.018" size="0.0190" material="fruit_banana_light"/>
-      <geom class="fruit_visual" type="capsule" fromto="0.020 -0.019 0.018 0.056 -0.007 0.019" size="0.0185" material="fruit_banana_yellow"/>
-      <geom class="fruit_visual" type="capsule" fromto="0.056 -0.007 0.019 0.091 0.013 0.021" size="0.0175" material="fruit_banana_yellow"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.097 0.017 0.023" size="0.009 0.008 0.009" material="fruit_stem_brown"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.097 0.017 0.023" size="0.008 0.007 0.008" material="fruit_stem_brown"/>
+      <inertial pos="0 0 0.018" mass="0.066"
+                diaginertia="0.000044 0.000109 0.000144"/>
+      <geom class="fruit_contact" type="capsule"
+            fromto="-0.085 0.035 0.018 -0.055 0.000 0.017" size="0.014"/>
+      <geom class="fruit_contact" type="capsule"
+            fromto="-0.055 0.000 0.017 -0.020 -0.028 0.016" size="0.015"/>
+      <geom class="fruit_contact" type="capsule"
+            fromto="-0.020 -0.028 0.016 0.020 -0.028 0.016" size="0.016"/>
+      <geom class="fruit_contact" type="capsule"
+            fromto="0.020 -0.028 0.016 0.055 0.000 0.017" size="0.015"/>
+      <geom class="fruit_contact" type="capsule"
+            fromto="0.055 0.000 0.017 0.085 0.035 0.018" size="0.014"/>
+      <geom class="fruit_visual" type="mesh" mesh="ycb_banana_visual"
+            material="ycb_banana_material"/>
     </body>
 
-    <!-- A 55 mm strawberry with calyx and raised seeds. -->
     <body name="fruit_strawberry" pos="0.42 0.035 0.275">
       <freejoint/>
-      <inertial pos="0 0 0.028" mass="0.025" diaginertia="0.0000060 0.0000065 0.0000045"/>
-      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.028" size="0.024 0.022 0.028"/>
-      <geom class="fruit_contact" type="box" pos="0 0 0.002" size="0.010 0.009 0.002"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0 0 0.029" size="0.025 0.023 0.029" material="fruit_strawberry_red"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.000 0.022 0.032" size="0.0015 0.0010 0.0022" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.014 0.017 0.040" size="0.0015 0.0010 0.0022" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.014 0.017 0.040" size="0.0015 0.0010 0.0022" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.020 0.008 0.027" size="0.0014 0.0010 0.0021" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.020 0.008 0.027" size="0.0014 0.0010 0.0021" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.010 -0.019 0.034" size="0.0015 0.0010 0.0022" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.010 -0.019 0.034" size="0.0015 0.0010 0.0022" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.017 -0.012 0.020" size="0.0014 0.0010 0.0020" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.017 -0.012 0.020" size="0.0014 0.0010 0.0020" material="fruit_seed_gold"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.000 0.000 0.058" size="0.025 0.006 0.002" quat="0.707107 0.707107 0 0" material="fruit_leaf_green"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.000 0.000 0.058" size="0.022 0.005 0.002" quat="0.5 0.5 0.5 0.5" material="fruit_leaf_green"/>
-      <geom class="fruit_visual" type="capsule" fromto="0 0 0.058 0 0 0.069" size="0.0025" material="fruit_stem_brown"/>
+      <inertial pos="0 0 0.023" mass="0.018"
+                diaginertia="0.0000036 0.0000036 0.0000036"/>
+      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.023"
+            size="0.022 0.022 0.023"/>
+      <geom class="fruit_contact" type="box" pos="0 0 0.0015"
+            size="0.009 0.009 0.0015"/>
+      <geom class="fruit_visual" type="mesh" mesh="ycb_strawberry_visual"
+            material="ycb_strawberry_material"/>
     </body>
 
-    <!-- A 110 mm green pear with a broad stable lower body. -->
     <body name="fruit_pear" pos="0.56 0.075 0.275">
       <freejoint/>
-      <inertial pos="0 0 0.050" mass="0.170" diaginertia="0.00016 0.00017 0.00010"/>
-      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.037" size="0.034 0.032 0.037"/>
-      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.072" size="0.024 0.023 0.034"/>
-      <geom class="fruit_contact" type="box" pos="0 0 0.002" size="0.014 0.013 0.002"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0 0 0.037" size="0.035 0.033 0.038" material="fruit_pear_green"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.003 0 0.073" size="0.025 0.024 0.035" material="fruit_pear_light"/>
-      <geom class="fruit_visual" type="capsule" fromto="-0.006 0 0.101 -0.011 0.002 0.122" size="0.0032" material="fruit_stem_brown"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.002 0.001 0.112" size="0.018 0.008 0.002" quat="0.700 0.100 0.700 0.100" material="fruit_leaf_green"/>
+      <inertial pos="0 0 0.050" mass="0.049"
+                diaginertia="0.000035 0.000035 0.000021"/>
+      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.033"
+            size="0.033 0.032 0.033"/>
+      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.070"
+            size="0.024 0.023 0.033"/>
+      <geom class="fruit_contact" type="box" pos="0 0 0.0015"
+            size="0.012 0.012 0.0015"/>
+      <geom class="fruit_visual" type="mesh" mesh="ycb_pear_visual"
+            material="ycb_pear_material"/>
     </body>
 
-    <!-- An 80 mm red apple with subtle lobes, stem and leaf. -->
     <body name="fruit_apple" pos="0.57 -0.075 0.275">
       <freejoint/>
-      <inertial pos="0 0 0.039" mass="0.180" diaginertia="0.00018 0.00018 0.00017"/>
-      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.039" size="0.039 0.038 0.039"/>
-      <geom class="fruit_contact" type="box" pos="0 0 0.002" size="0.015 0.014 0.002"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="-0.006 0 0.039" size="0.036 0.039 0.038" material="fruit_apple_red"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.006 0 0.039" size="0.036 0.039 0.038" material="fruit_apple_light"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0 -0.005 0.041" size="0.039 0.035 0.036" material="fruit_apple_red"/>
-      <geom class="fruit_visual" type="capsule" fromto="0 0 0.070 0.004 0.001 0.092" size="0.0030" material="fruit_stem_brown"/>
-      <geom class="fruit_visual" type="ellipsoid" pos="0.014 0.001 0.083" size="0.018 0.008 0.002" quat="0.700 0.100 0.700 0.100" material="fruit_leaf_green"/>
+      <inertial pos="0 0 0.036" mass="0.068"
+                diaginertia="0.000038 0.000038 0.000038"/>
+      <geom class="fruit_contact" type="ellipsoid" pos="0 0 0.036"
+            size="0.037 0.036 0.036"/>
+      <geom class="fruit_contact" type="box" pos="0 0 0.0015"
+            size="0.013 0.013 0.0015"/>
+      <geom class="fruit_visual" type="mesh" mesh="ycb_apple_visual"
+            material="ycb_apple_material"/>
     </body>
   </worldbody>
 </mujoco>

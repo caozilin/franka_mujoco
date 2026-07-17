@@ -8,4 +8,5 @@ dependencies = [
     "mujoco>=3.10.0",
     "numpy>=2.0",
     "pillow>=12.3.0",
+    "trimesh>=4.11.0",
 ]

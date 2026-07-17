@@ -14,10 +14,10 @@ def main() -> None:
     data = mujoco.MjData(model)
     manager = SceneManager(model)
     names_and_masses = {
-        "fruit_banana": 0.120,
-        "fruit_strawberry": 0.025,
-        "fruit_pear": 0.170,
-        "fruit_apple": 0.180,
+        "fruit_banana": 0.066,
+        "fruit_strawberry": 0.018,
+        "fruit_pear": 0.049,
+        "fruit_apple": 0.068,
     }
     body_ids = {
         name: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
@@ -27,6 +27,9 @@ def main() -> None:
     assert "Fruits" in manager.NAMES
     for name, mass in names_and_masses.items():
         assert np.isclose(model.body_mass[body_ids[name]], mass)
+        visual_geom_ids = np.flatnonzero(model.geom_bodyid == body_ids[name])
+        assert np.any(model.geom_dataid[visual_geom_ids] >= 0)
+        assert np.all(model.geom_contype[visual_geom_ids][model.geom_dataid[visual_geom_ids] >= 0] == 0)
 
     manager.activate(data, "Fruits")
     initial_positions = {
