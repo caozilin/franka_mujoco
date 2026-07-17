@@ -1,0 +1,42 @@
+{
+  "object_id": "ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box",
+  "role": "medium slender food box",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/ReadytoUse_Rolled_Fondant_Pure_White_24_oz_box/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.68,
+  "source_bounds_m": [
+    [
+      -0.061065,
+      -0.024576,
+      4e-06
+    ],
+    [
+      0.060614,
+      0.024548,
+      0.168663
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.060839500000000005,
+      -0.024562,
+      0.0
+    ],
+    [
+      0.060839500000000005,
+      0.024562,
+      0.168659
+    ]
+  ],
+  "translation_m": [
+    0.0002255,
+    1.4000000000000123e-05,
+    -4e-06
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

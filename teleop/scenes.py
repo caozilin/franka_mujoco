@@ -21,7 +21,7 @@ class SceneManager:
     NAMES = (
         "Blocks", "Pen + holder", "Pot + lid", "Water bottles", "Fruits",
         "Packaged food", "Tableware", "Screwdrivers", "Sports balls", "Cups",
-        "Cylindrical containers",
+        "Cylindrical containers", "Rectangular objects",
     )
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
@@ -76,6 +76,14 @@ class SceneManager:
         _ObjectState("container_pet_dophilus_powder", "Cylindrical containers", (0.58, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("container_beta_glucan", "Cylindrical containers", (0.58, 0.14, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("container_bifidus_balance", "Cylindrical containers", (0.58, 0.28, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_cardboard_package", "Rectangular objects", (0.40, -0.23, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_cracker_box", "Rectangular objects", (0.63, -0.24, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_fondant_box", "Rectangular objects", (0.63, -0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_sponge_pack", "Rectangular objects", (0.40, 0.22, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_ink_cartridge", "Rectangular objects", (0.40, -0.05, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_invitation_kit", "Rectangular objects", (0.63, 0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_three_ink_pack", "Rectangular objects", (0.63, 0.24, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("rect_elderberry_box", "Rectangular objects", (0.40, 0.07, 0.275, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:

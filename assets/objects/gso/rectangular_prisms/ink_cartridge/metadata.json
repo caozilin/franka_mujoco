@@ -1,0 +1,42 @@
+{
+  "object_id": "Epson_273XL_Ink_Cartridge_Magenta",
+  "role": "narrow cartridge box",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Epson_273XL_Ink_Cartridge_Magenta/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Epson_273XL_Ink_Cartridge_Magenta/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.08,
+  "source_bounds_m": [
+    [
+      -0.038008,
+      -0.014889,
+      1e-05
+    ],
+    [
+      0.037908,
+      0.014842,
+      0.160337
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.037958,
+      -0.0148655,
+      0.0
+    ],
+    [
+      0.037958,
+      0.0148655,
+      0.160327
+    ]
+  ],
+  "translation_m": [
+    5.000000000000143e-05,
+    2.3500000000000083e-05,
+    -1e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

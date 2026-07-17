@@ -1,0 +1,42 @@
+{
+  "object_id": "HP_Card_Invitation_Kit",
+  "role": "broad thin box",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/HP_Card_Invitation_Kit/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/HP_Card_Invitation_Kit/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.25,
+  "source_bounds_m": [
+    [
+      -0.076587,
+      -0.020267,
+      8e-06
+    ],
+    [
+      0.076567,
+      0.020178,
+      0.19646
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.076577,
+      -0.0202225,
+      0.0
+    ],
+    [
+      0.076577,
+      0.0202225,
+      0.196452
+    ]
+  ],
+  "translation_m": [
+    1.0000000000003062e-05,
+    4.44999999999994e-05,
+    -8e-06
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

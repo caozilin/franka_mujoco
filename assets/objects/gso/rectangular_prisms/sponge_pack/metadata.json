@@ -1,0 +1,42 @@
+{
+  "object_id": "Big_O_Sponges_Assorted_Cellulose_12_pack",
+  "role": "small flat pack",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Big_O_Sponges_Assorted_Cellulose_12_pack/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Big_O_Sponges_Assorted_Cellulose_12_pack/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.08,
+  "source_bounds_m": [
+    [
+      -0.035059,
+      -0.062827,
+      -2.6e-05
+    ],
+    [
+      0.035092,
+      0.062927,
+      0.018728
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.035075499999999996,
+      -0.06287699999999999,
+      0.0
+    ],
+    [
+      0.035075499999999996,
+      0.06287699999999999,
+      0.018754000000000003
+    ]
+  ],
+  "translation_m": [
+    -1.6499999999999154e-05,
+    -5.000000000000143e-05,
+    2.6e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

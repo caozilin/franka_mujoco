@@ -1,0 +1,42 @@
+{
+  "object_id": "Brother_LC_1053PKS_Ink_Cartridge_CyanMagentaYellow_1pack",
+  "role": "compact rectangular box",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Brother_LC_1053PKS_Ink_Cartridge_CyanMagentaYellow_1pack/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Brother_LC_1053PKS_Ink_Cartridge_CyanMagentaYellow_1pack/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.15,
+  "source_bounds_m": [
+    [
+      -0.049468,
+      -0.027762,
+      -2.2e-05
+    ],
+    [
+      0.049404,
+      0.027559,
+      0.144898
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.049436,
+      -0.027660499999999998,
+      0.0
+    ],
+    [
+      0.049436,
+      0.027660499999999998,
+      0.14492
+    ]
+  ],
+  "translation_m": [
+    3.199999999999731e-05,
+    0.00010149999999999916,
+    2.2e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}
