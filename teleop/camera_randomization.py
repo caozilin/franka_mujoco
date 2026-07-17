@@ -15,12 +15,12 @@ from .math3d import axis_angle_matrix
 class CameraRandomizationLimits:
     """Ellipsoidal translation and residual local-angle bounds."""
 
-    lateral_m: float = 0.10
-    vertical_m: float = 0.08
-    depth_m: float = 0.12
-    tilt_x_deg: float = 3.0
-    tilt_y_deg: float = 3.0
-    roll_deg: float = 4.0
+    lateral_m: float = 0.16
+    vertical_m: float = 0.12
+    depth_m: float = 0.18
+    tilt_x_deg: float = 5.0
+    tilt_y_deg: float = 5.0
+    roll_deg: float = 7.0
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,6 @@ class FrontCameraRandomizer:
     ) -> None:
         self.center_position = np.asarray(center_position, dtype=float).copy()
         self.center_quaternion = np.asarray(center_quaternion, dtype=float).copy()
-        self.center_rotation = quaternion_to_matrix(self.center_quaternion)
         self.focus = np.asarray(focus, dtype=float).copy()
         self.limits = limits or CameraRandomizationLimits()
 
@@ -105,9 +104,21 @@ class FrontCameraRandomizer:
         center_quaternion: np.ndarray | None = None,
     ) -> RandomizedCameraPose:
         """Return the exact same camera pose for every repetition of ``seed``."""
-        rng = np.random.Generator(np.random.PCG64(int(seed) % (1 << 64)))
         position_center = self.center_position if center_position is None else np.asarray(center_position, dtype=float)
-        rotation_center = self.center_rotation if center_quaternion is None else quaternion_to_matrix(center_quaternion)
+        quaternion_center = self.center_quaternion if center_quaternion is None else np.asarray(center_quaternion, dtype=float)
+        rotation_center = quaternion_to_matrix(quaternion_center)
+        if seed == -1:
+            ideal_forward = self.focus - position_center
+            ideal_forward /= np.linalg.norm(ideal_forward)
+            actual_forward = -rotation_center[:, 2]
+            aim_error_deg = math.degrees(math.acos(float(np.clip(ideal_forward @ actual_forward, -1.0, 1.0))))
+            return RandomizedCameraPose(
+                position_center.copy(), quaternion_center.copy(), np.zeros(3), np.zeros(3),
+                self.focus.copy(), aim_error_deg,
+            )
+        if seed < -1:
+            raise ValueError("Camera seed must be -1 (disabled) or a non-negative integer")
+        rng = np.random.Generator(np.random.PCG64(int(seed) % (1 << 64)))
 
         normalized_translation = _sample_unit_ball(rng, 3)
         local_translation = normalized_translation * np.array((

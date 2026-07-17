@@ -89,8 +89,8 @@ class KeyboardPanel:
         self.root.title(MAIN_WINDOW_TITLE)
         self._scene_name = tk.StringVar(master=self.root, value="Blocks")
         self._preset_task_name = tk.StringVar(master=self.root, value=BLOCK_TO_PLATE_TASK)
-        self._main_camera_seed = tk.StringVar(master=self.root, value="0")
-        self._main_camera_seed_value = 0
+        self._main_camera_seed = tk.StringVar(master=self.root, value="-1")
+        self._main_camera_seed_value = -1
         self.root.geometry(f"{self.PANEL_WIDTH}x1160+10+10")
         self.root.resizable(False, False)
         self.root.configure(bg="#18202a")
@@ -109,7 +109,7 @@ class KeyboardPanel:
         self._scene_selector = ttk.Combobox(scene_controls, textvariable=self._scene_name, values=SceneManager.NAMES, state="readonly", width=13)
         self._scene_selector.pack(side="left", padx=(4, 0))
         self._scene_selector.bind("<<ComboboxSelected>>", self._on_scene_selected)
-        tk.Label(scene_controls, text="Main camera seed:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(14, 4))
+        tk.Label(scene_controls, text="Main camera seed (-1=off):", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(14, 4))
         self._main_camera_seed_entry = tk.Entry(scene_controls, textvariable=self._main_camera_seed, width=10, justify="right", font=("Consolas", 9))
         self._main_camera_seed_entry.pack(side="left")
         self._main_camera_seed_entry.bind("<Return>", lambda _event: self.root.focus_force())
@@ -346,7 +346,7 @@ class KeyboardPanel:
                 pass
         try:
             seed = int(self._main_camera_seed.get().strip())
-            if not 0 <= seed < (1 << 63):
+            if not -1 <= seed < (1 << 63):
                 raise ValueError
             self._main_camera_seed_value = seed
             self._main_camera_seed_entry.configure(bg="#ffffff")

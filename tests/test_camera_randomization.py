@@ -23,6 +23,18 @@ def main() -> None:
     limits = CameraRandomizationLimits()
     randomizer = FrontCameraRandomizer(center_position, center_quaternion, focus, limits)
 
+    disabled = randomizer.sample(-1)
+    np.testing.assert_array_equal(disabled.position, center_position)
+    np.testing.assert_array_equal(disabled.quaternion, center_quaternion)
+    np.testing.assert_array_equal(disabled.local_translation, np.zeros(3))
+    np.testing.assert_array_equal(disabled.local_angles_deg, np.zeros(3))
+    try:
+        randomizer.sample(-2)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Seeds below -1 must be rejected")
+
     first = randomizer.sample(123456)
     repeated = randomizer.sample(123456)
     different = randomizer.sample(123457)
