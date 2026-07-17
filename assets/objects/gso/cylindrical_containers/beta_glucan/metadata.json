@@ -1,0 +1,42 @@
+{
+  "object_id": "Beta_Glucan",
+  "role": "cylindrical variant",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Beta_Glucan/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Beta_Glucan/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.075,
+  "source_bounds_m": [
+    [
+      -0.027032,
+      -0.026925,
+      -2.1e-05
+    ],
+    [
+      0.027025,
+      0.026898,
+      0.097595
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.0270285,
+      -0.026911499999999998,
+      0.0
+    ],
+    [
+      0.0270285,
+      0.026911499999999998,
+      0.097616
+    ]
+  ],
+  "translation_m": [
+    3.500000000000031e-06,
+    1.3500000000001358e-05,
+    2.1e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

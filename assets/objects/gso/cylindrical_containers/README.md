@@ -1,9 +1,12 @@
 # Cylindrical container scan assets
 
-This scene combines two verified bare-bottle scans from Google Scanned Objects
-with four YCB scans. The GSO directory contains a standard medicine bottle and
-a wider supplement bottle; the YCB asset directory supplies the short tuna can,
-tomato can, tapered mustard bottle and curved bleach-cleanser bottle.
+This scene combines eight Google Scanned Objects with two YCB cans. Alongside
+the original allergen-free and probiotic bottles, the GSO selection contains
+`5_HTP`, `Borage_GLA240Gamma_Tocopherol`,
+`Black_Elderberry_Syrup_54_oz_Gaia_Herbs`, `Pet_Dophilus_powder`,
+`Beta_Glucan` and `Bifidus_Balance_FOS`. The YCB asset directory supplies the
+short tuna can and tomato can. The former mustard and bleach-cleanser objects
+were removed because they were the two largest entries in this scene.
 
 Each GSO directory contains a normalized `visual.obj`, a 1024 px `albedo.png`,
 and `metadata.json`. Visual scans are collision-free; the scene XML provides

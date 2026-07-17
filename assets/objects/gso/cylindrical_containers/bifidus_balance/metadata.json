@@ -1,0 +1,42 @@
+{
+  "object_id": "Bifidus_Balance_FOS",
+  "role": "cylindrical variant",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Bifidus_Balance_FOS/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Bifidus_Balance_FOS/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.075,
+  "source_bounds_m": [
+    [
+      -0.027007,
+      -0.026597,
+      -1.5e-05
+    ],
+    [
+      0.026969,
+      0.026608,
+      0.096452
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.026987999999999998,
+      -0.0266025,
+      0.0
+    ],
+    [
+      0.026987999999999998,
+      0.0266025,
+      0.096467
+    ]
+  ],
+  "translation_m": [
+    1.899999999999992e-05,
+    -5.500000000000296e-06,
+    1.5e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

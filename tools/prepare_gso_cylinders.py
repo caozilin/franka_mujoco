@@ -1,4 +1,4 @@
-"""Download and normalize six CC BY 4.0 Google Scanned Objects for MuJoCo."""
+"""Download and normalize selected CC BY 4.0 Google Scanned Objects for MuJoCo."""
 
 from __future__ import annotations
 
@@ -35,6 +35,24 @@ ASSETS = (
     GSOAsset(
         "allergen_free_bottle", "AllergenFree_JarroDophilus",
         "standard medicine bottle", 0.075,
+    ),
+    GSOAsset("5_htp", "5_HTP", "short container", 0.060),
+    GSOAsset(
+        "borage_gla", "Borage_GLA240Gamma_Tocopherol",
+        "standard slender container", 0.075,
+    ),
+    GSOAsset(
+        "elderberry_syrup", "Black_Elderberry_Syrup_54_oz_Gaia_Herbs",
+        "thicker container", 0.200,
+    ),
+    GSOAsset(
+        "pet_dophilus_powder", "Pet_Dophilus_powder",
+        "cylindrical variant", 0.100,
+    ),
+    GSOAsset("beta_glucan", "Beta_Glucan", "cylindrical variant", 0.075),
+    GSOAsset(
+        "bifidus_balance", "Bifidus_Balance_FOS",
+        "cylindrical variant", 0.075,
     ),
 )
 

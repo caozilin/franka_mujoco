@@ -66,12 +66,16 @@ class SceneManager:
         _ObjectState("ycb_cup_small", "Cups", (0.42, -0.15, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_cup_medium", "Cups", (0.52, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_cup_large", "Cups", (0.62, 0.17, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_tuna_can", "Cylindrical containers", (0.42, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_allergen_bottle", "Cylindrical containers", (0.42, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_probiotic_bottle", "Cylindrical containers", (0.42, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_tomato_can", "Cylindrical containers", (0.58, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_mustard_bottle", "Cylindrical containers", (0.58, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("container_bleach_cleanser", "Cylindrical containers", (0.58, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_tuna_can", "Cylindrical containers", (0.42, -0.28, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_allergen_bottle", "Cylindrical containers", (0.42, -0.14, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_probiotic_bottle", "Cylindrical containers", (0.42, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_tomato_can", "Cylindrical containers", (0.42, 0.14, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_5_htp", "Cylindrical containers", (0.42, 0.28, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_borage_gla", "Cylindrical containers", (0.58, -0.28, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_elderberry_syrup", "Cylindrical containers", (0.58, -0.14, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_pet_dophilus_powder", "Cylindrical containers", (0.58, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_beta_glucan", "Cylindrical containers", (0.58, 0.14, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("container_bifidus_balance", "Cylindrical containers", (0.58, 0.28, 0.275, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:

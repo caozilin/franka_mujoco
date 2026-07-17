@@ -18,8 +18,12 @@ OBJECTS = {
     "container_allergen_bottle": 0.075,
     "container_probiotic_bottle": 0.100,
     "container_tomato_can": 0.349,
-    "container_mustard_bottle": 0.603,
-    "container_bleach_cleanser": 1.131,
+    "container_5_htp": 0.060,
+    "container_borage_gla": 0.075,
+    "container_elderberry_syrup": 0.200,
+    "container_pet_dophilus_powder": 0.100,
+    "container_beta_glucan": 0.075,
+    "container_bifidus_balance": 0.075,
 }
 
 
@@ -45,6 +49,12 @@ def main() -> None:
     asset_checks = (
         (root / "gso/cylindrical_containers/allergen_free_bottle", 1.0),
         (root / "gso/cylindrical_containers/probiotic_bottle", 1.0),
+        (root / "gso/cylindrical_containers/5_htp", 1.0),
+        (root / "gso/cylindrical_containers/borage_gla", 1.0),
+        (root / "gso/cylindrical_containers/elderberry_syrup", 1.0),
+        (root / "gso/cylindrical_containers/pet_dophilus_powder", 1.0),
+        (root / "gso/cylindrical_containers/beta_glucan", 1.0),
+        (root / "gso/cylindrical_containers/bifidus_balance", 1.0),
         (root / "ycb/007_tuna_fish_can", 0.9),
         (root / "ycb/005_tomato_soup_can", 1.0),
     )
@@ -52,8 +62,8 @@ def main() -> None:
         metadata = json.loads((asset_dir / "metadata.json").read_text())
         bounds = np.asarray(metadata["mujoco_bounds_m"])
         extents = scale * (bounds[1] - bounds[0])
-        # These four round containers are narrower than the 80 mm cap limit
-        # across their complete body, a stronger condition than cap-only size.
+        # Every selected round container is narrower than the 80 mm cap limit
+        # across its complete body, a stronger condition than cap-only size.
         assert max(extents[:2]) < 0.080, (asset_dir.name, extents)
         with Image.open(asset_dir / "albedo.png") as texture:
             assert max(texture.size) <= 1024

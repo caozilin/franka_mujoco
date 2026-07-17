@@ -1,0 +1,42 @@
+{
+  "object_id": "5_HTP",
+  "role": "short container",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/5_HTP/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/5_HTP/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.06,
+  "source_bounds_m": [
+    [
+      -0.026554,
+      -0.026255,
+      -5e-06
+    ],
+    [
+      0.026562,
+      0.026239,
+      0.088818
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.026558,
+      -0.026247,
+      0.0
+    ],
+    [
+      0.026558,
+      0.026247,
+      0.088823
+    ]
+  ],
+  "translation_m": [
+    -3.999999999998796e-06,
+    8.000000000001062e-06,
+    5e-06
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

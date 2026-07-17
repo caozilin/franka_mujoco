@@ -1,0 +1,42 @@
+{
+  "object_id": "Pet_Dophilus_powder",
+  "role": "cylindrical variant",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Pet_Dophilus_powder/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Pet_Dophilus_powder/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.1,
+  "source_bounds_m": [
+    [
+      -0.027892,
+      -0.027813,
+      -1.6e-05
+    ],
+    [
+      0.027907,
+      0.027803,
+      0.102256
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.0278995,
+      -0.027808,
+      0.0
+    ],
+    [
+      0.0278995,
+      0.027808,
+      0.102272
+    ]
+  ],
+  "translation_m": [
+    -7.500000000000562e-06,
+    4.999999999999796e-06,
+    1.6e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

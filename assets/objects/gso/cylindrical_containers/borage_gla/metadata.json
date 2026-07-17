@@ -1,0 +1,42 @@
+{
+  "object_id": "Borage_GLA240Gamma_Tocopherol",
+  "role": "standard slender container",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Borage_GLA240Gamma_Tocopherol/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Borage_GLA240Gamma_Tocopherol/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.075,
+  "source_bounds_m": [
+    [
+      -0.031087,
+      -0.030844,
+      -7e-06
+    ],
+    [
+      0.031062,
+      0.030822,
+      0.110942
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.031074499999999998,
+      -0.030833,
+      0.0
+    ],
+    [
+      0.031074499999999998,
+      0.030833,
+      0.11094899999999999
+    ]
+  ],
+  "translation_m": [
+    1.2500000000000358e-05,
+    1.1000000000000593e-05,
+    7e-06
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

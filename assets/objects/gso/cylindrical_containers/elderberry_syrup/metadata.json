@@ -1,0 +1,42 @@
+{
+  "object_id": "Black_Elderberry_Syrup_54_oz_Gaia_Herbs",
+  "role": "thicker container",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Black_Elderberry_Syrup_54_oz_Gaia_Herbs/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/Black_Elderberry_Syrup_54_oz_Gaia_Herbs/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.2,
+  "source_bounds_m": [
+    [
+      -0.028592,
+      -0.029546,
+      2.5e-05
+    ],
+    [
+      0.02854,
+      0.029543,
+      0.145131
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.028566,
+      -0.0295445,
+      0.0
+    ],
+    [
+      0.028566,
+      0.0295445,
+      0.145106
+    ]
+  ],
+  "translation_m": [
+    2.599999999999998e-05,
+    1.4999999999997654e-06,
+    -2.5e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}
