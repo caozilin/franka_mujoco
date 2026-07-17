@@ -17,9 +17,14 @@ from teleop.config import SCENE_PATH
 def main() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
+    work_surface_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
     center_position = model.cam_pos[camera_id].copy()
     center_quaternion = model.cam_quat[camera_id].copy()
-    focus = focus_on_world_x(center_position, center_quaternion, 0.47)
+    focus = focus_on_world_x(
+        center_position,
+        center_quaternion,
+        float(model.body_pos[work_surface_id, 0]),
+    )
     limits = CameraRandomizationLimits()
     randomizer = FrontCameraRandomizer(center_position, center_quaternion, focus, limits)
 
