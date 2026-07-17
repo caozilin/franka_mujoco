@@ -1,8 +1,8 @@
 <mujoco model="Selected YCB household objects">
   <asset>
-    <mesh name="ycb_master_chef_mesh" file="../../../objects/ycb/002_master_chef_can/visual.obj"/>
-    <mesh name="ycb_cracker_box_mesh" file="../../../objects/ycb/003_cracker_box/visual.obj"/>
-    <mesh name="ycb_sugar_box_mesh" file="../../../objects/ycb/004_sugar_box/visual.obj"/>
+    <mesh name="ycb_master_chef_mesh" file="../../../objects/ycb/002_master_chef_can/visual.obj" scale="0.5 0.5 0.5"/>
+    <mesh name="ycb_cracker_box_mesh" file="../../../objects/ycb/003_cracker_box/visual.obj" scale="0.5 0.5 0.5"/>
+    <mesh name="ycb_sugar_box_mesh" file="../../../objects/ycb/004_sugar_box/visual.obj" scale="0.5 0.5 0.5"/>
     <mesh name="ycb_bowl_mesh" file="../../../objects/ycb/024_bowl/visual.obj"/>
     <mesh name="ycb_mug_mesh" file="../../../objects/ycb/025_mug/visual.obj"/>
     <mesh name="ycb_plate_mesh" file="../../../objects/ycb/029_plate/visual.obj"/>
@@ -65,18 +65,18 @@
   <worldbody>
     <!-- Packaged food -->
     <body name="ycb_master_chef_can" pos="0.42 -0.16 0.275">
-      <freejoint/><inertial pos="0 0 0.070" mass="0.414" diaginertia="0.000945 0.000945 0.000538"/>
-      <geom class="ycb_contact" type="cylinder" pos="0 0 0.070" size="0.050 0.070"/>
+      <freejoint/><inertial pos="0 0 0.035" mass="0.05175" diaginertia="0.00002953125 0.00002953125 0.0000168125"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.035" size="0.025 0.035"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_master_chef_mesh" material="ycb_master_chef_mat"/>
     </body>
     <body name="ycb_cracker_box" pos="0.51 0.0 0.275">
-      <freejoint/><inertial pos="0 0 0.107" mass="0.411" diaginertia="0.00248 0.00174 0.00110"/>
-      <geom class="ycb_contact" type="box" pos="0 0 0.107" size="0.035 0.081 0.106"/>
+      <freejoint/><inertial pos="0 0 0.0535" mass="0.051375" diaginertia="0.0000775 0.000054375 0.000034375"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.0535" size="0.0175 0.0405 0.053"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_cracker_box_mesh" material="ycb_cracker_box_mat"/>
     </body>
     <body name="ycb_sugar_box" pos="0.60 0.18 0.275">
-      <freejoint/><inertial pos="0 0 0.088" mass="0.514" diaginertia="0.00170 0.00143 0.00047"/>
-      <geom class="ycb_contact" type="box" pos="0 0 0.088" size="0.024 0.046 0.087"/>
+      <freejoint/><inertial pos="0 0 0.044" mass="0.06425" diaginertia="0.000053125 0.0000446875 0.0000146875"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.044" size="0.012 0.023 0.0435"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_sugar_box_mesh" material="ycb_sugar_box_mat"/>
     </body>
 

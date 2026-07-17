@@ -14,9 +14,9 @@ from teleop.scenes import SceneManager
 
 SCENES = {
     "Packaged food": {
-        "ycb_master_chef_can": 0.414,
-        "ycb_cracker_box": 0.411,
-        "ycb_sugar_box": 0.514,
+        "ycb_master_chef_can": 0.05175,
+        "ycb_cracker_box": 0.051375,
+        "ycb_sugar_box": 0.06425,
     },
     "Tableware": {
         "ycb_bowl_white": 0.147,
@@ -42,6 +42,12 @@ SCENES = {
     },
 }
 
+SCALED_PACKAGE_COLLISION_EXTENTS = {
+    "ycb_master_chef_can": (0.050, 0.050, 0.070),
+    "ycb_cracker_box": (0.035, 0.081, 0.106),
+    "ycb_sugar_box": (0.024, 0.046, 0.087),
+}
+
 
 def main() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
@@ -64,6 +70,17 @@ def main() -> None:
             assert mesh_geoms.size == 1
             assert np.all(model.geom_contype[mesh_geoms] == 0)
             assert np.all(model.geom_conaffinity[mesh_geoms] == 0)
+
+            if name in SCALED_PACKAGE_COLLISION_EXTENTS:
+                collision_geom = geom_ids[model.geom_dataid[geom_ids] < 0][0]
+                size = model.geom_size[collision_geom]
+                if model.geom_type[collision_geom] == mujoco.mjtGeom.mjGEOM_CYLINDER:
+                    extents = (2.0 * size[0], 2.0 * size[0], 2.0 * size[1])
+                else:
+                    extents = 2.0 * size[:3]
+                np.testing.assert_allclose(
+                    extents, SCALED_PACKAGE_COLLISION_EXTENTS[name], atol=1e-12,
+                )
 
         manager.activate(data, scene_name)
         initial = {name: data.xpos[body_ids[name]].copy() for name in objects}
