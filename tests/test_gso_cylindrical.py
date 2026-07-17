@@ -26,6 +26,16 @@ OBJECTS = {
     "container_bifidus_balance": 0.075,
 }
 
+CAP_COLLISIONS = {
+    "container_allergen": (0.0267, 0.0205),
+    "container_probiotic": (0.0332, 0.0248),
+    "container_5_htp": (0.0266, 0.0203),
+    "container_borage": (0.0311, 0.0238),
+    "container_pet_dophilus": (0.0279, 0.0202),
+    "container_beta_glucan": (0.0270, 0.0203),
+    "container_bifidus": (0.0270, 0.0205),
+}
+
 
 def main() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
@@ -44,6 +54,18 @@ def main() -> None:
         assert mesh_geoms.size == 1
         assert np.all(model.geom_contype[mesh_geoms] == 0)
         assert np.all(model.geom_conaffinity[mesh_geoms] == 0)
+
+    for prefix, (body_radius, cap_radius) in CAP_COLLISIONS.items():
+        body_geom = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_GEOM, f"{prefix}_body_collision",
+        )
+        cap_geom = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_GEOM, f"{prefix}_cap_collision",
+        )
+        assert body_geom >= 0 and cap_geom >= 0
+        assert np.isclose(model.geom_size[body_geom, 0], body_radius)
+        assert np.isclose(model.geom_size[cap_geom, 0], cap_radius)
+        assert cap_radius < 0.8 * body_radius
 
     root = Path(SCENE_PATH).parent / "assets" / "objects"
     asset_checks = (

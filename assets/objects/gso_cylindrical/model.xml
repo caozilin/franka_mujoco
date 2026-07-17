@@ -55,15 +55,18 @@
     <body name="container_allergen_bottle" pos="0.42 -0.14 0.275">
       <freejoint/>
       <inertial pos="0 0 0.0480" mass="0.075" diaginertia="0.0000711 0.0000711 0.0000269"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.0480" size="0.0267 0.0480"/>
+      <geom name="container_allergen_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0380" size="0.0267 0.0380"/>
+      <geom name="container_allergen_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0785" size="0.0265 0.0025"/>
+      <geom name="container_allergen_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.0885" size="0.0205 0.0075"/>
       <geom class="container_visual" type="mesh" mesh="container_allergen_mesh" material="container_allergen_mat"/>
     </body>
 
     <body name="container_probiotic_bottle" pos="0.42 0.0 0.275">
       <freejoint/>
       <inertial pos="0 0 0.061" mass="0.100" diaginertia="0.000166 0.000166 0.000056"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.052" size="0.0325 0.052"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.11625" size="0.0332 0.01225"/>
+      <geom name="container_probiotic_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0500" size="0.0332 0.0500"/>
+      <geom name="container_probiotic_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.1030" size="0.0325 0.0030"/>
+      <geom name="container_probiotic_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.11725" size="0.0248 0.01125"/>
       <geom class="container_visual" type="mesh" mesh="container_probiotic_mesh" material="container_probiotic_mat"/>
     </body>
 
@@ -77,14 +80,18 @@
     <body name="container_5_htp" pos="0.42 0.28 0.275">
       <freejoint/>
       <inertial pos="0 0 0.04441" mass="0.060" diaginertia="0.0000500 0.0000500 0.0000212"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.04441" size="0.02656 0.04441"/>
+      <geom name="container_5_htp_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0340" size="0.0266 0.0340"/>
+      <geom name="container_5_htp_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0705" size="0.0255 0.0025"/>
+      <geom name="container_5_htp_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.08091" size="0.0203 0.00791"/>
       <geom class="container_visual" type="mesh" mesh="container_5_htp_mesh" material="container_5_htp_mat"/>
     </body>
 
     <body name="container_borage_gla" pos="0.58 -0.28 0.275">
       <freejoint/>
       <inertial pos="0 0 0.05547" mass="0.075" diaginertia="0.0000950 0.0000950 0.0000362"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.05547" size="0.03108 0.05547"/>
+      <geom name="container_borage_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0430" size="0.0311 0.0430"/>
+      <geom name="container_borage_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0900" size="0.0306 0.0040"/>
+      <geom name="container_borage_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.10247" size="0.0238 0.00847"/>
       <geom class="container_visual" type="mesh" mesh="container_borage_mesh" material="container_borage_mat"/>
     </body>
 
@@ -98,21 +105,27 @@
     <body name="container_pet_dophilus_powder" pos="0.58 0.0 0.275">
       <freejoint/>
       <inertial pos="0 0 0.05114" mass="0.100" diaginertia="0.000107 0.000107 0.0000389"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.05114" size="0.02790 0.05114"/>
+      <geom name="container_pet_dophilus_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0400" size="0.0279 0.0400"/>
+      <geom name="container_pet_dophilus_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0860" size="0.0248 0.0060"/>
+      <geom name="container_pet_dophilus_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.09714" size="0.0202 0.00514"/>
       <geom class="container_visual" type="mesh" mesh="container_pet_dophilus_mesh" material="container_pet_dophilus_mat"/>
     </body>
 
     <body name="container_beta_glucan" pos="0.58 0.14 0.275">
       <freejoint/>
       <inertial pos="0 0 0.04881" mass="0.075" diaginertia="0.0000733 0.0000733 0.0000274"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.04881" size="0.02703 0.04881"/>
+      <geom name="container_beta_glucan_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0380" size="0.0270 0.0380"/>
+      <geom name="container_beta_glucan_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0785" size="0.0266 0.0025"/>
+      <geom name="container_beta_glucan_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.08931" size="0.0203 0.00831"/>
       <geom class="container_visual" type="mesh" mesh="container_beta_glucan_mesh" material="container_beta_glucan_mat"/>
     </body>
 
     <body name="container_bifidus_balance" pos="0.58 0.28 0.275">
       <freejoint/>
       <inertial pos="0 0 0.04823" mass="0.075" diaginertia="0.0000718 0.0000718 0.0000273"/>
-      <geom class="container_contact" type="cylinder" pos="0 0 0.04823" size="0.02699 0.04823"/>
+      <geom name="container_bifidus_body_collision" class="container_contact" type="cylinder" pos="0 0 0.0375" size="0.0270 0.0375"/>
+      <geom name="container_bifidus_shoulder_collision" class="container_contact" type="cylinder" pos="0 0 0.0780" size="0.0265 0.0030"/>
+      <geom name="container_bifidus_cap_collision" class="container_contact" type="cylinder" pos="0 0 0.08873" size="0.0205 0.00773"/>
       <geom class="container_visual" type="mesh" mesh="container_bifidus_mesh" material="container_bifidus_mat"/>
     </body>
   </worldbody>
