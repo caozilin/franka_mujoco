@@ -1,0 +1,62 @@
+{
+  "object_id": "021_bleach_cleanser",
+  "source": "https://huggingface.co/datasets/ai-habitat/ycb/resolve/main/meshes/021_bleach_cleanser/google_16k/textured.glb.orig?download=true",
+  "license": "CC BY 4.0",
+  "mass_kg": 1.131,
+  "texture_size": [
+    1024,
+    1024
+  ],
+  "color_variants": false,
+  "triangle_count": 3276,
+  "source_bounds_m": [
+    [
+      -0.0728909969329834,
+      -0.022179000079631805,
+      -0.00047599998652003706
+    ],
+    [
+      0.02958899922668934,
+      0.045563001185655594,
+      0.2501319944858551
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.05123999807983637,
+      -0.0338710006326437,
+      0.0
+    ],
+    [
+      0.05123999807983637,
+      0.0338710006326437,
+      0.25060799447237514
+    ]
+  ],
+  "source_to_mujoco_transform": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.02165099885314703
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      -0.011692000553011894
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.00047599998652003706
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "object_id": "006_mustard_bottle",
+  "source": "https://huggingface.co/datasets/ai-habitat/ycb/resolve/main/meshes/006_mustard_bottle/google_16k/textured.glb.orig?download=true",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.603,
+  "texture_size": [
+    1024,
+    1024
+  ],
+  "color_variants": false,
+  "triangle_count": 3276,
+  "source_bounds_m": [
+    [
+      -0.06392800062894821,
+      -0.05687500163912773,
+      -0.003226999891921878
+    ],
+    [
+      0.03328299894928932,
+      0.00980599969625473,
+      0.18816299736499786
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.04860549978911877,
+      -0.03334050066769123,
+      0.0
+    ],
+    [
+      0.04860549978911877,
+      0.03334050066769123,
+      0.19138999725691974
+    ]
+  ],
+  "source_to_mujoco_transform": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.015322500839829445
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      0.0235345009714365
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.003226999891921878
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}

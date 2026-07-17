@@ -1,0 +1,62 @@
+{
+  "object_id": "005_tomato_soup_can",
+  "source": "https://huggingface.co/datasets/ai-habitat/ycb/resolve/main/meshes/005_tomato_soup_can/google_16k/textured.glb.orig?download=true",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.349,
+  "texture_size": [
+    1024,
+    1024
+  ],
+  "color_variants": false,
+  "triangle_count": 3276,
+  "source_bounds_m": [
+    [
+      -0.04308199882507324,
+      0.05017299950122833,
+      4.199999966658652e-05
+    ],
+    [
+      0.0247809998691082,
+      0.11786899715662003,
+      0.10193700343370438
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.03393149934709072,
+      -0.03384799882769585,
+      0.0
+    ],
+    [
+      0.03393149934709072,
+      0.03384799882769585,
+      0.10189500343403779
+    ]
+  ],
+  "source_to_mujoco_transform": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.009150499477982521
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      -0.08402099832892418
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      -4.199999966658652e-05
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}

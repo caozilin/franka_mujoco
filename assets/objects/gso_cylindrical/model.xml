@@ -1,0 +1,79 @@
+<mujoco model="Cylindrical container variants">
+  <asset>
+    <mesh name="container_tuna_mesh" file="../../../objects/ycb/007_tuna_fish_can/visual.obj" scale="0.9 0.9 0.9"/>
+    <mesh name="container_allergen_mesh" file="../../../objects/gso/cylindrical_containers/allergen_free_bottle/visual.obj"/>
+    <mesh name="container_probiotic_mesh" file="../../../objects/gso/cylindrical_containers/probiotic_bottle/visual.obj"/>
+    <mesh name="container_tomato_mesh" file="../../../objects/ycb/005_tomato_soup_can/visual.obj"/>
+    <mesh name="container_mustard_mesh" file="../../../objects/ycb/006_mustard_bottle/visual.obj"/>
+    <mesh name="container_bleach_mesh" file="../../../objects/ycb/021_bleach_cleanser/visual.obj"/>
+
+    <texture name="container_tuna_tex" type="2d" file="assets/objects/ycb/007_tuna_fish_can/albedo.png"/>
+    <texture name="container_allergen_tex" type="2d" file="assets/objects/gso/cylindrical_containers/allergen_free_bottle/albedo.png"/>
+    <texture name="container_probiotic_tex" type="2d" file="assets/objects/gso/cylindrical_containers/probiotic_bottle/albedo.png"/>
+    <texture name="container_tomato_tex" type="2d" file="assets/objects/ycb/005_tomato_soup_can/albedo.png"/>
+    <texture name="container_mustard_tex" type="2d" file="assets/objects/ycb/006_mustard_bottle/albedo.png"/>
+    <texture name="container_bleach_tex" type="2d" file="assets/objects/ycb/021_bleach_cleanser/albedo.png"/>
+
+    <material name="container_tuna_mat" texture="container_tuna_tex" specular="0.20" shininess="0.14"/>
+    <material name="container_allergen_mat" texture="container_allergen_tex" specular="0.18" shininess="0.12"/>
+    <material name="container_probiotic_mat" texture="container_probiotic_tex" specular="0.18" shininess="0.12"/>
+    <material name="container_tomato_mat" texture="container_tomato_tex" specular="0.20" shininess="0.14"/>
+    <material name="container_mustard_mat" texture="container_mustard_tex" specular="0.20" shininess="0.14"/>
+    <material name="container_bleach_mat" texture="container_bleach_tex" specular="0.20" shininess="0.14"/>
+  </asset>
+
+  <default>
+    <default class="container_contact">
+      <geom rgba="0 0 0 0" friction="1.30 0.012 0.0025"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
+    </default>
+    <default class="container_visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <body name="container_tuna_can" pos="0.42 -0.18 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.0151" mass="0.124659" diaginertia="0.0000557 0.0000557 0.0000925"/>
+      <geom class="container_contact" type="cylinder" pos="0 0 0.0151" size="0.0384 0.0151"/>
+      <geom class="container_visual" type="mesh" mesh="container_tuna_mesh" material="container_tuna_mat"/>
+    </body>
+
+    <body name="container_allergen_bottle" pos="0.42 0.0 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.0480" mass="0.075" diaginertia="0.0000711 0.0000711 0.0000269"/>
+      <geom class="container_contact" type="cylinder" pos="0 0 0.0480" size="0.0267 0.0480"/>
+      <geom class="container_visual" type="mesh" mesh="container_allergen_mesh" material="container_allergen_mat"/>
+    </body>
+
+    <body name="container_probiotic_bottle" pos="0.42 0.18 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.061" mass="0.100" diaginertia="0.000166 0.000166 0.000056"/>
+      <geom class="container_contact" type="cylinder" pos="0 0 0.052" size="0.0325 0.052"/>
+      <geom class="container_contact" type="cylinder" pos="0 0 0.11625" size="0.0332 0.01225"/>
+      <geom class="container_visual" type="mesh" mesh="container_probiotic_mesh" material="container_probiotic_mat"/>
+    </body>
+
+    <body name="container_tomato_can" pos="0.58 -0.18 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.0509" mass="0.349" diaginertia="0.000402 0.000402 0.000200"/>
+      <geom class="container_contact" type="cylinder" pos="0 0 0.0509" size="0.0338 0.0509"/>
+      <geom class="container_visual" type="mesh" mesh="container_tomato_mesh" material="container_tomato_mat"/>
+    </body>
+
+    <body name="container_mustard_bottle" pos="0.58 0.0 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.0957" mass="0.603" diaginertia="0.002064 0.002315 0.000698"/>
+      <geom class="container_contact" type="box" pos="0 0 0.0957" size="0.0478 0.0328 0.0957"/>
+      <geom class="container_visual" type="mesh" mesh="container_mustard_mesh" material="container_mustard_mat"/>
+    </body>
+
+    <body name="container_bleach_cleanser" pos="0.58 0.18 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.1253" mass="1.131" diaginertia="0.00635 0.00691 0.00142"/>
+      <geom class="container_contact" type="box" pos="0 0 0.1253" size="0.0506 0.0334 0.1253"/>
+      <geom class="container_visual" type="mesh" mesh="container_bleach_mesh" material="container_bleach_mat"/>
+    </body>
+  </worldbody>
+</mujoco>

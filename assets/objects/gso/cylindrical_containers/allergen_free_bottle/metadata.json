@@ -1,0 +1,42 @@
+{
+  "object_id": "AllergenFree_JarroDophilus",
+  "role": "standard medicine bottle",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/AllergenFree_JarroDophilus/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/AllergenFree_JarroDophilus/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.075,
+  "source_bounds_m": [
+    [
+      -0.026915,
+      -0.026794,
+      2e-05
+    ],
+    [
+      0.026974,
+      0.026793,
+      0.096017
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.026944500000000003,
+      -0.026793499999999998,
+      0.0
+    ],
+    [
+      0.026944500000000003,
+      0.026793499999999998,
+      0.095997
+    ]
+  ],
+  "translation_m": [
+    -2.9500000000000012e-05,
+    4.999999999987653e-07,
+    -2e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}

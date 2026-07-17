@@ -1,0 +1,42 @@
+{
+  "object_id": "JarroDophilusFOS_Value_Size",
+  "role": "wide supplement bottle",
+  "source_mesh": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/JarroDophilusFOS_Value_Size/model.obj",
+  "source_texture": "https://raw.githubusercontent.com/kevinzakka/mujoco_scanned_objects/main/models/JarroDophilusFOS_Value_Size/texture.png",
+  "source_project": "Google Scanned Objects MuJoCo Models",
+  "license": "CC BY 4.0",
+  "mass_kg": 0.1,
+  "source_bounds_m": [
+    [
+      -0.033479,
+      -0.03316,
+      -2.3e-05
+    ],
+    [
+      0.033455,
+      0.033135,
+      0.128489
+    ]
+  ],
+  "mujoco_bounds_m": [
+    [
+      -0.033467,
+      -0.033147499999999996,
+      0.0
+    ],
+    [
+      0.033467,
+      0.033147499999999996,
+      0.128512
+    ]
+  ],
+  "translation_m": [
+    1.2000000000001593e-05,
+    1.2500000000002093e-05,
+    2.3e-05
+  ],
+  "texture_size": [
+    1024,
+    1024
+  ]
+}
