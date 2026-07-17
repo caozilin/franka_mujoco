@@ -40,7 +40,9 @@ from ranged_ik.types import OptimizerSettings
 
 
 _WRIST_CAMERA_BASE_POS = np.array((0.058, 0.0, 0.010))
-_WRIST_CAMERA_BASE_QUAT = np.array((0.110616, 0.698401, 0.698401, 0.110616))
+# Final fixed mounting pitch is -36 degrees: the original -18-degree mount
+# plus the formerly ephemeral -18-degree live trim.
+_WRIST_CAMERA_BASE_QUAT = np.array((0.218508152, 0.672498467, 0.672498467, 0.218508152))
 
 
 def _set_wrist_camera_calibration(model: mujoco.MjModel, camera_id: int, x_offset: float, z_offset: float, pitch_deg: float) -> None:
