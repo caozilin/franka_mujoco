@@ -18,7 +18,10 @@ class _ObjectState:
 class SceneManager:
     """Toggle object groups without rebuilding the common workcell XML."""
 
-    NAMES = ("Blocks", "Pen + holder", "Pot + lid", "Water bottles", "Fruits")
+    NAMES = (
+        "Blocks", "Pen + holder", "Pot + lid", "Water bottles", "Fruits",
+        "Packaged food", "Tableware", "Screwdrivers", "Sports balls", "Cups",
+    )
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.59, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
@@ -37,10 +40,31 @@ class SceneManager:
         _ObjectState("water_nongfu_550_bare", "Water bottles", (0.39, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_cestbon_555_bare", "Water bottles", (0.39, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_ganten_570_bare", "Water bottles", (0.39, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("fruit_banana", "Fruits", (0.45, -0.17, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("fruit_strawberry", "Fruits", (0.42, 0.035, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("fruit_pear", "Fruits", (0.56, 0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("fruit_apple", "Fruits", (0.57, -0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_banana", "Fruits", (0.42, -0.20, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_strawberry", "Fruits", (0.39, -0.04, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_apple", "Fruits", (0.50, -0.10, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_lemon", "Fruits", (0.61, -0.20, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_peach", "Fruits", (0.62, -0.07, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_pear", "Fruits", (0.50, 0.07, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_orange", "Fruits", (0.62, 0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("fruit_plum", "Fruits", (0.62, 0.20, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_master_chef_can", "Packaged food", (0.42, -0.16, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_cracker_box", "Packaged food", (0.51, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_sugar_box", "Packaged food", (0.60, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_bowl_white", "Tableware", (0.62, -0.25, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_bowl_red", "Tableware", (0.62, 0.25, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_mug_white", "Tableware", (0.61, -0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_mug_red", "Tableware", (0.61, 0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_plate_white", "Tableware", (0.42, -0.23, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_plate_red", "Tableware", (0.42, 0.23, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_phillips_screwdriver", "Screwdrivers", (0.47, -0.10, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_flat_screwdriver", "Screwdrivers", (0.56, 0.11, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_baseball", "Sports balls", (0.43, -0.12, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_tennis_ball", "Sports balls", (0.52, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_golf_ball", "Sports balls", (0.61, 0.12, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_cup_small", "Cups", (0.42, -0.15, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_cup_medium", "Cups", (0.52, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("ycb_cup_large", "Cups", (0.62, 0.17, 0.275, 1.0, 0.0, 0.0, 0.0)),
     )
 
     def __init__(self, model: mujoco.MjModel) -> None:

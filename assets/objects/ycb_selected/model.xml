@@ -1,0 +1,194 @@
+<mujoco model="Selected YCB household objects">
+  <asset>
+    <mesh name="ycb_master_chef_mesh" file="../../../objects/ycb/002_master_chef_can/visual.obj"/>
+    <mesh name="ycb_cracker_box_mesh" file="../../../objects/ycb/003_cracker_box/visual.obj"/>
+    <mesh name="ycb_sugar_box_mesh" file="../../../objects/ycb/004_sugar_box/visual.obj"/>
+    <mesh name="ycb_bowl_mesh" file="../../../objects/ycb/024_bowl/visual.obj"/>
+    <mesh name="ycb_mug_mesh" file="../../../objects/ycb/025_mug/visual.obj"/>
+    <mesh name="ycb_plate_mesh" file="../../../objects/ycb/029_plate/visual.obj"/>
+    <mesh name="ycb_phillips_mesh" file="../../../objects/ycb/043_phillips_screwdriver/visual.obj"/>
+    <mesh name="ycb_flat_mesh" file="../../../objects/ycb/044_flat_screwdriver/visual.obj"/>
+    <mesh name="ycb_baseball_mesh" file="../../../objects/ycb/055_baseball/visual.obj"/>
+    <mesh name="ycb_tennis_mesh" file="../../../objects/ycb/056_tennis_ball/visual.obj"/>
+    <mesh name="ycb_golf_mesh" file="../../../objects/ycb/058_golf_ball/visual.obj"/>
+    <mesh name="ycb_cup_a_mesh" file="../../../objects/ycb/065-a_cups/visual.obj"/>
+    <mesh name="ycb_cup_d_mesh" file="../../../objects/ycb/065-d_cups/visual.obj"/>
+    <mesh name="ycb_cup_i_mesh" file="../../../objects/ycb/065-i_cups/visual.obj"/>
+
+    <texture name="ycb_master_chef_tex" type="2d" file="assets/objects/ycb/002_master_chef_can/albedo.png"/>
+    <texture name="ycb_cracker_box_tex" type="2d" file="assets/objects/ycb/003_cracker_box/albedo.png"/>
+    <texture name="ycb_sugar_box_tex" type="2d" file="assets/objects/ycb/004_sugar_box/albedo.png"/>
+    <texture name="ycb_bowl_white_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_white.png"/>
+    <texture name="ycb_bowl_red_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_red.png"/>
+    <texture name="ycb_mug_white_tex" type="2d" file="assets/objects/ycb/025_mug/albedo_white.png"/>
+    <texture name="ycb_mug_red_tex" type="2d" file="assets/objects/ycb/025_mug/albedo_red.png"/>
+    <texture name="ycb_plate_white_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_white.png"/>
+    <texture name="ycb_plate_red_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_red.png"/>
+    <texture name="ycb_phillips_tex" type="2d" file="assets/objects/ycb/043_phillips_screwdriver/albedo.png"/>
+    <texture name="ycb_flat_tex" type="2d" file="assets/objects/ycb/044_flat_screwdriver/albedo.png"/>
+    <texture name="ycb_baseball_tex" type="2d" file="assets/objects/ycb/055_baseball/albedo.png"/>
+    <texture name="ycb_tennis_tex" type="2d" file="assets/objects/ycb/056_tennis_ball/albedo.png"/>
+    <texture name="ycb_golf_tex" type="2d" file="assets/objects/ycb/058_golf_ball/albedo.png"/>
+    <texture name="ycb_cup_a_tex" type="2d" file="assets/objects/ycb/065-a_cups/albedo.png"/>
+    <texture name="ycb_cup_d_tex" type="2d" file="assets/objects/ycb/065-d_cups/albedo.png"/>
+    <texture name="ycb_cup_i_tex" type="2d" file="assets/objects/ycb/065-i_cups/albedo.png"/>
+
+    <material name="ycb_master_chef_mat" texture="ycb_master_chef_tex" specular="0.20" shininess="0.14"/>
+    <material name="ycb_cracker_box_mat" texture="ycb_cracker_box_tex" specular="0.08" shininess="0.05"/>
+    <material name="ycb_sugar_box_mat" texture="ycb_sugar_box_tex" specular="0.08" shininess="0.05"/>
+    <material name="ycb_bowl_white_mat" texture="ycb_bowl_white_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_bowl_red_mat" texture="ycb_bowl_red_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_mug_white_mat" texture="ycb_mug_white_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_mug_red_mat" texture="ycb_mug_red_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_plate_white_mat" texture="ycb_plate_white_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_plate_red_mat" texture="ycb_plate_red_tex" specular="0.30" shininess="0.22"/>
+    <material name="ycb_phillips_mat" texture="ycb_phillips_tex" specular="0.22" shininess="0.15"/>
+    <material name="ycb_flat_mat" texture="ycb_flat_tex" specular="0.22" shininess="0.15"/>
+    <material name="ycb_baseball_mat" texture="ycb_baseball_tex" specular="0.14" shininess="0.09"/>
+    <material name="ycb_tennis_mat" texture="ycb_tennis_tex" specular="0.08" shininess="0.05"/>
+    <material name="ycb_golf_mat" texture="ycb_golf_tex" specular="0.18" shininess="0.12"/>
+    <material name="ycb_cup_a_mat" texture="ycb_cup_a_tex" specular="0.22" shininess="0.16"/>
+    <material name="ycb_cup_d_mat" texture="ycb_cup_d_tex" specular="0.22" shininess="0.16"/>
+    <material name="ycb_cup_i_mat" texture="ycb_cup_i_tex" specular="0.22" shininess="0.16"/>
+  </asset>
+
+  <default>
+    <default class="ycb_contact">
+      <geom rgba="0 0 0 0" friction="1.35 0.015 0.003"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
+    </default>
+    <default class="ycb_visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Packaged food -->
+    <body name="ycb_master_chef_can" pos="0.42 -0.16 0.275">
+      <freejoint/><inertial pos="0 0 0.070" mass="0.414" diaginertia="0.000945 0.000945 0.000538"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.070" size="0.050 0.070"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_master_chef_mesh" material="ycb_master_chef_mat"/>
+    </body>
+    <body name="ycb_cracker_box" pos="0.51 0.0 0.275">
+      <freejoint/><inertial pos="0 0 0.107" mass="0.411" diaginertia="0.00248 0.00174 0.00110"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.107" size="0.035 0.081 0.106"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_cracker_box_mesh" material="ycb_cracker_box_mat"/>
+    </body>
+    <body name="ycb_sugar_box" pos="0.60 0.18 0.275">
+      <freejoint/><inertial pos="0 0 0.088" mass="0.514" diaginertia="0.00170 0.00143 0.00047"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.088" size="0.024 0.046 0.087"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_sugar_box_mesh" material="ycb_sugar_box_mat"/>
+    </body>
+
+    <!-- Red and white tableware variants share YCB geometry. -->
+    <body name="ycb_bowl_white" pos="0.62 -0.25 0.275">
+      <freejoint/><inertial pos="0 0 0.025" mass="0.147" diaginertia="0.00035 0.00035 0.00047"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
+      <geom class="ycb_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="ycb_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="ycb_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_bowl_mesh" material="ycb_bowl_white_mat"/>
+    </body>
+    <body name="ycb_bowl_red" pos="0.62 0.25 0.275">
+      <freejoint/><inertial pos="0 0 0.025" mass="0.147" diaginertia="0.00035 0.00035 0.00047"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
+      <geom class="ycb_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="ycb_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="ycb_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_bowl_mesh" material="ycb_bowl_red_mat"/>
+    </body>
+    <body name="ycb_mug_white" pos="0.61 -0.075 0.275">
+      <freejoint/><inertial pos="0 0 0.040" mass="0.118" diaginertia="0.00012 0.00012 0.00015"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.003" size="0.039 0.003"/>
+      <geom class="ycb_contact" type="box" pos="0.039 0 0.040" size="0.003 0.027 0.040"/>
+      <geom class="ycb_contact" type="box" pos="-0.039 0 0.040" size="0.003 0.027 0.040"/>
+      <geom class="ycb_contact" type="box" pos="0 0.039 0.040" size="0.027 0.003 0.040"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.039 0.040" size="0.027 0.003 0.040"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_mug_mesh" material="ycb_mug_white_mat"/>
+    </body>
+    <body name="ycb_mug_red" pos="0.61 0.075 0.275">
+      <freejoint/><inertial pos="0 0 0.040" mass="0.118" diaginertia="0.00012 0.00012 0.00015"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.003" size="0.039 0.003"/>
+      <geom class="ycb_contact" type="box" pos="0.039 0 0.040" size="0.003 0.027 0.040"/>
+      <geom class="ycb_contact" type="box" pos="-0.039 0 0.040" size="0.003 0.027 0.040"/>
+      <geom class="ycb_contact" type="box" pos="0 0.039 0.040" size="0.027 0.003 0.040"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.039 0.040" size="0.027 0.003 0.040"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_mug_mesh" material="ycb_mug_red_mat"/>
+    </body>
+    <body name="ycb_plate_white" pos="0.42 -0.23 0.275">
+      <freejoint/><inertial pos="0 0 0.012" mass="0.279" diaginertia="0.00118 0.00118 0.00236"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_plate_mesh" material="ycb_plate_white_mat"/>
+    </body>
+    <body name="ycb_plate_red" pos="0.42 0.23 0.275">
+      <freejoint/><inertial pos="0 0 0.012" mass="0.279" diaginertia="0.00118 0.00118 0.00236"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_plate_mesh" material="ycb_plate_red_mat"/>
+    </body>
+
+    <!-- Screwdrivers lie flat, aligned to local X by the conversion script. -->
+    <body name="ycb_phillips_screwdriver" pos="0.47 -0.10 0.275">
+      <freejoint/><inertial pos="-0.025 0 0.017" mass="0.097" diaginertia="0.000010 0.000377 0.000377"/>
+      <geom class="ycb_contact" type="capsule" fromto="-0.104 0 0.017 -0.020 0 0.017" size="0.016"/>
+      <geom class="ycb_contact" type="capsule" fromto="-0.020 0 0.006 0.106 0 0.006" size="0.004"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_phillips_mesh" material="ycb_phillips_mat"/>
+    </body>
+    <body name="ycb_flat_screwdriver" pos="0.56 0.11 0.275">
+      <freejoint/><inertial pos="-0.025 0 0.017" mass="0.0984" diaginertia="0.000010 0.000382 0.000382"/>
+      <geom class="ycb_contact" type="capsule" fromto="-0.104 0 0.017 -0.020 0 0.017" size="0.016"/>
+      <geom class="ycb_contact" type="capsule" fromto="-0.020 0 0.006 0.106 0 0.006" size="0.004"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_flat_mesh" material="ycb_flat_mat"/>
+    </body>
+
+    <!-- Sports balls include a small flat stabilizer to prevent idle rolling. -->
+    <body name="ycb_baseball" pos="0.43 -0.12 0.275">
+      <freejoint/><inertial pos="0 0 0.0365" mass="0.148" diaginertia="0.000079 0.000079 0.000079"/>
+      <geom class="ycb_contact" type="sphere" pos="0 0 0.0365" size="0.0365"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.0015" size="0.011 0.011 0.0015"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_baseball_mesh" material="ycb_baseball_mat"/>
+    </body>
+    <body name="ycb_tennis_ball" pos="0.52 0.0 0.275">
+      <freejoint/><inertial pos="0 0 0.0335" mass="0.058" diaginertia="0.000026 0.000026 0.000026"/>
+      <geom class="ycb_contact" type="sphere" pos="0 0 0.0335" size="0.0335"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.0015" size="0.010 0.010 0.0015"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_tennis_mesh" material="ycb_tennis_mat"/>
+    </body>
+    <body name="ycb_golf_ball" pos="0.61 0.12 0.275">
+      <freejoint/><inertial pos="0 0 0.0213" mass="0.046" diaginertia="0.0000084 0.0000084 0.0000084"/>
+      <geom class="ycb_contact" type="sphere" pos="0 0 0.0213" size="0.0213"/>
+      <geom class="ycb_contact" type="box" pos="0 0 0.0012" size="0.007 0.007 0.0012"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_golf_mesh" material="ycb_golf_mat"/>
+    </body>
+
+    <!-- Three visibly different cup sizes: YCB 065-a, 065-d and 065-i. -->
+    <body name="ycb_cup_small" pos="0.42 -0.15 0.275">
+      <freejoint/><inertial pos="0 0 0.031" mass="0.013" diaginertia="0.000008 0.000008 0.000006"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.024 0.0025"/>
+      <geom class="ycb_contact" type="box" pos="0.027 0 0.031" size="0.002 0.017 0.031"/>
+      <geom class="ycb_contact" type="box" pos="-0.027 0 0.031" size="0.002 0.017 0.031"/>
+      <geom class="ycb_contact" type="box" pos="0 0.027 0.031" size="0.017 0.002 0.031"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.027 0.031" size="0.017 0.002 0.031"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_cup_a_mesh" material="ycb_cup_a_mat"/>
+    </body>
+    <body name="ycb_cup_medium" pos="0.52 0.0 0.275">
+      <freejoint/><inertial pos="0 0 0.034" mass="0.019" diaginertia="0.000014 0.000014 0.000010"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.030 0.0025"/>
+      <geom class="ycb_contact" type="box" pos="0.034 0 0.034" size="0.0025 0.021 0.034"/>
+      <geom class="ycb_contact" type="box" pos="-0.034 0 0.034" size="0.0025 0.021 0.034"/>
+      <geom class="ycb_contact" type="box" pos="0 0.034 0.034" size="0.021 0.0025 0.034"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.034 0.034" size="0.021 0.0025 0.034"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_cup_d_mesh" material="ycb_cup_d_mat"/>
+    </body>
+    <body name="ycb_cup_large" pos="0.62 0.17 0.275">
+      <freejoint/><inertial pos="0 0 0.038" mass="0.035" diaginertia="0.000032 0.000032 0.000025"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.043 0.0025"/>
+      <geom class="ycb_contact" type="box" pos="0.047 0 0.038" size="0.0025 0.029 0.038"/>
+      <geom class="ycb_contact" type="box" pos="-0.047 0 0.038" size="0.0025 0.029 0.038"/>
+      <geom class="ycb_contact" type="box" pos="0 0.047 0.038" size="0.029 0.0025 0.038"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.047 0.038" size="0.029 0.0025 0.038"/>
+      <geom class="ycb_visual" type="mesh" mesh="ycb_cup_i_mesh" material="ycb_cup_i_mat"/>
+    </body>
+  </worldbody>
+</mujoco>

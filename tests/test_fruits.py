@@ -16,8 +16,12 @@ def main() -> None:
     names_and_masses = {
         "fruit_banana": 0.066,
         "fruit_strawberry": 0.018,
-        "fruit_pear": 0.049,
         "fruit_apple": 0.068,
+        "fruit_lemon": 0.029,
+        "fruit_peach": 0.033,
+        "fruit_pear": 0.049,
+        "fruit_orange": 0.047,
+        "fruit_plum": 0.025,
     }
     body_ids = {
         name: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
