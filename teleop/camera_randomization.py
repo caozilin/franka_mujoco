@@ -13,14 +13,20 @@ from .math3d import axis_angle_matrix
 
 @dataclass(frozen=True)
 class CameraRandomizationLimits:
-    """Ellipsoidal translation and residual local-angle bounds."""
+    """Hard truncation bounds and Gaussian standard deviations."""
 
-    lateral_m: float = 0.16
-    vertical_m: float = 0.12
-    depth_m: float = 0.18
-    tilt_x_deg: float = 5.0
-    tilt_y_deg: float = 5.0
-    roll_deg: float = 7.0
+    lateral_m: float = 0.20
+    vertical_m: float = 0.15
+    depth_m: float = 0.22
+    lateral_std_m: float = 0.08
+    vertical_std_m: float = 0.06
+    depth_std_m: float = 0.09
+    tilt_x_deg: float = 7.0
+    tilt_y_deg: float = 7.0
+    roll_deg: float = 10.0
+    tilt_x_std_deg: float = 3.0
+    tilt_y_std_deg: float = 3.0
+    roll_std_deg: float = 4.0
 
 
 @dataclass(frozen=True)
@@ -61,11 +67,26 @@ def focus_on_world_x(position: np.ndarray, quaternion: np.ndarray, world_x: floa
     return np.asarray(position, dtype=float) + distance * forward
 
 
-def _sample_unit_ball(rng: np.random.Generator, dimensions: int) -> np.ndarray:
-    """Uniform rejection sample within a unit ball, with deterministic PCG64 draws."""
+def _sample_truncated_normal_ball(
+    rng: np.random.Generator,
+    normalized_stddevs: np.ndarray,
+) -> np.ndarray:
+    """Sample a centered Gaussian truncated by a unit ball."""
     while True:
-        sample = rng.uniform(-1.0, 1.0, size=dimensions)
+        sample = rng.normal(0.0, normalized_stddevs)
         if float(sample @ sample) <= 1.0:
+            return sample
+
+
+def _sample_truncated_normal(
+    rng: np.random.Generator,
+    stddev: float,
+    bound: float,
+) -> float:
+    """Sample one centered Gaussian variate within a symmetric hard bound."""
+    while True:
+        sample = float(rng.normal(0.0, stddev))
+        if abs(sample) <= bound:
             return sample
 
 
@@ -120,21 +141,29 @@ class FrontCameraRandomizer:
             raise ValueError("Camera seed must be -1 (disabled) or a non-negative integer")
         rng = np.random.Generator(np.random.PCG64(int(seed) % (1 << 64)))
 
-        normalized_translation = _sample_unit_ball(rng, 3)
-        local_translation = normalized_translation * np.array((
+        translation_bounds = np.array((
             self.limits.lateral_m,
             self.limits.vertical_m,
             self.limits.depth_m,
         ))
+        translation_stddevs = np.array((
+            self.limits.lateral_std_m,
+            self.limits.vertical_std_m,
+            self.limits.depth_std_m,
+        ))
+        normalized_translation = _sample_truncated_normal_ball(
+            rng,
+            translation_stddevs / translation_bounds,
+        )
+        local_translation = normalized_translation * translation_bounds
         right, up, backward = rotation_center[:, 0], rotation_center[:, 1], rotation_center[:, 2]
         forward = -backward
         position = position_center + right * local_translation[0] + up * local_translation[1] + forward * local_translation[2]
 
-        normalized_tilt = _sample_unit_ball(rng, 2)
         local_angles_deg = np.array((
-            normalized_tilt[0] * self.limits.tilt_x_deg,
-            normalized_tilt[1] * self.limits.tilt_y_deg,
-            rng.uniform(-self.limits.roll_deg, self.limits.roll_deg),
+            _sample_truncated_normal(rng, self.limits.tilt_x_std_deg, self.limits.tilt_x_deg),
+            _sample_truncated_normal(rng, self.limits.tilt_y_std_deg, self.limits.tilt_y_deg),
+            _sample_truncated_normal(rng, self.limits.roll_std_deg, self.limits.roll_deg),
         ))
         local_angles = np.radians(local_angles_deg)
 

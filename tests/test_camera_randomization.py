@@ -57,6 +57,26 @@ def main() -> None:
     angles = np.array([pose.local_angles_deg for pose in poses])
     assert np.all(np.ptp(translations, axis=0) > 0.5 * scales)
     assert np.all(np.ptp(angles, axis=0) > np.array((2.0, 2.0, 3.0)))
+
+    # The truncated Gaussian should remain centered and put most samples near
+    # the calibrated pose rather than spreading them uniformly to the bounds.
+    population = [randomizer.sample(seed) for seed in range(4096)]
+    population_translations = np.array([pose.local_translation for pose in population])
+    population_angles = np.array([pose.local_angles_deg for pose in population])
+    translation_stddevs = np.array((
+        limits.lateral_std_m,
+        limits.vertical_std_m,
+        limits.depth_std_m,
+    ))
+    angle_stddevs = np.array((
+        limits.tilt_x_std_deg,
+        limits.tilt_y_std_deg,
+        limits.roll_std_deg,
+    ))
+    assert np.all(np.abs(np.mean(population_translations, axis=0)) < 0.06 * translation_stddevs)
+    assert np.all(np.abs(np.mean(population_angles, axis=0)) < 0.06 * angle_stddevs)
+    assert np.all(np.mean(np.abs(population_translations) <= translation_stddevs, axis=0) > 0.65)
+    assert np.all(np.mean(np.abs(population_angles) <= angle_stddevs, axis=0) > 0.65)
     print("Deterministic 6DoF front-camera randomization checks passed")
 
 
