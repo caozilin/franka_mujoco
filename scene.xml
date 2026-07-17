@@ -8,6 +8,9 @@
   <include file="assets/objects/robocasa_saucepans/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
+  <!-- SceneManager parks inactive free bodies far outside the workcell. Keep
+       those storage poses from inflating the renderer's near clipping plane. -->
+  <statistic center="0 0 0.7" extent="2.5"/>
   <asset>
     <!-- Pale beech laminate matching the real workbench reference. -->
     <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
