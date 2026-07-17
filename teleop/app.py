@@ -32,6 +32,7 @@ from .ui import KeyboardPanel
 from .recording import EvaluationRecorder, TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .scenes import SceneManager
+from .table_randomization import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ranged_ik import RangedIK
 from ranged_ik.objective import ObjectiveSettings
@@ -133,6 +134,7 @@ def run(args: argparse.Namespace) -> None:
     front_camera_randomizer = FrontCameraRandomizer(
         front_camera_base_pos, front_camera_base_quat, front_camera_focus,
     )
+    table_randomizer = TableRandomizer(model.body_pos[work_surface_id])
     handles: RobotHandles = find_handles(model)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
@@ -220,7 +222,7 @@ def run(args: argparse.Namespace) -> None:
                 snapshot.camera_pitch_offset_deg,
             )
             front_camera_config = (
-                snapshot.main_camera_seed,
+                snapshot.domain_seed,
                 snapshot.main_camera_x_offset,
                 snapshot.main_camera_z_offset,
                 snapshot.main_camera_pitch_offset_deg,
@@ -234,10 +236,13 @@ def run(args: argparse.Namespace) -> None:
                     snapshot.main_camera_pitch_offset_deg,
                 )
                 randomized_pose = front_camera_randomizer.sample(
-                    snapshot.main_camera_seed, center_position, center_quaternion,
+                    snapshot.domain_seed, center_position, center_quaternion,
                 )
                 model.cam_pos[front_camera_id] = randomized_pose.position
                 model.cam_quat[front_camera_id] = randomized_pose.quaternion
+                randomized_table = table_randomizer.sample(snapshot.domain_seed)
+                model.body_pos[work_surface_id] = randomized_table.position
+                mujoco.mj_forward(model, data)
                 previous_front_camera_config = front_camera_config
             if snapshot.scene_name != active_scene_name:
                 preset_task.cancel("cancelled by scene change")
