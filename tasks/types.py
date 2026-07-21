@@ -1,0 +1,41 @@
+"""Shared result types for task evaluation and benchmarking."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any, Protocol
+
+import mujoco
+
+
+@dataclass(frozen=True)
+class CollisionEvent:
+    """First observed prohibited contact between two physical bodies."""
+
+    frame_index: int
+    time_s: float
+    body_a: str
+    body_b: str
+    geom_a: str
+    geom_b: str
+    category: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class TaskEvaluator(Protocol):
+    """Interface shared by collection and future benchmark runners."""
+
+    @property
+    def success(self) -> bool: ...
+
+    @property
+    def should_abort(self) -> bool: ...
+
+    def observe_contacts(self, data: mujoco.MjData, frame_index: int) -> None: ...
+
+    def observe_frame(self, data: mujoco.MjData, gripper_closed: bool) -> None: ...
+
+    def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]: ...
+

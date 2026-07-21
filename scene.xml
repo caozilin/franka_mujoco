@@ -10,15 +10,28 @@
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <!-- SceneManager parks inactive free bodies far outside the workcell. Keep
        those storage poses from inflating the renderer's near clipping plane. -->
-  <statistic center="0 0 0.7" extent="2.5"/>
+  <statistic center="0 0 1.2" extent="2.5"/>
   <asset>
     <!-- Pale beech laminate matching the real workbench reference. -->
     <texture name="light_wood_table" type="2d" file="assets/textures/light_beech_wood_rotated.png"/>
     <texture name="white_cloth_screen" type="2d" file="assets/textures/white_cloth_screen_sim.png"/>
+    <texture name="gray_terrazzo_floor" type="2d" file="assets/textures/gray_terrazzo_floor.png"/>
     <material name="light_wood_tabletop" texture="light_wood_table"
               texrepeat="1 1" texuniform="false" specular="0.10" shininess="0.15"/>
     <material name="whiteboard_surface" texture="white_cloth_screen" rgba="1 1 1 1"
               texrepeat="1 1" texuniform="false" specular="0.02" shininess="0.03" emission="0.04"/>
+    <material name="terrazzo_tile" texture="gray_terrazzo_floor" rgba="0.88 0.88 0.88 1"
+              texrepeat="2 2" texuniform="true" specular="0.05" shininess="0.06"/>
+    <material name="tile_grout" rgba="0.68 0.60 0.39 1"
+              specular="0.03" shininess="0.03" emission="0.02"/>
+    <material name="far_wall_surface" rgba="0.94 0.94 0.92 1"
+              specular="0.02" shininess="0.02"/>
+    <material name="aluminum_extrusion" rgba="0.72 0.75 0.78 1"
+              specular="0.55" shininess="0.70"/>
+    <material name="mounting_plate" rgba="0.82 0.84 0.86 1"
+              specular="0.48" shininess="0.62"/>
+    <material name="rubber_foot" rgba="0.055 0.060 0.065 1"
+              specular="0.08" shininess="0.12"/>
   </asset>
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
   <visual>
@@ -32,24 +45,100 @@
   <worldbody>
     <!-- Main viewer starts here: facing the Panda base from its front. -->
     <!-- Intel RealSense D435 RGB approximation: 16:9, ~69 x 42 degree FOV. -->
-    <camera name="front_view" pos="1.35 -0.02 0.90" xyaxes="0 1 0 -0.48 0 0.877268" fovy="42"/>
+    <camera name="front_view" pos="1.35 -0.02 1.40" xyaxes="0 1 0 -0.48 0 0.877268" fovy="42"/>
     <!-- Fixed side camera for the combined wrist/table preview panel. -->
-    <camera name="table_side_view" pos="0.40 0.91 0.92" quat="0 0 0.508876297 0.860839657" fovy="45"/>
-    <light name="key_light" pos="0.4 -0.5 1.6" directional="true" dir="-0.2 0.3 -1"
+    <camera name="table_side_view" pos="0.40 0.91 1.42" quat="0 0 0.508876297 0.860839657" fovy="45"/>
+    <light name="key_light" pos="0.4 -0.5 2.1" directional="true" dir="-0.2 0.3 -1"
            diffuse="0.38 0.38 0.38" ambient="0.03 0.03 0.03" specular="0.10 0.10 0.10"/>
-    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.12 0.14 0.17 1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" material="terrazzo_tile"/>
+    <!-- 0.5 m square tile layout.  The thin grout strips are visual-only and
+         sit just above the physical floor plane to keep contact perfectly flat. -->
+    <body name="floor_tile_grout" pos="0 0 0.001">
+      <geom type="box" pos="-1.5 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="-1.0 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="-0.5 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0.0 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0.5 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="1.0 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="1.5 0 0" size="0.004 2 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 -1.5 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 -1.0 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 -0.5 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 0.0 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 0.5 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 1.0 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+      <geom type="box" pos="0 1.5 0" size="2 0.004 0.001" material="tile_grout" contype="0" conaffinity="0"/>
+    </body>
     <!-- Fixed visual-only whiteboard behind the Panda, used as a clean screen. -->
-    <body name="whiteboard_screen" pos="-0.30 0 0.70">
+    <body name="whiteboard_screen" pos="-0.30 0 0.805">
       <!-- Rotate the box's local XY-textured face toward the camera; otherwise
            an X-normal side face collapses the 2-D cloth map into color bands. -->
-      <geom name="whiteboard_panel" type="box" size="0.72 0.70 0.018"
+      <geom name="whiteboard_panel" type="box" size="0.828 0.805 0.018"
             quat="0.5 0.5 0.5 0.5"
             material="whiteboard_surface" contype="0" conaffinity="0"/>
     </body>
-    <body name="work_surface" pos="0.49 0 0.25">
+    <!-- Large visual-only room wall behind the workcell. It begins at floor
+         level and extends beyond the main camera frustum, replacing the
+         renderer's black void without participating in robot contacts. -->
+    <body name="far_white_wall" pos="-1.85 0 2.0">
+      <geom name="far_white_wall_panel" type="box" size="0.025 3.0 2.0"
+            material="far_wall_surface" contype="0" conaffinity="0"/>
+    </body>
+    <!-- Raised 1:2 work table. The top surface is translated by exactly
+         0.50 m; four square legs now connect its underside to the floor. -->
+    <body name="work_surface" pos="0.49 0 0.75">
       <!-- 20% smaller, still 1:2: 0.56 m deep x 1.12 m wide. -->
       <geom type="box" size="0.28 0.56 0.025" mass="20" material="light_wood_tabletop"
             friction="1.2 0.01 0.001"/>
+      <!-- Authored in world coordinates through this compensating child
+           transform, so the whole leg assembly follows table randomization. -->
+      <body name="table_leg_structure" pos="-0.49 0 -0.75">
+      <geom name="table_leg_front_left" type="box" pos="0.26 -0.51 0.3625" size="0.035 0.035 0.3625"
+            material="aluminum_extrusion" contype="1" conaffinity="1" friction="1.0 0.01 0.001"/>
+      <geom name="table_leg_front_right" type="box" pos="0.26 0.51 0.3625" size="0.035 0.035 0.3625"
+            material="aluminum_extrusion" contype="1" conaffinity="1" friction="1.0 0.01 0.001"/>
+      <geom name="table_leg_rear_left" type="box" pos="0.72 -0.51 0.3625" size="0.035 0.035 0.3625"
+            material="aluminum_extrusion" contype="1" conaffinity="1" friction="1.0 0.01 0.001"/>
+      <geom name="table_leg_rear_right" type="box" pos="0.72 0.51 0.3625" size="0.035 0.035 0.3625"
+            material="aluminum_extrusion" contype="1" conaffinity="1" friction="1.0 0.01 0.001"/>
+      <geom name="table_foot_fl" type="box" pos="0.26 -0.51 0.015" size="0.052 0.052 0.015" material="rubber_foot"/>
+      <geom name="table_foot_fr" type="box" pos="0.26 0.51 0.015" size="0.052 0.052 0.015" material="rubber_foot"/>
+      <geom name="table_foot_rl" type="box" pos="0.72 -0.51 0.015" size="0.052 0.052 0.015" material="rubber_foot"/>
+      <geom name="table_foot_rr" type="box" pos="0.72 0.51 0.015" size="0.052 0.052 0.015" material="rubber_foot"/>
+      </body>
+    </body>
+
+    <!-- 0.50 m aluminium-extrusion pedestal modelled after the photographed
+         square tower: four posts, perimeter rails, centre cross-members,
+         diagonal corner braces, and a machined Panda mounting plate. -->
+    <body name="panda_raised_pedestal">
+      <!-- Four 40 mm profile posts. -->
+      <geom name="pedestal_post_fl" type="box" pos="-0.18 -0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
+      <geom name="pedestal_post_fr" type="box" pos="-0.18 0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
+      <geom name="pedestal_post_rl" type="box" pos="0.18 -0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
+      <geom name="pedestal_post_rr" type="box" pos="0.18 0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
+      <!-- Bottom and top perimeter frames. -->
+      <geom name="pedestal_bottom_x1" type="box" pos="0 -0.18 0.03" size="0.20 0.020 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_bottom_x2" type="box" pos="0 0.18 0.03" size="0.20 0.020 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_bottom_y1" type="box" pos="-0.18 0 0.03" size="0.020 0.20 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_bottom_y2" type="box" pos="0.18 0 0.03" size="0.020 0.20 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_top_x1" type="box" pos="0 -0.18 0.47" size="0.20 0.020 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_top_x2" type="box" pos="0 0.18 0.47" size="0.20 0.020 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_top_y1" type="box" pos="-0.18 0 0.47" size="0.020 0.20 0.020" material="aluminum_extrusion"/>
+      <geom name="pedestal_top_y2" type="box" pos="0.18 0 0.47" size="0.020 0.20 0.020" material="aluminum_extrusion"/>
+      <!-- Mid-height cross rails visible through the tower. -->
+      <geom name="pedestal_mid_x" type="box" pos="0 0 0.25" size="0.20 0.018 0.018" material="aluminum_extrusion"/>
+      <geom name="pedestal_mid_y" type="box" pos="0 0 0.25" size="0.018 0.20 0.018" material="aluminum_extrusion"/>
+      <!-- Four 45-degree gusset braces around the upper corners. -->
+      <geom name="pedestal_brace_x_neg" type="capsule" fromto="-0.18 0 0.37  -0.08 0 0.47" size="0.014" material="aluminum_extrusion"/>
+      <geom name="pedestal_brace_x_pos" type="capsule" fromto="0.18 0 0.37  0.08 0 0.47" size="0.014" material="aluminum_extrusion"/>
+      <geom name="pedestal_brace_y_neg" type="capsule" fromto="0 -0.18 0.37  0 -0.08 0.47" size="0.014" material="aluminum_extrusion"/>
+      <geom name="pedestal_brace_y_pos" type="capsule" fromto="0 0.18 0.37  0 0.08 0.47" size="0.014" material="aluminum_extrusion"/>
+      <geom name="panda_mounting_plate" type="box" pos="0 0 0.492" size="0.145 0.145 0.012" material="mounting_plate"/>
+      <geom name="pedestal_foot_fl" type="box" pos="-0.18 -0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
+      <geom name="pedestal_foot_fr" type="box" pos="-0.18 0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
+      <geom name="pedestal_foot_rl" type="box" pos="0.18 -0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
+      <geom name="pedestal_foot_rr" type="box" pos="0.18 0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
     </body>
     <body name="teleop_cube" pos="0.47 0 0.290">
       <freejoint name="teleop_cube_freejoint"/>

@@ -17,3 +17,9 @@ uv run python main.py --camera-adjust wrist
 # With all three windows open, run this in a second PowerShell once to save
 # their current positions and sizes. Future launches restore that exact layout.
 uv run python -m teleop.capture_window_layout
+
+# Collect the default Blocks task dataset (5 episodes, overwrite mode).
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
+
+# Append 5 more episodes without replacing the existing episodes.
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append

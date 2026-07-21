@@ -8,7 +8,8 @@ from teleop.math3d import apply_action, project_rotation_target, rotation_error_
 
 def run_checks() -> None:
     tolerance = rotation_matrix(np.array((0.31, -0.22, 0.18)))
-    position = np.array((0.4, -0.1, 0.5))
+    # The raised workcell clips commanded Z to [0.68, 1.45] m.
+    position = np.array((0.4, -0.1, 0.9))
     action = np.array((0.01, 0.02, -0.03, 0.02, -0.01, 0.03))
     all_active = np.ones(6, dtype=bool)
 

@@ -1,0 +1,86 @@
+"""Task success, collision policy, and failed-attempt retry checks."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+import mujoco
+
+from data_collection.collector import CollectionConfig, collect_batch
+from tasks.evaluators import BlockToPlateEvaluator
+from tasks.registry import create_task_evaluator, registered_tasks
+from teleop.scene_model import load_scene_model
+
+
+def _body(model: mujoco.MjModel, name: str) -> int:
+    return int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name))
+
+
+def test_contact_policy_distinguishes_grasp_from_collision() -> None:
+    model = load_scene_model("Blocks")
+    evaluator = BlockToPlateEvaluator(model)
+    target = _body(model, "teleop_tall_block")
+    assert evaluator.contacts.collision_category(_body(model, "left_finger"), target) is None
+    assert evaluator.contacts.collision_category(_body(model, "right_finger"), target) is None
+    assert evaluator.contacts.collision_category(_body(model, "hand"), target) == "robot_target_collision"
+    assert evaluator.contacts.collision_category(
+        _body(model, "left_finger"), _body(model, "teleop_plate"),
+    ) == "robot_receptacle_collision"
+    assert evaluator.contacts.collision_category(
+        target, _body(model, "teleop_ball"),
+    ) == "target_distractor_collision"
+    assert ("Blocks", "Blue block -> plate") in registered_tasks()
+    assert isinstance(
+        create_task_evaluator("Blocks", "Blue block -> plate", model),
+        BlockToPlateEvaluator,
+    )
+
+
+def test_failed_attempt_is_archived_and_replaced() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        output = Path(temporary) / "dataset"
+        calls = 0
+
+        def fake_episode(config, episode_index, seed, instruction_index, progress=None):
+            nonlocal calls
+            calls += 1
+            episode_dir = config.output_dir / f"episode_{episode_index:04d}_seed_{seed}"
+            episode_dir.mkdir(parents=True)
+            (episode_dir / "trajectory.json").write_text(
+                json.dumps({"episode": {"result": {"success": calls > 1}}}),
+                encoding="utf-8",
+            )
+            return {
+                "episode_index": episode_index,
+                "seed": seed,
+                "path": episode_dir.name,
+                "frames": 1,
+                "instruction_index": instruction_index,
+                "success": calls > 1,
+                "termination_reason": "success" if calls > 1 else "placement_failed",
+            }
+
+        with patch("data_collection.collector._collect_episode", side_effect=fake_episode):
+            manifest_path = collect_batch(CollectionConfig(
+                batch_size=1, output_dir=output, maximum_attempts=2,
+            ))
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        failures = json.loads(
+            (output / "failed_episodes" / "manifest.json").read_text(encoding="utf-8")
+        )
+        assert manifest["episode_count"] == 1
+        assert manifest["last_operation"]["total_attempts"] == 2
+        assert manifest["episodes"][0]["seed"] != -1
+        assert failures["failure_count"] == 1
+        assert failures["failures"][0]["seed"] == -1
+        assert (output / failures["failures"][0]["path"] / "trajectory.json").exists()
+
+
+if __name__ == "__main__":
+    test_contact_policy_distinguishes_grasp_from_collision()
+    test_failed_attempt_is_archived_and_replaced()
+    print("Task evaluation and retry checks passed")

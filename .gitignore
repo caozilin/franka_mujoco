@@ -19,3 +19,6 @@ ycb_fruit_preview.png
 assets/objects/ycb_source/
 assets/objects/gso_source/
 assets/objects/robocasa_source/
+
+# Generated RGB demonstrations are reproducible but too large for Git.
+datasets/

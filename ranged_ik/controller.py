@@ -61,6 +61,7 @@ class RangedIK:
         self._previous_state = None
         self._previous_state2 = None
 
+
     def set_axis_task(self, axis: int, task: AxisTask | None) -> None:
         """Override one Cartesian axis task; ``None`` restores UI semantics.
 
@@ -72,6 +73,8 @@ class RangedIK:
             raise IndexError("Cartesian axis must be in [0, 5].")
         if task is not None and task.kind not in (TaskKind.FREE, TaskKind.SPECIFIC) and task.lower >= task.upper:
             raise ValueError("Range task requires lower < upper.")
+        if task is not None and (not np.isfinite(task.preference_weight) or task.preference_weight < 0.0):
+            raise ValueError("Task preference weight must be finite and non-negative.")
         self._axis_tasks[axis] = task
 
     def _resolve_axis_tasks(self, active_dofs: np.ndarray) -> tuple[AxisTask, ...]:
@@ -116,7 +119,10 @@ class RangedIK:
         lower = self.handles.joint_lower
         upper = self.handles.joint_upper
         axis_tasks = self._resolve_axis_tasks(active_dofs)
-        objective = RangedObjective(self.kinematics, target, active_dofs, motion, self.objective_settings, axis_tasks, tolerance_rotation)
+        objective = RangedObjective(
+            self.kinematics, target, active_dofs, motion, self.objective_settings,
+            axis_tasks, tolerance_rotation,
+        )
         # The reference RangedIK pipeline warm-starts each per-instant solve
         # from the previous optimisation result; it does not inject DLS.
         seed = np.clip(xopt, lower, upper)

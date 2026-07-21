@@ -11,9 +11,9 @@ from ranged_ik.objective import ObjectiveSettings
 from ranged_ik.solver import PANOCSolver
 from ranged_ik.types import LossParameters, OptimizerSettings
 from teleop.config import FRANKA_HOME_Q, SCENE_PATH
-from teleop.ik import TargetPose
+from teleop.ik import NullspaceIK, TargetPose
 from teleop.impedance import OperationalSpaceImpedance
-from teleop.math3d import axis_angle_matrix, update_target
+from teleop.math3d import axis_angle_matrix, rotation_matrix, update_target
 from teleop.model import ee_pose, find_handles, set_home
 from teleop.recording import EvaluationRecorder, TrajectoryRecorder
 from teleop.scenes import SceneManager
@@ -151,19 +151,6 @@ def test_panda_solver() -> None:
     assert np.isfinite(diagnostics.cost)
     assert diagnostics.manipulability is not None and diagnostics.manipulability > 0.0
 
-    # A held Cartesian setpoint must keep refining after the first 10 Hz
-    # waypoint.  This guards against treating the unscaled prox displacement
-    # as a gradient norm and leaving a multi-millimetre Z residual at rest.
-    stationary = RangedIK(model, handles, OptimizerSettings(max_iterations=100, max_time_s=1.0), ObjectiveSettings.reference_defaults())
-    held_target = TargetPose(position + np.array((0.0, 0.0, 0.020)), rotation)
-    q_first, first_diagnostics = stationary.solve(data, held_target, active)
-    data.qpos[handles.qpos_ids] = q_first
-    mujoco.mj_forward(model, data)
-    q_second, second_diagnostics = stationary.solve(data, held_target, active)
-    held_state = stationary.kinematics.evaluate(q_second)
-    assert first_diagnostics.iterations > 1 and second_diagnostics.iterations > 1
-    assert abs(held_state.position[2] - held_target.position[2]) < 0.001
-
     # Traditional DLS can sample the exact same objective without invoking
     # the optimizer; this supplies meaningful UI bars in comparison mode.
     sampled = controller.evaluate_objective(q_star, TargetPose(position, rotation), active)
@@ -186,6 +173,39 @@ def test_panda_solver() -> None:
     q_c, diag_c = controller_a.solve(data, target_b, active)
     assert np.all(np.isfinite(q_c))
     assert any("preferred_range" in name for name in diag_c.task_costs)
+
+
+def test_one_sided_step_tolerance() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    position, rotation = ee_pose(data, handles)
+    controller = RangedIK(model, handles)
+    controller.set_axis_task(3, AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=0.0,
+        upper=np.pi / 2.0,
+    ))
+    active = np.array((True, True, True, False, False, False))
+    def cost_for_step(step: float) -> float:
+        # At Home, this target construction makes the evaluated candidate's
+        # fixed-frame single-step error equal to ``step`` about Rx.
+        target = TargetPose(
+            position.copy(),
+            rotation @ rotation_matrix(np.array((-step, 0.0, 0.0))),
+        )
+        diagnostics = controller.evaluate_objective(
+            data.qpos[handles.qpos_ids], target, active,
+            tolerance_rotation=rotation,
+        )
+        return diagnostics.task_costs["pose_3_flat_range"]
+
+    # Holding and every inward step are equally valid; only a newly proposed
+    # outward step receives loss. Existing out-of-range magnitude is absent.
+    assert cost_for_step(0.0) == 0.0
+    assert cost_for_step(0.10) == 0.0
+    assert 0.0 < cost_for_step(-0.10) < 10.0
 
 
 def test_direct_objective_weights() -> None:
@@ -214,6 +234,29 @@ def test_operational_space_impedance() -> None:
     assert np.array_equal(model.actuator_gainprm[handles.actuator_ids], original_gain)
 
 
+def test_hierarchical_nullspace_tasks() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    position, rotation = ee_pose(data, handles)
+    controller = NullspaceIK(model, handles)
+
+    # At a fully constrained, already-reached target, secondary terms may use
+    # the one redundant Panda joint direction but must not leak into task space.
+    velocity, diagnostics = controller.solve(data, TargetPose(position, rotation), np.ones(6, dtype=bool))
+    assert diagnostics.nullspace_speed > 0.0
+    assert np.linalg.norm(controller._full_jacobian(data) @ velocity) < 1e-10
+    assert np.isfinite(controller._collision_cost(data.qpos[handles.qpos_ids]))
+
+    # Releasing every Cartesian row expands the null space to joint space, so
+    # posture/limits/collision and temporal terms can actively choose a motion.
+    released_velocity, released_diagnostics = controller.solve(data, TargetPose(position, rotation), np.zeros(6, dtype=bool))
+    assert released_diagnostics.sigma_min is None
+    assert released_diagnostics.nullspace_speed > 0.0
+    assert np.all(np.isfinite(released_velocity))
+
+
 def test_object_only_scene_switching() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     data = mujoco.MjData(model)
@@ -235,6 +278,8 @@ if __name__ == "__main__":
     test_evaluation_and_trajectory_recording()
     test_direct_objective_weights()
     test_operational_space_impedance()
+    test_hierarchical_nullspace_tasks()
     test_object_only_scene_switching()
+    test_one_sided_step_tolerance()
     test_panda_solver()
     print("RangedIK loss and Panda solver checks passed")

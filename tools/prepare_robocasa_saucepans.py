@@ -27,18 +27,6 @@ SCALE = 0.5
 TABLE_Z = 0.275
 POT_MASS = 0.180
 LID_MASS = 0.060
-# RoboCasa's anchor_site is a task-placement reference, not a seated-lid
-# transform.  These poses were obtained by settling each paired lid under
-# gravity with the generated collision geometry, then recording the stable
-# free-joint pose.  Keeping them explicit also makes regeneration deterministic.
-LID_SEATED_QPOS = {
-    "002": (0.42138211, -0.23993880, 0.34092745, 0.70736910, -0.00404686, 0.00365721, -0.70682332),
-    "003": (0.41980703, 0.00006922, 0.36773891, 0.70734408, 0.00393882, -0.00391417, -0.70684759),
-    "004": (0.41973659, 0.23948385, 0.35501841, 0.73669940, -0.00039316, -0.00065884, -0.67621994),
-    "006": (0.63016060, -0.23995283, 0.34028003, 0.70715346, 0.00018732, -0.00001235, 0.70706007),
-    "008": (0.63011829, 0.00014086, 0.37162051, 0.70717253, 0.00000073, 0.00035361, 0.70704094),
-    "013": (0.63042156, 0.23967746, 0.36787542, 0.70409183, 0.00052488, 0.00024553, 0.71010870),
-}
 
 
 def _download_archive() -> Path:
@@ -217,9 +205,7 @@ def _generate_model() -> None:
         (0.63, 0.00, math.pi / 2),
         (0.63, 0.24, math.pi / 2),
     )
-    for set_index, (model_name, (x, y, yaw)) in enumerate(
-        zip(SELECTED, placements, strict=True)
-    ):
+    for model_name, (x, y, yaw) in zip(SELECTED, placements, strict=True):
         number = model_name[-3:]
         directory = OUTPUT_ROOT / model_name
         pot_model, pot_bbox_pos, pot_bbox_size, anchor = _copy_model(
@@ -227,14 +213,8 @@ def _generate_model() -> None:
         )
         assert anchor is not None
         pot_position = np.asarray((x, y, TABLE_Z - SCALE * (pot_bbox_pos[2] - pot_bbox_size[2])))
-        # Keep detailed collision meshes away from every other scene during
-        # MuJoCo's initial mj_forward. SceneManager installs the visible qpos
-        # only when this scene is selected.
-        hidden_pot_position = np.asarray((-12.0 - 2.0 * set_index, -10.0, -10.0))
-        hidden_lid_qpos = LID_SEATED_QPOS[number]
-        hidden_lid_position = hidden_pot_position + np.asarray((0.8, 0.0, 0.0))
         _add_dynamic_body(
-            worldbody, f"robocasa_saucepan_{number}", hidden_pot_position, yaw,
+            worldbody, f"robocasa_saucepan_{number}", pot_position, yaw,
             POT_MASS, pot_bbox_pos, pot_bbox_size, pot_model,
         )
 
@@ -242,10 +222,9 @@ def _generate_model() -> None:
         lid_model, lid_bbox_pos, lid_bbox_size, _ = _copy_model(
             lid_directory / "model.xml", f"rc_lid{number}", asset,
         )
-        lid_quaternion = np.asarray(hidden_lid_qpos[3:], dtype=float)
-        lid_yaw = 2.0 * math.atan2(lid_quaternion[3], lid_quaternion[0])
+        lid_position = pot_position + SCALE * anchor
         _add_dynamic_body(
-            worldbody, f"robocasa_lid_{number}", hidden_lid_position, lid_yaw,
+            worldbody, f"robocasa_lid_{number}", lid_position, yaw,
             LID_MASS, lid_bbox_pos, lid_bbox_size, lid_model,
         )
 

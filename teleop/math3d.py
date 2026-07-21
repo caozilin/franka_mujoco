@@ -15,8 +15,26 @@ def axis_angle_matrix(axis: np.ndarray, angle: float) -> np.ndarray:
 
 
 def rotation_vector(rotation: np.ndarray) -> np.ndarray:
+    """Return the principal SO(3) logarithm, robust at zero and pi."""
+    rotation = np.asarray(rotation, dtype=float).reshape(3, 3)
     cosine = float(np.clip((np.trace(rotation) - 1.0) / 2.0, -1.0, 1.0))
     angle = math.acos(cosine)
+    if angle < 1e-12:
+        return np.zeros(3)
+    if abs(angle - math.pi) < 1e-6:
+        diagonal = np.diag(rotation)
+        axis = np.sqrt(np.maximum((diagonal + 1.0) * 0.5, 0.0))
+        if axis[0] > 1e-8:
+            axis[1] = (rotation[0, 1] + rotation[1, 0]) / (4.0 * axis[0])
+            axis[2] = (rotation[0, 2] + rotation[2, 0]) / (4.0 * axis[0])
+        elif axis[1] > 1e-8:
+            axis[0] = (rotation[0, 1] + rotation[1, 0]) / (4.0 * axis[1])
+            axis[2] = (rotation[1, 2] + rotation[2, 1]) / (4.0 * axis[1])
+        else:
+            axis[0] = (rotation[0, 2] + rotation[2, 0]) / (4.0 * axis[2])
+            axis[1] = (rotation[1, 2] + rotation[2, 1]) / (4.0 * axis[2])
+        norm = float(np.linalg.norm(axis))
+        return np.zeros(3) if norm < 1e-12 else angle * axis / norm
     skew = np.array(
         [
             rotation[2, 1] - rotation[1, 2],
@@ -27,6 +45,54 @@ def rotation_vector(rotation: np.ndarray) -> np.ndarray:
     if angle < 1e-6:
         return 0.5 * skew
     return angle * skew / (2.0 * math.sin(angle))
+
+
+def continuous_rotation_vector(
+    rotation: np.ndarray,
+    previous: np.ndarray,
+    reference: np.ndarray | None = None,
+    reference_weight: float = 0.0,
+) -> np.ndarray:
+    """Choose the equivalent rotvec branch consistent with a time series.
+
+    ``previous`` lifts the principal SO(3) logarithm onto the closest 2*pi
+    branch. ``reference`` can additionally keep two nearby pose series, such
+    as actual and nominal EE orientation, on the same branch.
+    """
+    principal = rotation_vector(rotation)
+    previous = np.asarray(previous, dtype=float)
+    if previous.shape != (3,):
+        raise ValueError("Previous rotation vector must have shape (3,)")
+    if reference is not None:
+        reference = np.asarray(reference, dtype=float)
+        if reference.shape != (3,):
+            raise ValueError("Reference rotation vector must have shape (3,)")
+    if reference_weight < 0.0:
+        raise ValueError("Reference weight must be non-negative")
+
+    previous_norm = float(np.linalg.norm(previous))
+    angle = float(np.linalg.norm(principal))
+    if angle < 1e-12:
+        if previous_norm < 1e-12:
+            candidates = [np.zeros(3)]
+        else:
+            axis = previous / previous_norm
+            center = int(round(previous_norm / (2.0 * math.pi)))
+            candidates = [2.0 * math.pi * k * axis for k in range(center - 3, center + 4)]
+            candidates.append(np.zeros(3))
+    else:
+        axis = principal / angle
+        projected_previous = float(previous @ axis)
+        center = int(round((projected_previous - angle) / (2.0 * math.pi)))
+        candidates = [principal + 2.0 * math.pi * k * axis for k in range(center - 4, center + 5)]
+
+    def score(candidate: np.ndarray) -> float:
+        value = float(np.linalg.norm(candidate - previous))
+        if reference is not None and reference_weight > 0.0:
+            value += reference_weight * float(np.linalg.norm(candidate - reference))
+        return value
+
+    return min(candidates, key=score).copy()
 
 
 def rotation_matrix(vector: np.ndarray) -> np.ndarray:
@@ -49,13 +115,6 @@ def rotation_error_in_frame(actual: np.ndarray, target: np.ndarray, reference: n
     """Actual-minus-target rotation error expressed along a fixed reference frame."""
     error_in_target = rotation_vector(target.T @ actual)
     return reference.T @ target @ error_in_target
-
-
-def rpy_from_matrix(rotation: np.ndarray) -> np.ndarray:
-    pitch = math.asin(float(np.clip(-rotation[2, 0], -1.0, 1.0)))
-    roll = math.atan2(rotation[2, 1], rotation[2, 2])
-    yaw = math.atan2(rotation[1, 0], rotation[0, 0])
-    return np.array([roll, pitch, yaw])
 
 
 def update_target(
@@ -89,7 +148,9 @@ def apply_action(
     position = position.copy()
     action = np.asarray(action, dtype=float)
     position += action[:3] * active_dofs[:3]
-    position = np.clip(position, [0.15, -0.60, 0.18], [0.90, 0.60, 0.95])
+    # World-Z bounds include the fixed 0.50 m workcell elevation. X/Y remain
+    # base-relative because the Panda is raised without horizontal movement.
+    position = np.clip(position, [0.15, -0.60, 0.68], [0.90, 0.60, 1.45])
 
     delta = np.eye(3)
     axes = (

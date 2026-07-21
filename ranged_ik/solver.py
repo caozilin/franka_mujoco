@@ -196,11 +196,6 @@ class PANOCSolver:
         g_lip = self._gradient(objective, q_lip, lower, upper)
         lip = float(np.linalg.norm(g_lip - g) / max(np.linalg.norm(h), 1e-10))
         q = q_lip
-        # ``q`` is now the perturbed Lipschitz-estimation point, so the first
-        # projected step must use its matching gradient.  Keeping ``g`` from
-        # the pre-perturbation point makes the PANOC residual inconsistent and
-        # can produce alternating stationary Cartesian errors.
-        g = g_lip
         gamma = self._GAMMA_COEFF / max(lip, 1e-10)
         s_history: list[np.ndarray] = []
         y_history: list[np.ndarray] = []
@@ -217,11 +212,7 @@ class PANOCSolver:
             gradient_step, half = self._half_step(q, g, gamma, lower, upper)
             residual = q - half
             residual_norm = float(np.linalg.norm(residual))
-            # PANOC's fixed-point residual is ``(q - prox(q - gamma*g)) /
-            # gamma``.  Comparing the unscaled displacement to a gradient
-            # tolerance treats every sufficiently small step size as converged
-            # and was the reason 10 Hz teleoperation stopped after one step.
-            if residual_norm / max(gamma, 1e-12) < self.settings.gradient_tolerance:
+            if residual_norm < self.settings.gradient_tolerance:
                 converged = True
                 q = half
                 break

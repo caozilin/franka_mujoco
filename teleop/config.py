@@ -9,6 +9,10 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCENE_PATH = PROJECT_ROOT / "scene.xml"
 
+# The complete tabletop workcell is mounted 0.50 m above its original world
+# datum to match the physical aluminium-extrusion installation.
+WORKCELL_ELEVATION_M = 0.50
+
 FRANKA_HOME_Q = np.array(
     [
         0.0,

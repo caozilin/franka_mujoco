@@ -90,6 +90,8 @@ class RangedObjective:
             return 0.0
         if task.kind in (TaskKind.SPECIFIC, TaskKind.RANGE):
             return -1.0
+        if task.kind is TaskKind.FLAT_RANGE:
+            return 0.0
         if task.kind is TaskKind.PREFERRED_RANGE:
             return self._preferred_range_minimum(task)
         raise ValueError(f"Unsupported task kind: {task.kind}")
@@ -135,16 +137,51 @@ class RangedObjective:
             if task.kind is TaskKind.FREE:
                 continue
             weight = self.settings.position_weight if index < 3 else self.settings.rotation_weight
-            value_error = pose_error[index] if index < 3 else abs(pose_error[index])
+            # Rotational range bounds are signed coordinates in the fixed
+            # tolerance frame.  Taking abs() here destroyed the distinction
+            # between the lower and upper sides of a ranged/preferred task.
+            value_error = pose_error[index]
             if task.kind is TaskKind.SPECIFIC:
                 value = groove(value_error, task.goal, self.groove_loss)
             elif task.kind is TaskKind.RANGE:
-                value = swamp(value_error, task.lower, task.upper, self.range_loss)
+                if np.isfinite(task.lower) and np.isfinite(task.upper):
+                    value = swamp(value_error, task.lower, task.upper, self.range_loss)
+                elif np.isfinite(task.upper):
+                    # Upper one-sided single-step tolerance: only positive
+                    # deviations are discouraged.  The range is selected by
+                    # the controller before this solve, so it uses the normal
+                    # rotation-task weight rather than a stiff boundary boost.
+                    violation = max(value_error - task.upper, 0.0)
+                    value = groove(violation, 0.0, self.groove_loss)
+                elif np.isfinite(task.lower):
+                    # Lower one-sided tolerance mirrors the upper case.
+                    violation = max(task.lower - value_error, 0.0)
+                    value = groove(violation, 0.0, self.groove_loss)
+                else:
+                    value = None
             elif task.kind is TaskKind.PREFERRED_RANGE:
                 value = swamp_groove(value_error, task.lower, task.upper, task.goal, self.range_loss)
+            elif task.kind is TaskKind.FLAT_RANGE:
+                # A live step-range is an admissible set, not a request to
+                # return to its midpoint. Holding (error=0) and every allowed
+                # direction therefore have exactly zero loss. Only a newly
+                # proposed step beyond either side is discouraged.
+                lower_violation = 0.0 if not np.isfinite(task.lower) else max(task.lower - value_error, 0.0)
+                upper_violation = 0.0 if not np.isfinite(task.upper) else max(value_error - task.upper, 0.0)
+                value = (
+                    float(groove(lower_violation, 0.0, self.groove_loss)) + 1.0
+                    + float(groove(upper_violation, 0.0, self.groove_loss)) + 1.0
+                )
             else:  # defensive guard should a future enum member be added
                 raise ValueError(f"Unsupported task kind: {task.kind}")
-            parts[f"pose_{index}_{task.kind.value}"] = weight * (float(value) - self._pose_minima[index])
+            if value is not None:
+                parts[f"pose_{index}_{task.kind.value}"] = weight * (float(value) - self._pose_minima[index])
+            if task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
+                # Dynamic VLA intent is deliberately separate from the RANGE
+                # wall. It attracts this cycle toward its commanded target,
+                # while weight=0 recovers Equally Valid Goals exactly.
+                preference = float(groove(value_error, task.preference_goal, self.groove_loss)) + 1.0
+                parts[f"pose_{index}_intent"] = weight * task.preference_weight * preference
 
         if self.settings.velocity_weight != 0.0:
             parts["velocity"] = self.settings.velocity_weight * (float(groove(np.linalg.norm(q - self.motion.xopt), 0.0, self.groove_loss)) + 1.0)

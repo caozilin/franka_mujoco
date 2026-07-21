@@ -8,9 +8,12 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from .config import DOF_LABELS
+from .gripper_phase import GripperPhaseObservation
 from .ik import IKDiagnostics
+from .math3d import continuous_rotation_vector, rotation_matrix
 from .preset_tasks import BLOCK_TO_PLATE_TASK, PresetTaskExecutor
 from .recording import EvaluationSummary
+from .rotation_tolerance import DEFAULT_STAGE_LIMITS_DEG, DEFAULT_STAGE_RANGED, ROTATION_STAGE_COUNT
 from .scenes import SceneManager
 from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, load_layout, place_window_right_of
 
@@ -22,7 +25,14 @@ class InputSnapshot:
     home_requested: bool
     toggled_dofs: tuple[int, ...]
     active_dofs: np.ndarray
+    active_stage: int
+    rotation_tolerance_rad: np.ndarray
+    rotation_tolerance_target: np.ndarray
+    rotation_tolerance_frame: np.ndarray
+    capture_tolerance_target_stage: int | None
+    capture_tolerance_frame_stage: int | None
     rotation_in_base: bool
+    teleop_speed_scale: float
     toggle_evaluation: bool
     toggle_trajectory: bool
     play_trajectory: bool
@@ -38,7 +48,6 @@ class InputSnapshot:
     main_camera_z_offset: float
     main_camera_pitch_offset_deg: float
     domain_seed: int
-    set_tolerance_frame: bool
 
 
 class KeyboardPanel:
@@ -48,7 +57,8 @@ class KeyboardPanel:
     CHART_WIDTH = PANEL_WIDTH - 40
     CAMERA_PANEL_WIDTH = 840
 
-    CONTROL_KEYS = set("wasdikqejuolcvh1234567890") | {
+    STAGE_NAMES = ("Pre-grasp", "Grasp/release", "Post-grasp")
+    CONTROL_KEYS = set("wasdikqejuolcvh1237890") | {
         "bracketleft", "bracketright", "semicolon", "apostrophe", "comma", "period",
     }
     _CAMERA_STEPS = {
@@ -64,14 +74,36 @@ class KeyboardPanel:
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
     }
-    def __init__(self, initial_weights: np.ndarray, camera_adjust_mode: str = "none") -> None:
+    def __init__(
+        self,
+        initial_weights: np.ndarray,
+        camera_adjust_mode: str = "none",
+        initial_scene: str = "Blocks",
+        initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
+        initial_target_rotvec_deg: np.ndarray | None = None,
+    ) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self._execute_preset_task = False
-        self._set_tolerance_frame = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         self.active_dofs = np.ones(6, dtype=bool)
+        self.active_stage = 0
+        self._transition_source_stage = 0
+        self._editing_stage_index = 0
+        self._stage_ranged = DEFAULT_STAGE_RANGED.copy()
+        self._stage_limits_deg = DEFAULT_STAGE_LIMITS_DEG.copy()
+        initial_frame = np.degrees((np.pi, 0.0, 0.0)) if initial_tolerance_frame_rotvec_deg is None else np.asarray(initial_tolerance_frame_rotvec_deg, dtype=float)
+        if initial_frame.shape != (3,) or not np.all(np.isfinite(initial_frame)):
+            raise ValueError("Initial tolerance-frame rotvec must contain three finite values.")
+        initial_target = initial_frame.copy() if initial_target_rotvec_deg is None else np.asarray(initial_target_rotvec_deg, dtype=float)
+        if initial_target.shape != (3,) or not np.all(np.isfinite(initial_target)):
+            raise ValueError("Initial target rotvec must contain three finite values.")
+        self._stage_target_rotvec_deg = np.tile(initial_target, (ROTATION_STAGE_COUNT, 1))
+        self._stage_frame_rotvec_deg = np.tile(initial_frame, (ROTATION_STAGE_COUNT, 1))
+        self._telemetry_rotvec_rad = np.radians(initial_target)
+        self._capture_tolerance_target_stage: int | None = None
+        self._capture_tolerance_frame_stage: int | None = None
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
         self.camera_x_offset = 0.0
         self.camera_z_offset = 0.004
@@ -87,24 +119,46 @@ class KeyboardPanel:
 
         self.root = tk.Tk()
         self.root.title(MAIN_WINDOW_TITLE)
-        self._scene_name = tk.StringVar(master=self.root, value="Blocks")
-        self._preset_task_name = tk.StringVar(master=self.root, value=BLOCK_TO_PLATE_TASK)
+        if initial_scene not in SceneManager.NAMES:
+            raise ValueError(f"Unknown initial scene: {initial_scene}")
+        self._scene_name = tk.StringVar(master=self.root, value=initial_scene)
+        initial_tasks = PresetTaskExecutor.task_names(initial_scene)
+        self._preset_task_name = tk.StringVar(
+            master=self.root,
+            value=initial_tasks[0] if initial_tasks else "(no preset task)",
+        )
         self._domain_seed = tk.StringVar(master=self.root, value="-1")
         self._domain_seed_value = -1
-        self.root.geometry(f"{self.PANEL_WIDTH}x1160+10+10")
+        self._teleop_speed_scale = tk.StringVar(master=self.root, value="1.00")
+        self._teleop_speed_scale_value = 1.0
+        self._stage_editor_name = tk.StringVar(master=self.root, value=self.STAGE_NAMES[0])
+        self._gripper_phase_detail = "waiting for first 10 Hz observation"
+        self._stage_ranged_vars = [tk.BooleanVar(master=self.root, value=False) for _ in range(3)]
+        self._stage_limit_vars = [
+            tk.StringVar(master=self.root, value=f"{value:g}")
+            for value in self._stage_limits_deg[0]
+        ]
+        self._stage_target_vars = [
+            tk.StringVar(master=self.root, value=f"{value:.2f}")
+            for value in self._stage_target_rotvec_deg[0]
+        ]
+        self._stage_frame_vars = [
+            tk.StringVar(master=self.root, value=f"{value:.2f}")
+            for value in self._stage_frame_rotvec_deg[0]
+        ]
+        self.root.geometry(f"{self.PANEL_WIDTH}x735+10+10")
         self.root.resizable(False, False)
         self.root.configure(bg="#18202a")
         self.root.columnconfigure(0, weight=1)
-        tk.Label(self.root, text="Franka Panda — RangedIK Teleoperation", font=("Segoe UI", 16, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(14, 3))
-        tk.Label(self.root, text="Keep this panel focused for keyboard control", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 10))
+        tk.Label(self.root, text="Franka Panda — RangedIK Teleoperation", font=("Segoe UI", 14, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(6, 0))
+        tk.Label(self.root, text="Keyboard teleoperation | UI configuration", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 4))
 
-        controls = tk.Frame(self.root, bg="#24313f", padx=14, pady=9)
-        controls.grid(row=2, column=0, sticky="ew", padx=18)
-        tk.Label(controls, text="Translation   W/S: X -/+    A/D: Y -/+    I/K: Z +/-", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=0, sticky="w", padx=(0, 44))
-        tk.Label(controls, text="Tool rotation   Q/E: Rx    U/O: Ry    J/L: Rz", font=("Consolas", 10), fg="#e8edf2", bg="#24313f").grid(row=0, column=1, sticky="w")
-        tk.Label(controls, text="1–6: enable/release axes   7: tool/base rotation frame   H: Home   Esc: quit", font=("Consolas", 9), fg="#b7c8d8", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(5, 0))
+        controls = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
+        controls.grid(row=2, column=0, sticky="ew", padx=12)
+        tk.Label(controls, text="Move W/S:X  A/D:Y  I/K:Z   |   Rotate Q/E:Rx  U/O:Ry  J/L:Rz   |   C/V gripper  H home", font=("Consolas", 9), fg="#e8edf2", bg="#24313f").grid(row=0, column=0, columnspan=2, sticky="w")
+        tk.Label(controls, text="1-3 translation specific/free   |   7 tool/base rotation", font=("Consolas", 8), fg="#b7c8d8", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(3, 0))
         scene_controls = tk.Frame(controls, bg="#24313f")
-        scene_controls.grid(row=1, column=1, sticky="e", pady=(4, 0))
+        scene_controls.grid(row=1, column=1, sticky="e", pady=(2, 0))
         tk.Label(scene_controls, text="Scene:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left")
         self._scene_selector = ttk.Combobox(scene_controls, textvariable=self._scene_name, values=SceneManager.NAMES, state="readonly", width=13)
         self._scene_selector.pack(side="left", padx=(4, 0))
@@ -112,43 +166,108 @@ class KeyboardPanel:
         tk.Label(scene_controls, text="Domain seed (-1=off):", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(14, 4))
         self._domain_seed_entry = tk.Entry(scene_controls, textvariable=self._domain_seed, width=10, justify="right", font=("Consolas", 9))
         self._domain_seed_entry.pack(side="left")
+        self._domain_seed_entry.bind("<KeyPress>", self._weight_entry_keypress)
         self._domain_seed_entry.bind("<Return>", lambda _event: self.root.focus_force())
+        tk.Label(scene_controls, text="Teleop speed ×:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(12, 4))
+        self._teleop_speed_entry = tk.Entry(
+            scene_controls, textvariable=self._teleop_speed_scale,
+            width=6, justify="right", font=("Consolas", 9),
+        )
+        self._teleop_speed_entry.pack(side="left")
+        self._teleop_speed_entry.bind("<KeyPress>", self._weight_entry_keypress)
+        self._teleop_speed_entry.bind("<Return>", lambda _event: self.root.focus_force())
 
         actions = tk.Frame(self.root, bg="#18202a")
-        actions.grid(row=3, column=0, pady=8)
-        tk.Button(actions, text="CLOSE  (C)", width=18, command=lambda: self.set_gripper(True)).grid(row=0, column=0, padx=7)
-        tk.Button(actions, text="OPEN  (V)", width=18, command=lambda: self.set_gripper(False)).grid(row=0, column=1, padx=7)
+        actions.grid(row=3, column=0, pady=4)
         self.status = tk.StringVar()
-        tk.Label(actions, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg="#f5b041", bg="#18202a").grid(row=0, column=2, padx=18)
         self._controller_mode = tk.StringVar(value="RangedIK (PANOC)")
         controller_row = tk.Frame(actions, bg="#18202a")
-        controller_row.grid(row=1, column=0, columnspan=3, sticky="w", pady=(7, 0))
+        controller_row.grid(row=0, column=0, columnspan=3, sticky="w")
         tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
         self._controller_selector = ttk.Combobox(controller_row, textvariable=self._controller_mode, values=tuple(self.CONTROLLER_CHOICES), state="readonly", width=21)
         self._controller_selector.pack(side="left")
         self._controller_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
         tk.Label(controller_row, text="Task:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(22, 6))
-        self._preset_task_selector = ttk.Combobox(controller_row, textvariable=self._preset_task_name, values=(BLOCK_TO_PLATE_TASK,), state="readonly", width=19)
+        self._preset_task_selector = ttk.Combobox(
+            controller_row, textvariable=self._preset_task_name,
+            values=initial_tasks if initial_tasks else ("(no preset task)",),
+            state="readonly", width=19,
+        )
         self._preset_task_selector.pack(side="left")
+        self._preset_task_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
         self._preset_task_button = tk.Button(controller_row, text="EXECUTE", width=8, command=self._request_preset_task)
         self._preset_task_button.pack(side="left", padx=(6, 0))
         self._preset_task_status = tk.StringVar(value="idle")
         tk.Label(controller_row, textvariable=self._preset_task_status, font=("Segoe UI", 8), fg="#58d68d", bg="#18202a").pack(side="left", padx=(7, 0))
 
-        summary = tk.Frame(self.root, bg="#203042", padx=12, pady=8)
-        summary.grid(row=4, column=0, sticky="ew", padx=18)
+        stage_row = tk.Frame(actions, bg="#24313f", padx=8, pady=3)
+        stage_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        frame_row = tk.Frame(stage_row, bg="#24313f")
+        frame_row.pack(anchor="w")
+        tk.Label(frame_row, text="Edit:", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(side="left")
+        self._stage_editor = ttk.Combobox(
+            frame_row, textvariable=self._stage_editor_name,
+            # Transition is a rigid runtime state and therefore has no
+            # independently editable target/frame/tolerance configuration.
+            values=(self.STAGE_NAMES[0], self.STAGE_NAMES[2]), state="readonly", width=14,
+        )
+        self._stage_editor.pack(side="left", padx=(5, 14))
+        self._stage_editor.bind("<<ComboboxSelected>>", self._on_stage_editor_selected)
+        tk.Label(frame_row, text="Target RV:", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left")
+        self._stage_target_entries: list[tk.Entry] = []
+        for variable in self._stage_target_vars:
+            entry = tk.Entry(frame_row, textvariable=variable, width=6, justify="right", font=("Consolas", 8))
+            entry.pack(side="left", padx=(3, 0))
+            entry.bind("<Return>", self._on_stage_target_commit)
+            entry.bind("<FocusOut>", self._on_stage_target_commit)
+            entry.bind("<KeyPress>", self._weight_entry_keypress)
+            self._stage_target_entries.append(entry)
+        tk.Button(frame_row, text="SET EE", command=self._request_tolerance_target_capture, font=("Segoe UI", 8)).pack(side="left", padx=(4, 10))
+        tk.Label(frame_row, text="TolF RV:", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left")
+        self._stage_frame_entries: list[tk.Entry] = []
+        for variable in self._stage_frame_vars:
+            entry = tk.Entry(frame_row, textvariable=variable, width=6, justify="right", font=("Consolas", 8))
+            entry.pack(side="left", padx=(3, 0))
+            entry.bind("<Return>", self._on_stage_frame_commit)
+            entry.bind("<FocusOut>", self._on_stage_frame_commit)
+            entry.bind("<KeyPress>", self._weight_entry_keypress)
+            self._stage_frame_entries.append(entry)
+        tk.Button(frame_row, text="SET EE", command=self._request_tolerance_frame_capture, font=("Segoe UI", 8)).pack(side="left", padx=(4, 0))
+
+        limits_row = tk.Frame(stage_row, bg="#24313f")
+        limits_row.pack(anchor="w", pady=(3, 0))
+        tk.Label(limits_row, text="Ranges:", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(0, 8))
+        self._stage_limit_entries: list[tk.Entry] = []
+        for axis, label in enumerate(("Rx", "Ry", "Rz")):
+            tk.Checkbutton(
+                limits_row, text=f"{label} ranged", variable=self._stage_ranged_vars[axis],
+                command=self._on_stage_config_changed, bg="#24313f", fg="#e8edf2",
+                selectcolor="#18202a", activebackground="#24313f", activeforeground="#e8edf2",
+            ).pack(side="left", padx=(5, 2))
+            entry = tk.Entry(
+                limits_row, textvariable=self._stage_limit_vars[axis], width=5,
+                justify="right", font=("Consolas", 9),
+            )
+            entry.pack(side="left")
+            self._stage_limit_entries.append(entry)
+            entry.bind("<Return>", self._on_stage_limit_commit)
+            entry.bind("<FocusOut>", self._on_stage_limit_commit)
+            entry.bind("<KeyPress>", self._weight_entry_keypress)
+            tk.Label(limits_row, text="deg", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(2, 8))
+
+        summary = tk.Frame(self.root, bg="#203042", padx=9, pady=5)
+        summary.grid(row=4, column=0, sticky="ew", padx=12)
         self.task_state, self.ik_state = tk.StringVar(), tk.StringVar(value="RangedIK: waiting for simulation")
-        tk.Label(summary, textvariable=self.task_state, font=("Consolas", 10), justify="left", fg="#58d68d", bg="#203042").grid(row=0, column=0, sticky="w")
-        tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 10), justify="right", fg="#d7dee7", bg="#203042").grid(row=0, column=1, sticky="e", padx=(70, 0))
+        tk.Label(summary, textvariable=self.task_state, font=("Consolas", 8), justify="left", fg="#58d68d", bg="#203042").grid(row=0, column=0, sticky="w")
+        tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 9), justify="right", fg="#d7dee7", bg="#203042").grid(row=0, column=1, sticky="e", padx=(30, 0))
         self.record_state = tk.StringVar(value="Metrics: idle (8)    Trajectory: idle (9 record, 0 replay)")
-        tk.Label(summary, textvariable=self.record_state, font=("Consolas", 9), justify="left", fg="#f5b041", bg="#203042").grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        tk.Label(summary, textvariable=self.record_state, font=("Consolas", 8), justify="left", fg="#f5b041", bg="#203042").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         optimisation = tk.Frame(self.root, bg="#18202a")
-        optimisation.grid(row=5, column=0, sticky="ew", padx=18, pady=(12, 4))
-        tk.Label(optimisation, text="Optimisation penalty composition", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
-        tk.Label(optimisation, text="Offset-adjusted excess loss above each atomic task's ideal minimum", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").pack(anchor="w")
-        self.chart = tk.Canvas(optimisation, width=self.CHART_WIDTH, height=170, bg="#101820", highlightthickness=0)
-        self.chart.pack(pady=(5, 0))
+        optimisation.grid(row=5, column=0, sticky="ew", padx=12, pady=(5, 1))
+        tk.Label(optimisation, text="Optimisation penalties", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
+        self.chart = tk.Canvas(optimisation, width=self.CHART_WIDTH, height=120, bg="#101820", highlightthickness=0)
+        self.chart.pack(pady=(2, 0))
         self._weight_vars = [tk.StringVar(value=f"{value:g}") for value in self._objective_weights]
         self._weight_entries = [tk.Entry(self.chart, textvariable=value, width=5, justify="right", font=("Consolas", 8)) for value in self._weight_vars]
         for entry in self._weight_entries:
@@ -156,31 +275,30 @@ class KeyboardPanel:
             entry.bind("<Return>", lambda _event: self.root.focus_force())
         self._draw_penalty_chart({})
 
-        telemetry = tk.Frame(self.root, bg="#24313f", padx=13, pady=9)
-        telemetry.grid(row=6, column=0, sticky="ew", padx=18, pady=(10, 0))
+        telemetry = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
+        telemetry.grid(row=6, column=0, sticky="ew", padx=12, pady=(5, 0))
         self.joints, self.pose = tk.StringVar(value="Waiting for simulation..."), tk.StringVar(value="Waiting for simulation...")
-        tk.Label(telemetry, text="Joint angles (deg)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=0, sticky="w")
-        tk.Label(telemetry, textvariable=self.joints, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(5, 0))
-        tk.Label(telemetry, text="libfranka O_T_EE", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").grid(row=2, column=0, sticky="w", pady=(7, 0))
-        tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").grid(row=3, column=0, sticky="w", pady=(5, 0))
+        tk.Label(telemetry, text="Joint angles (deg)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=0, sticky="w")
+        tk.Label(telemetry, textvariable=self.joints, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(2, 0))
+        tk.Label(telemetry, text="libfranka O_T_EE (base rotvec)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=1, sticky="w", padx=(24, 0))
+        tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=1, sticky="w", padx=(24, 0), pady=(2, 0))
         tolerance_panel = tk.Frame(telemetry, bg="#24313f")
-        tolerance_panel.grid(row=2, column=1, rowspan=2, sticky="e", padx=(34, 0), pady=(7, 0))
-        tk.Button(tolerance_panel, text="SET ROT TOL FRAME", width=19, command=self._request_tolerance_frame).pack(anchor="e")
-        self.rotation_tolerance_state = tk.StringVar(value="Rotation tolerance: inactive")
-        tk.Label(tolerance_panel, textvariable=self.rotation_tolerance_state, font=("Consolas", 9), justify="left", fg="#f5b041", bg="#24313f").pack(anchor="e", pady=(6, 0))
+        tolerance_panel.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
+        self.rotation_tolerance_state = tk.StringVar(value="Rotation ranges use independent stage target and tolerance frame")
+        tk.Label(tolerance_panel, textvariable=self.rotation_tolerance_state, font=("Consolas", 8), justify="left", fg="#f5b041", bg="#24313f").pack(anchor="w")
 
         errors = tk.Frame(self.root, bg="#18202a")
-        errors.grid(row=7, column=0, sticky="ew", padx=18, pady=(6, 0))
-        tk.Label(errors, text="Goal ↔ actual task error (Base XYZ / rotation task frame)", font=("Segoe UI", 11, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
+        errors.grid(row=7, column=0, sticky="ew", padx=12, pady=(4, 0))
+        tk.Label(errors, text="Goal error (Base XYZ / stage tolerance-frame rotation)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
-        tk.Label(errors, textvariable=self.error_state, font=("Consolas", 9), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(2, 3))
-        self.error_chart = tk.Canvas(errors, width=self.CHART_WIDTH, height=104, bg="#101820", highlightthickness=0); self.error_chart.pack()
+        tk.Label(errors, textvariable=self.error_state, font=("Consolas", 8), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(0, 1))
+        self.error_chart = tk.Canvas(errors, width=self.CHART_WIDTH, height=84, bg="#101820", highlightthickness=0); self.error_chart.pack()
 
-        evaluation = tk.Frame(self.root, bg="#24313f", padx=13, pady=8)
-        evaluation.grid(row=8, column=0, sticky="ew", padx=18, pady=(10, 0))
-        tk.Label(evaluation, text="RangedIK evaluation (actual state, 10 Hz)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
+        evaluation = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
+        evaluation.grid(row=8, column=0, sticky="ew", padx=12, pady=(5, 0))
+        tk.Label(evaluation, text="RangedIK evaluation (10 Hz)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
         self.evaluation_state = tk.StringVar(value="Press 8 to start measurement")
-        tk.Label(evaluation, textvariable=self.evaluation_state, font=("Consolas", 9), justify="left", fg="#e8edf2", bg="#24313f").pack(anchor="w", pady=(4, 0))
+        tk.Label(evaluation, textvariable=self.evaluation_state, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").pack(anchor="w", pady=(2, 0))
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
@@ -222,13 +340,13 @@ class KeyboardPanel:
         bar_left, bar_right = 310, self.CHART_WIDTH - 240
         bar_width = bar_right - bar_left
         for row, (name, value, color) in enumerate(zip(self.PENALTY_TERMS, values, self.PENALTY_COLORS, strict=True)):
-            percent, y = (0.0 if total <= 1e-12 else 100.0 * value / total), 10 + row * 31
-            self.chart.create_text(8, y + 8, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 9))
+            percent, y = (0.0 if total <= 1e-12 else 100.0 * value / total), 4 + row * 23
+            self.chart.create_text(8, y + 7, text=name, anchor="w", fill="#e8edf2", font=("Segoe UI", 8))
             for column, (label, weight_index) in enumerate(self.WEIGHT_FIELDS[row]):
                 x = 96 + 56 * column
-                self.chart.create_text(x, y + 8, text=label, anchor="w", fill="#aab7c4", font=("Consolas", 8)); self.chart.create_window(x + 30, y + 8, window=self._weight_entries[weight_index])
-            self.chart.create_rectangle(bar_left, y, bar_right, y + 17, fill="#263746", outline="")
-            self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 17, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 8, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+                self.chart.create_text(x, y + 7, text=label, anchor="w", fill="#aab7c4", font=("Consolas", 8)); self.chart.create_window(x + 30, y + 7, window=self._weight_entries[weight_index])
+            self.chart.create_rectangle(bar_left, y, bar_right, y + 14, fill="#263746", outline="")
+            self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 14, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 7, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         """Draw position and orientation errors as two compact 3-row columns."""
@@ -238,18 +356,18 @@ class KeyboardPanel:
         column_width = self.CHART_WIDTH / 2.0
         for index, (label, value, scale) in enumerate(zip(labels, error, scales, strict=True)):
             column, row = divmod(index, 3)
-            column_left, y = 8 + column * column_width, 4 + row * 33
+            column_left, y = 8 + column * column_width, 3 + row * 26
             bar_left, bar_right = column_left + 30, column_left + column_width - 135
             center = 0.5 * (bar_left + bar_right)
             half_bar = 0.5 * (bar_right - bar_left) - 3
             ratio = float(np.clip(value / scale, -1.0, 1.0))
             color = "#58d68d" if ratio >= 0.0 else "#ec7063"
-            self.error_chart.create_text(column_left, y + 8, text=label, anchor="w", fill="#e8edf2", font=("Consolas", 9))
-            self.error_chart.create_line(bar_left, y + 8, bar_right, y + 8, fill="#314454")
-            self.error_chart.create_line(center, y + 1, center, y + 15, fill="#aab7c4")
-            self.error_chart.create_rectangle(min(center, center + half_bar * ratio), y + 2, max(center, center + half_bar * ratio), y + 14, fill=color, outline="")
+            self.error_chart.create_text(column_left, y + 7, text=label, anchor="w", fill="#e8edf2", font=("Consolas", 8))
+            self.error_chart.create_line(bar_left, y + 7, bar_right, y + 7, fill="#314454")
+            self.error_chart.create_line(center, y + 1, center, y + 13, fill="#aab7c4")
+            self.error_chart.create_rectangle(min(center, center + half_bar * ratio), y + 2, max(center, center + half_bar * ratio), y + 12, fill=color, outline="")
             shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg")
-            self.error_chart.create_text(bar_right + 10, y + 8, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 9))
+            self.error_chart.create_text(bar_right + 10, y + 7, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
         # Numeric entry widgets own their editing keys; their dedicated
@@ -281,7 +399,7 @@ class KeyboardPanel:
                 elif variable == "z": self.main_camera_z_offset += increment
                 else: self.main_camera_pitch_offset_deg += increment
             self._refresh_camera_state()
-        elif name in "123456" and not repeated:
+        elif name in "123" and not repeated:
             index = int(name) - 1; self.active_dofs[index] = not self.active_dofs[index]; self._toggled_dofs.append(index); self._refresh_task_state()
 
     def _weight_entry_keypress(self, event: tk.Event[tk.Misc]) -> str | None:
@@ -310,10 +428,139 @@ class KeyboardPanel:
             self._execute_preset_task = True
             self._preset_task_status.set("queued")
         self.root.focus_force()
-    def _request_tolerance_frame(self) -> None:
-        self._set_tolerance_frame = True
+    def _load_stage_editor(self) -> None:
+        for axis in range(3):
+            self._stage_target_vars[axis].set(f"{self._stage_target_rotvec_deg[self._editing_stage_index, axis]:.2f}")
+            self._stage_target_entries[axis].configure(bg="#ffffff")
+            self._stage_frame_vars[axis].set(f"{self._stage_frame_rotvec_deg[self._editing_stage_index, axis]:.2f}")
+            self._stage_frame_entries[axis].configure(bg="#ffffff")
+        for axis in range(3):
+            self._stage_ranged_vars[axis].set(bool(self._stage_ranged[self._editing_stage_index, axis]))
+            self._stage_limit_vars[axis].set(f"{self._stage_limits_deg[self._editing_stage_index, axis]:g}")
+            self._stage_limit_entries[axis].configure(bg="#ffffff")
+    def _commit_stage_editor(self) -> bool:
+        limits = np.empty(3)
+        target_rotvec = np.empty(3)
+        frame_rotvec = np.empty(3)
+        valid = True
+        for axis in range(3):
+            try:
+                value = float(self._stage_target_vars[axis].get())
+                if not np.isfinite(value) or abs(value) > 1440.0:
+                    raise ValueError
+                target_rotvec[axis] = value
+                self._stage_target_entries[axis].configure(bg="#ffffff")
+            except ValueError:
+                valid = False
+                self._stage_target_entries[axis].configure(bg="#ffd6d6")
+        for axis in range(3):
+            try:
+                value = float(self._stage_frame_vars[axis].get())
+                if not np.isfinite(value) or abs(value) > 1440.0:
+                    raise ValueError
+                frame_rotvec[axis] = value
+                self._stage_frame_entries[axis].configure(bg="#ffffff")
+            except ValueError:
+                valid = False
+                self._stage_frame_entries[axis].configure(bg="#ffd6d6")
+        for axis in range(3):
+            try:
+                value = float(self._stage_limit_vars[axis].get())
+                if not np.isfinite(value) or not 0.0 < value <= 180.0:
+                    raise ValueError
+                limits[axis] = value
+                self._stage_limit_entries[axis].configure(bg="#ffffff")
+            except ValueError:
+                valid = False
+                self._stage_limit_entries[axis].configure(bg="#ffd6d6")
+        if self._editing_stage_index == 1:
+            self._stage_ranged[1] = False
+        else:
+            self._stage_ranged[self._editing_stage_index] = np.array(
+                [variable.get() for variable in self._stage_ranged_vars], dtype=bool,
+            )
+        if valid:
+            self._stage_limits_deg[self._editing_stage_index] = limits
+            self._stage_target_rotvec_deg[self._editing_stage_index] = target_rotvec
+            self._stage_frame_rotvec_deg[self._editing_stage_index] = frame_rotvec
+        return valid
+    def _apply_active_stage(self) -> None:
+        # Gripper motion is always a fully Specific rotational phase. Closing
+        # a gripper may never silently release orientation or load another
+        # pose target.
+        new_active = (
+            np.ones(3, dtype=bool)
+            if self.active_stage == 1
+            else ~self._stage_ranged[self.active_stage]
+        )
+        changed = np.flatnonzero(self.active_dofs[3:] != new_active)
+        self.active_dofs[3:] = new_active
+        self._toggled_dofs.extend(int(axis + 3) for axis in changed)
+        self._refresh_task_state()
+    def _on_stage_editor_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self._commit_stage_editor()
+        self._editing_stage_index = self.STAGE_NAMES.index(self._stage_editor_name.get())
+        self._load_stage_editor()
         self.root.focus_force()
-
+    def _on_stage_config_changed(self) -> None:
+        self._commit_stage_editor()
+        if self._editing_stage_index == self.active_stage:
+            self._apply_active_stage()
+    def _on_stage_limit_commit(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self._commit_stage_editor()
+        self._refresh_task_state()
+    def _on_stage_frame_commit(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self._commit_stage_editor()
+        self._refresh_task_state()
+    def _on_stage_target_commit(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self._commit_stage_editor()
+        self._refresh_task_state()
+    def _request_tolerance_target_capture(self) -> None:
+        self._capture_tolerance_target_stage = self._editing_stage_index
+        self._preset_task_status.set(f"capture target EE for stage {self._editing_stage_index + 1} queued")
+        self.root.focus_force()
+    def _request_tolerance_frame_capture(self) -> None:
+        self._capture_tolerance_frame_stage = self._editing_stage_index
+        self._preset_task_status.set(f"capture EE for stage {self._editing_stage_index + 1} queued")
+        self.root.focus_force()
+    def set_stage_target(self, stage_index: int, rotation: np.ndarray) -> None:
+        """Store the current EE orientation as one stage's target pose."""
+        if not 0 <= stage_index < ROTATION_STAGE_COUNT:
+            raise IndexError("Tolerance stage is out of range.")
+        previous = np.radians(self._stage_target_rotvec_deg[stage_index])
+        self._stage_target_rotvec_deg[stage_index] = np.degrees(
+            continuous_rotation_vector(np.asarray(rotation, dtype=float), previous)
+        )
+        if stage_index == self._editing_stage_index:
+            self._load_stage_editor()
+        self._preset_task_status.set(f"stage {stage_index + 1} target recorded")
+        self._refresh_task_state()
+    def set_stage_tolerance_frame(self, stage_index: int, rotation: np.ndarray) -> None:
+        """Store the current EE orientation as one stage's fixed frame."""
+        if not 0 <= stage_index < ROTATION_STAGE_COUNT:
+            raise IndexError("Tolerance stage is out of range.")
+        previous = np.radians(self._stage_frame_rotvec_deg[stage_index])
+        self._stage_frame_rotvec_deg[stage_index] = np.degrees(
+            continuous_rotation_vector(np.asarray(rotation, dtype=float), previous)
+        )
+        if stage_index == self._editing_stage_index:
+            self._load_stage_editor()
+        self._preset_task_status.set(f"stage {stage_index + 1} frame recorded")
+        self._refresh_task_state()
+    def set_gripper_phase(self, observation: GripperPhaseObservation) -> None:
+        """Apply the automatically recognized manipulation phase."""
+        stage = int(observation.phase)
+        if stage != self.active_stage:
+            self._commit_stage_editor()
+            if stage == 1 and self.active_stage in (0, 2):
+                self._transition_source_stage = self.active_stage
+            self.active_stage = stage
+            self._apply_active_stage()
+        self._gripper_phase_detail = (
+            f"{observation.phase.label}: aperture {observation.aperture_m * 1000.0:.2f} mm, "
+            f"10 Hz motion {observation.motion_m * 1000.0:.2f} mm"
+        )
+        self._refresh_task_state()
     def _refresh_camera_state(self) -> None:
         if self.camera_adjust_mode == "main":
             text = (f"Adjust MAIN: dX={self.main_camera_x_offset * 1000.0:+.0f} mm  "
@@ -326,8 +573,24 @@ class KeyboardPanel:
             text = "Fixed dX=+22 mm  dZ=-42 mm  pitch=-18 deg  |  default live dZ=+4 mm; adjustment disabled"
         self.wrist_camera_state.set(text)
     def _refresh_task_state(self) -> None:
-        active = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"; released = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if not e) or "none"; frame = "base frame" if self.rotation_in_base else "tool frame"
-        self.task_state.set(f"Task constrained: {active}\nReleased / unconstrained: {released}\nRotation commands: {frame} (7 toggles)"); self.status.set(f"Gripper: {'CLOSED' if self.closed else 'OPEN'}    |    1–6 release/recover axes    |    7 rotation frame")
+        specific = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"
+        free_translation = " ".join(DOF_LABELS[i] for i in range(3) if not self.active_dofs[i]) or "none"
+        ranged_rotation = " ".join(DOF_LABELS[i] for i in range(3, 6) if not self.active_dofs[i]) or "none"
+        frame = "base frame" if self.rotation_in_base else "tool frame"
+        config_stage = self._transition_source_stage if self.active_stage == 1 else self.active_stage
+        limits = self._stage_limits_deg[config_stage]
+        target_rotvec = self._stage_target_rotvec_deg[config_stage]
+        frame_rotvec = self._stage_frame_rotvec_deg[config_stage]
+        self.task_state.set(
+            f"{self.STAGE_NAMES[self.active_stage]} | Specific: {specific} | Ranged: {ranged_rotation}\n"
+            f"Free XYZ: {free_translation} | GoalRV {target_rotvec[0]:+.1f}/{target_rotvec[1]:+.1f}/{target_rotvec[2]:+.1f} | "
+            f"TolFRV {frame_rotvec[0]:+.1f}/{frame_rotvec[1]:+.1f}/{frame_rotvec[2]:+.1f} | "
+            f"Tol {limits[0]:g}/{limits[1]:g}/{limits[2]:g} deg | {frame} | Grip {'CLOSED' if self.closed else 'OPEN'}"
+            + (" | inherited, all Specific" if self.active_stage == 1 else "")
+        )
+        self.status.set(
+            f"Gripper: {'CLOSED' if self.closed else 'OPEN'} (C/V)   |   {self._gripper_phase_detail}   |   H Home"
+        )
     def set_gripper(self, closed: bool) -> None: self.closed = closed; self._refresh_task_state()
     def snapshot(self) -> InputSnapshot:
         try: self.root.update_idletasks(); self.root.update()
@@ -337,7 +600,9 @@ class KeyboardPanel:
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
         execute_preset, self._execute_preset_task = self._execute_preset_task, False
-        set_tolerance, self._set_tolerance_frame = self._set_tolerance_frame, False
+        capture_target_stage, self._capture_tolerance_target_stage = self._capture_tolerance_target_stage, None
+        capture_frame_stage, self._capture_tolerance_frame_stage = self._capture_tolerance_frame_stage, None
+        self._commit_stage_editor()
         for index, variable in enumerate(self._weight_vars):
             try:
                 value = float(variable.get())
@@ -354,8 +619,18 @@ class KeyboardPanel:
             # Keep the last valid pose while the user is editing an incomplete
             # or invalid integer. A valid value takes effect on the next step.
             self._domain_seed_entry.configure(bg="#ffd6d6")
+        try:
+            speed_scale = float(self._teleop_speed_scale.get().strip())
+            if not np.isfinite(speed_scale) or not 0.05 <= speed_scale <= 5.0:
+                raise ValueError
+            self._teleop_speed_scale_value = speed_scale
+            self._teleop_speed_entry.configure(bg="#ffffff")
+        except ValueError:
+            self._teleop_speed_entry.configure(bg="#ffd6d6")
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.rotation_in_base, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, set_tolerance)
+        tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[self.active_stage]))
+        tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
+        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.active_stage, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -368,14 +643,49 @@ class KeyboardPanel:
     def evaluation(self, summary: EvaluationSummary, recording: bool) -> None:
         state = "RECORDING" if recording else "LAST RESULT"
         self.evaluation_state.set(
-            f"{state}  samples={summary.samples}  tolerance: pos>10 mm or rot>0.10 rad; idle filter <0.002 rad\n"
-            f"Mean Pos. Error: {summary.mean_position_error_m:.5f} m    Mean Rot. Error: {summary.mean_rotation_error_rad:.5f} rad\n"
-            f"Mean Joint Vel.: {summary.mean_joint_velocity_rad_s:.4f} rad/s    Acc.: {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²    Jerk: {summary.mean_joint_jerk_rad_s3:.4f} rad/s³\n"
-            f"Mean Manipulability: {summary.mean_manipulability:.5f}    # Exceed Tolerances: {summary.exceed_tolerances}    Mean Joint Movement: {summary.mean_joint_movement_rad:.5f} rad"
+            f"{state} | n={summary.samples} | exceed if pos>10 mm or rot>0.10 rad | idle<0.002 rad\n"
+            f"Pos {summary.mean_position_error_m:.5f} m | Rot {summary.mean_rotation_error_rad:.5f} rad | Vel {summary.mean_joint_velocity_rad_s:.4f} rad/s | Acc {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²\n"
+            f"Jerk {summary.mean_joint_jerk_rad_s3:.4f} rad/s³ | Manip {summary.mean_manipulability:.5f} | Exceed {summary.exceed_tolerances} | Joint move {summary.mean_joint_movement_rad:.5f} rad"
         )
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rpy_deg: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None) -> None:
-        self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRoll: {rpy_deg[0]:+7.2f} deg  Pitch: {rpy_deg[1]:+7.2f} deg  Yaw: {rpy_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
-        self.rotation_tolerance_state.set("Rotation tolerance: inactive" if tolerance_deg is None else f"Tolerance used (T): Rx {tolerance_deg[0]:+.2f}  Ry {tolerance_deg[1]:+.2f}  Rz {tolerance_deg[2]:+.2f} deg")
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, transition_bias_deg: np.ndarray | None = None) -> None:
+        self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
+        rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
+        self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
+        if tolerance_deg is None:
+            self.rotation_tolerance_state.set("Rotation tolerance: inactive")
+        else:
+            active_rotations = np.ones(3, dtype=bool) if active_rotations is None else active_rotations
+            intent_preference = np.zeros(3) if intent_preference is None else intent_preference
+            config_stage = self._transition_source_stage if self.active_stage == 1 else self.active_stage
+            limits = self._stage_limits_deg[config_stage]
+            fields = []
+            actual_for_mode = np.zeros(3) if actual_tolerance_deg is None else actual_tolerance_deg
+            for label, value, active, limit, preference, actual in zip(("Rx", "Ry", "Rz"), tolerance_deg, active_rotations, limits, intent_preference, actual_for_mode, strict=True):
+                if active:
+                    mode = "specific"
+                elif actual > limit:
+                    mode = f"step [{-2.0 * limit:+.1f}, +0.0] deg"
+                elif actual < -limit:
+                    mode = f"step [+0.0, {2.0 * limit:+.1f}] deg"
+                else:
+                    step_lower = -limit - actual
+                    step_upper = limit - actual
+                    mode = f"step [{step_lower:+.1f}, {step_upper:+.1f}] deg"
+                fields.append(f"{label} {value:+.2f}° [{mode}, intent {preference:.2f}]")
+            actual_fields = []
+            if actual_tolerance_deg is not None:
+                for label, value, active, limit in zip(("Rx", "Ry", "Rz"), actual_tolerance_deg, active_rotations, limits, strict=True):
+                    outside = not active and abs(float(value)) > float(limit)
+                    actual_fields.append(f"{label} {value:+.2f}°/±{limit:g}°{' OUT' if outside else ''}")
+            self.rotation_tolerance_state.set(
+                f"{self.STAGE_NAMES[self.active_stage]} step error | " + "   ".join(fields)
+                + ("" if actual_tolerance_deg is None else
+                   "\nBias-adjusted EE vs stage target | " + "   ".join(actual_fields))
+                + ("" if transition_bias_deg is None or not np.any(np.abs(transition_bias_deg) > 1e-9) else
+                   "\nAttached transition bias | " + "   ".join(
+                       f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), transition_bias_deg, strict=True)
+                   ))
+            )
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
         elif getattr(diagnostics, "controller_mode", "") == "impedance": self.ik_state.set(f"Operational impedance  |wrench|={diagnostics.wrench_norm:.2f} N/Nm   |tau|={diagnostics.torque_norm:.2f} Nm   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart({})
         elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)

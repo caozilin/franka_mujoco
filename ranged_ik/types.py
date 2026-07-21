@@ -7,11 +7,15 @@ import numpy as np
 
 
 class TaskKind(str, Enum):
-    """The three task categories from RangedIK, plus an omitted task."""
+    """Paper task categories plus controller-only flat range and omission."""
 
     SPECIFIC = "specific"
     RANGE = "range"
     PREFERRED_RANGE = "preferred_range"
+    # Controller-side per-cycle admissible interval. Unlike the paper's
+    # swamp RANGE, every value inside this interval (including its endpoints)
+    # has exactly zero loss.
+    FLAT_RANGE = "flat_range"
     FREE = "free"
 
 
@@ -23,6 +27,10 @@ class AxisTask:
     goal: float = 0.0
     lower: float = -1.0
     upper: float = 1.0
+    # Optional dynamic intent attraction layered on an equally-valid RANGE.
+    # Zero preserves the paper's unmodified ranged-goal task exactly.
+    preference_goal: float = 0.0
+    preference_weight: float = 0.0
 
 
 @dataclass(frozen=True)

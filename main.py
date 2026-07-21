@@ -1,7 +1,106 @@
-"""Entry point for the layered MuJoCo Franka teleoperation application."""
+"""Lightweight supervisor for disposable, single-scene MuJoCo workers."""
 
-from teleop.app import parse_args, run
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+_WORKER_FLAG = "--_scene-worker"
+_HANDOFF_FLAG = "--_scene-handoff"
+
+
+def _extract_option(arguments: list[str], option: str, default: str) -> str:
+    for index, argument in enumerate(arguments):
+        if argument == option and index + 1 < len(arguments):
+            return arguments[index + 1]
+        if argument.startswith(option + "="):
+            return argument.split("=", 1)[1]
+    return default
+
+
+def _replace_option(arguments: list[str], option: str, value: str) -> list[str]:
+    result: list[str] = []
+    skip = False
+    for argument in arguments:
+        if skip:
+            skip = False
+            continue
+        if argument == option:
+            skip = True
+            continue
+        if argument.startswith(option + "="):
+            continue
+        result.append(argument)
+    return [*result, option, value]
+
+
+def _worker_main(arguments: list[str]) -> int:
+    handoff_path = Path(_extract_option(arguments, _HANDOFF_FLAG, ""))
+    cleaned: list[str] = []
+    skip = False
+    for argument in arguments:
+        if skip:
+            skip = False
+            continue
+        if argument == _WORKER_FLAG:
+            continue
+        if argument == _HANDOFF_FLAG:
+            skip = True
+            continue
+        if argument.startswith(_HANDOFF_FLAG + "="):
+            continue
+        cleaned.append(argument)
+
+    # Heavy imports deliberately occur only in the disposable worker.  The
+    # supervisor never imports MuJoCo, NumPy, meshes, or renderer libraries.
+    from teleop.app import parse_args, run
+
+    sys.argv = [sys.argv[0], *cleaned]
+    next_scene = run(parse_args())
+    handoff_path.write_text(json.dumps(next_scene, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
+def supervise(arguments: list[str]) -> int:
+    scene_name = _extract_option(arguments, "--scene", "Blocks")
+    while True:
+        with tempfile.NamedTemporaryFile(prefix="franka_scene_", suffix=".json", delete=False) as file:
+            handoff_path = Path(file.name)
+        handoff_path.unlink(missing_ok=True)
+        worker_arguments = _replace_option(arguments, "--scene", scene_name)
+        command = [
+            sys.executable, str(Path(__file__).resolve()),
+            _WORKER_FLAG, _HANDOFF_FLAG, str(handoff_path),
+            *worker_arguments,
+        ]
+        worker = subprocess.Popen(command)
+        try:
+            exit_code = worker.wait()
+        except KeyboardInterrupt:
+            worker.terminate()
+            worker.wait()
+            handoff_path.unlink(missing_ok=True)
+            return 130
+        if exit_code != 0:
+            handoff_path.unlink(missing_ok=True)
+            return exit_code
+        try:
+            next_scene = json.loads(handoff_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return 1
+        finally:
+            handoff_path.unlink(missing_ok=True)
+        if next_scene is None:
+            return 0
+        scene_name = str(next_scene)
 
 
 if __name__ == "__main__":
-    run(parse_args())
+    arguments = sys.argv[1:]
+    if _WORKER_FLAG in arguments:
+        raise SystemExit(_worker_main(arguments))
+    raise SystemExit(supervise(arguments))
