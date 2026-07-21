@@ -111,7 +111,8 @@ def set_gripper_fully_open(
 def set_home(model: mujoco.MjModel, data: mujoco.MjData, handles: RobotHandles) -> None:
     data.qpos[handles.qpos_ids] = FRANKA_HOME_Q
     data.ctrl[handles.actuator_ids] = FRANKA_HOME_Q
-    set_gripper_fully_open(model, data, handles)
+    data.ctrl[handles.gripper_id] = GRIPPER_OPEN_CTRL
+    mujoco.mj_forward(model, data)
 
 
 def ee_pose(data: mujoco.MjData, handles: RobotHandles) -> tuple[np.ndarray, np.ndarray]:

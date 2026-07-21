@@ -32,7 +32,7 @@ from ..tasks.phases import PhaseClassifier
 from ..control.dls import TargetPose
 from ..simulation.randomization.light import LightRandomizer
 from ..geometry import continuous_rotation_vector, rotation_vector
-from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..tasks.catalog import BLOCK_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
@@ -304,7 +304,10 @@ def _collect_episode(
     light_randomizer = LightRandomizer(model)
     lighting = light_randomizer.sample(seed)
     light_randomizer.apply(model, lighting)
-    mujoco.mj_forward(model, data)
+    # Dataset capture starts from a deterministic, symmetric maximum aperture.
+    # This is intentionally scoped to collection; interactive key-9 recording
+    # preserves whatever gripper state the operator currently commands.
+    set_gripper_fully_open(model, data, handles)
 
     main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
     wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)

@@ -19,12 +19,8 @@ def run_checks() -> None:
     handles = find_handles(model)
     data.qpos[classifier.qpos_ids] = 0.0
     set_home(model, data, handles)
-    np.testing.assert_allclose(
-        data.qpos[classifier.qpos_ids], classifier.maximum_positions,
-        atol=1e-12,
-    )
+    np.testing.assert_allclose(data.qpos[classifier.qpos_ids], 0.0, atol=1e-12)
     assert data.ctrl[handles.gripper_id] == GRIPPER_OPEN_CTRL
-    assert classifier.update_from_data(data, False).phase is ManipulationPhase.FREE
 
     data.qpos[classifier.qpos_ids] = (0.01, 0.02)
     set_gripper_fully_open(model, data, handles)
