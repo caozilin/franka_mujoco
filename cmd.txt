@@ -1,25 +1,23 @@
-# 在 PowerShell 中、项目目录 G:\Code\franka_mujoco 下运行
+# Run from G:\Code\franka_mujoco in PowerShell.
 
-# 默认：RangedIK + 完整原版目标函数（位姿、平滑、关节限位、可操作度、自碰撞）
+# Interactive TaskTol-VLA teleoperation (RangedIK by default).
 uv run python main.py
 
-# DLS 对照控制器：启动后在 UI 中选择 Traditional DLS
-# Select Traditional DLS in the UI after startup.
+# Headless smoke test.
+uv run python main.py --no-viewer --no-gui --duration 1
 
-# 回归测试
+# Core controller regression tests.
 uv run python -m tests.test_ranged_ik
 
-# Camera adjustment is disabled by default.
-# Use one of these only when calibrating a camera:
+# Camera calibration modes; normal startup keeps calibration disabled.
 uv run python main.py --camera-adjust main
 uv run python main.py --camera-adjust wrist
 
-# With all three windows open, run this in a second PowerShell once to save
-# their current positions and sizes. Future launches restore that exact layout.
-uv run python -m teleop.capture_window_layout
+# Capture the current three-window layout for future launches.
+uv run python -m tasktol.teleop.capture_window_layout
 
-# Collect the default Blocks task dataset (5 episodes, overwrite mode).
+# Collect five successful demonstrations; failed attempts are archived and retried.
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
 
-# Append 5 more episodes without replacing the existing episodes.
+# Append five successful demonstrations to an existing task dataset.
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ranged_ik.kinematics import KinematicState, PandaKinematics
-from teleop.math3d import apply_action, project_rotation_target, rotation_error_in_frame, rotation_matrix, rotation_vector
+from tasktol.control.ranged_ik.kinematics import KinematicState, PandaKinematics
+from tasktol.geometry import apply_action, project_rotation_target, rotation_error_in_frame, rotation_matrix, rotation_vector
 
 
 def run_checks() -> None:

@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from data_collection import CollectionConfig, collect_batch
-from teleop.preset_tasks import BLOCK_TO_PLATE_TASK
+from tasktol.data import CollectionConfig, collect_batch
+from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
 
 
 def parse_args() -> argparse.Namespace:

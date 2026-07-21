@@ -5,13 +5,13 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.camera_randomization import (
+from tasktol.simulation.randomization.camera import (
     CameraRandomizationLimits,
     FrontCameraRandomizer,
     focus_on_world_x,
     optical_forward,
 )
-from teleop.config import SCENE_PATH
+from tasktol.config import SCENE_PATH
 
 
 def main() -> None:

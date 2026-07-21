@@ -5,7 +5,7 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.config import (
+from tasktol.config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
     DEFAULT_MAX_GRIPPER_FORCE,
@@ -14,17 +14,13 @@ from teleop.config import (
     GRIPPER_TRAVEL_TIME,
     SCENE_PATH,
 )
-from teleop.ik import NullspaceIK, TargetPose
-from teleop.gripper_phase import GripperPhase, GripperPhaseClassifier
-from teleop.math3d import rotation_vector
-from teleop.model import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
-from teleop.preset_tasks import (
-    BALL_TO_PLATE_TASK,
-    BLOCK_TO_PLATE_TASK,
-    CYLINDER_TO_PLATE_TASK,
-    PresetTaskExecutor,
-)
-from teleop.scenes import SceneManager
+from tasktol.control.dls import NullspaceIK, TargetPose
+from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+from tasktol.tasks.phases import ManipulationPhase, PhaseClassifier
+from tasktol.geometry import rotation_vector
+from tasktol.simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.simulation.scenes import SceneManager
 
 
 def test_block_to_plate_plan_uses_live_geometry() -> None:
@@ -249,8 +245,8 @@ def _object_to_plate_executes_in_physics(
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position.copy(), rotation.copy())
     executor = PresetTaskExecutor(model)
-    phase_classifier = GripperPhaseClassifier(model)
-    observed_phases: set[GripperPhase] = set()
+    phase_classifier = PhaseClassifier(model)
+    observed_phases: set[ManipulationPhase] = set()
     executor.start(task_name, "Blocks", data, position, rotation, domain_seed)
     ik = NullspaceIK(model, handles)
     active = np.ones(6, dtype=bool)
@@ -297,9 +293,9 @@ def _object_to_plate_executes_in_physics(
 
     assert not executor.active, (executor.status, planner_ticks)
     assert observed_phases == {
-        GripperPhase.PRE_GRASP,
-        GripperPhase.GRASP_RELEASE,
-        GripperPhase.POST_GRASP,
+        ManipulationPhase.FREE,
+        ManipulationPhase.TRANSITION,
+        ManipulationPhase.ATTACHED,
     }, observed_phases
     object_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, object_body_name)
     plate_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")

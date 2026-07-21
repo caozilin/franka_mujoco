@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import mujoco
 
-from teleop.config import SCENE_PATH
-from teleop.scenes import SceneManager
-from teleop.table_randomization import TableRandomizer
+from tasktol.config import SCENE_PATH
+from tasktol.simulation.scenes import SceneManager
+from tasktol.simulation.randomization.table import TableRandomizer
 
 
 def main() -> None:

@@ -5,11 +5,11 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.camera_randomization import quaternion_to_matrix
-from teleop.object_randomization import ObjectLayoutRandomizer
-from teleop.scene_model import load_scene_model
-from teleop.scenes import SceneManager
-from teleop.table_randomization import TableRandomizer
+from tasktol.simulation.randomization.camera import quaternion_to_matrix
+from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.scenes import SceneManager
+from tasktol.simulation.randomization.table import TableRandomizer
 
 
 def _poses(manager: SceneManager, data: mujoco.MjData) -> dict[str, tuple[np.ndarray, np.ndarray]]:

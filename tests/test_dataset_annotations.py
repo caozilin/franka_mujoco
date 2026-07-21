@@ -4,18 +4,16 @@ import math
 
 import numpy as np
 
-from data_collection.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases, box_tolerance_frame
-from data_collection.collector import (
+from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases, box_tolerance_frame
+from tasktol.data.collector import (
     CollectionConfig,
     ROTATION_VECTOR_INITIAL_REFERENCE,
-    TASK_INSTRUCTION_VARIANTS,
-    TASK_LANGUAGE,
     _task_metadata,
-    _validate_instructions,
-    sample_batch_seeds,
 )
-from teleop.math3d import continuous_rotation_vector, rotation_matrix
-from teleop.preset_tasks import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+from tasktol.data.instructions import TASK_INSTRUCTION_VARIANTS, TASK_LANGUAGE, validate_instructions
+from tasktol.data.seeding import sample_batch_seeds
+from tasktol.geometry import continuous_rotation_vector, rotation_matrix
+from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
 
 
 def _frame(index: int, phase: int, yaw: float) -> dict[str, object]:
@@ -90,7 +88,7 @@ def run_checks() -> None:
     }
     assert all(value.isascii() for value in TASK_LANGUAGE.values())
     assert all(not value.endswith((".", "?", "!")) for value in TASK_LANGUAGE.values())
-    variants = _validate_instructions(
+    variants = validate_instructions(
         BLOCK_TO_PLATE_TASK, TASK_INSTRUCTION_VARIANTS[BLOCK_TO_PLATE_TASK],
     )
     assert len(variants) == 10
@@ -105,7 +103,7 @@ def run_checks() -> None:
         for instruction in variants
     )
     try:
-        _validate_instructions(BLOCK_TO_PLATE_TASK, [])
+        validate_instructions(BLOCK_TO_PLATE_TASK, [])
     except ValueError:
         pass
     else:

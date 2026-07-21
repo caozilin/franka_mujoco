@@ -1,6 +1,22 @@
-# Franka Panda MuJoCo Teleoperation + RangedIK
+# TaskTol-VLA
 
-MuJoCo-based Panda teleoperation with the official MuJoCo Menagerie model. The model includes a tendon-driven, equality-constrained symmetric gripper.
+**Task-Conditioned Tolerance Learning for Vision-Language-Action Models**
+
+This repository provides a Windows-native MuJoCo workcell for Franka Panda
+teleoperation, task-tolerance annotation, RangedIK control, reproducible
+demonstration collection, and policy benchmarking.
+
+Task tolerance is an end-effector orientation offset from a VLA nominal target,
+expressed along annotated tolerance-frame axes, that does not change task
+success. Pick-and-place subtasks use three canonical phases:
+
+- `0 = Transition`: gripper opening/closing or finger motion;
+- `1 = Free`: before grasp;
+- `2 = Attached`: stable grasp after transition.
+
+Free and Attached each own an independent stage target orientation, tolerance
+frame, and three symmetric tolerance limits. Transition inherits the closest
+stable annotation.
 
 ## Run
 
@@ -9,93 +25,91 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The MuJoCo rendering window shows the simulation. Keep the small `MuJoCo Franka Teleop` window focused for keyboard input.
+The UI selects RangedIK, DLS, or operational-space impedance control. RangedIK
+combines Cartesian tracking, temporal motion, joint limits, manipulability,
+and self-collision objectives. Its rotational ranged axes are conditioned on
+the active task phase and filtered VLA intent.
 
-| Key | Action |
-| --- | --- |
-| `W/S` | Base X - / + |
-| `A/D` | Base Y - / + |
-| `I/K` | Base Z + / - |
-| `Q/E` | Tool Rx + / - |
-| `U/O` | Tool Ry + / - |
-| `J/L` | Tool Rz + / - |
-| `1` | Release/recover X task constraint |
-| `2` | Release/recover Y task constraint |
-| `3` | Release/recover Z task constraint |
-| `4` | Release/recover tool Rx task constraint |
-| `5` | Release/recover tool Ry task constraint |
-| `6` | Release/recover tool Rz task constraint |
-| `C/V` | Close / open gripper |
-| `H` | Official Franka Home joints |
-| `Shift` | 2.5x speed |
-| `Esc` | Quit |
-
-For a non-rendered physics smoke test:
+Headless smoke test:
 
 ```powershell
 uv run python main.py --no-viewer --no-gui --duration 1
 ```
 
-## Live controller selection: selective task space and null space
-
-The control panel starts in `RangedIK (PANOC)` mode. Switch it live to
-`Traditional DLS` for comparison; there is no controller command-line option.
-`1`–`6` toggle the six Cartesian task dimensions. A released dimension is
-neither updated by keyboard input nor added to the IK task Jacobian, so it is
-available to the null-space policy. Re-enabling a dimension synchronizes its
-target to the current pose to avoid a jump.
-
-The global secondary objective is projected through the task null space. It
-combines a preference for the official Franka Home posture, a joint-limit
-barrier, and a manipulability-gradient term that becomes stronger near a low
-minimum singular value. The control panel displays the active/released
-dimensions, minimum singular value and null-space speed.
-
-## RangedIK optimisation mode
-
-`RangedIK` is the default live controller. It is a per-instant, bounded,
-weighted non-linear optimisation implementation of Wang et al. (ICRA 2023):
-exact Cartesian targets use a **Groove** loss; ranges can use **Swamp** or
-**Swamp-Groove** losses.  Its pure-Python PANOC backend follows the author's
-OpEn 0.7.7 path (dynamic Lipschitz update, C-BFGS L-BFGS and FBE line search).
-The default uses the author branch's full weighted objective: velocity,
-acceleration, jerk, soft joint limits, manipulability and self-collision.
-Run:
+## Dataset collection
 
 ```powershell
-uv run python main.py
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
 ```
 
-`1`--`6` keep their prior meaning: a released dimension has no Cartesian pose
-task and is therefore free for the optimiser.  The current UI uses exact or
-free axes; finite Cartesian tolerances are exposed as task primitives for
-presets/experiments.
+`--bs` counts successful demonstrations. Every attempt is evaluated from
+MuJoCo privileged state and 1 kHz contacts. Failed attempts are archived under
+`failed_episodes/` and replaced with a fresh random seed. The source dataset
+keeps synchronized main/wrist H.264 video, state/action trajectories, phase,
+stage annotations, domain-randomization parameters, and optimizer diagnostics.
+A separate exporter will map this lossless source schema to LeRobot.
 
-Press `7` to switch Q/E, U/O and J/L between tool-frame rotation increments
-(default) and base-frame rotation increments.
+See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
-While `Traditional DLS` is selected, the RangedIK objective is still evaluated
-once at every 10 Hz DLS waypoint for the five displayed loss bars. This is
-display-only: PANOC does not iterate, and editable weights do not alter DLS.
-
-Run the RangedIK numerical checks:
-
-```powershell
-.\.venv\Scripts\python.exe -m tests.test_ranged_ik
-```
-
-Implementation mapping and scope are in [docs/rangedik_design.md](docs/rangedik_design.md).
-
-## Layout
+## Architecture
 
 ```text
-main.py             entry point only
-teleop/config.py    constants and project paths
-teleop/model.py     MuJoCo loading, Panda handles and contact/gripper setup
-teleop/math3d.py    SO(3) and Cartesian target math
-teleop/ik.py        selective DLS task IK and null-space optimization
-teleop/ui.py        keyboard and telemetry panel
-teleop/app.py       simulation loop and controller integration
-ranged_ik/          RangedIK losses, task objective and bounded solver
-tests/              loss and Panda optimisation regression checks
+tasktol/
+  config.py                  shared runtime constants and project paths
+  geometry.py                SO(3), axis-angle, and Cartesian action math
+  control/
+    dls.py                   DLS and null-space controller
+    impedance.py             operational-space impedance controller
+    ranged_ik/               TaskTol/RangedIK objective and PANOC solver
+  simulation/
+    robot.py                 Panda handles, home pose, gripper/contact setup
+    loader.py                one-scene-per-process MuJoCo model loader
+    scenes.py                scene/object registry
+    cameras.py               fixed camera calibration
+    randomization/           seeded camera/light/table/object randomization
+  tasks/
+    phases.py                Free/Transition/Attached classifier
+    planning/                composable scripted reference skills
+    evaluation/              task success and prohibited-contact predicates
+    registry.py              scene + task -> authoritative evaluator
+  tolerance/
+    specification.py         immutable TaskTol annotation schema
+    annotations.py           demonstration endpoint annotation
+    state.py                 online bounds, EMA intent, transition bias
+    counterfactual.py        perturbation-trial records and estimators
+  data/                      collection, instructions, seeds, source schema
+  benchmark/                 task outcome and trajectory-quality metrics
+  policies/
+    base.py                  policy interface
+    openpi/                  optional official OpenPI websocket adapter
+  teleop/                    interactive application, UI, playback, windows
 ```
+
+The dependency direction is deliberate:
+
+```text
+tasks + tolerance + control + simulation
+                 ↓
+       data / benchmark / teleop
+                 ↓
+          policy integrations
+```
+
+Collection and benchmarks consume the same task evaluator, so demonstration
+filtering and policy success scoring cannot silently diverge. The OpenPI client
+is lazily imported and therefore does not add JAX/OpenPI requirements to normal
+simulation or collection.
+
+More detail is in [docs/architecture.md](docs/architecture.md).
+
+## Verification
+
+```powershell
+uv run python -m tests.test_ranged_ik
+uv run python -m tests.test_preset_tasks
+uv run python -m tests.test_dataset_annotations
+uv run python -m tests.test_task_evaluation
+```
+
+Additional tests cover scene isolation, object assets, phase classification,
+domain randomization, workcell geometry, and rotational tolerance behavior.

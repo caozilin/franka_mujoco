@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from ranged_ik.types import TaskKind
-from teleop.math3d import rotation_matrix
-from teleop.rotation_tolerance import (
+from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.geometry import rotation_matrix
+from tasktol.tolerance.state import (
     DEFAULT_STAGE_LIMITS_DEG,
     DEFAULT_STAGE_RANGED,
     RotationalToleranceState,

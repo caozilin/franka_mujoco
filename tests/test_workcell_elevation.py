@@ -3,11 +3,11 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.config import WORKCELL_ELEVATION_M
-from teleop.model import ee_pose, find_handles, set_home
-from teleop.scene_model import load_scene_model
-from teleop.scenes import SceneManager
-from teleop.table_randomization import TableRandomizer
+from tasktol.config import WORKCELL_ELEVATION_M
+from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.scenes import SceneManager
+from tasktol.simulation.randomization.table import TableRandomizer
 
 
 def run_checks() -> None:

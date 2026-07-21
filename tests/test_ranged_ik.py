@@ -5,18 +5,19 @@ from __future__ import annotations
 import numpy as np
 import mujoco
 
-from ranged_ik import AxisTask, RangedIK, TaskKind
-from ranged_ik.losses import groove, swamp, wall
-from ranged_ik.objective import ObjectiveSettings
-from ranged_ik.solver import PANOCSolver
-from ranged_ik.types import LossParameters, OptimizerSettings
-from teleop.config import FRANKA_HOME_Q, SCENE_PATH
-from teleop.ik import NullspaceIK, TargetPose
-from teleop.impedance import OperationalSpaceImpedance
-from teleop.math3d import axis_angle_matrix, rotation_matrix, update_target
-from teleop.model import ee_pose, find_handles, set_home
-from teleop.recording import EvaluationRecorder, TrajectoryRecorder
-from teleop.scenes import SceneManager
+from tasktol.control.ranged_ik import AxisTask, RangedIK, TaskKind
+from tasktol.control.ranged_ik.losses import groove, swamp, wall
+from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.ranged_ik.solver import PANOCSolver
+from tasktol.control.ranged_ik.types import LossParameters, OptimizerSettings
+from tasktol.config import FRANKA_HOME_Q, SCENE_PATH
+from tasktol.control.dls import NullspaceIK, TargetPose
+from tasktol.control.impedance import OperationalSpaceImpedance
+from tasktol.geometry import axis_angle_matrix, rotation_matrix, update_target
+from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.benchmark.metrics import EvaluationRecorder
+from tasktol.teleop.recording import TrajectoryRecorder
+from tasktol.simulation.scenes import SceneManager
 
 
 def test_losses() -> None:
@@ -74,7 +75,7 @@ def test_open_panoc_lbfgs_and_lipschitz_ports() -> None:
 
 def test_task_objective_is_zero_based() -> None:
     """Task parts are now already shifted to their theoretical minima."""
-    from ranged_ik.objective import ObjectiveSettings, RangedObjective
+    from tasktol.control.ranged_ik.objective import ObjectiveSettings, RangedObjective
 
     settings = ObjectiveSettings.reference_defaults()
     parts = {
@@ -92,7 +93,7 @@ def test_task_objective_is_zero_based() -> None:
 
 
 def test_batched_self_collision_matches_scalar_geometry() -> None:
-    from ranged_ik.objective import RangedObjective
+    from tasktol.control.ranged_ik.objective import RangedObjective
 
     rng = np.random.default_rng(42)
     points = np.cumsum(rng.normal(size=(8, 3)), axis=0)

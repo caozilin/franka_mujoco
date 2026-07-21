@@ -5,8 +5,8 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.config import SCENE_PATH
-from teleop.scenes import SceneManager
+from tasktol.config import SCENE_PATH
+from tasktol.simulation.scenes import SceneManager
 
 
 def main() -> None:

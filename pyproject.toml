@@ -1,7 +1,7 @@
 [project]
 name = "franka-mujoco"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "TaskTol-VLA simulation, tolerance-aware control, data collection, and benchmarking"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

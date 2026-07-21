@@ -5,8 +5,8 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from teleop.config import SCENE_PATH
-from teleop.scenes import SceneManager
+from tasktol.config import SCENE_PATH, WORKCELL_ELEVATION_M
+from tasktol.simulation.scenes import SceneManager
 
 
 def main() -> None:
@@ -34,8 +34,9 @@ def main() -> None:
     for _ in range(500):
         mujoco.mj_step(model, data)
     # Its generated shell starts at local Z=0, so the settled body origin
-    # should remain on the 0.275 m tabletop within contact tolerance.
-    assert all(abs(float(data.xpos[body_id, 2]) - 0.275) < 0.002 for body_id in body_ids.values())
+    # remains on the elevated tabletop within contact tolerance.
+    expected_z = 0.275 + WORKCELL_ELEVATION_M
+    assert all(abs(float(data.xpos[body_id, 2]) - expected_z) < 0.002 for body_id in body_ids.values())
 
     manager.activate(data, "Blocks")
     for body_id in body_ids.values():

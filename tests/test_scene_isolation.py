@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import mujoco
 
-from teleop.config import SCENE_PATH
-from teleop.scene_model import load_scene_model
-from teleop.scenes import SceneManager
+from tasktol.config import SCENE_PATH
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.scenes import SceneManager
 
 
 def _body_id(model: mujoco.MjModel, name: str) -> int:

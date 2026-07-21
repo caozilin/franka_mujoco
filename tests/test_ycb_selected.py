@@ -8,8 +8,8 @@ import mujoco
 import numpy as np
 from PIL import Image
 
-from teleop.config import SCENE_PATH
-from teleop.scenes import SceneManager
+from tasktol.config import SCENE_PATH
+from tasktol.simulation.scenes import SceneManager
 
 
 SCENES = {

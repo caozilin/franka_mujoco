@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 import mujoco
 
-from data_collection.collector import CollectionConfig, collect_batch
-from tasks.evaluators import BlockToPlateEvaluator
-from tasks.registry import create_task_evaluator, registered_tasks
-from teleop.scene_model import load_scene_model
+from tasktol.data.collector import CollectionConfig, collect_batch
+from tasktol.tasks.evaluation import BlockToPlateEvaluator
+from tasktol.tasks.registry import create_task_evaluator, registered_tasks
+from tasktol.simulation.loader import load_scene_model
 
 
 def _body(model: mujoco.MjModel, name: str) -> int:
@@ -63,7 +63,7 @@ def test_failed_attempt_is_archived_and_replaced() -> None:
                 "termination_reason": "success" if calls > 1 else "placement_failed",
             }
 
-        with patch("data_collection.collector._collect_episode", side_effect=fake_episode):
+        with patch("tasktol.data.collector._collect_episode", side_effect=fake_episode):
             manifest_path = collect_batch(CollectionConfig(
                 batch_size=1, output_dir=output, maximum_attempts=2,
             ))

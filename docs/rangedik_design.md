@@ -17,7 +17,7 @@ the optimisation problem, as it is in the original per-instant formulation.
 
 ## Implemented paper losses
 
-`ranged_ik/losses.py` implements equations 6--11:
+`tasktol/control/ranged_ik/losses.py` implements equations 6--11:
 
 - `groove`: specific target;
 - `swamp`: a range of equally-valid values;

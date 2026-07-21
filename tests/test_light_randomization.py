@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from teleop.light_randomization import LightRandomizer
-from teleop.scene_model import load_scene_model
+from tasktol.simulation.randomization.light import LightRandomizer
+from tasktol.simulation.loader import load_scene_model
 
 
 def main() -> None:

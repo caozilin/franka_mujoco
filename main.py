@@ -57,7 +57,7 @@ def _worker_main(arguments: list[str]) -> int:
 
     # Heavy imports deliberately occur only in the disposable worker.  The
     # supervisor never imports MuJoCo, NumPy, meshes, or renderer libraries.
-    from teleop.app import parse_args, run
+    from tasktol.teleop.app import parse_args, run
 
     sys.argv = [sys.argv[0], *cleaned]
     next_scene = run(parse_args())

@@ -4,7 +4,7 @@ The application runs exactly one object scene per disposable simulation
 process. `scene.xml` is the authoring catalog, not the model used directly by
 the interactive runtime.
 
-At startup, `teleop/scene_model.py`:
+At startup, `tasktol/simulation/loader.py`:
 
 1. keeps the common Franka/workcell/camera definition;
 2. keeps only bodies registered for the requested scene;
@@ -20,9 +20,9 @@ system releases the previous MuJoCo model and OpenGL resources.
 ## Adding a scene
 
 1. Put reusable object files under `assets/objects/<collection>/`.
-2. Add the scene name and its `_ObjectState` entries in `teleop/scenes.py`.
+2. Add the scene name and its `_ObjectState` entries in `tasktol/simulation/scenes.py`.
 3. If objects come from an included XML collection, add its include path to
-   `_SCENE_INCLUDES` in `teleop/scene_model.py`.
+   `_SCENE_INCLUDES` in `tasktol/simulation/loader.py`.
 4. Add the source bodies/include to `scene.xml`.
 5. Run:
 
