@@ -1,8 +1,4 @@
-"""Optional OpenPI websocket client adapter.
-
-The dependency is imported lazily so simulation, collection, and non-OpenPI
-benchmarks do not need JAX or the OpenPI source tree installed.
-"""
+"""TaskTol adapter around the locally maintained OpenPI websocket client."""
 
 from __future__ import annotations
 
@@ -25,11 +21,10 @@ class OpenPIWebsocketPolicy:
 
     def __init__(self, config: OpenPIClientConfig = OpenPIClientConfig()) -> None:
         try:
-            from openpi_client.websocket_client_policy import WebsocketClientPolicy
+            from .clientlib.websocket_client_policy import WebsocketClientPolicy
         except ImportError as error:
             raise RuntimeError(
-                "OpenPI client is not installed. Install or copy "
-                "G:/Code/openpi/packages/openpi-client before using this adapter."
+                "Bundled OpenPI client dependencies are unavailable; run `uv sync`."
             ) from error
         self.config = config
         self._client = WebsocketClientPolicy(

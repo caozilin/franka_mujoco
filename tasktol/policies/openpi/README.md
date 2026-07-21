@@ -1,9 +1,10 @@
-# OpenPI client boundary
+# OpenPI client
 
-This package deliberately mirrors the small client side of
-`G:/Code/openpi/packages/openpi-client`: websocket transport stays in the
-official `openpi_client` package, while this project owns observation mapping,
-action validation, TaskTol processing, and benchmark integration.
+`clientlib/` is a locally maintained copy of the complete runtime source from
+`G:/Code/openpi/packages/openpi-client`. It includes websocket transport,
+NumPy MessagePack serialization, image preprocessing, action-chunk handling,
+and the generic agent/environment runtime.
 
-The dependency is optional and lazily imported. Installing/copying the OpenPI
-client does not affect MuJoCo data collection or scripted-policy benchmarks.
+`client.py` maps this project's observations and validates the returned action
+chunks. The project no longer imports an externally installed `openpi_client`
+package. See `UPSTREAM.md` for provenance and update instructions.
