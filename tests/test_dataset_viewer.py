@@ -72,6 +72,9 @@ def test_catalog_and_http_range() -> None:
                 html = response.read().decode("utf-8")
                 assert "TaskTol Dataset Studio" in html
                 assert "data-speed=\"0.5\"" in html
+                assert "actionTranslationChart" in html
+                assert "actionRotationChart" in html
+                assert "actionGripperChart" in html
         finally:
             server.shutdown()
             server.server_close()

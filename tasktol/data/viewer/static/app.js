@@ -147,7 +147,9 @@ function buildDerivedFrames() {
     tolerancePositive: [0,1,2].map(i => state.frames.map(frame => degrees(frame._limits[i]))),
     toleranceNegative: [0,1,2].map(i => state.frames.map(frame => -degrees(frame._limits[i]))),
     joints: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.joint_state.position_rad[i])),
-    actions: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.action[i])),
+    actionTranslationMm: [0,1,2].map(i => state.frames.map(frame => frame.action[i] * 1000)),
+    actionRotationDeg: [3,4,5].map(i => state.frames.map(frame => degrees(frame.action[i]))),
+    actionGripper: [state.frames.map(frame => frame.action[6])],
   };
 }
 
@@ -548,7 +550,7 @@ function drawLineChart(canvas, series, options = {}) {
   let minimum = options.min ?? Math.min(...finite), maximum = options.max ?? Math.max(...finite);
   if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) { minimum=-1; maximum=1; }
   if (Math.abs(maximum-minimum) < 1e-9) { minimum-=1; maximum+=1; }
-  const pad = (maximum-minimum)*.08; minimum-=pad; maximum+=pad;
+  const pad = options.padding === false ? 0 : (maximum-minimum)*.08; minimum-=pad; maximum+=pad;
   const xAt = index => margin.left + index / Math.max(1,state.frames.length-1)*plotW;
   const yAt = value => margin.top + (maximum-value)/(maximum-minimum)*plotH;
 
@@ -589,7 +591,11 @@ function drawCharts() {
   });
   drawLineChart($("#toleranceChart"),toleranceSeries);
   drawLineChart($("#jointChart"),c.joints.map((values,index)=>({values,color:COLORS[index],width:1.15,alpha:.82})));
-  drawLineChart($("#actionChart"),c.actions.map((values,index)=>({values,color:COLORS[index],width:index===6?1.6:1.1,alpha:index===6?.9:.72})));
+  drawLineChart($("#actionTranslationChart"),axisSeries(c.actionTranslationMm));
+  drawLineChart($("#actionRotationChart"),axisSeries(c.actionRotationDeg));
+  drawLineChart($("#actionGripperChart"),[
+    {values:c.actionGripper[0],color:COLORS[4],width:1.8,alpha:.95},
+  ],{min:-1.05,max:1.05,padding:false});
 }
 
 $("#playButton").addEventListener("click",togglePlayback);
@@ -628,7 +634,7 @@ spatialCanvas.addEventListener("pointermove",event=>{
 spatialCanvas.addEventListener("pointerup",()=>{dragStart=null;});
 spatialCanvas.addEventListener("wheel",event=>{event.preventDefault();state.view.zoom=clamp(state.view.zoom*Math.exp(-event.deltaY*.001),.55,2.4);drawSpatial();},{passive:false});
 
-[$("#positionChart"),$("#rotationChart"),$("#toleranceChart"),$("#jointChart"),$("#actionChart")].forEach(canvas=>canvas.addEventListener("pointerdown",event=>{
+[$("#positionChart"),$("#rotationChart"),$("#toleranceChart"),$("#jointChart"),$("#actionTranslationChart"),$("#actionRotationChart"),$("#actionGripperChart")].forEach(canvas=>canvas.addEventListener("pointerdown",event=>{
   if(!canvas._plot)return;const rect=canvas.getBoundingClientRect();const x=event.clientX-rect.left;const ratio=clamp((x-canvas._plot.left)/canvas._plot.width,0,1);seekFrame(Math.round(ratio*(state.frames.length-1)));
 }));
 
