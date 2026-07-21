@@ -86,11 +86,32 @@ def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale:
         model.geom_friction[geom_id, 2] = max(float(model.geom_friction[geom_id, 2]), DEFAULT_FINGER_ROLLING_FRICTION)
 
 
+def set_gripper_fully_open(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: RobotHandles,
+) -> None:
+    """Place both fingers symmetrically at their maximum aperture immediately."""
+    finger_joint_ids = np.array([
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint1"),
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint2"),
+    ])
+    if np.any(finger_joint_ids < 0):
+        raise RuntimeError("The Panda model is missing its two finger joints.")
+    finger_qpos_ids = model.jnt_qposadr[finger_joint_ids].astype(int)
+    finger_dof_ids = model.jnt_dofadr[finger_joint_ids].astype(int)
+    data.qpos[finger_qpos_ids] = model.jnt_range[finger_joint_ids, 1]
+    data.qvel[finger_dof_ids] = 0.0
+    data.qacc[finger_dof_ids] = 0.0
+    data.qacc_warmstart[finger_dof_ids] = 0.0
+    data.ctrl[handles.gripper_id] = GRIPPER_OPEN_CTRL
+    mujoco.mj_forward(model, data)
+
+
 def set_home(model: mujoco.MjModel, data: mujoco.MjData, handles: RobotHandles) -> None:
     data.qpos[handles.qpos_ids] = FRANKA_HOME_Q
     data.ctrl[handles.actuator_ids] = FRANKA_HOME_Q
-    data.ctrl[handles.gripper_id] = GRIPPER_OPEN_CTRL
-    mujoco.mj_forward(model, data)
+    set_gripper_fully_open(model, data, handles)
 
 
 def ee_pose(data: mujoco.MjData, handles: RobotHandles) -> tuple[np.ndarray, np.ndarray]:

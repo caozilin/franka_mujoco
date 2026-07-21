@@ -29,7 +29,7 @@ from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..geometry import action_from_pressed, apply_action, continuous_rotation_vector, rotation_error_in_frame
-from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
 from .ui import KeyboardPanel
 from ..benchmark.metrics import EvaluationRecorder
@@ -338,7 +338,18 @@ def run(args: argparse.Namespace) -> str | None:
             if snapshot.toggle_evaluation:
                 evaluation_recorder.toggle()
             if snapshot.toggle_trajectory:
-                trajectory_recorder.toggle_recording()
+                recording_started = trajectory_recorder.toggle_recording()
+                if recording_started:
+                    # A new demonstration always starts from the same fully
+                    # open, symmetric gripper state.  Set both physical finger
+                    # slides before any trajectory sample can be appended.
+                    preset_task.cancel("cancelled by trajectory recording")
+                    task_gripper_closed = False
+                    gripper_closed = False
+                    gripper_ctrl = GRIPPER_OPEN_CTRL
+                    panel.set_gripper(False)
+                    set_gripper_fully_open(model, data, handles)
+                    gripper_phase_classifier.reset()
                 trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
             if snapshot.play_trajectory:
                 position, rotation = ee_pose(data, handles)

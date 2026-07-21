@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import mimetypes
 from pathlib import Path
@@ -21,6 +22,29 @@ MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=None)
+def _nominal_main_camera(scene: str) -> dict[str, Any]:
+    """Return the unrandomized MuJoCo front-camera basis for spatial plots."""
+    import mujoco
+
+    from ...simulation.loader import load_scene_model
+
+    model = load_scene_model(scene)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
+    if camera_id < 0:
+        raise RuntimeError(f"Scene {scene!r} has no front_view camera")
+    rotation = data.cam_xmat[camera_id].reshape(3, 3)
+    return {
+        "position_m": data.cam_xpos[camera_id].tolist(),
+        "right_world": rotation[:, 0].tolist(),
+        "up_world": rotation[:, 1].tolist(),
+        "forward_world": (-rotation[:, 2]).tolist(),
+        "source": "unrandomized MuJoCo front_view",
+    }
 
 
 @dataclass(frozen=True)
@@ -109,6 +133,14 @@ class DatasetCatalog:
             "relative_path": record.relative_path,
             "metadata": record.metadata,
             "instructions": record.instructions,
+        }
+        payload["viewer"] = {
+            # Deliberately independent of this episode's camera domain
+            # randomization: spatial plots always start in the canonical main
+            # RGB orientation requested for cross-episode comparison.
+            "default_main_camera": _nominal_main_camera(
+                str(record.metadata.get("scene", "Blocks"))
+            ),
         }
         return payload
 

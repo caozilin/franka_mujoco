@@ -9,6 +9,8 @@ import threading
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import numpy as np
+
 from tasktol.data.viewer import DatasetCatalog, create_server
 
 
@@ -47,7 +49,11 @@ def test_catalog_and_http_range() -> None:
         listed = catalog.list_datasets()
         assert len(listed) == 1
         assert listed[0]["relative_path"] == dataset_name
-        assert catalog.episode(dataset_name, episode_name)["trajectory"][0]["index"] == 0
+        episode_payload = catalog.episode(dataset_name, episode_name)
+        assert episode_payload["trajectory"][0]["index"] == 0
+        camera = episode_payload["viewer"]["default_main_camera"]
+        assert camera["source"] == "unrandomized MuJoCo front_view"
+        assert abs(np.linalg.norm(camera["forward_world"]) - 1.0) < 1e-9
 
         server = create_server(root, port=0)
         thread = threading.Thread(target=server.serve_forever)

@@ -5,11 +5,16 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const COLORS = ["#ff6b72", "#73db9b", "#6ca7ff", "#ffb15a", "#c397ff", "#43d8d5", "#d6df75"];
 const PHASE_CLASS = {0: "transition", 1: "free", 2: "attached"};
 const PHASE_NAME = {0: "TRANSITION", 1: "FREE", 2: "ATTACHED"};
+const FALLBACK_MAIN_CAMERA = {
+  right_world: [0, 1, 0],
+  up_world: [-0.480000205, 0, 0.877268376],
+  forward_world: [-0.877268376, 0, -0.480000205],
+};
 
 const state = {
   datasets: [], dataset: null, episode: null, payload: null, frames: [], annotations: [],
   frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false,
-  view: {yaw: -0.72, pitch: 0.56, zoom: 1.0}, chartCache: null,
+  view: {...FALLBACK_MAIN_CAMERA, zoom: 1.0, mode: "FRONT_VIEW"}, chartCache: null,
 };
 
 const mainVideo = $("#mainVideo");
@@ -49,6 +54,28 @@ function add(a, b) { return a.map((value, index) => value + b[index]); }
 function subtract(a, b) { return a.map((value, index) => value - b[index]); }
 function scaleVector(a, scalar) { return a.map(value => value * scalar); }
 function norm(a) { return Math.hypot(...a); }
+function dot(a, b) { return a.reduce((sum, value, index) => sum + value * b[index], 0); }
+function normalized(a) { const length = norm(a); return length > 1e-12 ? scaleVector(a, 1/length) : [0,0,0]; }
+function rotateAroundAxis(vector, axis, angle) {
+  const unit = normalized(axis), c = Math.cos(angle), s = Math.sin(angle);
+  const cross = [
+    unit[1]*vector[2]-unit[2]*vector[1],
+    unit[2]*vector[0]-unit[0]*vector[2],
+    unit[0]*vector[1]-unit[1]*vector[0],
+  ];
+  return add(add(scaleVector(vector,c),scaleVector(cross,s)),scaleVector(unit,dot(unit,vector)*(1-c)));
+}
+
+function resetSpatialView() {
+  const camera = state.payload?.viewer?.default_main_camera || FALLBACK_MAIN_CAMERA;
+  state.view = {
+    right_world: normalized(camera.right_world),
+    up_world: normalized(camera.up_world),
+    forward_world: normalized(camera.forward_world),
+    zoom: 1.0,
+    mode: "FRONT_VIEW",
+  };
+}
 
 function rotvecMatrix(vector) {
   const angle = norm(vector);
@@ -191,6 +218,7 @@ async function selectEpisode(index) {
     state.annotations = state.payload.stage_annotations || [];
     state.frameIndex = 0;
     state.renderedFrame = -1;
+    resetSpatialView();
     buildDerivedFrames();
     configureVideos();
     renderHeader();
@@ -389,10 +417,11 @@ function canvasContext(canvas) {
 }
 
 function viewPoint(point) {
-  const {yaw, pitch} = state.view;
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const horizontal = sy * point[0] + cy * point[1];
-  return [cy * point[0] - sy * point[1], -sp * horizontal + cp * point[2], cp * horizontal + sp * point[2]];
+  return [
+    dot(state.view.right_world, point),
+    dot(state.view.up_world, point),
+    dot(state.view.forward_world, point),
+  ];
 }
 
 function spatialProjection(width, height) {
@@ -506,7 +535,8 @@ function drawSpatial() {
   }
   const [cx,cy] = projection.project(position);
   ctx.beginPath(); ctx.arc(cx,cy,5,0,Math.PI*2); ctx.fillStyle = "#ffb15a"; ctx.shadowBlur=12; ctx.shadowColor="#ffb15a"; ctx.fill(); ctx.shadowBlur=0;
-  $("#axisReadout").textContent = `EE BASE [m]\nx ${format(position[0],4)}\ny ${format(position[1],4)}\nz ${format(position[2],4)}\n\nview yaw ${format(degrees(state.view.yaw),0)}°\nview pitch ${format(degrees(state.view.pitch),0)}°`;
+  const forward = state.view.forward_world;
+  $("#axisReadout").textContent = `EE BASE [m]\nx ${format(position[0],4)}\ny ${format(position[1],4)}\nz ${format(position[2],4)}\n\nview ${state.view.mode}\nforward ${format(forward[0],2)}, ${format(forward[1],2)}, ${format(forward[2],2)}`;
 }
 
 function drawLineChart(canvas, series, options = {}) {
@@ -572,7 +602,7 @@ $$('.speed-control button').forEach(button=>button.addEventListener("click",()=>
   $$('.speed-control button').forEach(item=>item.classList.toggle("active",item===button));
 }));
 $("#refreshButton").addEventListener("click",loadDatasets);
-$("#resetView").addEventListener("click",()=>{state.view={yaw:-.72,pitch:.56,zoom:1};drawSpatial();});
+$("#resetView").addEventListener("click",()=>{resetSpatialView();drawSpatial();});
 document.addEventListener("keydown",event=>{
   if(event.target.matches("input,textarea,select"))return;
   if(event.code==="Space"){event.preventDefault();togglePlayback();}
@@ -581,8 +611,20 @@ document.addEventListener("keydown",event=>{
 });
 
 let dragStart=null;
-spatialCanvas.addEventListener("pointerdown",event=>{dragStart={x:event.clientX,y:event.clientY,yaw:state.view.yaw,pitch:state.view.pitch};spatialCanvas.setPointerCapture(event.pointerId);});
-spatialCanvas.addEventListener("pointermove",event=>{if(!dragStart)return;state.view.yaw=dragStart.yaw+(event.clientX-dragStart.x)*.008;state.view.pitch=clamp(dragStart.pitch+(event.clientY-dragStart.y)*.006,-1.35,1.35);drawSpatial();});
+spatialCanvas.addEventListener("pointerdown",event=>{dragStart={x:event.clientX,y:event.clientY,right:[...state.view.right_world],up:[...state.view.up_world],forward:[...state.view.forward_world]};spatialCanvas.setPointerCapture(event.pointerId);});
+spatialCanvas.addEventListener("pointermove",event=>{
+  if(!dragStart)return;
+  const yaw=-(event.clientX-dragStart.x)*.008, pitch=(event.clientY-dragStart.y)*.006;
+  const worldZ=[0,0,1];
+  const rightYaw=normalized(rotateAroundAxis(dragStart.right,worldZ,yaw));
+  const upYaw=rotateAroundAxis(dragStart.up,worldZ,yaw);
+  const forwardYaw=rotateAroundAxis(dragStart.forward,worldZ,yaw);
+  state.view.right_world=rightYaw;
+  state.view.up_world=normalized(rotateAroundAxis(upYaw,rightYaw,pitch));
+  state.view.forward_world=normalized(rotateAroundAxis(forwardYaw,rightYaw,pitch));
+  state.view.mode="ORBIT";
+  drawSpatial();
+});
 spatialCanvas.addEventListener("pointerup",()=>{dragStart=null;});
 spatialCanvas.addEventListener("wheel",event=>{event.preventDefault();state.view.zoom=clamp(state.view.zoom*Math.exp(-event.deltaY*.001),.55,2.4);drawSpatial();},{passive:false});
 
