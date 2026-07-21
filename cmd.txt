@@ -21,3 +21,6 @@ uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --b
 
 # Append five successful demonstrations to an existing task dataset.
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append
+
+# Browse all datasets and episodes with synchronized videos and trajectory/tolerance plots.
+uv run python view_dataset.py

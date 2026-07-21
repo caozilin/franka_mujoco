@@ -51,6 +51,20 @@ A separate exporter will map this lossless source schema to LeRobot.
 
 See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
+### Dataset browser
+
+Launch the read-only local viewer after collection:
+
+```powershell
+uv run python view_dataset.py
+```
+
+It browses every task and episode under `datasets/`, synchronizes the main and
+wrist MP4 streams at 0.5x/1x/2x, and links their active frame to a draggable 3D
+view of the actual trajectory, nominal and stage targets, EE/tolerance frames,
+rotational bounds, actions, joints, phases, gripper state, and optimizer data.
+Clicking any time-series chart seeks both videos to the corresponding frame.
+
 ## Architecture
 
 ```text
@@ -77,11 +91,11 @@ tasktol/
     annotations.py           demonstration endpoint annotation
     state.py                 online bounds, EMA intent, transition bias
     counterfactual.py        perturbation-trial records and estimators
-  data/                      collection, instructions, seeds, source schema
+  data/                      collection, instructions, seeds, source schema, viewer
   benchmark/                 task outcome and trajectory-quality metrics
   policies/
     base.py                  policy interface
-    openpi/                  optional official OpenPI websocket adapter
+    openpi/                  locally maintained OpenPI client and adapter
   teleop/                    interactive application, UI, playback, windows
 ```
 
@@ -89,16 +103,14 @@ The dependency direction is deliberate:
 
 ```text
 tasks + tolerance + control + simulation
-                 ↓
-       data / benchmark / teleop
-                 ↓
-          policy integrations
+                 |-- data / benchmark / teleop
+                 +-- policy integrations
 ```
 
 Collection and benchmarks consume the same task evaluator, so demonstration
-filtering and policy success scoring cannot silently diverge. The OpenPI client
-is lazily imported and therefore does not add JAX/OpenPI requirements to normal
-simulation or collection.
+filtering and policy success scoring cannot silently diverge. The bundled
+OpenPI websocket client remains independent from OpenPI model and JAX training
+code, so normal simulation and collection stay lightweight.
 
 More detail is in [docs/architecture.md](docs/architecture.md).
 

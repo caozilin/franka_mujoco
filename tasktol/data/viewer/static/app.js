@@ -1,0 +1,595 @@
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const COLORS = ["#ff6b72", "#73db9b", "#6ca7ff", "#ffb15a", "#c397ff", "#43d8d5", "#d6df75"];
+const PHASE_CLASS = {0: "transition", 1: "free", 2: "attached"};
+const PHASE_NAME = {0: "TRANSITION", 1: "FREE", 2: "ATTACHED"};
+
+const state = {
+  datasets: [], dataset: null, episode: null, payload: null, frames: [], annotations: [],
+  frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false,
+  view: {yaw: -0.72, pitch: 0.56, zoom: 1.0}, chartCache: null,
+};
+
+const mainVideo = $("#mainVideo");
+const wristVideo = $("#wristVideo");
+const spatialCanvas = $("#spatialCanvas");
+
+async function fetchJSON(url) {
+  const response = await fetch(url);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+  return payload;
+}
+
+function showError(message) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(showError.timer);
+  showError.timer = setTimeout(() => toast.classList.remove("show"), 4500);
+}
+
+function encodeQuery(values) { return new URLSearchParams(values).toString(); }
+function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+function degrees(value) { return value * 180 / Math.PI; }
+function format(value, digits = 3) { return Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "—"; }
+function formatTime(seconds) {
+  const value = Math.max(0, Number(seconds) || 0);
+  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${(value % 60).toFixed(1).padStart(4, "0")}`;
+}
+
+function matVec(matrix, vector) {
+  return matrix.map(row => row[0] * vector[0] + row[1] * vector[1] + row[2] * vector[2]);
+}
+function transpose(matrix) { return matrix[0].map((_, column) => matrix.map(row => row[column])); }
+function matMul(a, b) { return a.map(row => transpose(b).map(column => row.reduce((sum, value, i) => sum + value * column[i], 0))); }
+function add(a, b) { return a.map((value, index) => value + b[index]); }
+function subtract(a, b) { return a.map((value, index) => value - b[index]); }
+function scaleVector(a, scalar) { return a.map(value => value * scalar); }
+function norm(a) { return Math.hypot(...a); }
+
+function rotvecMatrix(vector) {
+  const angle = norm(vector);
+  if (angle < 1e-10) return [[1,0,0],[0,1,0],[0,0,1]];
+  const [x, y, z] = vector.map(value => value / angle);
+  const c = Math.cos(angle), s = Math.sin(angle), d = 1 - c;
+  return [
+    [c + x*x*d, x*y*d - z*s, x*z*d + y*s],
+    [y*x*d + z*s, c + y*y*d, y*z*d - x*s],
+    [z*x*d - y*s, z*y*d + x*s, c + z*z*d],
+  ];
+}
+
+function matrixRotvec(matrix) {
+  const cosine = clamp((matrix[0][0] + matrix[1][1] + matrix[2][2] - 1) / 2, -1, 1);
+  const angle = Math.acos(cosine);
+  if (angle < 1e-8) return [0, 0, 0];
+  if (Math.PI - angle < 1e-5) {
+    const axis = [
+      Math.sqrt(Math.max(0, (matrix[0][0] + 1) / 2)),
+      Math.sqrt(Math.max(0, (matrix[1][1] + 1) / 2)),
+      Math.sqrt(Math.max(0, (matrix[2][2] + 1) / 2)),
+    ];
+    if (matrix[2][1] - matrix[1][2] < 0) axis[0] *= -1;
+    if (matrix[0][2] - matrix[2][0] < 0) axis[1] *= -1;
+    if (matrix[1][0] - matrix[0][1] < 0) axis[2] *= -1;
+    return scaleVector(axis, angle);
+  }
+  const divisor = 2 * Math.sin(angle);
+  return scaleVector([
+    (matrix[2][1] - matrix[1][2]) / divisor,
+    (matrix[0][2] - matrix[2][0]) / divisor,
+    (matrix[1][0] - matrix[0][1]) / divisor,
+  ], angle);
+}
+
+function annotationFor(frame) {
+  return state.annotations.find(item => Number(item.id) === Number(frame.stage_annotation_id)) || null;
+}
+
+function limitsFor(annotation) {
+  if (!annotation) return [0, 0, 0];
+  const profiles = state.payload?.dataset?.metadata?.annotation?.rotation_tolerance_profiles_rad || {};
+  return profiles[annotation.rotation_tolerance_profile] || [0, 0, 0];
+}
+
+function toleranceError(frame, annotation) {
+  if (!annotation) return [0, 0, 0];
+  const actual = rotvecMatrix(frame.ee_state.rotation_vector_base_rad);
+  const target = rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad);
+  const tolerance = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
+  const errorBase = matrixRotvec(matMul(actual, transpose(target)));
+  return matVec(transpose(tolerance), errorBase);
+}
+
+function buildDerivedFrames() {
+  state.frames.forEach(frame => {
+    const annotation = annotationFor(frame);
+    frame._annotation = annotation;
+    frame._limits = limitsFor(annotation);
+    frame._toleranceError = toleranceError(frame, annotation);
+  });
+  state.chartCache = {
+    positionActual: [0,1,2].map(i => state.frames.map(frame => frame.ee_state.position_m[i])),
+    positionNominal: [0,1,2].map(i => state.frames.map(frame => frame.nominal_target_pose.position_m[i])),
+    rotationActual: [0,1,2].map(i => state.frames.map(frame => frame.ee_state.rotation_vector_base_rad[i])),
+    rotationStage: [0,1,2].map(i => state.frames.map(frame => frame._annotation?.stage_target_pose.rotation_vector_base_rad[i] ?? null)),
+    toleranceError: [0,1,2].map(i => state.frames.map(frame => degrees(frame._toleranceError[i]))),
+    tolerancePositive: [0,1,2].map(i => state.frames.map(frame => degrees(frame._limits[i]))),
+    toleranceNegative: [0,1,2].map(i => state.frames.map(frame => -degrees(frame._limits[i]))),
+    joints: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.joint_state.position_rad[i])),
+    actions: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.action[i])),
+  };
+}
+
+async function loadDatasets() {
+  try {
+    const payload = await fetchJSON("/api/datasets");
+    state.datasets = payload.datasets;
+    renderDatasetList();
+    if (!state.datasets.length) {
+      $("#emptyState h2").textContent = "未发现 TaskTol 数据集";
+      $("#emptyState p").textContent = "指定的目录中需要包含 manifest.json 与 task_metadata.json。";
+      return;
+    }
+    const query = new URLSearchParams(location.search);
+    const requested = query.get("dataset");
+    const index = Math.max(0, state.datasets.findIndex(item => item.relative_path === requested));
+    await selectDataset(index, query.get("episode"));
+  } catch (error) { showError(error.message); }
+}
+
+function renderDatasetList() {
+  const container = $("#datasetList");
+  container.innerHTML = "";
+  state.datasets.forEach((dataset, index) => {
+    const button = document.createElement("button");
+    button.className = `dataset-item${state.dataset === dataset ? " active" : ""}`;
+    button.innerHTML = `<strong></strong><span></span>`;
+    button.querySelector("strong").textContent = dataset.task_id;
+    button.querySelector("span").textContent = `${dataset.scene} · ${dataset.episode_count} episodes`;
+    button.addEventListener("click", () => selectDataset(index));
+    container.appendChild(button);
+  });
+}
+
+async function selectDataset(index, requestedEpisode = null) {
+  state.dataset = state.datasets[index];
+  renderDatasetList();
+  renderEpisodeList();
+  const episodes = state.dataset.episodes || [];
+  if (!episodes.length) return;
+  const episodeIndex = Math.max(0, episodes.findIndex(item => item.path === requestedEpisode));
+  await selectEpisode(episodeIndex);
+}
+
+function renderEpisodeList() {
+  const container = $("#episodeList");
+  container.innerHTML = "";
+  const episodes = state.dataset?.episodes || [];
+  $("#episodeCount").textContent = episodes.length;
+  episodes.forEach((episode, index) => {
+    const button = document.createElement("button");
+    button.className = `episode-item${state.episode === episode ? " active" : ""}`;
+    const status = episode.success ? "success" : "";
+    button.innerHTML = `<span class="episode-number">${String(index).padStart(2,"0")}</span><span class="episode-copy"><strong>seed ${episode.seed}</strong><span>${episode.frames} frames</span></span><i class="episode-result ${status}"></i>`;
+    button.addEventListener("click", () => selectEpisode(index));
+    container.appendChild(button);
+  });
+}
+
+async function selectEpisode(index) {
+  pauseVideos();
+  state.episode = state.dataset.episodes[index];
+  renderEpisodeList();
+  try {
+    const query = encodeQuery({dataset: state.dataset.relative_path, episode: state.episode.path});
+    state.payload = await fetchJSON(`/api/episode?${query}`);
+    state.frames = state.payload.trajectory || [];
+    state.annotations = state.payload.stage_annotations || [];
+    state.frameIndex = 0;
+    state.renderedFrame = -1;
+    buildDerivedFrames();
+    configureVideos();
+    renderHeader();
+    renderMetadata();
+    updateFrame(0, true);
+    $("#emptyState").classList.add("hidden");
+    $("#content").classList.remove("hidden");
+    const url = new URL(location.href);
+    url.searchParams.set("dataset", state.dataset.relative_path);
+    url.searchParams.set("episode", state.episode.path);
+    history.replaceState(null, "", url);
+  } catch (error) { showError(error.message); }
+}
+
+function configureVideos() {
+  const base = {dataset: state.dataset.relative_path, episode: state.episode.path};
+  mainVideo.src = `/media?${encodeQuery({...base, stream: "main_rgb.mp4"})}`;
+  wristVideo.src = `/media?${encodeQuery({...base, stream: "wrist_rgb.mp4"})}`;
+  mainVideo.playbackRate = state.speed;
+  wristVideo.playbackRate = state.speed;
+  mainVideo.load(); wristVideo.load();
+  const duration = state.frames.length / Number(state.dataset.frequency_hz || 10);
+  $("#timeline").max = duration;
+  $("#timeline").value = 0;
+  $("#durationTime").textContent = formatTime(duration);
+  $("#playButton").textContent = "▶";
+}
+
+function instructionForEpisode() {
+  const source = state.payload?.dataset?.instructions;
+  const list = Array.isArray(source) ? source : source?.instructions;
+  if (!Array.isArray(list) || !list.length) return state.dataset.task_name;
+  const index = Number(state.payload.episode?.instruction_index || 0) % list.length;
+  return list[index];
+}
+
+function renderHeader() {
+  $("#sceneName").textContent = `${state.dataset.scene} / ${state.episode.path}`.toUpperCase();
+  $("#taskName").textContent = state.dataset.task_name;
+  $("#instructionText").textContent = instructionForEpisode();
+  $("#seedValue").textContent = state.episode.seed;
+  $("#frameCountValue").textContent = state.frames.length;
+  const result = state.payload.episode?.result || {};
+  $("#resultValue").textContent = result.success ? "SUCCESS" : "FAILED";
+  $("#resultValue").className = result.success ? "success" : "";
+}
+
+function metadataItem(label, value) {
+  const div = document.createElement("div");
+  div.className = "metadata-item";
+  const span = document.createElement("span"); span.textContent = label;
+  const strong = document.createElement("strong"); strong.textContent = value;
+  div.append(span, strong); return div;
+}
+
+function renderMetadata() {
+  const container = $("#episodeMetadata"); container.innerHTML = "";
+  const episode = state.payload.episode || {};
+  const random = episode.domain_randomization || {};
+  const result = episode.result || {};
+  const duration = state.frames.length / Number(state.dataset.frequency_hz || 10);
+  const collision = result.collision ? JSON.stringify(result.collision) : "None";
+  const values = [
+    ["Instruction", instructionForEpisode()],
+    ["Duration / frequency", `${duration.toFixed(1)} s · ${state.dataset.frequency_hz} Hz`],
+    ["Termination", result.termination_reason || "—"],
+    ["Collision", collision],
+    ["Table offset [m]", (random.table_offset_m || [0,0,0]).map(v => format(v,3)).join(", ")],
+    ["Camera Δxyz [m]", (random.front_camera_local_translation_m || [0,0,0]).map(v => format(v,3)).join(", ")],
+    ["Camera Δangle [deg]", (random.front_camera_local_angles_deg || [0,0,0]).map(v => format(v,2)).join(", ")],
+    ["Light brightness", (random.lighting_brightness || [1,1]).map(v => format(v,2)).join(", ")],
+    ["Stage annotations", String(state.annotations.length)],
+    ["Final XY error", result.final_block_plate_xy_error_m == null ? "—" : `${format(result.final_block_plate_xy_error_m * 1000,2)} mm`],
+    ["Subgoals", Object.entries(result.subgoals || {}).filter(([,v]) => v).map(([k]) => k).join(" · ") || "—"],
+    ["Object placements", String(random.object_layout?.placements?.length || 0)],
+  ];
+  values.forEach(([label,value]) => container.appendChild(metadataItem(label,value)));
+}
+
+function videoFrameIndex(time) {
+  const fps = Number(state.dataset?.frequency_hz || 10);
+  return clamp(Math.floor(time * fps + 0.04), 0, Math.max(0, state.frames.length - 1));
+}
+
+function seekFrame(index) {
+  if (!state.frames.length) return;
+  const fps = Number(state.dataset.frequency_hz || 10);
+  const time = clamp(index / fps, 0, state.frames.length / fps);
+  mainVideo.currentTime = time;
+  wristVideo.currentTime = time;
+  updateFrame(index, true);
+}
+
+function updateFrame(index, force = false) {
+  state.frameIndex = clamp(index, 0, Math.max(0, state.frames.length - 1));
+  if (!force && state.renderedFrame === state.frameIndex) return;
+  state.renderedFrame = state.frameIndex;
+  const fps = Number(state.dataset?.frequency_hz || 10);
+  const time = state.frameIndex / fps;
+  $("#timeline").value = mainVideo.readyState ? mainVideo.currentTime : time;
+  $("#currentTime").textContent = formatTime(mainVideo.readyState ? mainVideo.currentTime : time);
+  $("#currentFrame").textContent = String(state.frameIndex).padStart(3, "0");
+  renderInspector();
+  drawSpatial();
+  drawCharts();
+}
+
+function animationLoop() {
+  if (state.frames.length && !mainVideo.paused) {
+    if (Math.abs(wristVideo.currentTime - mainVideo.currentTime) > 0.075) wristVideo.currentTime = mainVideo.currentTime;
+    updateFrame(videoFrameIndex(mainVideo.currentTime));
+    $("#timeline").value = mainVideo.currentTime;
+    $("#currentTime").textContent = formatTime(mainVideo.currentTime);
+  }
+  requestAnimationFrame(animationLoop);
+}
+
+async function togglePlayback() {
+  if (!state.frames.length) return;
+  if (mainVideo.paused) {
+    if (mainVideo.ended) seekFrame(0);
+    wristVideo.currentTime = mainVideo.currentTime;
+    mainVideo.playbackRate = wristVideo.playbackRate = state.speed;
+    try {
+      await Promise.all([mainVideo.play(), wristVideo.play()]);
+      $("#playButton").textContent = "Ⅱ";
+    } catch (error) { showError(`视频无法播放：${error.message}`); }
+  } else pauseVideos();
+}
+
+function pauseVideos() {
+  mainVideo.pause(); wristVideo.pause();
+  $("#playButton").textContent = "▶";
+}
+
+function vectorCells(container, labels, values, unit, transform = value => value) {
+  container.innerHTML = "";
+  labels.forEach((label, index) => {
+    const cell = document.createElement("div"); cell.className = "vector-cell";
+    const key = document.createElement("span"); key.textContent = label;
+    const value = document.createElement("strong"); value.textContent = `${format(transform(values?.[index], index), 3)}${unit}`;
+    cell.append(key, value); container.appendChild(cell);
+  });
+}
+
+function renderPose(container, pose) {
+  const values = [...(pose?.position_m || [NaN,NaN,NaN]), ...(pose?.rotation_vector_base_rad || [NaN,NaN,NaN])];
+  vectorCells(container, ["X","Y","Z","Rx","Ry","Rz"], values, "", (value, index) => index < 3 ? value : degrees(value));
+  [...container.children].forEach((cell, index) => cell.querySelector("strong").textContent += index < 3 ? " m" : "°");
+}
+
+function renderInspector() {
+  const frame = state.frames[state.frameIndex]; if (!frame) return;
+  const annotation = frame._annotation;
+  const phase = Number(frame.phase);
+  const badge = $("#phaseBadge");
+  badge.textContent = `${PHASE_NAME[phase] || phase} · STAGE ${frame.stage_annotation_id}`;
+  badge.className = `phase-badge ${PHASE_CLASS[phase] || ""}`;
+  renderPose($("#actualPose"), frame.ee_state);
+  renderPose($("#nominalPose"), frame.nominal_target_pose);
+  renderPose($("#stagePose"), annotation?.stage_target_pose);
+  renderPose($("#tolerancePose"), {position_m: annotation?.stage_target_pose.position_m, rotation_vector_base_rad: annotation?.tolerance_frame_rotation_vector_base_rad});
+
+  const action = frame.action || [];
+  vectorCells($("#actionVector"), ["ΔX","ΔY","ΔZ","ΔRx","ΔRy","ΔRz","Grip"], action, "");
+  const cells = [...$("#actionVector").children];
+  cells.forEach((cell, index) => {
+    const raw = action[index];
+    cell.querySelector("strong").textContent = index < 3 ? `${format(raw * 1000,2)} mm` : index < 6 ? `${format(degrees(raw),2)}°` : format(raw,1);
+  });
+
+  const limits = frame._limits || [0,0,0];
+  const errors = frame._toleranceError || [0,0,0];
+  const bars = $("#toleranceLimits"); bars.innerHTML = "";
+  ["x","y","z"].forEach((axis, i) => {
+    const row = document.createElement("div"); row.className = `tol-row ${axis}`;
+    const limitDeg = degrees(limits[i]), errorDeg = degrees(errors[i]);
+    const rangePercent = Math.min(48, limitDeg / 90 * 48);
+    const markerPercent = clamp(50 + errorDeg / 90 * 48, 1, 99);
+    row.innerHTML = `<span>R${axis}</span><div class="tol-track"><i style="left:${50-rangePercent}%;width:${rangePercent*2}%"></i><b style="left:${markerPercent}%"></b></div><span>${errorDeg >= 0 ? "+" : ""}${format(errorDeg,1)}° / ±${format(limitDeg,0)}°</span>`;
+    bars.appendChild(row);
+  });
+  $("#gripperValue").textContent = `${format(frame.gripper_state?.aperture_m * 1000, 2)} mm aperture`;
+  $("#optimizerValue").textContent = `${frame.optimizer?.iterations ?? "—"} iter · cost ${format(frame.optimizer?.cost,4)}`;
+}
+
+function canvasContext(canvas) {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, Math.round(rect.width * ratio));
+  const height = Math.max(1, Math.round(rect.height * ratio));
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return {ctx, width: rect.width, height: rect.height};
+}
+
+function viewPoint(point) {
+  const {yaw, pitch} = state.view;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const horizontal = sy * point[0] + cy * point[1];
+  return [cy * point[0] - sy * point[1], -sp * horizontal + cp * point[2], cp * horizontal + sp * point[2]];
+}
+
+function spatialProjection(width, height) {
+  const points = [];
+  state.frames.forEach(frame => {
+    points.push(frame.ee_state.position_m, frame.nominal_target_pose.position_m);
+  });
+  state.annotations.forEach(item => points.push(item.stage_target_pose.position_m));
+  const mins = [0,1,2].map(i => Math.min(...points.map(p => p[i])));
+  const maxs = [0,1,2].map(i => Math.max(...points.map(p => p[i])));
+  const padding = [0.07,0.07,0.05];
+  for (let i=0; i<3; i++) { mins[i] -= padding[i]; maxs[i] += padding[i]; }
+  const center = mins.map((value,i) => (value + maxs[i]) / 2);
+  const viewed = points.map(point => viewPoint(subtract(point, center)));
+  const minU = Math.min(...viewed.map(p => p[0])), maxU = Math.max(...viewed.map(p => p[0]));
+  const minV = Math.min(...viewed.map(p => p[1])), maxV = Math.max(...viewed.map(p => p[1]));
+  const fit = Math.min((width - 100) / Math.max(.12, maxU-minU), (height - 80) / Math.max(.12, maxV-minV));
+  const scale = fit * state.view.zoom;
+  return {
+    mins, maxs, center,
+    project(point) {
+      const viewedPoint = viewPoint(subtract(point, center));
+      return [width/2 + viewedPoint[0]*scale, height/2 - viewedPoint[1]*scale, viewedPoint[2]];
+    }
+  };
+}
+
+function stroke3D(ctx, projection, points, style, width = 1, dash = []) {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  points.forEach((point,index) => {
+    const [x,y] = projection.project(point);
+    if (index) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+  });
+  ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+}
+
+function drawFrame3D(ctx, projection, position, rotation, length, alpha = 1, label = "") {
+  const colors = [COLORS[0], COLORS[1], COLORS[2]];
+  [0,1,2].forEach(axis => {
+    const direction = rotation.map(row => row[axis]);
+    const end = add(position, scaleVector(direction, length));
+    stroke3D(ctx, projection, [position,end], `${colors[axis]}${Math.round(alpha*255).toString(16).padStart(2,"0")}`, axis === 2 ? 2.3 : 1.8);
+    const [x,y] = projection.project(end);
+    ctx.fillStyle = colors[axis]; ctx.font = "9px ui-monospace, Consolas"; ctx.fillText(["x","y","z"][axis],x+3,y-2);
+  });
+  if (label) { const [x,y] = projection.project(position); ctx.fillStyle = `rgba(224,236,240,${alpha})`; ctx.font = "9px ui-monospace, Consolas"; ctx.fillText(label,x+6,y-7); }
+}
+
+function rotateLocalAroundAxis(axis, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  if (axis === 0) return [0,c,s];
+  if (axis === 1) return [s,0,c];
+  return [c,s,0];
+}
+
+function drawToleranceArc(ctx, projection, position, toleranceRotation, axis, limit) {
+  if (limit <= 1e-8) return;
+  const points = [];
+  for (let step=0; step<=30; step++) {
+    const angle = -limit + 2*limit*step/30;
+    const local = scaleVector(rotateLocalAroundAxis(axis,angle), .052 + axis*.005);
+    points.push(add(position, matVec(toleranceRotation, local)));
+  }
+  stroke3D(ctx, projection, points, COLORS[axis], 2.2);
+  const [x,y] = projection.project(points[points.length-1]);
+  ctx.fillStyle = COLORS[axis]; ctx.font = "9px ui-monospace, Consolas";
+  ctx.fillText(`±${format(degrees(limit),0)}°`,x+4,y);
+}
+
+function drawSpatial() {
+  if (!state.frames.length) return;
+  const {ctx,width,height} = canvasContext(spatialCanvas);
+  ctx.clearRect(0,0,width,height);
+  const projection = spatialProjection(width,height);
+  const floor = projection.mins[2];
+  const step = .05;
+  const x0 = Math.floor(projection.mins[0]/step)*step, x1 = Math.ceil(projection.maxs[0]/step)*step;
+  const y0 = Math.floor(projection.mins[1]/step)*step, y1 = Math.ceil(projection.maxs[1]/step)*step;
+  for (let x=x0; x<=x1+.001; x+=step) stroke3D(ctx,projection,[[x,y0,floor],[x,y1,floor]],"rgba(91,116,128,.14)",1);
+  for (let y=y0; y<=y1+.001; y+=step) stroke3D(ctx,projection,[[x0,y,floor],[x1,y,floor]],"rgba(91,116,128,.14)",1);
+  drawFrame3D(ctx,projection,[x0,y0,floor],[[1,0,0],[0,1,0],[0,0,1]],.055,.65,"BASE XYZ");
+
+  const actual = state.frames.map(frame => frame.ee_state.position_m);
+  const nominal = state.frames.map(frame => frame.nominal_target_pose.position_m);
+  stroke3D(ctx,projection,nominal,"rgba(171,187,195,.38)",1,[4,5]);
+  stroke3D(ctx,projection,actual,"rgba(72,217,220,.25)",1.3);
+  stroke3D(ctx,projection,actual.slice(0,state.frameIndex+1),"#48d9dc",2.4);
+
+  state.annotations.forEach((annotation,index) => {
+    const point = annotation.stage_target_pose.position_m;
+    const [x,y] = projection.project(point);
+    ctx.beginPath(); ctx.arc(x,y,4,0,Math.PI*2); ctx.fillStyle = index === Number(state.frames[state.frameIndex].stage_annotation_id) ? "#ffb15a" : "rgba(255,177,90,.35)"; ctx.fill();
+    ctx.fillStyle = "rgba(255,190,111,.7)"; ctx.font = "9px ui-monospace, Consolas"; ctx.fillText(`S${annotation.id}`,x+6,y+3);
+  });
+
+  const frame = state.frames[state.frameIndex], annotation = frame._annotation;
+  const position = frame.ee_state.position_m;
+  const nominalPosition = frame.nominal_target_pose.position_m;
+  stroke3D(ctx,projection,[position,nominalPosition],"rgba(255,255,255,.45)",1,[2,3]);
+  const actionPosition = add(position, scaleVector(frame.action.slice(0,3),8));
+  stroke3D(ctx,projection,[position,actionPosition],"#ffb15a",2);
+  drawFrame3D(ctx,projection,position,rotvecMatrix(frame.ee_state.rotation_vector_base_rad),.045,1,"EE");
+  drawFrame3D(ctx,projection,nominalPosition,rotvecMatrix(frame.nominal_target_pose.rotation_vector_base_rad),.033,.52,"NOM");
+  if (annotation) {
+    const targetPosition = annotation.stage_target_pose.position_m;
+    drawFrame3D(ctx,projection,targetPosition,rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad),.035,.45,"GOAL");
+    const toleranceRotation = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
+    drawFrame3D(ctx,projection,targetPosition,toleranceRotation,.065,.95,"TOL");
+    frame._limits.forEach((limit,axis) => drawToleranceArc(ctx,projection,targetPosition,toleranceRotation,axis,limit));
+  }
+  const [cx,cy] = projection.project(position);
+  ctx.beginPath(); ctx.arc(cx,cy,5,0,Math.PI*2); ctx.fillStyle = "#ffb15a"; ctx.shadowBlur=12; ctx.shadowColor="#ffb15a"; ctx.fill(); ctx.shadowBlur=0;
+  $("#axisReadout").textContent = `EE BASE [m]\nx ${format(position[0],4)}\ny ${format(position[1],4)}\nz ${format(position[2],4)}\n\nview yaw ${format(degrees(state.view.yaw),0)}°\nview pitch ${format(degrees(state.view.pitch),0)}°`;
+}
+
+function drawLineChart(canvas, series, options = {}) {
+  const {ctx,width,height} = canvasContext(canvas);
+  ctx.clearRect(0,0,width,height);
+  const margin = {left: 43,right: 12,top: 13,bottom: 22};
+  const plotW = width-margin.left-margin.right, plotH = height-margin.top-margin.bottom;
+  const finite = series.flatMap(item => item.values.filter(Number.isFinite));
+  let minimum = options.min ?? Math.min(...finite), maximum = options.max ?? Math.max(...finite);
+  if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) { minimum=-1; maximum=1; }
+  if (Math.abs(maximum-minimum) < 1e-9) { minimum-=1; maximum+=1; }
+  const pad = (maximum-minimum)*.08; minimum-=pad; maximum+=pad;
+  const xAt = index => margin.left + index / Math.max(1,state.frames.length-1)*plotW;
+  const yAt = value => margin.top + (maximum-value)/(maximum-minimum)*plotH;
+
+  let runStart=0;
+  for (let i=1;i<=state.frames.length;i++) {
+    if (i===state.frames.length || state.frames[i].phase !== state.frames[runStart].phase) {
+      const color = state.frames[runStart].phase === 0 ? "rgba(255,177,90,.035)" : state.frames[runStart].phase === 2 ? "rgba(195,151,255,.035)" : "rgba(72,217,220,.02)";
+      ctx.fillStyle=color; ctx.fillRect(xAt(runStart),margin.top,xAt(Math.max(runStart,i-1))-xAt(runStart)+1,plotH); runStart=i;
+    }
+  }
+  ctx.strokeStyle="rgba(91,116,128,.18)"; ctx.lineWidth=1; ctx.fillStyle="#70818b"; ctx.font="8px ui-monospace, Consolas";
+  for(let i=0;i<=4;i++) { const y=margin.top+plotH*i/4; ctx.beginPath();ctx.moveTo(margin.left,y);ctx.lineTo(width-margin.right,y);ctx.stroke(); const value=maximum-(maximum-minimum)*i/4;ctx.fillText(format(value,2),3,y+3); }
+  if (minimum<0 && maximum>0) { ctx.strokeStyle="rgba(190,204,210,.23)";ctx.beginPath();ctx.moveTo(margin.left,yAt(0));ctx.lineTo(width-margin.right,yAt(0));ctx.stroke(); }
+  series.forEach(item => {
+    ctx.beginPath(); let drawing=false;
+    item.values.forEach((value,index) => {
+      if (!Number.isFinite(value)) { drawing=false; return; }
+      const x=xAt(index), y=yAt(value); if(drawing)ctx.lineTo(x,y);else{ctx.moveTo(x,y);drawing=true;}
+    });
+    ctx.strokeStyle=item.color;ctx.globalAlpha=item.alpha ?? 1;ctx.lineWidth=item.width ?? 1.4;ctx.setLineDash(item.dash||[]);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+  });
+  const cursor=xAt(state.frameIndex);ctx.strokeStyle="#ffb15a";ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(cursor,margin.top);ctx.lineTo(cursor,margin.top+plotH);ctx.stroke();
+  const fps=Number(state.dataset?.frequency_hz||10);ctx.fillStyle="#70818b";ctx.fillText("0 s",margin.left,height-7);const end=`${format(state.frames.length/fps,1)} s`;ctx.fillText(end,width-margin.right-ctx.measureText(end).width,height-7);
+  canvas._plot={left:margin.left,width:plotW};
+}
+
+function axisSeries(values, dashed=false, alpha=1) { return values.map((data,index)=>({values:data,color:COLORS[index],dash:dashed?[4,4]:[],alpha,width:dashed?1:1.6})); }
+
+function drawCharts() {
+  if (!state.chartCache) return; const c=state.chartCache;
+  drawLineChart($("#positionChart"), [...axisSeries(c.positionActual),...axisSeries(c.positionNominal,true,.42)]);
+  drawLineChart($("#rotationChart"), [...axisSeries(c.rotationActual),...axisSeries(c.rotationStage,true,.42)]);
+  const toleranceSeries=[];
+  [0,1,2].forEach(i=>{
+    toleranceSeries.push({values:c.toleranceError[i],color:COLORS[i],width:1.8});
+    toleranceSeries.push({values:c.tolerancePositive[i],color:COLORS[i],width:1,dash:[3,4],alpha:.48});
+    toleranceSeries.push({values:c.toleranceNegative[i],color:COLORS[i],width:1,dash:[3,4],alpha:.48});
+  });
+  drawLineChart($("#toleranceChart"),toleranceSeries);
+  drawLineChart($("#jointChart"),c.joints.map((values,index)=>({values,color:COLORS[index],width:1.15,alpha:.82})));
+  drawLineChart($("#actionChart"),c.actions.map((values,index)=>({values,color:COLORS[index],width:index===6?1.6:1.1,alpha:index===6?.9:.72})));
+}
+
+$("#playButton").addEventListener("click",togglePlayback);
+mainVideo.addEventListener("ended",pauseVideos);
+$("#timeline").addEventListener("input", event => {
+  const time=Number(event.target.value);mainVideo.currentTime=time;wristVideo.currentTime=time;updateFrame(videoFrameIndex(time),true);
+});
+$$('.speed-control button').forEach(button=>button.addEventListener("click",()=>{
+  state.speed=Number(button.dataset.speed);mainVideo.playbackRate=wristVideo.playbackRate=state.speed;
+  $$('.speed-control button').forEach(item=>item.classList.toggle("active",item===button));
+}));
+$("#refreshButton").addEventListener("click",loadDatasets);
+$("#resetView").addEventListener("click",()=>{state.view={yaw:-.72,pitch:.56,zoom:1};drawSpatial();});
+document.addEventListener("keydown",event=>{
+  if(event.target.matches("input,textarea,select"))return;
+  if(event.code==="Space"){event.preventDefault();togglePlayback();}
+  if(event.code==="ArrowRight")seekFrame(state.frameIndex+1);
+  if(event.code==="ArrowLeft")seekFrame(state.frameIndex-1);
+});
+
+let dragStart=null;
+spatialCanvas.addEventListener("pointerdown",event=>{dragStart={x:event.clientX,y:event.clientY,yaw:state.view.yaw,pitch:state.view.pitch};spatialCanvas.setPointerCapture(event.pointerId);});
+spatialCanvas.addEventListener("pointermove",event=>{if(!dragStart)return;state.view.yaw=dragStart.yaw+(event.clientX-dragStart.x)*.008;state.view.pitch=clamp(dragStart.pitch+(event.clientY-dragStart.y)*.006,-1.35,1.35);drawSpatial();});
+spatialCanvas.addEventListener("pointerup",()=>{dragStart=null;});
+spatialCanvas.addEventListener("wheel",event=>{event.preventDefault();state.view.zoom=clamp(state.view.zoom*Math.exp(-event.deltaY*.001),.55,2.4);drawSpatial();},{passive:false});
+
+[$("#positionChart"),$("#rotationChart"),$("#toleranceChart"),$("#jointChart"),$("#actionChart")].forEach(canvas=>canvas.addEventListener("pointerdown",event=>{
+  if(!canvas._plot)return;const rect=canvas.getBoundingClientRect();const x=event.clientX-rect.left;const ratio=clamp((x-canvas._plot.left)/canvas._plot.width,0,1);seekFrame(Math.round(ratio*(state.frames.length-1)));
+}));
+
+window.addEventListener("resize",()=>{drawSpatial();drawCharts();});
+requestAnimationFrame(animationLoop);
+loadDatasets();

@@ -106,3 +106,11 @@ horizontal Y axis aligned with the stable phase's endpoint orientation.
 Transition retains phase label zero but inherits the closest stable phase's
 target, frame, and tolerance; its first and second halves use the preceding and
 following stable phase respectively.
+
+## Local viewer
+
+Run `uv run python view_dataset.py` from the repository root. The browser is
+read-only and discovers every schema-compatible task directory recursively.
+It streams both MP4 files with byte-range requests and aligns trajectory,
+stage/tolerance annotations, coordinate frames, actions, joints, phases,
+gripper state, and optimizer diagnostics to the active video frame.
