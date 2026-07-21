@@ -10,6 +10,10 @@ const FALLBACK_MAIN_CAMERA = {
   up_world: [-0.480000205, 0, 0.877268376],
   forward_world: [-0.877268376, 0, -0.480000205],
 };
+// Start close to the canonical RGB camera, but lower its downward pitch and
+// add a small side angle so planar motion still reads as a 3D trajectory.
+const DEFAULT_SPATIAL_YAW_RAD = 15 * Math.PI / 180;
+const DEFAULT_SPATIAL_PITCH_RAD = 12 * Math.PI / 180;
 
 const state = {
   datasets: [], dataset: null, episode: null, payload: null, frames: [], annotations: [],
@@ -68,12 +72,26 @@ function rotateAroundAxis(vector, axis, angle) {
 
 function resetSpatialView() {
   const camera = state.payload?.viewer?.default_main_camera || FALLBACK_MAIN_CAMERA;
+  const worldZ = [0,0,1];
+  const rightYaw = normalized(rotateAroundAxis(
+    camera.right_world, worldZ, DEFAULT_SPATIAL_YAW_RAD,
+  ));
+  const upYaw = rotateAroundAxis(
+    camera.up_world, worldZ, DEFAULT_SPATIAL_YAW_RAD,
+  );
+  const forwardYaw = rotateAroundAxis(
+    camera.forward_world, worldZ, DEFAULT_SPATIAL_YAW_RAD,
+  );
   state.view = {
-    right_world: normalized(camera.right_world),
-    up_world: normalized(camera.up_world),
-    forward_world: normalized(camera.forward_world),
+    right_world: rightYaw,
+    up_world: normalized(rotateAroundAxis(
+      upYaw, rightYaw, DEFAULT_SPATIAL_PITCH_RAD,
+    )),
+    forward_world: normalized(rotateAroundAxis(
+      forwardYaw, rightYaw, DEFAULT_SPATIAL_PITCH_RAD,
+    )),
     zoom: 1.0,
-    mode: "FRONT_VIEW",
+    mode: "FRONT_VIEW + 3D",
   };
 }
 
