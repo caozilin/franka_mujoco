@@ -89,7 +89,7 @@ class PickPlaceContactMonitor:
     def _name(self, object_type: mujoco.mjtObj, object_id: int) -> str:
         return mujoco.mj_id2name(self.model, object_type, object_id) or f"id_{object_id}"
 
-    def observe(self, data: mujoco.MjData, frame_index: int) -> None:
+    def observe(self, data: mujoco.MjData, frame_index: int, time_s: float) -> None:
         """Inspect contacts after a physics step, preserving the first error."""
         if self.collision is not None:
             return
@@ -109,7 +109,7 @@ class PickPlaceContactMonitor:
                 continue
             self.collision = CollisionEvent(
                 frame_index=int(frame_index),
-                time_s=float(data.time),
+                time_s=float(time_s),
                 body_a=self._name(mujoco.mjtObj.mjOBJ_BODY, body_a),
                 body_b=self._name(mujoco.mjtObj.mjOBJ_BODY, body_b),
                 geom_a=self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_a),

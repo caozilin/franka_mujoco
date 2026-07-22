@@ -8,9 +8,10 @@ import tempfile
 from unittest.mock import patch
 
 import mujoco
+import numpy as np
 
 from tasktol.data.collector import CollectionConfig, collect_batch
-from tasktol.tasks.evaluation import BlockToPlateEvaluator
+from tasktol.tasks.evaluation import BlockToPlateEvaluator, CollisionEvent
 from tasktol.tasks.registry import create_task_evaluator, registered_tasks
 from tasktol.simulation.loader import load_scene_model
 
@@ -39,12 +40,47 @@ def test_contact_policy_distinguishes_grasp_from_collision() -> None:
     )
 
 
+def test_collision_is_diagnostic_but_toppling_aborts() -> None:
+    model = load_scene_model("Blocks")
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    evaluator = BlockToPlateEvaluator(model, data)
+    evaluator.contacts.collision = CollisionEvent(
+        frame_index=0,
+        time_s=0.01,
+        body_a="hand",
+        body_b="teleop_plate",
+        geom_a="hand_collision",
+        geom_b="teleop_plate_top",
+        category="robot_receptacle_collision",
+    )
+    assert evaluator.should_abort is False
+
+    cylinder = _body(model, "teleop_cylinder")
+    joint_id = int(model.body_jntadr[cylinder])
+    qpos_address = int(model.jnt_qposadr[joint_id])
+    half_angle = np.pi / 4.0
+    data.qpos[qpos_address + 3:qpos_address + 7] = (
+        np.cos(half_angle), np.sin(half_angle), 0.0, 0.0,
+    )
+    mujoco.mj_forward(model, data)
+    evaluator.observe_frame(data, False, frame_index=1, time_s=0.1)
+    assert evaluator.should_abort is True
+    result = evaluator.result(executor_finished=True)
+    assert result["success"] is False
+    assert result["termination_reason"] == "object_knocked_over"
+    assert result["collision"]["category"] == "robot_receptacle_collision"
+    assert result["knocked_over"]["body"] == "teleop_cylinder"
+
+
 def test_failed_attempt_is_archived_and_replaced() -> None:
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
         output = Path(temporary) / "dataset"
         calls = 0
 
-        def fake_episode(config, episode_index, seed, instruction_index, progress=None):
+        def fake_episode(
+            config, episode_index, seed, instruction_index, instruction, progress=None,
+        ):
             nonlocal calls
             calls += 1
             episode_dir = config.output_dir / f"episode_{episode_index:04d}_seed_{seed}"
@@ -59,6 +95,7 @@ def test_failed_attempt_is_archived_and_replaced() -> None:
                 "path": episode_dir.name,
                 "frames": 1,
                 "instruction_index": instruction_index,
+                "instruction": instruction,
                 "success": calls > 1,
                 "termination_reason": "success" if calls > 1 else "placement_failed",
             }
@@ -82,5 +119,6 @@ def test_failed_attempt_is_archived_and_replaced() -> None:
 
 if __name__ == "__main__":
     test_contact_policy_distinguishes_grasp_from_collision()
+    test_collision_is_diagnostic_but_toppling_aborts()
     test_failed_attempt_is_archived_and_replaced()
     print("Task evaluation and retry checks passed")

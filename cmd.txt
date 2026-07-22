@@ -16,11 +16,33 @@ uv run python main.py --camera-adjust wrist
 # Capture the current three-window layout for future launches.
 uv run python -m tasktol.teleop.capture_window_layout
 
-# Collect five successful demonstrations; failed attempts are archived and retried.
+# Collect five successful demonstrations; CLI defaults to up to 10 parallel workers.
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
+
+# Vary object placement and grasp planning only; keep table/camera/light nominal.
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --no-environment-randomization
+
+# Apply table/camera/light randomization to roughly 50% of episodes.
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 100 --environment-randomization-probability 0.5
 
 # Append five successful demonstrations to an existing task dataset.
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append
 
 # Browse all datasets and episodes with synchronized videos and trajectory/tolerance plots.
 uv run python view_dataset.py
+
+# In G:\Code\openpi, serve the trained Pi0.5 Franka checkpoint first:
+# uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_franka_mujoco --policy.dir=<checkpoint> --port=8000
+
+# Back in this repository, run ten conventional VLA benchmark rollouts.
+uv run python benchmark_openpi.py "Blue block -> plate" 10
+
+# Vary object placement and grasp planning only; keep table/camera/light nominal.
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --no-environment-randomization
+
+# Use dataset-equivalent precomputed oracle tolerance parameters.
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
+
+# Use stage target/frame/tolerance predicted by pi05_franka_mujoco_joint16.
+# Without this flag, predicted fields are recorded but all six axes stay Specific.
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy

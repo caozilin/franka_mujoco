@@ -1,4 +1,4 @@
-"""Three-stage gripper phase recognition from 10 Hz finger observations."""
+"""Four-stage gripper phase recognition from 10 Hz finger observations."""
 
 from __future__ import annotations
 
@@ -12,13 +12,28 @@ import numpy as np
 class ManipulationPhase(IntEnum):
     """Canonical TaskTol-VLA phase labels stored in datasets and benchmarks."""
 
-    TRANSITION = 0
-    FREE = 1
-    ATTACHED = 2
+    PREGRASP = 0
+    GRASP = 1
+    POSTGRASP = 2
+    RELEASE = 3
+
+    @property
+    def key(self) -> str:
+        """Unhyphenated token used in JSON and internal interfaces."""
+        return ("pregrasp", "grasp", "postgrasp", "release")[int(self)]
 
     @property
     def label(self) -> str:
-        return ("Transition", "Free", "Attached")[int(self)]
+        """Human-readable spelling used by UI and reports."""
+        return ("Pre-grasp", "Grasp", "Post-grasp", "Release")[int(self)]
+
+    @classmethod
+    def from_key(cls, value: str) -> ManipulationPhase:
+        keys = {phase.key: phase for phase in cls}
+        try:
+            return keys[str(value).lower()]
+        except KeyError as error:
+            raise ValueError(f"Unknown manipulation phase: {value!r}") from error
 
 
 @dataclass(frozen=True)
@@ -66,10 +81,12 @@ class PhaseClassifier:
             raise ValueError("Gripper phase thresholds must be positive.")
         self._previous_positions: np.ndarray | None = None
         self._previous_commanded_closed: bool | None = None
+        self._previous_phase: ManipulationPhase | None = None
 
     def reset(self) -> None:
         self._previous_positions = None
         self._previous_commanded_closed = None
+        self._previous_phase = None
 
     def update(
         self,
@@ -90,21 +107,53 @@ class PhaseClassifier:
         moving = motion > self.motion_threshold_m
         aperture = float(np.sum(positions))
 
-        if command_changed or moving or asymmetric:
-            phase = ManipulationPhase.TRANSITION
-        elif not commanded_closed and np.all(
+        fully_open = bool(np.all(
             positions >= self.maximum_positions - self.endpoint_threshold_m
-        ):
-            phase = ManipulationPhase.FREE
-        elif commanded_closed and aperture > self.held_aperture_threshold_m:
-            phase = ManipulationPhase.ATTACHED
+        ))
+        previously_fully_open = bool(
+            self._previous_positions is not None
+            and np.all(
+                self._previous_positions
+                >= self.maximum_positions - self.endpoint_threshold_m
+            )
+        )
+
+        if commanded_closed:
+            if command_changed or moving or asymmetric:
+                phase = ManipulationPhase.GRASP
+            elif aperture > self.held_aperture_threshold_m:
+                phase = ManipulationPhase.POSTGRASP
+            else:
+                # Stable fully closed with no retained aperture is still an
+                # unsuccessful grasp attempt, not a post-grasp attachment.
+                phase = ManipulationPhase.GRASP
         else:
-            # Stable closed-empty and stable open-but-not-fully-open states do
-            # not satisfy either endpoint definition supplied by the task.
-            phase = ManipulationPhase.TRANSITION
+            release_in_progress = (
+                command_changed
+                or moving
+                or asymmetric
+                or self._previous_phase is ManipulationPhase.RELEASE
+                or self._previous_commanded_closed is True
+            )
+            # Keep the first fully-open sample in Release so a completed
+            # dataset ends with an explicit release frame. A second stable
+            # fully-open sample starts the next pre-grasp subtask.
+            release_finished = (
+                fully_open
+                and previously_fully_open
+                and self._previous_phase is ManipulationPhase.RELEASE
+                and not command_changed
+                and not moving
+                and not asymmetric
+            )
+            if release_finished or (fully_open and not release_in_progress):
+                phase = ManipulationPhase.PREGRASP
+            else:
+                phase = ManipulationPhase.RELEASE
 
         self._previous_positions = positions.copy()
         self._previous_commanded_closed = bool(commanded_closed)
+        self._previous_phase = phase
         return PhaseObservation(
             phase, aperture, motion, bool(commanded_closed),
         )

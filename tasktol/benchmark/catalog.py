@@ -1,0 +1,108 @@
+"""Dataset-backed task catalogue and deterministic benchmark seed plans."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+import numpy as np
+
+
+_BENCHMARK_SEED_STREAM = 0x42454E43484D4152  # "BENCHMAR"
+
+
+@dataclass(frozen=True)
+class DatasetTaskSpec:
+    directory: Path
+    scene: str
+    task_id: str
+    task_name: str
+    instructions: tuple[str, ...]
+    width: int
+    height: int
+    maximum_steps: int
+    rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]]
+
+
+def _read_json(path: Path) -> dict:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a JSON object: {path}")
+    return value
+
+
+def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
+    """Read benchmark tasks exclusively from task-level dataset JSON."""
+    tasks: list[DatasetTaskSpec] = []
+    for metadata_path in sorted(dataset_root.glob("*/task_metadata.json")):
+        metadata = _read_json(metadata_path)
+        instruction_path = metadata_path.parent / str(
+            metadata.get("instruction_file", "instructions.json")
+        )
+        instructions_document = _read_json(instruction_path)
+        instructions = tuple(
+            str(value).strip() for value in instructions_document.get("instructions", ())
+            if str(value).strip()
+        )
+        if not instructions:
+            raise ValueError(f"Task contains no language instructions: {instruction_path}")
+        resolution = metadata.get("video", {}).get("resolution", (640, 480))
+        raw_profiles = metadata.get("annotation", {}).get(
+            "rotation_tolerance_profiles_rad", {},
+        )
+        profiles: dict[str, tuple[float, float, float]] = {}
+        for name, value in raw_profiles.items():
+            vector = np.asarray(value, dtype=float)
+            if vector.shape != (3,) or not np.all(np.isfinite(vector)) or np.any(vector < 0.0):
+                raise ValueError(f"Invalid {name!r} tolerance profile: {metadata_path}")
+            profiles[str(name)] = tuple(float(item) for item in vector)
+        tasks.append(DatasetTaskSpec(
+            directory=metadata_path.parent,
+            scene=str(metadata["scene"]),
+            task_id=str(metadata["task_id"]),
+            task_name=str(metadata["task_name"]),
+            instructions=instructions,
+            width=int(resolution[0]),
+            height=int(resolution[1]),
+            maximum_steps=int(
+                metadata.get("collection", {}).get("maximum_frames_per_episode", 600)
+            ),
+            rotation_tolerance_profiles_rad=profiles,
+        ))
+    return tuple(tasks)
+
+
+def resolve_dataset_task(dataset_root: Path, requested: str) -> DatasetTaskSpec:
+    tasks = discover_dataset_tasks(dataset_root)
+    normalized = requested.strip().casefold()
+    matches = [
+        task for task in tasks
+        if normalized in {task.task_id.casefold(), task.task_name.casefold()}
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    available = ", ".join(sorted({task.task_name for task in tasks})) or "<none>"
+    if not matches:
+        raise ValueError(f"Unknown dataset task {requested!r}; available: {available}")
+    raise ValueError(f"Ambiguous dataset task {requested!r}; available: {available}")
+
+
+def benchmark_seed_plan(count: int, initial_seed: int) -> tuple[int, ...]:
+    """Use the requested seed first, then deterministically derive unique seeds."""
+    if count <= 0:
+        raise ValueError("Benchmark count must be positive")
+    if initial_seed < -1 or initial_seed >= 2**32:
+        raise ValueError("Seed must be -1 or an unsigned 32-bit integer")
+    result = [int(initial_seed)]
+    used = set(result)
+    root = 0 if initial_seed == -1 else int(initial_seed)
+    rng = np.random.Generator(np.random.PCG64(
+        np.random.SeedSequence((root, _BENCHMARK_SEED_STREAM))
+    ))
+    while len(result) < count:
+        candidate = int(rng.integers(0, 2**32, dtype=np.uint64))
+        if candidate not in used:
+            used.add(candidate)
+            result.append(candidate)
+    return tuple(result)

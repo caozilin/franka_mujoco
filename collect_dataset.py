@@ -22,13 +22,40 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--max-frames", type=int, default=600)
     parser.add_argument(
-        "--max-attempts", type=int, default=100,
-        help="maximum total attempts used to obtain the requested successful episodes",
+        "--max-attempts", type=int, default=None,
+        help=(
+            "maximum total attempts; default reserves 30%% retries "
+            "(at least 10) beyond --bs"
+        ),
     )
     parser.add_argument(
         "--mode", choices=("overwrite", "append"), default="overwrite",
         help="overwrite replaces episodes but preserves instructions.json; append adds episodes",
     )
+    parser.add_argument(
+        "--workers", type=int, default=10,
+        help="parallel episode processes (Windows spawn; benchmarked default: 10)",
+    )
+    environment = parser.add_mutually_exclusive_group()
+    environment.add_argument(
+        "--environment-randomization",
+        dest="environment_randomization_probability",
+        action="store_const", const=1.0,
+        help="apply table/camera/lighting randomization to every randomized episode",
+    )
+    environment.add_argument(
+        "--no-environment-randomization",
+        dest="environment_randomization_probability",
+        action="store_const", const=0.0,
+        help="keep table/camera/lighting nominal in every episode",
+    )
+    environment.add_argument(
+        "--environment-randomization-probability",
+        dest="environment_randomization_probability",
+        type=float,
+        help="per-episode probability in [0, 1] for table/camera/lighting randomization",
+    )
+    parser.set_defaults(environment_randomization_probability=0.0)
     return parser.parse_args()
 
 
@@ -44,6 +71,10 @@ def main() -> None:
         maximum_frames=args.max_frames,
         maximum_attempts=args.max_attempts,
         mode=args.mode,
+        workers=args.workers,
+        environment_randomization_probability=(
+            args.environment_randomization_probability
+        ),
     ))
     print(f"Dataset complete: {manifest}")
 

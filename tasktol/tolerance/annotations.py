@@ -11,15 +11,12 @@ from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
 
 
-FREE = int(ManipulationPhase.FREE)
-TRANSITION = int(ManipulationPhase.TRANSITION)
-ATTACHED = int(ManipulationPhase.ATTACHED)
-
 BOX_ROTATION_TOLERANCE_RAD = {
-    "free": np.array((0.0, math.radians(30.0), 0.0)),
-    "attached": np.array((0.0, 0.0, math.radians(45.0))),
+    "pregrasp": np.array((0.0, math.radians(30.0), 0.0)),
+    "grasp": np.zeros(3),
+    "postgrasp": np.array((0.0, 0.0, math.radians(45.0))),
+    "release": np.zeros(3),
 }
-_PHASE_TOLERANCE_PROFILE = {FREE: "free", ATTACHED: "attached"}
 
 
 def box_tolerance_frame(target_rotation: np.ndarray) -> np.ndarray:
@@ -53,33 +50,36 @@ def _pose(position: np.ndarray, rotvec: np.ndarray) -> dict[str, Any]:
 def annotate_box_phases(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attach stage endpoint, tolerance frame and tolerance to every frame.
 
-    Stable phase runs receive their own final actual EE pose. A Transition run
-    uses the previous stable run for its first half and the next stable run for
-    its second half, while its phase label itself remains zero.
+    Pre-grasp, Post-grasp and Release runs receive their own final nominal
+    target pose. Measured EE tracking error must remain an observation and
+    must not shift either the task goal or its tolerance frame. Grasp keeps
+    its own phase label but its first/second halves reference the neighbouring
+    Pre-grasp/Post-grasp annotations. Release references its zero profile.
     """
     if not frames:
         raise ValueError("Cannot annotate an empty trajectory")
-    phases = np.asarray([int(frame["phase"]) for frame in frames], dtype=int)
-    if np.any(~np.isin(phases, (TRANSITION, FREE, ATTACHED))):
-        raise ValueError("Unknown phase label")
+    phases = [ManipulationPhase.from_key(str(frame["phase"])) for frame in frames]
 
-    runs: list[tuple[int, int, int]] = []
+    runs: list[tuple[int, int, ManipulationPhase]] = []
     start = 0
     for index in range(1, len(frames) + 1):
         if index == len(frames) or phases[index] != phases[start]:
-            runs.append((start, index, int(phases[start])))
+            runs.append((start, index, phases[start]))
             start = index
 
-    stable_annotations: dict[int, dict[str, Any]] = {}
     episode_annotations: list[dict[str, Any]] = []
+    run_annotations: dict[int, dict[str, Any]] = {}
     previous_tolerance_rotvec = np.array((math.pi, 0.0, 0.0))
     for run_index, (first, end, phase) in enumerate(runs):
-        if phase == TRANSITION:
+        if phase is ManipulationPhase.GRASP:
             continue
         final = frames[end - 1]
-        target_rotvec = np.asarray(final["ee_state"]["rotation_vector_base_rad"], dtype=float)
+        nominal_target = final["nominal_target_pose"]
+        target_rotvec = np.asarray(
+            nominal_target["rotation_vector_base_rad"], dtype=float,
+        )
         rotation = rotation_matrix(target_rotvec)
-        target = _pose(np.asarray(final["ee_state"]["position_m"]), target_rotvec)
+        target = _pose(np.asarray(nominal_target["position_m"]), target_rotvec)
         tolerance_rotation = box_tolerance_frame(rotation)
         tolerance_rotvec = continuous_rotation_vector(
             tolerance_rotation, previous_tolerance_rotvec,
@@ -87,36 +87,44 @@ def annotate_box_phases(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
         previous_tolerance_rotvec = tolerance_rotvec
         annotation = {
             "id": len(episode_annotations),
-            "source_phase": phase,
+            "source_phase": phase.key,
             "stage_target_pose": target,
             "tolerance_frame_rotation_vector_base_rad": tolerance_rotvec.tolist(),
-            "rotation_tolerance_profile": _PHASE_TOLERANCE_PROFILE[phase],
+            "rotation_tolerance_profile": phase.key,
         }
-        stable_annotations[run_index] = annotation
         episode_annotations.append(annotation)
+        run_annotations[run_index] = annotation
 
-    if not stable_annotations:
-        raise ValueError("Trajectory contains no stable Free or Attached phase")
-
-    stable_indices = tuple(stable_annotations)
     for run_index, (first, end, phase) in enumerate(runs):
-        if phase != TRANSITION:
-            annotation = stable_annotations[run_index]
-            assignments = [annotation] * (end - first)
+        if phase is not ManipulationPhase.GRASP:
+            assignments = [run_annotations[run_index]] * (end - first)
         else:
-            previous = max((index for index in stable_indices if index < run_index), default=None)
-            following = min((index for index in stable_indices if index > run_index), default=None)
+            previous = max((
+                index for index in run_annotations
+                if index < run_index
+                and runs[index][2] is ManipulationPhase.PREGRASP
+            ), default=None)
+            following = min((
+                index for index in run_annotations
+                if index > run_index
+                and runs[index][2] is ManipulationPhase.POSTGRASP
+            ), default=None)
+            # Failed attempts may never establish Post-grasp. They are still
+            # serialized for diagnostics, so fall back to the one available
+            # stable side; successful demonstrations always have both.
             if previous is None:
                 previous = following
             if following is None:
                 following = previous
-            assert previous is not None and following is not None
+            if previous is None or following is None:
+                raise ValueError(
+                    "Grasp annotation has neither Pre-grasp nor Post-grasp context"
+                )
             midpoint = first + (end - first) // 2
             assignments = [
-                stable_annotations[previous if index < midpoint else following]
+                run_annotations[previous if index < midpoint else following]
                 for index in range(first, end)
             ]
-
         for frame, annotation in zip(frames[first:end], assignments, strict=True):
             frame["stage_annotation_id"] = int(annotation["id"])
 

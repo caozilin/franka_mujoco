@@ -22,3 +22,4 @@ assets/objects/robocasa_source/
 
 # Generated RGB demonstrations are reproducible but too large for Git.
 datasets/
+benchmark_results/

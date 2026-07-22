@@ -3,8 +3,8 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const COLORS = ["#ff6b72", "#73db9b", "#6ca7ff", "#ffb15a", "#c397ff", "#43d8d5", "#d6df75"];
-const PHASE_CLASS = {0: "transition", 1: "free", 2: "attached"};
-const PHASE_NAME = {0: "TRANSITION", 1: "FREE", 2: "ATTACHED"};
+const PHASE_CLASS = {pregrasp: "pregrasp", grasp: "grasp", postgrasp: "postgrasp", release: "release"};
+const PHASE_NAME = {pregrasp: "PRE-GRASP", grasp: "GRASP", postgrasp: "POST-GRASP", release: "RELEASE"};
 const FALLBACK_MAIN_CAMERA = {
   right_world: [0, 1, 0],
   up_world: [-0.480000205, 0, 0.877268376],
@@ -136,11 +136,22 @@ function annotationFor(frame) {
 
 function limitsFor(annotation) {
   if (!annotation) return [0, 0, 0];
+  if (Array.isArray(annotation.rotation_tolerance_rad)) return annotation.rotation_tolerance_rad;
   const profiles = state.payload?.dataset?.metadata?.annotation?.rotation_tolerance_profiles_rad || {};
   return profiles[annotation.rotation_tolerance_profile] || [0, 0, 0];
 }
 
+function limitsForFrame(frame, annotation) {
+  const limits = limitsFor(annotation);
+  const ranged = frame.tolerance?.ranged_axes;
+  if (!Array.isArray(ranged)) return limits;
+  return limits.map((value, index) => ranged[index] ? value : 0);
+}
+
 function toleranceError(frame, annotation) {
+  if (Array.isArray(frame.tolerance?.actual_task_error_rad)) {
+    return frame.tolerance.actual_task_error_rad;
+  }
   if (!annotation) return [0, 0, 0];
   const actual = rotvecMatrix(frame.ee_state.rotation_vector_base_rad);
   const target = rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad);
@@ -153,17 +164,17 @@ function buildDerivedFrames() {
   state.frames.forEach(frame => {
     const annotation = annotationFor(frame);
     frame._annotation = annotation;
-    frame._limits = limitsFor(annotation);
-    frame._toleranceError = toleranceError(frame, annotation);
+    frame._limits = annotation ? limitsForFrame(frame, annotation) : null;
+    frame._toleranceError = annotation ? toleranceError(frame, annotation) : null;
   });
   state.chartCache = {
     positionActual: [0,1,2].map(i => state.frames.map(frame => frame.ee_state.position_m[i])),
     positionNominal: [0,1,2].map(i => state.frames.map(frame => frame.nominal_target_pose.position_m[i])),
     rotationActual: [0,1,2].map(i => state.frames.map(frame => frame.ee_state.rotation_vector_base_rad[i])),
     rotationStage: [0,1,2].map(i => state.frames.map(frame => frame._annotation?.stage_target_pose.rotation_vector_base_rad[i] ?? null)),
-    toleranceError: [0,1,2].map(i => state.frames.map(frame => degrees(frame._toleranceError[i]))),
-    tolerancePositive: [0,1,2].map(i => state.frames.map(frame => degrees(frame._limits[i]))),
-    toleranceNegative: [0,1,2].map(i => state.frames.map(frame => -degrees(frame._limits[i]))),
+    toleranceError: [0,1,2].map(i => state.frames.map(frame => frame._toleranceError ? degrees(frame._toleranceError[i]) : null)),
+    tolerancePositive: [0,1,2].map(i => state.frames.map(frame => frame._limits ? degrees(frame._limits[i]) : null)),
+    toleranceNegative: [0,1,2].map(i => state.frames.map(frame => frame._limits ? -degrees(frame._limits[i]) : null)),
     joints: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.joint_state.position_rad[i])),
     actionTranslationMm: [0,1,2].map(i => state.frames.map(frame => frame.action[i] * 1000)),
     actionRotationDeg: [3,4,5].map(i => state.frames.map(frame => degrees(frame.action[i]))),
@@ -183,7 +194,10 @@ async function loadDatasets() {
     }
     const query = new URLSearchParams(location.search);
     const requested = query.get("dataset");
-    const index = Math.max(0, state.datasets.findIndex(item => item.relative_path === requested));
+    const requestedSource = query.get("source") || "dataset";
+    const index = Math.max(0, state.datasets.findIndex(item => (
+      item.relative_path === requested && item.source_type === requestedSource
+    )));
     await selectDataset(index, query.get("episode"));
   } catch (error) { showError(error.message); }
 }
@@ -195,8 +209,9 @@ function renderDatasetList() {
     const button = document.createElement("button");
     button.className = `dataset-item${state.dataset === dataset ? " active" : ""}`;
     button.innerHTML = `<strong></strong><span></span>`;
-    button.querySelector("strong").textContent = dataset.task_id;
-    button.querySelector("span").textContent = `${dataset.scene} · ${dataset.episode_count} episodes`;
+    button.querySelector("strong").textContent = `${dataset.source_type === "benchmark" ? "ROLLOUT · " : "DATASET · "}${dataset.task_id}`;
+    const suffix = dataset.source_type === "benchmark" ? ` · ${dataset.tolerance_mode}` : "";
+    button.querySelector("span").textContent = `${dataset.scene} · ${dataset.episode_count} episodes${suffix}`;
     button.addEventListener("click", () => selectDataset(index));
     container.appendChild(button);
   });
@@ -232,7 +247,11 @@ async function selectEpisode(index) {
   state.episode = state.dataset.episodes[index];
   renderEpisodeList();
   try {
-    const query = encodeQuery({dataset: state.dataset.relative_path, episode: state.episode.path});
+    const query = encodeQuery({
+      source: state.dataset.source_type || "dataset",
+      dataset: state.dataset.relative_path,
+      episode: state.episode.path,
+    });
     state.payload = await fetchJSON(`/api/episode?${query}`);
     state.frames = state.payload.trajectory || [];
     state.annotations = state.payload.stage_annotations || [];
@@ -249,12 +268,17 @@ async function selectEpisode(index) {
     const url = new URL(location.href);
     url.searchParams.set("dataset", state.dataset.relative_path);
     url.searchParams.set("episode", state.episode.path);
+    url.searchParams.set("source", state.dataset.source_type || "dataset");
     history.replaceState(null, "", url);
   } catch (error) { showError(error.message); }
 }
 
 function configureVideos() {
-  const base = {dataset: state.dataset.relative_path, episode: state.episode.path};
+  const base = {
+    source: state.dataset.source_type || "dataset",
+    dataset: state.dataset.relative_path,
+    episode: state.episode.path,
+  };
   mainVideo.src = `/media?${encodeQuery({...base, stream: "main_rgb.mp4"})}`;
   wristVideo.src = `/media?${encodeQuery({...base, stream: "wrist_rgb.mp4"})}`;
   mainVideo.playbackRate = state.speed;
@@ -268,6 +292,7 @@ function configureVideos() {
 }
 
 function instructionForEpisode() {
+  if (state.payload?.episode?.instruction) return state.payload.episode.instruction;
   const source = state.payload?.dataset?.instructions;
   const list = Array.isArray(source) ? source : source?.instructions;
   if (!Array.isArray(list) || !list.length) return state.dataset.task_name;
@@ -276,13 +301,14 @@ function instructionForEpisode() {
 }
 
 function renderHeader() {
-  $("#sceneName").textContent = `${state.dataset.scene} / ${state.episode.path}`.toUpperCase();
+  const source = state.dataset.source_type === "benchmark" ? "ROLLOUT" : "DATASET";
+  $("#sceneName").textContent = `${source} / ${state.dataset.scene} / ${state.episode.path}`.toUpperCase();
   $("#taskName").textContent = state.dataset.task_name;
   $("#instructionText").textContent = instructionForEpisode();
   $("#seedValue").textContent = state.episode.seed;
   $("#frameCountValue").textContent = state.frames.length;
   const result = state.payload.episode?.result || {};
-  $("#resultValue").textContent = result.success ? "SUCCESS" : "FAILED";
+  $("#resultValue").textContent = result.success ? "SUCCESS" : (result.termination_reason || "FAILED").toUpperCase();
   $("#resultValue").className = result.success ? "success" : "";
 }
 
@@ -393,14 +419,20 @@ function renderPose(container, pose) {
 function renderInspector() {
   const frame = state.frames[state.frameIndex]; if (!frame) return;
   const annotation = frame._annotation;
-  const phase = Number(frame.phase);
+  const phase = String(frame.phase || "pregrasp").toLowerCase();
   const badge = $("#phaseBadge");
-  badge.textContent = `${PHASE_NAME[phase] || phase} · STAGE ${frame.stage_annotation_id}`;
+  const stageText = frame.stage_annotation_id == null ? "" : ` · STAGE ${frame.stage_annotation_id}`;
+  badge.textContent = `${PHASE_NAME[phase] || phase}${stageText}`;
   badge.className = `phase-badge ${PHASE_CLASS[phase] || ""}`;
   renderPose($("#actualPose"), frame.ee_state);
   renderPose($("#nominalPose"), frame.nominal_target_pose);
-  renderPose($("#stagePose"), annotation?.stage_target_pose);
-  renderPose($("#tolerancePose"), {position_m: annotation?.stage_target_pose.position_m, rotation_vector_base_rad: annotation?.tolerance_frame_rotation_vector_base_rad});
+  if (annotation) {
+    renderPose($("#stagePose"), annotation.stage_target_pose);
+    renderPose($("#tolerancePose"), {position_m: annotation.stage_target_pose.position_m, rotation_vector_base_rad: annotation.tolerance_frame_rotation_vector_base_rad});
+  } else {
+    $("#stagePose").innerHTML = "";
+    $("#tolerancePose").innerHTML = "";
+  }
 
   const action = frame.action || [];
   vectorCells($("#actionVector"), ["ΔX","ΔY","ΔZ","ΔRx","ΔRy","ΔRz","Grip"], action, "");
@@ -410,10 +442,10 @@ function renderInspector() {
     cell.querySelector("strong").textContent = index < 3 ? `${format(raw * 1000,2)} mm` : index < 6 ? `${format(degrees(raw),2)}°` : format(raw,1);
   });
 
-  const limits = frame._limits || [0,0,0];
-  const errors = frame._toleranceError || [0,0,0];
+  const limits = frame._limits;
+  const errors = frame._toleranceError;
   const bars = $("#toleranceLimits"); bars.innerHTML = "";
-  ["x","y","z"].forEach((axis, i) => {
+  if (limits && errors) ["x","y","z"].forEach((axis, i) => {
     const row = document.createElement("div"); row.className = `tol-row ${axis}`;
     const limitDeg = degrees(limits[i]), errorDeg = degrees(errors[i]);
     const rangePercent = Math.min(48, limitDeg / 90 * 48);
@@ -575,7 +607,8 @@ function drawLineChart(canvas, series, options = {}) {
   let runStart=0;
   for (let i=1;i<=state.frames.length;i++) {
     if (i===state.frames.length || state.frames[i].phase !== state.frames[runStart].phase) {
-      const color = state.frames[runStart].phase === 0 ? "rgba(255,177,90,.035)" : state.frames[runStart].phase === 2 ? "rgba(195,151,255,.035)" : "rgba(72,217,220,.02)";
+      const phase = String(state.frames[runStart].phase || "pregrasp").toLowerCase();
+      const color = phase === "grasp" ? "rgba(255,177,90,.035)" : phase === "postgrasp" ? "rgba(195,151,255,.035)" : phase === "release" ? "rgba(255,107,114,.03)" : "rgba(72,217,220,.02)";
       ctx.fillStyle=color; ctx.fillRect(xAt(runStart),margin.top,xAt(Math.max(runStart,i-1))-xAt(runStart)+1,plotH); runStart=i;
     }
   }

@@ -1,15 +1,45 @@
 # Offline dataset collection
 
+完整的 schema 5.0 中文字段、坐标系、时序对齐和训练读取说明见
+[DATASET_FORMAT_ZH.md](DATASET_FORMAT_ZH.md)。
+
 Generate the first supported task as a reproducible batch:
 
 ```powershell
 uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
 ```
 
+To vary only the task case while keeping environmental interference nominal:
+
+```powershell
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --no-environment-randomization
+```
+
+In this mode the episode seed still controls object layout and scripted
+grasp/place variation, while table pose, front camera and lighting are all
+routed to seed `-1`. A mixed dataset can apply those environmental disturbances
+to a deterministic per-episode proportion, for example 50%:
+
+```powershell
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 100 --environment-randomization-probability 0.5
+```
+
+The value is a Bernoulli probability, not a forced exact episode count. The
+decision is deterministically derived from each episode seed, so parallel
+collection and reruns agree. Collection defaults to probability `0`;
+`--environment-randomization` is equivalent to probability `1`, and
+`--no-environment-randomization` explicitly selects `0`. The probability and
+per-module seed routing are stored in task and episode JSON.
+
 The default `--mode overwrite` removes the old episodes and manifest while
 preserving the task-level `instructions.json`. Use `--mode append` to preserve
 existing episodes, continue from the largest episode index, add newly
 randomized seeds, and merge the manifest.
+
+Episode collection uses Windows spawn-based processes. The CLI defaults to
+`--workers 10` (and only starts as many jobs as the batch needs); each worker
+owns its MuJoCo model, OpenGL renderers, optimizer,
+and video writers, while only the parent process updates manifests.
 
 The first attempt uses seed `-1`, which disables domain randomization. If that
 attempt succeeds it becomes the first episode; if it fails it is archived and
@@ -20,10 +50,19 @@ JSON; rerunning an individual recorded seed therefore remains deterministic.
 
 `--bs` is the number of **successful** episodes requested. Every attempt is
 checked from MuJoCo ground-truth geometry, velocity, gripper contacts, and
-prohibited contacts. A failed attempt is moved intact to
+upright-object toppling. Contacts are retained as diagnostics but do not by
+themselves invalidate an episode. A failed attempt is moved intact to
 `failed_episodes/attempt_.../`, indexed by `failed_episodes/manifest.json`, and
 the collector samples a fresh unique random seed until the requested number of
-successful episodes has been produced (or `--max-attempts` is reached).
+successful episodes has been produced (or `--max-attempts` is reached). When
+`--max-attempts` is omitted, the collector reserves 30% retries with a minimum
+of 10, so a batch of 100 successes permits 130 total attempts.
+
+The parent process atomically checkpoints `manifest.json` after every finished
+success or failure. An interrupted batch therefore keeps all completed
+episodes appendable. Append mode can also reconstruct a missing manifest from
+complete `episode_*` directories and fills missing episode indices before
+allocating new ones.
 
 Task success semantics do not live in the collector. They are registered in
 `tasktol/tasks/` and are shared with benchmark runners;
@@ -62,17 +101,19 @@ terminal punctuation.
 
 The task root also contains an editable `instructions.json` with at least one
 equivalent English instruction. Episodes select it cyclically with
-`episode_index % instruction_count` and store only `instruction_index`.
+`episode_index % instruction_count` and store both `instruction_index` and the
+resolved `instruction` text.
 Append preserves and rereads this file.
 
 Both H.264 MP4 streams and state/action records are synchronized at 10 Hz.
 Trajectory record `N` has `video_frame_index=N` and corresponds exactly to
 frame `N` in both videos. Actions contain
 base-frame translation deltas, tool-frame rotation-vector deltas, and a gripper
-command (`-1` open, `+1` close). Dataset phases are `1=Free`, `0=Transition`,
-and `2=Attached`.
+command (`-1` open, `+1` close). Dataset phases are stored as the unhyphenated
+tokens `pregrasp`, `grasp`, `postgrasp`, and `release`; UI labels use
+Pre-grasp, Grasp, Post-grasp, and Release.
 
-This MP4 layout is schema version `3.0`; the collector only supports this
+This MP4 layout is schema version `5.0`; the collector only supports this
 two-video representation.
 
 Stage targets and tolerance frames vary by episode but repeat for many frames.
@@ -80,6 +121,11 @@ They are therefore stored once in each episode's `stage_annotations` array.
 Every trajectory frame contains a `stage_annotation_id`. The annotation's
 `rotation_tolerance_profile` resolves to the actual three-axis tolerance in
 task-level `task_metadata.json`.
+
+Each phase run's stage target is its final `nominal_target_pose`, not its
+measured `ee_state`. The tolerance frame is constructed from that same nominal
+orientation, so controller tracking error remains only part of the observation
+and cannot bias task-tolerance labels.
 
 All absolute EE orientations, nominal targets, stage targets, and tolerance
 frames are serialized as three-component rotation vectors in the Panda base
@@ -100,17 +146,28 @@ joint-limit, manipulability, and self-collision terms retain their reference
 weights. Joint targets are linearly interpolated at the MuJoCo physics rate
 before being sent to the position actuators.
 
-For the blue box task, Free uses rotational tolerance `(0, pi/6, 0)` and
-Attached uses `(0, 0, pi/4)`. The tolerance frame has world-vertical Z and a
-horizontal Y axis aligned with the stable phase's endpoint orientation.
-Transition retains phase label zero but inherits the closest stable phase's
-target, frame, and tolerance; its first and second halves use the preceding and
-following stable phase respectively.
+Before recording, the simulator settles for one second with the gripper fully
+open. Leading stationary planner dwell is discarded, so trajectory frame zero
+contains the first nonzero Cartesian expert action. Each video/state frame is
+captured before applying its paired action over the following 100 ms interval;
+timestamps start at zero. Collection ends as soon as the release command has
+physically opened both fingers to their maximum positions.
+
+For the blue box task, Pre-grasp uses rotational tolerance `(0, pi/6, 0)` and
+Post-grasp uses `(0, 0, pi/4)`. The tolerance frame has world-vertical Z and a
+horizontal Y axis aligned with the phase endpoint orientation. Grasp and
+Release execute with `(0, 0, 0)` and therefore keep all rotational axes
+Specific. In the saved supervision, Grasp retains its `grasp` phase label but
+its first half references the Pre-grasp annotation and its second half the
+Post-grasp annotation. Release references its own zero-tolerance annotation.
 
 ## Local viewer
 
 Run `uv run python view_dataset.py` from the repository root. The browser is
-read-only and discovers every schema-compatible task directory recursively.
+read-only and discovers every schema-compatible task directory recursively. It
+also discovers completed episodes under `benchmark_results` and adapts their
+`rollout.json` records to the same video, trajectory, action, phase and
+tolerance views; fields unavailable in a rollout remain empty.
 It streams both MP4 files with byte-range requests and aligns trajectory,
 stage/tolerance annotations, coordinate frames, actions, joints, phases,
 gripper state, and optimizer diagnostics to the active video frame.

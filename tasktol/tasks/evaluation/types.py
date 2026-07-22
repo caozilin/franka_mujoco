@@ -33,9 +33,16 @@ class TaskEvaluator(Protocol):
     @property
     def should_abort(self) -> bool: ...
 
-    def observe_contacts(self, data: mujoco.MjData, frame_index: int) -> None: ...
+    def observe_contacts(
+        self, data: mujoco.MjData, frame_index: int, time_s: float,
+    ) -> None: ...
 
-    def observe_frame(self, data: mujoco.MjData, gripper_closed: bool) -> None: ...
+    def observe_frame(
+        self,
+        data: mujoco.MjData,
+        gripper_closed: bool,
+        frame_index: int = 0,
+        time_s: float = 0.0,
+    ) -> None: ...
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]: ...
-

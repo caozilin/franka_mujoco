@@ -1,0 +1,206 @@
+"""End-to-end offscreen benchmark check with a local fake OpenPI server."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import threading
+
+import numpy as np
+from websockets.sync.server import ServerConnection, serve
+
+from tasktol.benchmark.catalog import benchmark_seed_plan, resolve_dataset_task
+from tasktol.benchmark.openpi_runner import OpenPIBenchmarkConfig, run_openpi_benchmark
+from tasktol.policies.openpi.clientlib import msgpack_numpy
+from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+
+
+def _task_json(root: Path) -> None:
+    task = root / "blocks_blue_block_to_plate"
+    task.mkdir(parents=True)
+    (task / "task_metadata.json").write_text(json.dumps({
+        "schema_version": "5.0",
+        "scene": "Blocks",
+        "task_id": BLOCK_TO_PLATE_TASK,
+        "task_name": "Place the blue block on the white plate",
+        "instruction_file": "instructions.json",
+        "video": {"resolution": [64, 48]},
+        "collection": {"maximum_frames_per_episode": 20},
+        "annotation": {
+            "rotation_tolerance_profiles_rad": {
+                "pregrasp": [0.0, float(np.pi / 6.0), 0.0],
+                "grasp": [0.0, 0.0, 0.0],
+                "postgrasp": [0.0, 0.0, float(np.pi / 4.0)],
+                "release": [0.0, 0.0, 0.0],
+            },
+        },
+    }), encoding="utf-8")
+    (task / "instructions.json").write_text(json.dumps({
+        "task_id": BLOCK_TO_PLATE_TASK,
+        "instructions": ["Place the blue block on the white plate"],
+    }), encoding="utf-8")
+
+
+def run_checks() -> None:
+    assert benchmark_seed_plan(4, -1) == benchmark_seed_plan(4, -1)
+    assert benchmark_seed_plan(4, -1)[0] == -1
+    assert len(set(benchmark_seed_plan(4, 9))) == 4
+
+    observed_states: list[np.ndarray] = []
+
+    def handler(connection: ServerConnection) -> None:
+        connection.send(msgpack_numpy.packb({"config": "pi05_franka_mujoco_joint16"}))
+        request = msgpack_numpy.unpackb(connection.recv())
+        observed_states.append(np.asarray(request["observation/state"]))
+        assert request["prompt"] == "Place the blue block on the white plate"
+        assert request["observation/image"].shape == (48, 64, 3)
+        assert request["observation/wrist_image"].shape == (48, 64, 3)
+        actions = np.zeros((2, 7), dtype=np.float32)
+        actions[:, 6] = -1.0
+        connection.send(msgpack_numpy.packb({
+            "actions": actions,
+            "stage_target_pose": np.tile((np.pi, 0.0, 0.0), (2, 1)),
+            "tolerance_frame": np.tile((np.pi, 0.0, 0.0), (2, 1)),
+            "rotation_tolerance": np.tile((0.0, 0.2, 0.0), (2, 1)),
+        }))
+
+    server = serve(handler, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dataset_root = root / "datasets"
+            _task_json(dataset_root)
+            spec = resolve_dataset_task(dataset_root, BLOCK_TO_PLATE_TASK)
+            assert spec.scene == "Blocks" and spec.width == 64 and spec.height == 48
+            summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
+                task=BLOCK_TO_PLATE_TASK,
+                count=1,
+                dataset_root=dataset_root,
+                output_root=root / "benchmark_results",
+                seed=-1,
+                host="127.0.0.1",
+                port=server.socket.getsockname()[1],
+                maximum_steps=2,
+                replan_steps=2,
+            ))
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            assert summary["status"] == "complete"
+            assert summary["completed_episodes"] == 1
+            assert summary["configuration"]["tolerance_release"] is False
+            assert summary["episodes"][0]["termination_reason"] == "timeout"
+            episode = summary_path.parent / summary["episodes"][0]["path"]
+            rollout = json.loads((episode / "rollout.json").read_text(encoding="utf-8"))
+            assert len(rollout["rollout"]) == 2
+            assert rollout["episode"]["controller"].endswith("Specific")
+            assert rollout["rollout"][0]["tolerance"]["mode"] == "off"
+            assert rollout["rollout"][0]["policy_task_tolerance_prediction"] is not None
+            assert (episode / "main_rgb.mp4").stat().st_size > 0
+            assert (episode / "wrist_rgb.mp4").stat().st_size > 0
+
+            tolerance_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
+                task=BLOCK_TO_PLATE_TASK,
+                count=1,
+                dataset_root=dataset_root,
+                output_root=root / "tolerance_benchmark_results",
+                seed=7,
+                host="127.0.0.1",
+                port=server.socket.getsockname()[1],
+                maximum_steps=2,
+                replan_steps=2,
+                tolerance_mode="dataset-oracle",
+                environment_randomization=False,
+            ))
+            tolerance_summary = json.loads(
+                tolerance_summary_path.read_text(encoding="utf-8")
+            )
+            assert tolerance_summary["configuration"]["tolerance_release"] is True
+            assert tolerance_summary["configuration"]["environment_randomization"] is False
+            tolerance_episode = (
+                tolerance_summary_path.parent
+                / tolerance_summary["episodes"][0]["path"]
+            )
+            tolerance_rollout = json.loads(
+                (tolerance_episode / "rollout.json").read_text(encoding="utf-8")
+            )
+            oracle = tolerance_rollout["episode"]["oracle_tolerance"]
+            assert oracle["source"] == "dataset scripted-plan oracle"
+            np.testing.assert_allclose(
+                oracle["pregrasp"]["rotation_tolerance_rad"],
+                (0.0, np.pi / 6.0, 0.0),
+            )
+            assert tolerance_rollout["rollout"][0]["tolerance"]["ranged_axes"] == [
+                False, True, False,
+            ]
+            routing = tolerance_rollout["episode"]["domain_randomization"]["seed_routing"]
+            assert routing["episode_seed"] == 7
+            assert routing["environment_seed"] == -1
+            assert routing["object_layout_seed"] == 7
+            assert routing["task_planning_seed"] == 7
+            np.testing.assert_allclose(
+                tolerance_rollout["episode"]["domain_randomization"]["table_offset_m"],
+                np.zeros(3),
+            )
+            np.testing.assert_allclose(
+                tolerance_rollout["episode"]["domain_randomization"]["front_camera_local_translation_m"],
+                np.zeros(3),
+            )
+            np.testing.assert_allclose(
+                tolerance_rollout["episode"]["domain_randomization"]["front_camera_local_angles_deg"],
+                np.zeros(3),
+            )
+            np.testing.assert_allclose(
+                tolerance_rollout["episode"]["domain_randomization"]["lighting_brightness"],
+                np.ones(2),
+            )
+            assert tolerance_rollout["episode"]["domain_randomization"]["object_layout"]["placements"]
+
+            predicted_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
+                task=BLOCK_TO_PLATE_TASK,
+                count=1,
+                dataset_root=dataset_root,
+                output_root=root / "predicted_tolerance_benchmark_results",
+                seed=8,
+                host="127.0.0.1",
+                port=server.socket.getsockname()[1],
+                maximum_steps=2,
+                replan_steps=2,
+                tolerance_mode="policy-predicted",
+                environment_randomization=False,
+            ))
+            predicted_summary = json.loads(
+                predicted_summary_path.read_text(encoding="utf-8")
+            )
+            assert predicted_summary["configuration"]["tolerance_parameter_source"] == (
+                "OpenPI pi05_franka_mujoco_joint16 output"
+            )
+            predicted_episode = (
+                predicted_summary_path.parent
+                / predicted_summary["episodes"][0]["path"]
+            )
+            predicted_rollout = json.loads(
+                (predicted_episode / "rollout.json").read_text(encoding="utf-8")
+            )
+            assert predicted_rollout["episode"]["oracle_tolerance"] is None
+            assert predicted_rollout["rollout"][0]["tolerance"]["mode"] == (
+                "policy-predicted"
+            )
+            assert predicted_rollout["rollout"][0]["tolerance"]["ranged_axes"] == [
+                False, True, False,
+            ]
+            prediction = predicted_rollout["rollout"][0][
+                "policy_task_tolerance_prediction"
+            ]
+            np.testing.assert_allclose(prediction["rotation_tolerance_rad"], (0.0, 0.2, 0.0))
+    finally:
+        server.shutdown()
+        thread.join(timeout=2.0)
+    assert len(observed_states) == 3
+    assert all(state.shape == (7,) for state in observed_states)
+
+
+if __name__ == "__main__":
+    run_checks()
+    print("OpenPI benchmark checks passed")

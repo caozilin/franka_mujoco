@@ -15,7 +15,9 @@ from .pick_place import (
     PickCylinder,
     PickSphere,
     PlaceOnPlate,
+    sample_approach_offset,
     sample_height_variation,
+    sample_motion_speed_scale,
 )
 from .types import MotionLimits, TaskCommand, TaskFrame
 
@@ -29,7 +31,7 @@ class PresetTaskExecutor:
         CYLINDER_TO_PLATE_TASK: (PickCylinder, "teleop_cylinder", "teleop_cylinder_geom"),
     }
     TASKS_BY_SCENE = {"Blocks": tuple(_PICK_SPECS)}
-    _LIMITS = MotionLimits(linear_speed_m_s=0.200, angular_speed_rad_s=math.radians(45.0))
+    _LIMITS = MotionLimits(linear_speed_m_s=0.150, angular_speed_rad_s=math.radians(45.0))
     _POSITION_GATE = 0.018
     _ROTATION_GATE = math.radians(12.0)
     _MAX_GATE_TICKS = 6
@@ -71,10 +73,16 @@ class PresetTaskExecutor:
         # the two skills that are currently needed.  Additional object rules
         # are added only when a later task requires them.
         (
-            grasp_height_fraction,
+            grasp_height_sample,
             release_height_fraction,
             transfer_height_margin,
         ) = sample_height_variation(domain_seed)
+        speed_scale = sample_motion_speed_scale(domain_seed)
+        motion_limits = MotionLimits(
+            linear_speed_m_s=self._LIMITS.linear_speed_m_s * speed_scale,
+            angular_speed_rad_s=self._LIMITS.angular_speed_rad_s * speed_scale,
+            command_rate_hz=self._LIMITS.command_rate_hz,
+        )
         transfer_clearance = self._PLATE_TRANSFER_CLEARANCE_M + transfer_height_margin
         pick_type, object_body, object_geom = self._PICK_SPECS[task_name]
         pick = pick_type(
@@ -83,8 +91,9 @@ class PresetTaskExecutor:
             geom_name=object_geom,
             lift_clearance_m=transfer_clearance,
         ).plan(
-            data, current_position, current_rotation, self._LIMITS,
-            grasp_height_fraction=grasp_height_fraction,
+            data, current_position, current_rotation, motion_limits,
+            grasp_height_sample=grasp_height_sample,
+            approach_offset=sample_approach_offset(domain_seed),
         )
         place = PlaceOnPlate(
             self.model,
@@ -95,7 +104,7 @@ class PresetTaskExecutor:
             approach_clearance_m=transfer_clearance,
             obstacle_vertical_margin_m=transfer_height_margin,
         ).plan(
-            data, pick, self._LIMITS,
+            data, pick, motion_limits,
             release_height_fraction=release_height_fraction,
         )
         self.frames = [*pick.frames, *place]
@@ -137,6 +146,48 @@ class PresetTaskExecutor:
             frame_rotation = frame.rotation if tolerance_rotation is None else project_rotation_target(frame.rotation, tolerance_rotation, constrained[3:])
         self.status = f"Preset task: running {self.index + 1}/{len(self.frames)} - {frame.phase}"
         return TaskCommand(frame.position.copy(), frame_rotation.copy(), frame.gripper_closed, self.status)
+
+    def trajectory_command(self) -> TaskCommand | None:
+        """Return exactly one precomputed 10 Hz trajectory frame.
+
+        Unlike :meth:`command`, this path is deliberately independent of the
+        measured robot state.  Dataset actions therefore describe the scripted
+        expert trajectory rather than feedback-paced controller holds.
+        """
+        if not self.active or not self.frames:
+            return None
+
+        frame = self.frames[self.index]
+        self.index += 1
+        if self.index >= len(self.frames):
+            self.active = False
+            self.status = "Preset task: completed"
+        else:
+            next_frame = self.frames[self.index]
+            self.status = (
+                f"Preset task: running {self.index + 1}/{len(self.frames)}"
+                f" - {next_frame.phase}"
+            )
+        return TaskCommand(
+            frame.position.copy(), frame.rotation.copy(),
+            frame.gripper_closed, self.status,
+        )
+
+    def first_moving_trajectory_command(
+        self,
+        reference_position: np.ndarray,
+        reference_rotation: np.ndarray,
+        atol: float = 1e-12,
+    ) -> TaskCommand | None:
+        """Skip leading pose holds and return the first Cartesian motion."""
+        while self.active:
+            command = self.trajectory_command()
+            assert command is not None
+            translation = command.position - reference_position
+            rotation = rotation_vector(reference_rotation.T @ command.rotation)
+            if np.linalg.norm(translation) > atol or np.linalg.norm(rotation) > atol:
+                return command
+        return None
 
 
 __all__ = (

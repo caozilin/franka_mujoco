@@ -1,5 +1,5 @@
 """Local and remote VLA policy interfaces."""
 
-from .base import ActionPolicy
+from .base import ActionPolicy, PolicyStep
 
-__all__ = ("ActionPolicy",)
+__all__ = ("ActionPolicy", "PolicyStep")

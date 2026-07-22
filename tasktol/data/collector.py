@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import json
+import math
+import multiprocessing
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 from typing import Any, Callable
 
 import mujoco
@@ -39,13 +43,17 @@ from ..tasks.planning.presets import PresetTaskExecutor
 from ..simulation.loader import load_scene_model
 from ..simulation.scenes import SceneManager
 from ..simulation.randomization.table import TableRandomizer
+from ..simulation.randomization.routing import RandomizationSeedRouting
 from ..tolerance.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases
 from .instructions import TASK_LANGUAGE, load_or_create_instructions
 from .seeding import sample_batch_seeds
 
 
-DATASET_SCHEMA_VERSION = "3.0"
+DATASET_SCHEMA_VERSION = "5.0"
+DATASET_RELEASE_VERSION = "2.0"
+GENERATOR_VERSION = "1.0.0"
 ROTATION_VECTOR_INITIAL_REFERENCE = np.array((np.pi, 0.0, 0.0))
+_PRE_RECORD_SETTLE_TIME_S = 1.0
 
 
 def _progress_bar(current: int, total: int, width: int = 22) -> str:
@@ -97,7 +105,9 @@ class CollectionConfig:
     maximum_frames: int = 600
     object_clearance_m: float = 0.05
     mode: str = "overwrite"
-    maximum_attempts: int = 100
+    maximum_attempts: int | None = None
+    workers: int = 1
+    environment_randomization_probability: float = 0.0
 
     def __post_init__(self) -> None:
         if self.batch_size <= 0:
@@ -112,8 +122,12 @@ class CollectionConfig:
             raise ValueError("The first collector supports only Blocks / Blue block -> plate")
         if self.mode not in {"overwrite", "append"}:
             raise ValueError("mode must be 'overwrite' or 'append'")
-        if self.maximum_attempts < self.batch_size:
+        if self.maximum_attempts is not None and self.maximum_attempts < self.batch_size:
             raise ValueError("maximum_attempts must be at least batch_size")
+        if self.workers <= 0:
+            raise ValueError("workers must be positive")
+        if not 0.0 <= self.environment_randomization_probability <= 1.0:
+            raise ValueError("environment_randomization_probability must be in [0, 1]")
 
 
 def _json_array(value: np.ndarray) -> list[Any]:
@@ -125,6 +139,83 @@ def _pose_json(position: np.ndarray, rotation_vector_base: np.ndarray) -> dict[s
         "position_m": _json_array(position),
         "rotation_vector_base_rad": _json_array(rotation_vector_base),
     }
+
+
+def _maximum_attempts(config: CollectionConfig) -> int:
+    """Resolve the total-attempt cap, including a default retry reserve."""
+    if config.maximum_attempts is not None:
+        return int(config.maximum_attempts)
+    retry_budget = max(10, math.ceil(0.30 * config.batch_size))
+    return config.batch_size + retry_budget
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Replace a JSON file atomically so interruption cannot truncate it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="\n",
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False,
+    ) as temporary:
+        temporary.write(encoded)
+        temporary_path = Path(temporary.name)
+    try:
+        temporary_path.replace(path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _episode_summary_from_directory(directory: Path) -> dict[str, Any]:
+    """Recover one successful manifest entry from an episode directory."""
+    trajectory_path = directory / "trajectory.json"
+    for required in (trajectory_path, directory / "main_rgb.mp4", directory / "wrist_rgb.mp4"):
+        if not required.is_file():
+            raise RuntimeError(f"Incomplete episode directory: missing {required}")
+    payload = json.loads(trajectory_path.read_text(encoding="utf-8"))
+    episode = payload["episode"]
+    result = episode["result"]
+    if not bool(result.get("success")):
+        raise RuntimeError(f"Non-success episode found outside failed_episodes: {directory}")
+    frames = int(episode["frame_count"])
+    if frames != len(payload["trajectory"]):
+        raise RuntimeError(f"Frame count mismatch while recovering {directory}")
+    return {
+        "episode_index": int(episode["episode_index"]),
+        "seed": int(episode["seed"]),
+        "path": directory.name,
+        "frames": frames,
+        "instruction_index": int(episode["instruction_index"]),
+        "instruction": str(episode["instruction"]),
+        "success": True,
+        "termination_reason": str(result["termination_reason"]),
+    }
+
+
+def _recover_episode_manifest_entries(root: Path) -> list[dict[str, Any]]:
+    """Rebuild successful entries after an interrupted pre-manifest batch."""
+    entries = [
+        _episode_summary_from_directory(directory)
+        for directory in sorted(root.glob("episode_*_seed_*"))
+        if directory.is_dir()
+    ]
+    indices = [int(entry["episode_index"]) for entry in entries]
+    if len(indices) != len(set(indices)):
+        raise RuntimeError("Cannot recover dataset with duplicate episode indices")
+    return sorted(entries, key=lambda entry: int(entry["episode_index"]))
+
+
+def _next_episode_indices(
+    existing_episodes: list[dict[str, Any]], count: int,
+) -> list[int]:
+    """Fill index gaps first, then allocate new contiguous indices."""
+    used = {int(episode["episode_index"]) for episode in existing_episodes}
+    result: list[int] = []
+    candidate = 0
+    while len(result) < count:
+        if candidate not in used:
+            result.append(candidate)
+        candidate += 1
+    return result
 
 
 def _layout_json(layout: Any) -> dict[str, Any]:
@@ -141,11 +232,58 @@ def _layout_json(layout: Any) -> dict[str, Any]:
     }
 
 
+def _camera_calibration(config: CollectionConfig) -> dict[str, Any]:
+    """Return task-invariant simulated RGB intrinsics and nominal extrinsics."""
+    model = load_scene_model(config.scene)
+    wrist_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
+    if wrist_id < 0:
+        raise RuntimeError("Dataset scene is missing wrist_camera")
+    set_wrist_camera_calibration(model, wrist_id, 0.0, 0.004, 0.0)
+
+    def camera(name: str) -> dict[str, Any]:
+        camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, name)
+        if camera_id < 0:
+            raise RuntimeError(f"Dataset scene is missing camera: {name}")
+        fovy_deg = float(model.cam_fovy[camera_id])
+        fy = 0.5 * config.height / math.tan(math.radians(fovy_deg) * 0.5)
+        fx = fy
+        body_id = int(model.cam_bodyid[camera_id])
+        parent = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or "world"
+        return {
+            "resolution": [config.width, config.height],
+            "intrinsics": {
+                "fx": fx, "fy": fy,
+                "cx": 0.5 * (config.width - 1),
+                "cy": 0.5 * (config.height - 1),
+                "fovy_deg": fovy_deg,
+            },
+            "distortion": {"model": "none", "coefficients": []},
+            "nominal_pose_parent": {
+                "parent_body": parent,
+                "position_m": _json_array(model.cam_pos[camera_id]),
+                "quaternion_wxyz": _json_array(model.cam_quat[camera_id]),
+            },
+        }
+
+    return {
+        "camera_frame_convention": "+X right, +Y up, -Z optical axis",
+        "quaternion_order": "wxyz",
+        "main_rgb": camera("front_view"),
+        "wrist_rgb": camera("wrist_camera"),
+    }
+
+
 def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str, Any]:
     """Return fields that are invariant across every episode of this task."""
     weights = ObjectiveSettings.reference_defaults()
     return {
         "schema_version": DATASET_SCHEMA_VERSION,
+        "dataset_release_version": DATASET_RELEASE_VERSION,
+        "generator": {
+            "name": "TaskTol-VLA MuJoCo collector",
+            "version": GENERATOR_VERSION,
+            "mujoco_version": mujoco.__version__,
+        },
         "scene": config.scene,
         "task_id": config.task,
         "task_name": TASK_LANGUAGE[config.task],
@@ -157,7 +295,12 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "rotation": "tool-frame rotation-vector delta RxRyRz in radians",
             "gripper": "-1 open, +1 close",
         },
-        "phase_labels": {"0": "Transition", "1": "Free", "2": "Attached"},
+        "phase_labels": {
+            "pregrasp": "Pre-grasp",
+            "grasp": "Grasp",
+            "postgrasp": "Post-grasp",
+            "release": "Release",
+        },
         "rotation_representation": {
             "type": "temporally continuous rotation vector",
             "frame": "base",
@@ -172,6 +315,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "pixel_format": "yuv420p",
             "fps": 10.0,
         },
+        "camera_calibration": _camera_calibration(config),
         "controller": {
             "method": "RangedIK with all six Cartesian axes Specific",
             "max_iterations": 24,
@@ -192,8 +336,19 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "minimum_object_clearance_m": config.object_clearance_m,
             "nominal_seed": -1,
             "random_seed_type": "unique unsigned 32-bit integer",
+            "environment_randomization_probability": (
+                config.environment_randomization_probability
+            ),
+            "seed_groups": {
+                "environment": ["table", "front_camera", "lighting"],
+                "task": ["object_layout", "task_planning"],
+            },
         },
         "annotation": {
+            "stage_target_source": (
+                "final nominal target pose of each pregrasp, postgrasp, and release run; "
+                "grasp first/second halves reference neighbouring pregrasp/postgrasp annotations"
+            ),
             "rotation_tolerance_profiles_rad": {
                 name: _json_array(value)
                 for name, value in BOX_ROTATION_TOLERANCE_RAD.items()
@@ -206,11 +361,13 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "linear_speed_limit_m_s": 0.03,
             "angular_speed_limit_rad_s": 0.30,
             "plate_edge_margin_m": 0.003,
-            "prohibited_contacts": [
-                "robot with distractor, plate, or table",
-                "non-finger robot link with target",
-                "target with distractor",
-            ],
+            "contact_policy": (
+                "contacts are recorded for diagnostics but do not invalidate success"
+            ),
+            "failure_disturbance": {
+                "type": "upright distractor knocked over",
+                "tilt_threshold_rad": float(np.deg2rad(60.0)),
+            },
         },
     }
 
@@ -251,6 +408,7 @@ def _collect_episode(
     episode_index: int,
     seed: int,
     instruction_index: int,
+    instruction: str,
     progress: Callable[[int, int, int], None] | None = None,
 ) -> dict[str, Any]:
     episode_dir = _episode_directory(config.output_dir, episode_index, seed)
@@ -278,15 +436,18 @@ def _collect_episode(
     if min(work_surface_id, front_camera_id, wrist_camera_id) < 0:
         raise RuntimeError("Dataset scene is missing a required table or camera")
 
+    seed_routing = RandomizationSeedRouting(
+        seed, config.environment_randomization_probability,
+    )
     table_randomizer = TableRandomizer(model.body_pos[work_surface_id])
-    table_pose = table_randomizer.sample(seed)
+    table_pose = table_randomizer.sample(seed_routing.environment_seed)
     model.body_pos[work_surface_id] = table_pose.position
     scene_manager.set_workspace_offset(data, table_pose.offset)
     object_randomizer = ObjectLayoutRandomizer(
         model, scene_manager,
         limits=ObjectLayoutLimits(minimum_clearance_m=config.object_clearance_m),
     )
-    layout = object_randomizer.apply(data, seed)
+    layout = object_randomizer.apply(data, seed_routing.object_layout_seed)
 
     front_base_position = model.cam_pos[front_camera_id].copy()
     front_base_quaternion = model.cam_quat[front_camera_id].copy()
@@ -296,18 +457,24 @@ def _collect_episode(
     )
     camera_pose = FrontCameraRandomizer(
         front_base_position, front_base_quaternion, front_focus,
-    ).sample(seed)
+    ).sample(seed_routing.environment_seed)
     model.cam_pos[front_camera_id] = camera_pose.position
     model.cam_quat[front_camera_id] = camera_pose.quaternion
     set_wrist_camera_calibration(model, wrist_camera_id, 0.0, 0.004, 0.0)
 
     light_randomizer = LightRandomizer(model)
-    lighting = light_randomizer.sample(seed)
+    lighting = light_randomizer.sample(seed_routing.environment_seed)
     light_randomizer.apply(model, lighting)
     # Dataset capture starts from a deterministic, symmetric maximum aperture.
     # This is intentionally scoped to collection; interactive key-9 recording
     # preserves whatever gripper state the operator currently commands.
     set_gripper_fully_open(model, data, handles)
+
+    # Let randomized objects and the robot settle before any video or state is
+    # recorded. The scripted plan is built afterwards from the settled poses.
+    settle_steps = max(1, int(round(_PRE_RECORD_SETTLE_TIME_S / model.opt.timestep)))
+    for _ in range(settle_steps):
+        mujoco.mj_step(model, data)
 
     main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
     wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
@@ -325,9 +492,12 @@ def _collect_episode(
     wrist_writer.send(None)
     executor = PresetTaskExecutor(model)
     phase_classifier = PhaseClassifier(model)
-    evaluator = create_task_evaluator(config.scene, config.task, model)
+    evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
-    executor.start(config.task, config.scene, data, position, rotation, seed)
+    executor.start(
+        config.task, config.scene, data, position, rotation,
+        seed_routing.task_planning_seed,
+    )
     target = TargetPose(position.copy(), rotation.copy())
     previous_nominal_position = position.copy()
     previous_nominal_rotation = rotation.copy()
@@ -348,44 +518,47 @@ def _collect_episode(
     gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
-    tail_ticks = 0
     timed_out = False
+    has_closed_command = False
+    release_complete = False
+
+    # Initial open-gripper dwell belongs to simulator preparation, not to the
+    # demonstration. Start JSON and both videos at the first moving command.
+    first_command = executor.first_moving_trajectory_command(position, rotation)
+    if first_command is None:
+        raise RuntimeError("The preset trajectory contains no Cartesian motion")
 
     try:
         for frame_index in range(config.maximum_frames):
+            # Pair the current observation with the action that will be applied
+            # over [time_s, time_s + TELEOP_DT). This is the causal convention
+            # expected by behavior cloning and LeRobot-style datasets.
             actual_position, actual_rotation = ee_pose(data, handles)
-            command = executor.command(actual_position, actual_rotation) if executor.active else None
+            # Advance the scripted expert trajectory exactly once per recorded
+            # 10 Hz frame.  Robot feedback is recorded as state, but must not
+            # inject controller-wait no-ops into the demonstrated action.
+            if frame_index == 0:
+                command = first_command
+            else:
+                command = executor.trajectory_command() if executor.active else None
             if command is not None:
                 target.position = command.position.copy()
                 target.rotation = command.rotation.copy()
                 gripper_closed = bool(command.gripper_closed)
-            else:
-                tail_ticks += 1
+                has_closed_command = has_closed_command or gripper_closed
 
             action = np.concatenate((
                 target.position - previous_nominal_position,
                 rotation_vector(previous_nominal_rotation.T @ target.rotation),
                 np.array((1.0 if gripper_closed else -1.0,)),
             ))
-            previous_nominal_position = target.position.copy()
-            previous_nominal_rotation = target.rotation.copy()
+            if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
+                raise RuntimeError("The first recorded frame must contain Cartesian action")
 
             joint_target, diagnostics = ik.solve(data, target, active_dofs)
-            interpolation_start = joint_command.copy()
-            for physics_index in range(physics_steps):
-                alpha = (physics_index + 1) / physics_steps
-                joint_command = (1.0 - alpha) * interpolation_start + alpha * joint_target
-                data.ctrl[handles.actuator_ids] = joint_command
-                gripper_goal = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
-                maximum_step = gripper_speed * float(model.opt.timestep)
-                gripper_ctrl += float(np.clip(gripper_goal - gripper_ctrl, -maximum_step, maximum_step))
-                data.ctrl[handles.gripper_id] = gripper_ctrl
-                mujoco.mj_step(model, data)
-                evaluator.observe_contacts(data, frame_index)
-
-            phase = int(phase_classifier.update_from_data(data, gripper_closed).phase)
-            evaluator.observe_frame(data, gripper_closed)
-            actual_position, actual_rotation = ee_pose(data, handles)
+            phase = phase_classifier.update_from_data(
+                data, gripper_closed,
+            ).phase.key
             nominal_rotvec = continuous_rotation_vector(
                 target.rotation, previous_nominal_rotvec,
             )
@@ -400,7 +573,7 @@ def _collect_episode(
             finger_positions = data.qpos[phase_classifier.qpos_ids].copy()
             frames.append({
                 "index": frame_index,
-                "time_s": (frame_index + 1) * TELEOP_DT,
+                "time_s": frame_index * TELEOP_DT,
                 # Both MP4 streams use exactly this zero-based frame index.
                 "video_frame_index": frame_index,
                 "joint_state": {
@@ -420,16 +593,46 @@ def _collect_episode(
                     "cost": float(diagnostics.cost),
                 },
             })
+
+            previous_nominal_position = target.position.copy()
+            previous_nominal_rotation = target.rotation.copy()
+
+            interpolation_start = joint_command.copy()
+            for physics_index in range(physics_steps):
+                alpha = (physics_index + 1) / physics_steps
+                joint_command = (1.0 - alpha) * interpolation_start + alpha * joint_target
+                data.ctrl[handles.actuator_ids] = joint_command
+                gripper_goal = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
+                maximum_step = gripper_speed * float(model.opt.timestep)
+                gripper_ctrl += float(np.clip(gripper_goal - gripper_ctrl, -maximum_step, maximum_step))
+                data.ctrl[handles.gripper_id] = gripper_ctrl
+                mujoco.mj_step(model, data)
+                contact_time_s = (
+                    frame_index * TELEOP_DT
+                    + (physics_index + 1) * float(model.opt.timestep)
+                )
+                evaluator.observe_contacts(data, frame_index, contact_time_s)
+
+            evaluator.observe_frame(
+                data, gripper_closed, frame_index, (frame_index + 1) * TELEOP_DT,
+            )
+            finger_positions_after = data.qpos[phase_classifier.qpos_ids]
+            release_complete = bool(
+                has_closed_command
+                and not gripper_closed
+                and np.all(
+                    finger_positions_after
+                    >= phase_classifier.maximum_positions - phase_classifier.endpoint_threshold_m
+                )
+            )
             if progress is not None:
                 plan_total = len(executor.frames)
                 plan_current = plan_total if not executor.active else min(executor.index + 1, plan_total)
                 progress(len(frames), plan_current, plan_total)
 
-            # Retain a short fully-open tail so the release Transition obtains
-            # a following Free endpoint for nearest-stage annotation.
             if evaluator.should_abort:
                 break
-            if not executor.active and tail_ticks >= 12:
+            if release_complete:
                 break
         else:
             timed_out = True
@@ -443,15 +646,17 @@ def _collect_episode(
     block_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block")
     plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
     horizontal_error = float(np.linalg.norm(data.xpos[block_id, :2] - data.xpos[plate_id, :2]))
-    evaluation = evaluator.result(not executor.active, timed_out)
+    evaluation = evaluator.result(release_complete or not executor.active, timed_out)
 
     payload = {
         "episode": {
             "instruction_index": instruction_index,
+            "instruction": instruction,
             "seed": seed,
             "episode_index": episode_index,
             "frame_count": len(frames),
             "domain_randomization": {
+                "seed_routing": seed_routing.as_dict(),
                 "table_offset_m": _json_array(table_pose.offset),
                 "front_camera_local_translation_m": _json_array(camera_pose.local_translation),
                 "front_camera_local_angles_deg": _json_array(camera_pose.local_angles_deg),
@@ -474,6 +679,7 @@ def _collect_episode(
         "path": episode_dir.name,
         "frames": len(frames),
         "instruction_index": instruction_index,
+        "instruction": instruction,
         "success": bool(evaluation["success"]),
         "termination_reason": str(evaluation["termination_reason"]),
     }
@@ -505,10 +711,26 @@ def collect_batch(config: CollectionConfig) -> Path:
         if manifest_path.exists():
             existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             existing_episodes = list(existing_manifest.get("episodes", ()))
-        elif any(config.output_dir.iterdir()):
-            raise RuntimeError("Append target is non-empty but has no manifest.json")
         else:
-            existing_episodes = []
+            existing_episodes = _recover_episode_manifest_entries(config.output_dir)
+            unknown = [
+                child.name for child in config.output_dir.iterdir()
+                if child.name not in {
+                    "instructions.json", "task_metadata.json", "failed_episodes",
+                }
+                and not child.name.startswith("episode_")
+            ]
+            if unknown:
+                raise RuntimeError(
+                    "Append target has no manifest and contains unknown entries: "
+                    + ", ".join(sorted(unknown))
+                )
+            if existing_episodes:
+                print(
+                    f"Recovered {len(existing_episodes)} successful episodes "
+                    "from trajectory.json files.",
+                    file=sys.stderr, flush=True,
+                )
 
         if failure_manifest_path.exists():
             failure_manifest = json.loads(failure_manifest_path.read_text(encoding="utf-8"))
@@ -530,84 +752,159 @@ def collect_batch(config: CollectionConfig) -> Path:
             if existing_metadata != metadata:
                 raise ValueError("Append configuration differs from task_metadata.json")
     task_metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
-    start_index = 0 if not existing_episodes else max(
-        int(episode["episode_index"]) for episode in existing_episodes
-    ) + 1
+    episode_indices = _next_episode_indices(existing_episodes, config.batch_size)
+    episode_number_by_index = {
+        episode_index: offset + 1
+        for offset, episode_index in enumerate(episode_indices)
+    }
+    maximum_attempts = _maximum_attempts(config)
     progress = _CollectionProgress(config.batch_size)
     new_episodes: list[dict[str, Any]] = []
     new_failures: list[dict[str, Any]] = []
     attempted_seeds = set(existing_seeds)
-    next_seed = -1 if -1 not in attempted_seeds else sample_batch_seeds(
-        1, include_nominal=False, excluded=attempted_seeds,
-    )[0]
     attempts = 0
+
+    def checkpoint(status: str) -> None:
+        episodes = sorted(
+            [*existing_episodes, *new_episodes],
+            key=lambda episode: int(episode["episode_index"]),
+        )
+        _atomic_write_json(manifest_path, {
+            "schema_version": DATASET_SCHEMA_VERSION,
+            "task_metadata_file": task_metadata_path.name,
+            "instruction_file": instruction_path.name,
+            "episode_count": len(episodes),
+            "last_operation": {
+                "mode": config.mode,
+                "status": status,
+                "workers": min(config.workers, config.batch_size),
+                "target_episodes_added": config.batch_size,
+                "episodes_added": len(new_episodes),
+                "failed_attempts": len(new_failures),
+                "total_attempts": attempts,
+                "maximum_attempts": maximum_attempts,
+            },
+            "episodes": episodes,
+        })
+
+    # A valid manifest exists before expensive workers start. If collection is
+    # interrupted, append mode can continue from every completed success.
+    checkpoint("in_progress")
+
+    def next_seed() -> int:
+        seed = -1 if -1 not in attempted_seeds else sample_batch_seeds(
+            1, include_nominal=False, excluded=attempted_seeds,
+        )[0]
+        attempted_seeds.add(seed)
+        return seed
+
+    def archive_failure(episode: dict[str, Any], attempt_number: int) -> None:
+        archived = _archive_failed_episode(
+            config.output_dir, episode, len(existing_failures) + len(new_failures),
+        )
+        archived["attempt_number"] = int(attempt_number)
+        new_failures.append(archived)
+        progress.newline()
+        print(
+            f"Attempt {attempt_number} seed={episode['seed']} failed: "
+            f"{episode['termination_reason']}; archived at {archived['path']}",
+            file=sys.stderr,
+            flush=True,
+        )
+        failures = [*existing_failures, *new_failures]
+        _atomic_write_json(failure_manifest_path, {
+            "schema_version": DATASET_SCHEMA_VERSION,
+            "failure_count": len(failures),
+            "failures": failures,
+        })
+        checkpoint("in_progress")
+
+    def episode_args(episode_index: int, seed: int) -> tuple[Any, ...]:
+        instruction_index = episode_index % len(instructions)
+        return (
+            config, episode_index, seed, instruction_index,
+            instructions[instruction_index], None,
+        )
+
     try:
-        while len(new_episodes) < config.batch_size:
-            if attempts >= config.maximum_attempts:
-                raise RuntimeError(
-                    f"Only collected {len(new_episodes)}/{config.batch_size} successful episodes "
-                    f"after {attempts} attempts; see {failure_manifest_path}"
+        if config.workers == 1:
+            while len(new_episodes) < config.batch_size:
+                if attempts >= maximum_attempts:
+                    break
+                seed = next_seed()
+                attempts += 1
+                success_offset = len(new_episodes)
+                episode_number = success_offset + 1
+                progress.update(success_offset, episode_number, seed, 0, 0, 1)
+                episode_index = episode_indices[success_offset]
+                instruction_index = episode_index % len(instructions)
+                episode = _collect_episode(
+                    config, episode_index, seed, instruction_index,
+                    instructions[instruction_index],
+                    progress=lambda frames, plan_current, plan_total, offset=success_offset,
+                    episode_number=episode_number, seed=seed: progress.update(
+                        offset, episode_number, seed, frames, plan_current, plan_total,
+                    ),
                 )
-            seed = next_seed
-            attempted_seeds.add(seed)
-            attempts += 1
-            success_offset = len(new_episodes)
-            episode_number = success_offset + 1
-            progress.update(success_offset, episode_number, seed, 0, 0, 1)
-            episode_index = start_index + success_offset
-            instruction_index = episode_index % len(instructions)
-            episode = _collect_episode(
-                config,
-                episode_index,
-                seed,
-                instruction_index,
-                progress=lambda frames, plan_current, plan_total, offset=success_offset,
-                episode_number=episode_number, seed=seed: progress.update(
-                    offset, episode_number, seed, frames, plan_current, plan_total,
-                ),
+                if episode["success"]:
+                    new_episodes.append(episode)
+                    checkpoint("in_progress")
+                    progress.update(
+                        len(new_episodes), episode_number, seed,
+                        int(episode["frames"]), 1, 1,
+                    )
+                else:
+                    archive_failure(episode, attempts)
+        else:
+            context = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(
+                max_workers=config.workers, mp_context=context,
+            ) as pool:
+                pending: dict[Any, tuple[int, int, int]] = {}
+
+                def submit(episode_index: int) -> bool:
+                    nonlocal attempts
+                    if attempts >= maximum_attempts:
+                        return False
+                    seed = next_seed()
+                    attempts += 1
+                    future = pool.submit(_collect_episode, *episode_args(episode_index, seed))
+                    pending[future] = (episode_index, seed, attempts)
+                    progress.update(
+                        len(new_episodes), episode_number_by_index[episode_index],
+                        seed, 0, 0, 1,
+                    )
+                    return True
+
+                for episode_index in episode_indices:
+                    submit(episode_index)
+
+                while pending:
+                    completed, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                    for future in completed:
+                        episode_index, seed, attempt_number = pending.pop(future)
+                        episode = future.result()
+                        episode_number = episode_number_by_index[episode_index]
+                        if episode["success"]:
+                            new_episodes.append(episode)
+                            checkpoint("in_progress")
+                            progress.update(
+                                len(new_episodes), episode_number, seed,
+                                int(episode["frames"]), 1, 1,
+                            )
+                        else:
+                            archive_failure(episode, attempt_number)
+                            submit(episode_index)
+
+        if len(new_episodes) < config.batch_size:
+            checkpoint("exhausted")
+            raise RuntimeError(
+                f"Only collected {len(new_episodes)}/{config.batch_size} successful episodes "
+                f"after {attempts} attempts (limit {maximum_attempts}); "
+                f"partial progress is checkpointed in {manifest_path}; "
+                f"see {failure_manifest_path}"
             )
-            if episode["success"]:
-                new_episodes.append(episode)
-                progress.update(
-                    len(new_episodes), episode_number, seed,
-                    int(episode["frames"]), 1, 1,
-                )
-            else:
-                archived = _archive_failed_episode(
-                    config.output_dir, episode, len(existing_failures) + len(new_failures),
-                )
-                new_failures.append(archived)
-                progress.newline()
-                print(
-                    f"Attempt {attempts} seed={seed} failed: "
-                    f"{episode['termination_reason']}; archived at {archived['path']}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                failures = [*existing_failures, *new_failures]
-                failure_manifest_path.write_text(json.dumps({
-                    "schema_version": DATASET_SCHEMA_VERSION,
-                    "failure_count": len(failures),
-                    "failures": failures,
-                }, ensure_ascii=False, indent=2), encoding="utf-8")
-            next_seed = sample_batch_seeds(
-                1, include_nominal=False, excluded=attempted_seeds,
-            )[0]
     finally:
         progress.newline()
-    episodes = [*existing_episodes, *new_episodes]
-    manifest = {
-        "schema_version": DATASET_SCHEMA_VERSION,
-        "task_metadata_file": task_metadata_path.name,
-        "instruction_file": instruction_path.name,
-        "episode_count": len(episodes),
-        "last_operation": {
-            "mode": config.mode,
-            "episodes_added": len(new_episodes),
-            "failed_attempts": len(new_failures),
-            "total_attempts": attempts,
-        },
-        "episodes": episodes,
-    }
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    checkpoint("complete")
     return manifest_path

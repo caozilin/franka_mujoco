@@ -57,6 +57,7 @@ class DatasetRecord:
     def as_index_entry(self) -> dict[str, Any]:
         episodes = self.manifest.get("episodes", [])
         return {
+            "source_type": "dataset",
             "relative_path": self.relative_path,
             "scene": self.metadata.get("scene", "Unknown scene"),
             "task_id": self.metadata.get("task_id", self.relative_path),
@@ -67,18 +68,52 @@ class DatasetRecord:
         }
 
 
+@dataclass(frozen=True)
+class BenchmarkRecord:
+    relative_path: str
+    summary: dict[str, Any]
+
+    def as_index_entry(self) -> dict[str, Any]:
+        task = self.summary.get("task", {})
+        episodes = self.summary.get("episodes", [])
+        return {
+            "source_type": "benchmark",
+            "relative_path": self.relative_path,
+            "scene": task.get("scene", "Unknown scene"),
+            "task_id": task.get("task_id", self.relative_path),
+            "task_name": task.get("task_name", task.get("task_id", self.relative_path)),
+            "frequency_hz": self.summary.get("configuration", {}).get("frequency_hz", 10.0),
+            "episode_count": len(episodes),
+            "episodes": episodes,
+            "run_status": self.summary.get("status", "unknown"),
+            "tolerance_mode": self.summary.get("configuration", {}).get("tolerance_mode", "off"),
+        }
+
+
 class DatasetCatalog:
     """Read-only, path-confined access to TaskTol dataset directories."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, benchmark_root: Path | None = None) -> None:
         self.root = root.expanduser().resolve()
         if not self.root.is_dir():
             raise FileNotFoundError(f"Dataset root does not exist: {self.root}")
+        self.benchmark_root = (
+            self.root.parent / "benchmark_results"
+            if benchmark_root is None else benchmark_root
+        ).expanduser().resolve()
 
-    def _resolve(self, relative_path: str) -> Path:
-        candidate = (self.root / unquote(relative_path)).resolve()
-        if candidate != self.root and self.root not in candidate.parents:
-            raise ValueError("Path escapes the dataset root")
+    def _source_root(self, source_type: str) -> Path:
+        if source_type == "dataset":
+            return self.root
+        if source_type == "benchmark":
+            return self.benchmark_root
+        raise ValueError(f"Unknown viewer source type: {source_type}")
+
+    def _resolve(self, relative_path: str, source_type: str = "dataset") -> Path:
+        root = self._source_root(source_type)
+        candidate = (root / unquote(relative_path)).resolve()
+        if candidate != root and root not in candidate.parents:
+            raise ValueError(f"Path escapes the {source_type} root")
         return candidate
 
     def _record(self, relative_path: str) -> DatasetRecord:
@@ -97,6 +132,14 @@ class DatasetCatalog:
         normalized = directory.relative_to(self.root).as_posix()
         return DatasetRecord(normalized, metadata, manifest, instructions)
 
+    def _benchmark_record(self, relative_path: str) -> BenchmarkRecord:
+        directory = self._resolve(relative_path, "benchmark")
+        summary_path = directory / "benchmark.json"
+        if not summary_path.is_file():
+            raise FileNotFoundError(f"Not a TaskTol benchmark run: {relative_path}")
+        normalized = directory.relative_to(self.benchmark_root).as_posix()
+        return BenchmarkRecord(normalized, _read_json(summary_path))
+
     def list_datasets(self) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
         for manifest_path in sorted(self.root.rglob("manifest.json")):
@@ -107,18 +150,131 @@ class DatasetCatalog:
                 continue
             relative = directory.relative_to(self.root).as_posix()
             records.append(self._record(relative).as_index_entry())
+        if self.benchmark_root.is_dir():
+            for summary_path in sorted(self.benchmark_root.rglob("benchmark.json")):
+                directory = summary_path.parent
+                relative = directory.relative_to(self.benchmark_root).as_posix()
+                records.append(self._benchmark_record(relative).as_index_entry())
         return records
 
-    def dataset_details(self, relative_path: str) -> dict[str, Any]:
+    def dataset_details(
+        self, relative_path: str, source_type: str = "dataset",
+    ) -> dict[str, Any]:
+        if source_type == "benchmark":
+            record = self._benchmark_record(relative_path)
+            return {
+                "source_type": source_type,
+                "relative_path": record.relative_path,
+                "summary": record.summary,
+            }
         record = self._record(relative_path)
         return {
+            "source_type": source_type,
             "relative_path": record.relative_path,
             "metadata": record.metadata,
             "manifest": record.manifest,
             "instructions": record.instructions,
         }
 
-    def episode(self, relative_path: str, episode_path: str) -> dict[str, Any]:
+    @staticmethod
+    def _normalize_benchmark_episode(
+        payload: dict[str, Any], record: BenchmarkRecord,
+    ) -> dict[str, Any]:
+        episode = payload.get("episode", {})
+        frames = payload.get("rollout", [])
+        oracle = episode.get("oracle_tolerance")
+        annotations: list[dict[str, Any]] = []
+        if isinstance(oracle, dict):
+            stable: dict[str, dict[str, Any]] = {}
+            for name in ("pregrasp", "postgrasp"):
+                stage = oracle.get(name)
+                if not isinstance(stage, dict):
+                    continue
+                stable[name] = stage
+            phase_sources = (
+                ("pregrasp", "pregrasp"),
+                ("grasp", "pregrasp"),
+                ("postgrasp", "postgrasp"),
+                ("release", "postgrasp"),
+            )
+            for identifier, (name, source_name) in enumerate(phase_sources):
+                stage = stable.get(source_name)
+                if stage is None:
+                    continue
+                annotations.append({
+                    "id": identifier,
+                    "source_phase": name,
+                    "stage_target_pose": stage.get("stage_target_pose", {}),
+                    "tolerance_frame_rotation_vector_base_rad": stage.get(
+                        "tolerance_frame_rotation_vector_base_rad", [0.0, 0.0, 0.0]
+                    ),
+                    "rotation_tolerance_rad": (
+                        [0.0, 0.0, 0.0]
+                        if name in ("grasp", "release")
+                        else stage.get("rotation_tolerance_rad", [0.0, 0.0, 0.0])
+                    ),
+                    "rotation_tolerance_profile": name,
+                })
+        for frame in frames:
+            frame["nominal_target_pose"] = frame.get(
+                "vla_nominal_target_pose",
+                frame.get("controller_target_pose", frame.get("ee_state", {})),
+            )
+            if annotations:
+                phase = str(frame.get("phase", "pregrasp"))
+                phase_index = {
+                    "pregrasp": 0, "grasp": 1,
+                    "postgrasp": 2, "release": 3,
+                }.get(phase, 0)
+                frame["stage_annotation_id"] = min(
+                    phase_index, len(annotations) - 1,
+                )
+        task = record.summary.get("task", {})
+        configuration = record.summary.get("configuration", {})
+        instruction = str(episode.get("instruction", task.get("task_name", "")))
+        payload["trajectory"] = frames
+        payload["stage_annotations"] = annotations
+        payload["dataset"] = {
+            "source_type": "benchmark",
+            "relative_path": record.relative_path,
+            "metadata": {
+                "scene": task.get("scene", episode.get("scene", "Blocks")),
+                "task_id": task.get("task_id", episode.get("task", "")),
+                "task_name": task.get("task_name", episode.get("task", "")),
+                "frequency_hz": episode.get("frequency_hz", configuration.get("frequency_hz", 10.0)),
+                "controller": episode.get("controller", configuration.get("controller")),
+                "benchmark_configuration": configuration,
+                "policy_server": record.summary.get("policy_server", {}),
+            },
+            "instructions": {"instructions": [instruction]},
+        }
+        return payload
+
+    def episode(
+        self,
+        relative_path: str,
+        episode_path: str,
+        source_type: str = "dataset",
+    ) -> dict[str, Any]:
+        if source_type == "benchmark":
+            record = self._benchmark_record(relative_path)
+            known_paths = {
+                str(item.get("path")) for item in record.summary.get("episodes", [])
+            }
+            if episode_path not in known_paths:
+                raise FileNotFoundError(f"Unknown benchmark rollout: {episode_path}")
+            rollout_path = self._resolve(
+                f"{record.relative_path}/{episode_path}/rollout.json", "benchmark"
+            )
+            payload = self._normalize_benchmark_episode(
+                _read_json(rollout_path), record,
+            )
+            payload["viewer"] = {
+                "default_main_camera": _nominal_main_camera(
+                    str(payload["dataset"]["metadata"].get("scene", "Blocks"))
+                ),
+            }
+            return payload
         record = self._record(relative_path)
         known_paths = {
             str(item.get("path")) for item in record.manifest.get("episodes", [])
@@ -144,9 +300,28 @@ class DatasetCatalog:
         }
         return payload
 
-    def media(self, relative_path: str, episode_path: str, stream: str) -> Path:
+    def media(
+        self,
+        relative_path: str,
+        episode_path: str,
+        stream: str,
+        source_type: str = "dataset",
+    ) -> Path:
         if stream not in MEDIA_NAMES:
             raise FileNotFoundError(f"Unknown video stream: {stream}")
+        if source_type == "benchmark":
+            record = self._benchmark_record(relative_path)
+            known_paths = {
+                str(item.get("path")) for item in record.summary.get("episodes", [])
+            }
+            if episode_path not in known_paths:
+                raise FileNotFoundError(f"Unknown benchmark rollout: {episode_path}")
+            path = self._resolve(
+                f"{record.relative_path}/{episode_path}/{stream}", "benchmark"
+            )
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            return path
         record = self._record(relative_path)
         known_paths = {
             str(item.get("path")) for item in record.manifest.get("episodes", [])
@@ -178,12 +353,15 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/api/dataset":
                 query = parse_qs(parsed.query)
-                self._send_json(self.server.catalog.dataset_details(self._one(query, "dataset")))
+                self._send_json(self.server.catalog.dataset_details(
+                    self._one(query, "dataset"), self._optional(query, "source", "dataset")
+                ))
                 return
             if parsed.path == "/api/episode":
                 query = parse_qs(parsed.query)
                 self._send_json(self.server.catalog.episode(
-                    self._one(query, "dataset"), self._one(query, "episode")
+                    self._one(query, "dataset"), self._one(query, "episode"),
+                    self._optional(query, "source", "dataset"),
                 ))
                 return
             if parsed.path == "/media":
@@ -192,6 +370,7 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
                     self._one(query, "dataset"),
                     self._one(query, "episode"),
                     self._one(query, "stream"),
+                    self._optional(query, "source", "dataset"),
                 )
                 self._send_file(path, allow_ranges=True)
                 return
@@ -210,6 +389,7 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
                     self._one(query, "dataset"),
                     self._one(query, "episode"),
                     self._one(query, "stream"),
+                    self._optional(query, "source", "dataset"),
                 )
                 self._send_file(path, allow_ranges=True, body=False)
                 return
@@ -223,6 +403,11 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
         if not values:
             raise ValueError(f"Missing query parameter: {name}")
         return values[0]
+
+    @staticmethod
+    def _optional(query: dict[str, list[str]], name: str, default: str) -> str:
+        values = query.get(name)
+        return default if not values else values[0]
 
     def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -296,8 +481,15 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
 
-def create_server(dataset_root: Path, host: str = "127.0.0.1", port: int = 8765) -> DatasetViewerServer:
-    return DatasetViewerServer((host, port), DatasetCatalog(dataset_root))
+def create_server(
+    dataset_root: Path,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    benchmark_root: Path | None = None,
+) -> DatasetViewerServer:
+    return DatasetViewerServer(
+        (host, port), DatasetCatalog(dataset_root, benchmark_root),
+    )
 
 
 def run_viewer(
@@ -305,12 +497,14 @@ def run_viewer(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    benchmark_root: Path = Path("benchmark_results"),
 ) -> None:
-    server = create_server(dataset_root, host, port)
+    server = create_server(dataset_root, host, port, benchmark_root)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}/"
     print(f"TaskTol dataset viewer: {url}")
     print(f"Dataset root: {server.catalog.root}")
+    print(f"Benchmark root: {server.catalog.benchmark_root}")
     if open_browser:
         threading.Timer(0.35, lambda: webbrowser.open(url)).start()
     try:
@@ -326,13 +520,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset-root", type=Path, default=Path("datasets"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--benchmark-root", type=Path, default=Path("benchmark_results"))
     parser.add_argument("--no-open", action="store_true", help="Do not open the default browser")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    run_viewer(args.dataset_root, args.host, args.port, not args.no_open)
+    run_viewer(
+        args.dataset_root, args.host, args.port, not args.no_open,
+        args.benchmark_root,
+    )
 
 
 if __name__ == "__main__":

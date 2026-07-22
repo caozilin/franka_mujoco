@@ -12,7 +12,8 @@ from .evaluation.types import TaskEvaluator
 
 
 _EVALUATOR_FACTORIES: dict[
-    tuple[str, str], Callable[[mujoco.MjModel], TaskEvaluator]
+    tuple[str, str],
+    Callable[[mujoco.MjModel, mujoco.MjData | None], TaskEvaluator],
 ] = {
     ("Blocks", BLOCK_TO_PLATE_TASK): BlockToPlateEvaluator,
 }
@@ -22,6 +23,7 @@ def create_task_evaluator(
     scene_name: str,
     task_name: str,
     model: mujoco.MjModel,
+    data: mujoco.MjData | None = None,
 ) -> TaskEvaluator:
     """Construct the authoritative evaluator for one registered task."""
     try:
@@ -30,7 +32,7 @@ def create_task_evaluator(
         raise ValueError(
             f"No evaluator registered for scene={scene_name!r}, task={task_name!r}"
         ) from error
-    return factory(model)
+    return factory(model, data)
 
 
 def registered_tasks() -> tuple[tuple[str, str], ...]:

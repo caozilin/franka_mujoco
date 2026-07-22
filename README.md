@@ -8,15 +8,20 @@ demonstration collection, and policy benchmarking.
 
 Task tolerance is an end-effector orientation offset from a VLA nominal target,
 expressed along annotated tolerance-frame axes, that does not change task
-success. Pick-and-place subtasks use three canonical phases:
+success. Pick-and-place subtasks use four canonical phases:
 
-- `0 = Transition`: gripper opening/closing or finger motion;
-- `1 = Free`: before grasp;
-- `2 = Attached`: stable grasp after transition.
+- `pregrasp`: stable open state before grasp;
+- `grasp`: closing/contact-establishment process;
+- `postgrasp`: stable grasp with a retained object;
+- `release`: opening/object-release process.
 
-Free and Attached each own an independent stage target orientation, tolerance
-frame, and three symmetric tolerance limits. Transition inherits the closest
-stable annotation.
+Pre-grasp and Post-grasp each own an independent stage target orientation,
+tolerance frame, and three symmetric tolerance limits. Grasp and Release are
+always zero-tolerance Specific phases. Grasp -> Post-grasp captures the error
+bias; Release -> Pre-grasp clears it.
+For supervision only, Grasp frames keep the `grasp` phase token while their
+first and second halves reference the standard Pre-grasp and Post-grasp
+annotations respectively; this does not alter zero-tolerance execution.
 
 ## Run
 
@@ -51,6 +56,39 @@ A separate exporter will map this lossless source schema to LeRobot.
 
 See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
+## OpenPI policy benchmark
+
+After serving a Franka checkpoint from OpenPI, run conventional VLA rollouts
+with:
+
+```powershell
+uv run python benchmark_openpi.py "Blue block -> plate" 10
+```
+
+Add `--tolerance dataset` to evaluate the same policy with dataset-equivalent oracle
+Pre-grasp/Post-grasp tolerance parameters; the default remains the traditional VLA
+baseline with no tolerance release.
+
+The `pi05_franka_mujoco_joint16` configuration additionally predicts a stage
+target, tolerance frame and rotational tolerance. Add `--tolerance policy`
+to use them. Without this flag the extra predictions are recorded for analysis
+but control remains fully Specific, enabling a direct release on/off ablation
+with the same checkpoint. The exact server command is documented in
+[tasktol/benchmark/README.md](tasktol/benchmark/README.md).
+
+For both collection and benchmark, `--no-environment-randomization` keeps the
+table, main camera and lighting nominal while seeds continue to vary object
+placement and grasp/planning perturbations.
+
+Dataset collection defaults to no environmental interference and accepts
+`--environment-randomization-probability 0.5` for deterministic per-episode
+mixtures of randomized and nominal environments.
+
+The task and equivalent prompts are loaded from dataset JSON. Every rollout is
+offscreen and seed-reproducible, uses the full RangedIK objective, and saves synchronized main/wrist video,
+executed actions, task outcome, diagnostic contacts, trajectory metrics, and
+policy latency. See [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
+
 ### Dataset browser
 
 Launch the read-only local viewer after collection:
@@ -58,6 +96,9 @@ Launch the read-only local viewer after collection:
 ```powershell
 uv run python view_dataset.py
 ```
+
+The same browser also lists OpenPI benchmark rollouts from
+`benchmark_results`; no separate viewer command is required.
 
 It browses every task and episode under `datasets/`, synchronizes the main and
 wrist MP4 streams at 0.5x/1x/2x, and links their active frame to a draggable 3D
@@ -82,17 +123,17 @@ tasktol/
     cameras.py               fixed camera calibration
     randomization/           seeded camera/light/table/object randomization
   tasks/
-    phases.py                Free/Transition/Attached classifier
+    phases.py                Pre-grasp/Grasp/Post-grasp/Release classifier
     planning/                composable scripted reference skills
-    evaluation/              task success and prohibited-contact predicates
+    evaluation/              task success, contact diagnostics, and topple checks
     registry.py              scene + task -> authoritative evaluator
   tolerance/
     specification.py         immutable TaskTol annotation schema
     annotations.py           demonstration endpoint annotation
-    state.py                 online bounds, EMA intent, transition bias
+    state.py                 online bounds, EMA intent, post-grasp bias
     counterfactual.py        perturbation-trial records and estimators
   data/                      collection, instructions, seeds, source schema, viewer
-  benchmark/                 task outcome and trajectory-quality metrics
+  benchmark/                 OpenPI rollout environment, outcome and trajectory metrics
   policies/
     base.py                  policy interface
     openpi/                  locally maintained OpenPI client and adapter
@@ -121,6 +162,7 @@ uv run python -m tests.test_ranged_ik
 uv run python -m tests.test_preset_tasks
 uv run python -m tests.test_dataset_annotations
 uv run python -m tests.test_task_evaluation
+uv run python -m tests.test_openpi_benchmark
 ```
 
 Additional tests cover scene isolation, object assets, phase classification,

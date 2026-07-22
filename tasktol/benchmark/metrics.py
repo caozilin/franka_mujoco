@@ -44,6 +44,10 @@ class BenchmarkEpisodeResult:
     elapsed_s: float
     frames: int
     trajectory: EvaluationSummary
+    instruction: str = ""
+    policy_calls: int = 0
+    mean_policy_latency_ms: float = 0.0
+    p95_policy_latency_ms: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -60,6 +64,13 @@ class BenchmarkSummary:
     collision_rate: float
     mean_elapsed_s: float
     mean_joint_movement_rad: float
+    mean_position_error_m: float
+    mean_rotation_error_rad: float
+    mean_joint_velocity_rad_s: float
+    mean_joint_acceleration_rad_s2: float
+    mean_joint_jerk_rad_s3: float
+    mean_manipulability: float
+    mean_policy_latency_ms: float
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -69,7 +80,7 @@ def aggregate_episode_results(
     results: list[BenchmarkEpisodeResult],
 ) -> BenchmarkSummary:
     if not results:
-        return BenchmarkSummary(0, 0, 0.0, 0, 0.0, 0.0, 0.0)
+        return BenchmarkSummary(0, 0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     count = len(results)
     successes = sum(result.success for result in results)
     collisions = sum(result.collision_count > 0 for result in results)
@@ -82,6 +93,27 @@ def aggregate_episode_results(
         mean_elapsed_s=float(np.mean([result.elapsed_s for result in results])),
         mean_joint_movement_rad=float(np.mean([
             result.trajectory.mean_joint_movement_rad for result in results
+        ])),
+        mean_position_error_m=float(np.mean([
+            result.trajectory.mean_position_error_m for result in results
+        ])),
+        mean_rotation_error_rad=float(np.mean([
+            result.trajectory.mean_rotation_error_rad for result in results
+        ])),
+        mean_joint_velocity_rad_s=float(np.mean([
+            result.trajectory.mean_joint_velocity_rad_s for result in results
+        ])),
+        mean_joint_acceleration_rad_s2=float(np.mean([
+            result.trajectory.mean_joint_acceleration_rad_s2 for result in results
+        ])),
+        mean_joint_jerk_rad_s3=float(np.mean([
+            result.trajectory.mean_joint_jerk_rad_s3 for result in results
+        ])),
+        mean_manipulability=float(np.mean([
+            result.trajectory.mean_manipulability for result in results
+        ])),
+        mean_policy_latency_ms=float(np.mean([
+            result.mean_policy_latency_ms for result in results
         ])),
     )
 

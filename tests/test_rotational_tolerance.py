@@ -18,7 +18,8 @@ def run_checks() -> None:
     assert np.array_equal(DEFAULT_STAGE_RANGED[0], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[1], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[2], (True, True, True))
-    assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 45.0), (3, 1)))
+    assert np.array_equal(DEFAULT_STAGE_RANGED[3], (False, False, False))
+    assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 45.0), (4, 1)))
 
     assert all(state.task(axis, frame).kind is TaskKind.SPECIFIC for axis in range(3))
     state.ranged[:] = (True, False, True)
@@ -28,8 +29,17 @@ def run_checks() -> None:
     assert state.task(1, frame).kind is TaskKind.SPECIFIC
     assert np.isclose(state.task(2, frame).upper, state.limits[2])
 
-    # Transition closes all tolerance. Attached owns the released bounds.
+    # Grasp and Release close all tolerance. Post-grasp owns released bounds.
     assert not np.any(DEFAULT_STAGE_RANGED[1])
+    assert not np.any(DEFAULT_STAGE_RANGED[3])
+    for strict_stage in (1, 3):
+        state.active_stage = strict_stage
+        state.ranged[:] = True
+        assert all(
+            state.task(axis, frame).kind is TaskKind.SPECIFIC
+            for axis in range(3)
+        )
+    state.active_stage = 0
     state.ranged = DEFAULT_STAGE_RANGED[2].copy()
     state.limits = np.radians(np.array((12.0, 18.0, 27.0)))
     assert all(state.task(axis, frame).kind is TaskKind.FLAT_RANGE for axis in range(3))
@@ -100,7 +110,7 @@ def run_checks() -> None:
     state.ranged[:] = True
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
-    state.configure_stage(1, frame, frame, state.limits)
+    state.configure_stage(2, frame, frame, state.limits)
     assert np.allclose(state.actual_tolerance(frame), np.zeros(3))
     state.configure_stage(0, frame, frame, state.limits)
     assert np.allclose(state.actual_tolerance(frame), np.zeros(3))
@@ -119,7 +129,7 @@ def run_checks() -> None:
     # Sustained coherent VLA input progressively restores a preferred target
     # inside an otherwise equally-valid range.
     state.reset_intent()
-    state.configure_stage(1, frame, frame, state.limits)
+    state.configure_stage(2, frame, frame, state.limits)
     state.ranged[:] = True
     full_step_in_world = state.frame @ np.array((np.radians(4.5), 0.0, 0.0))
     initial_weight = state.task(0, optimized).preference_weight
@@ -161,28 +171,28 @@ def run_checks() -> None:
     assert np.allclose(state.actual_tolerance(post_target), np.zeros(3), atol=1e-10)
     assert state.task(0, post_target).preference_weight == 0.0
 
-    # Transition -> Attached captures a fixed coordinate bias. It re-zeros
+    # Grasp -> Post-grasp captures a fixed coordinate bias. It re-zeros
     # only boundary selection; the configured target itself is untouched.
-    attached_actual = post_target @ rotation_matrix(np.array((0.16, -0.08, 0.05)))
+    postgrasp_actual = post_target @ rotation_matrix(np.array((0.16, -0.08, 0.05)))
     state.active_stage = 1
     state.configure_stage(2, post_target, post_frame, state.limits)
-    state.handle_stage_transition(1, 2, attached_actual)
-    captured = state.transition_error_bias
-    assert state.transition_bias_active
-    assert np.allclose(captured, state.actual_tolerance(attached_actual), atol=1e-10)
-    assert np.allclose(state.boundary_tolerance(attached_actual), np.zeros(3), atol=1e-10)
+    state.handle_phase_transition(1, 2, postgrasp_actual)
+    captured = state.postgrasp_error_bias
+    assert state.postgrasp_bias_active
+    assert np.allclose(captured, state.actual_tolerance(postgrasp_actual), atol=1e-10)
+    assert np.allclose(state.boundary_tolerance(postgrasp_actual), np.zeros(3), atol=1e-10)
     assert np.allclose(state.target, post_target, atol=1e-12)
-    at_capture = state.task(0, attached_actual)
+    at_capture = state.task(0, postgrasp_actual)
     assert np.isclose(at_capture.lower, -state.limits[0])
     assert np.isclose(at_capture.upper, state.limits[0])
 
-    # The offset is latched for this grasp: a noisy Attached/Transition bounce
+    # The offset is latched for this grasp and cannot be redefined by a bounce
     # cannot redefine it every 100 ms and create reference drift.
     later_actual = post_target @ rotation_matrix(np.array((0.25, -0.03, 0.01)))
     state.active_stage = 1
     state.configure_stage(2, post_target, post_frame, state.limits)
-    state.handle_stage_transition(1, 2, later_actual)
-    assert np.allclose(state.transition_error_bias, captured, atol=1e-12)
+    state.handle_phase_transition(1, 2, later_actual)
+    assert np.allclose(state.postgrasp_error_bias, captured, atol=1e-12)
     assert np.allclose(
         state.boundary_tolerance(later_actual),
         state.actual_tolerance(later_actual) - captured,
@@ -196,11 +206,14 @@ def run_checks() -> None:
     assert np.isclose(positive_task.lower, -2.0 * state.limits[0])
     assert positive_task.upper == 0.0
 
-    # Entry into the next Free phase starts a fresh subtask.
+    # Release retains the bias; only Release -> Pre-grasp clears it.
+    state.active_stage = 3
+    state.handle_phase_transition(2, 3, frame)
+    assert np.allclose(state.postgrasp_error_bias, captured, atol=1e-12)
     state.configure_stage(0, frame, frame, state.limits)
-    state.handle_stage_transition(2, 0, frame)
-    assert not state.transition_bias_active
-    assert np.allclose(state.transition_error_bias, np.zeros(3))
+    state.handle_phase_transition(3, 0, frame)
+    assert not state.postgrasp_bias_active
+    assert np.allclose(state.postgrasp_error_bias, np.zeros(3))
 
 
 if __name__ == "__main__":

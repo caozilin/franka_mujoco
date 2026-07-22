@@ -1,4 +1,4 @@
-"""Deterministic checks for the 10 Hz three-stage gripper classifier."""
+"""Deterministic checks for the 10 Hz four-stage gripper classifier."""
 
 from __future__ import annotations
 
@@ -31,30 +31,33 @@ def run_checks() -> None:
     classifier.reset()
 
     observation = classifier.update(np.array((0.040, 0.040)), False)
-    assert observation.phase is ManipulationPhase.FREE
+    assert observation.phase is ManipulationPhase.PREGRASP
 
     # A command edge has priority even before the physical fingers move.
     observation = classifier.update(np.array((0.040, 0.040)), True)
-    assert observation.phase is ManipulationPhase.TRANSITION
+    assert observation.phase is ManipulationPhase.GRASP
     observation = classifier.update(np.array((0.030, 0.030)), True)
-    assert observation.phase is ManipulationPhase.TRANSITION
+    assert observation.phase is ManipulationPhase.GRASP
 
     # Stable non-zero closure means contact/holding according to the requested
     # kinematic heuristic; sub-threshold solver jitter is tolerated.
     observation = classifier.update(np.array((0.0301, 0.0299)), True)
-    assert observation.phase is ManipulationPhase.ATTACHED
+    assert observation.phase is ManipulationPhase.POSTGRASP
 
     observation = classifier.update(np.array((0.0301, 0.0299)), False)
-    assert observation.phase is ManipulationPhase.TRANSITION
+    assert observation.phase is ManipulationPhase.RELEASE
     observation = classifier.update(np.array((0.040, 0.040)), False)
-    assert observation.phase is ManipulationPhase.TRANSITION
+    assert observation.phase is ManipulationPhase.RELEASE
     observation = classifier.update(np.array((0.040, 0.040)), False)
-    assert observation.phase is ManipulationPhase.FREE
+    assert observation.phase is ManipulationPhase.PREGRASP
 
     classifier.reset()
-    assert classifier.update(np.zeros(2), True).phase is ManipulationPhase.TRANSITION
-    assert classifier.update(np.array((0.010, 0.012)), True).phase is ManipulationPhase.TRANSITION
-    print("Three-stage gripper phase checks passed")
+    assert classifier.update(np.zeros(2), True).phase is ManipulationPhase.GRASP
+    assert classifier.update(np.array((0.010, 0.012)), True).phase is ManipulationPhase.GRASP
+    assert tuple(phase.key for phase in ManipulationPhase) == (
+        "pregrasp", "grasp", "postgrasp", "release",
+    )
+    print("Four-stage gripper phase checks passed")
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ class KeyboardPanel:
     CHART_WIDTH = PANEL_WIDTH - 40
     CAMERA_PANEL_WIDTH = 840
 
-    STAGE_NAMES = ("Pre-grasp", "Grasp/release", "Post-grasp")
+    STAGE_NAMES = ("Pre-grasp", "Grasp", "Post-grasp", "Release")
     CONTROL_KEYS = set("wasdikqejuolcvh1237890") | {
         "bracketleft", "bracketright", "semicolon", "apostrophe", "comma", "period",
     }
@@ -208,8 +208,8 @@ class KeyboardPanel:
         tk.Label(frame_row, text="Edit:", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(side="left")
         self._stage_editor = ttk.Combobox(
             frame_row, textvariable=self._stage_editor_name,
-            # Transition is a rigid runtime state and therefore has no
-            # independently editable target/frame/tolerance configuration.
+            # Grasp and Release are strict runtime states and therefore have
+            # no independently editable ranged-tolerance configuration.
             values=(self.STAGE_NAMES[0], self.STAGE_NAMES[2]), state="readonly", width=14,
         )
         self._stage_editor.pack(side="left", padx=(5, 14))
@@ -474,8 +474,8 @@ class KeyboardPanel:
             except ValueError:
                 valid = False
                 self._stage_limit_entries[axis].configure(bg="#ffd6d6")
-        if self._editing_stage_index == 1:
-            self._stage_ranged[1] = False
+        if self._editing_stage_index in (1, 3):
+            self._stage_ranged[self._editing_stage_index] = False
         else:
             self._stage_ranged[self._editing_stage_index] = np.array(
                 [variable.get() for variable in self._stage_ranged_vars], dtype=bool,
@@ -491,7 +491,7 @@ class KeyboardPanel:
         # pose target.
         new_active = (
             np.ones(3, dtype=bool)
-            if self.active_stage == 1
+            if self.active_stage in (1, 3)
             else ~self._stage_ranged[self.active_stage]
         )
         changed = np.flatnonzero(self.active_dofs[3:] != new_active)
@@ -553,8 +553,10 @@ class KeyboardPanel:
         stage = int(observation.phase)
         if stage != self.active_stage:
             self._commit_stage_editor()
-            if stage == 1 and self.active_stage in (0, 2):
-                self._transition_source_stage = self.active_stage
+            if stage == 1:
+                self._transition_source_stage = 0
+            elif stage == 3:
+                self._transition_source_stage = 2
             self.active_stage = stage
             self._apply_active_stage()
         self._gripper_phase_detail = (
@@ -578,7 +580,11 @@ class KeyboardPanel:
         free_translation = " ".join(DOF_LABELS[i] for i in range(3) if not self.active_dofs[i]) or "none"
         ranged_rotation = " ".join(DOF_LABELS[i] for i in range(3, 6) if not self.active_dofs[i]) or "none"
         frame = "base frame" if self.rotation_in_base else "tool frame"
-        config_stage = self._transition_source_stage if self.active_stage == 1 else self.active_stage
+        config_stage = (
+            self._transition_source_stage
+            if self.active_stage in (1, 3)
+            else self.active_stage
+        )
         limits = self._stage_limits_deg[config_stage]
         target_rotvec = self._stage_target_rotvec_deg[config_stage]
         frame_rotvec = self._stage_frame_rotvec_deg[config_stage]
@@ -587,7 +593,7 @@ class KeyboardPanel:
             f"Free XYZ: {free_translation} | GoalRV {target_rotvec[0]:+.1f}/{target_rotvec[1]:+.1f}/{target_rotvec[2]:+.1f} | "
             f"TolFRV {frame_rotvec[0]:+.1f}/{frame_rotvec[1]:+.1f}/{frame_rotvec[2]:+.1f} | "
             f"Tol {limits[0]:g}/{limits[1]:g}/{limits[2]:g} deg | {frame} | Grip {'CLOSED' if self.closed else 'OPEN'}"
-            + (" | inherited, all Specific" if self.active_stage == 1 else "")
+            + (" | all rotation axes Specific" if self.active_stage in (1, 3) else "")
         )
         self.status.set(
             f"Gripper: {'CLOSED' if self.closed else 'OPEN'} (C/V)   |   {self._gripper_phase_detail}   |   H Home"
@@ -648,7 +654,7 @@ class KeyboardPanel:
             f"Pos {summary.mean_position_error_m:.5f} m | Rot {summary.mean_rotation_error_rad:.5f} rad | Vel {summary.mean_joint_velocity_rad_s:.4f} rad/s | Acc {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²\n"
             f"Jerk {summary.mean_joint_jerk_rad_s3:.4f} rad/s³ | Manip {summary.mean_manipulability:.5f} | Exceed {summary.exceed_tolerances} | Joint move {summary.mean_joint_movement_rad:.5f} rad"
         )
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, transition_bias_deg: np.ndarray | None = None) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None) -> None:
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
@@ -657,7 +663,11 @@ class KeyboardPanel:
         else:
             active_rotations = np.ones(3, dtype=bool) if active_rotations is None else active_rotations
             intent_preference = np.zeros(3) if intent_preference is None else intent_preference
-            config_stage = self._transition_source_stage if self.active_stage == 1 else self.active_stage
+            config_stage = (
+                self._transition_source_stage
+                if self.active_stage in (1, 3)
+                else self.active_stage
+            )
             limits = self._stage_limits_deg[config_stage]
             fields = []
             actual_for_mode = np.zeros(3) if actual_tolerance_deg is None else actual_tolerance_deg
@@ -682,9 +692,9 @@ class KeyboardPanel:
                 f"{self.STAGE_NAMES[self.active_stage]} step error | " + "   ".join(fields)
                 + ("" if actual_tolerance_deg is None else
                    "\nBias-adjusted EE vs stage target | " + "   ".join(actual_fields))
-                + ("" if transition_bias_deg is None or not np.any(np.abs(transition_bias_deg) > 1e-9) else
-                   "\nAttached transition bias | " + "   ".join(
-                       f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), transition_bias_deg, strict=True)
+                + ("" if postgrasp_bias_deg is None or not np.any(np.abs(postgrasp_bias_deg) > 1e-9) else
+                   "\nPost-grasp error bias | " + "   ".join(
+                       f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), postgrasp_bias_deg, strict=True)
                    ))
             )
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})

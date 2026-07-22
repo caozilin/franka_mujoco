@@ -13,28 +13,102 @@ from .types import MotionLimits, TaskFrame
 
 
 _HEIGHT_RANDOMIZATION_STREAM = 0x5441534B48454947  # "TASKHEIG"
+_APPROACH_RANDOMIZATION_STREAM = 0x415050524F414348  # "APPROACH"
+_SPEED_RANDOMIZATION_STREAM = 0x4D4F54494F4E5350  # "MOTIONSP"
+_APPROACH_OFFSET_LIMIT_M = 0.010
+_COARSE_LINEAR_SPEED_M_S = 0.150
+# Fine XYZ correction from the randomized pre-alignment point to the exact
+# above-object point.
+_ALIGNMENT_LINEAR_SPEED_M_S = 0.0525
+# Final downward grasp approach.
+_GRASP_DESCENT_LINEAR_SPEED_M_S = 0.0525
+_PRECISION_LINEAR_SPEED_M_S = 0.0525
+_LIFT_LINEAR_SPEED_M_S = 0.0525
+_TRANSFER_LINEAR_SPEED_M_S = 0.120
+_SCURVE_RAMP_FRACTION = 0.20
+_SCURVE_DURATION_FACTOR = 1.0 / (1.0 - _SCURVE_RAMP_FRACTION)
+_MINIMUM_GRIPPER_BASE_CLEARANCE_M = 0.005
+# The specific-goal collector can overshoot 6--9 mm during the final descent.
+# Reserve 10 mm in the nominal geometry so the physical clearance remains at
+# least 5 mm instead of merely satisfying it in the planned pose.
+_GRASP_TRACKING_RESERVE_M = 0.010
 
 
 def sample_height_variation(seed: int) -> tuple[float, float, float]:
     """Return deterministic grasp, release and transfer-height variations.
 
-    The first value offsets the nominal grasp height by at most 15% of the
-    object's vertical half-extent.  The second raises release height by up to
-    15% of that extent.  The final value is a 5--15 mm safety margin added
-    above the container/obstacle minimum.  With randomization disabled it uses
-    the deterministic midpoint rather than scraping the geometric boundary.
+    The first value is a uniform [0, 1] coordinate in the grasp-height range
+    derived from the gripper and object geometry.  The second raises release
+    height by up to 15% of the object's vertical half-extent.  The final value
+    is a 5--15 mm safety margin above the container/obstacle minimum.  With
+    randomization disabled the grasp uses the deterministic range midpoint.
     """
     if seed < -1:
         raise ValueError("Domain seed must be -1 (disabled) or non-negative")
     if seed == -1:
-        return 0.0, 0.0, 0.010
+        return 0.5, 0.0, 0.010
     rng = np.random.Generator(np.random.PCG64(
         np.random.SeedSequence((int(seed), _HEIGHT_RANDOMIZATION_STREAM))
     ))
     return (
-        float(rng.uniform(-0.15, 0.15)),
+        float(rng.uniform(0.0, 1.0)),
         float(rng.uniform(0.0, 0.15)),
         float(rng.uniform(0.005, 0.015)),
+    )
+
+
+def sample_approach_offset(seed: int) -> np.ndarray:
+    """Return a reproducible XYZ pre-alignment error within +/-10 mm."""
+    if seed < -1:
+        raise ValueError("Domain seed must be -1 (disabled) or non-negative")
+    if seed == -1:
+        # The nominal episode still demonstrates coarse-to-fine alignment.
+        return np.array((0.010, -0.010, 0.010), dtype=float)
+    rng = np.random.Generator(np.random.PCG64(
+        np.random.SeedSequence((int(seed), _APPROACH_RANDOMIZATION_STREAM))
+    ))
+    return rng.uniform(-_APPROACH_OFFSET_LIMIT_M, _APPROACH_OFFSET_LIMIT_M, 3)
+
+
+def sample_motion_speed_scale(seed: int) -> float:
+    """Return a reproducible human-like per-episode speed scale."""
+    if seed < -1:
+        raise ValueError("Domain seed must be -1 (disabled) or non-negative")
+    if seed == -1:
+        return 1.0
+    rng = np.random.Generator(np.random.PCG64(
+        np.random.SeedSequence((int(seed), _SPEED_RANDOMIZATION_STREAM))
+    ))
+    return float(rng.uniform(0.85, 1.15))
+
+
+def _quintic_ramp_integral(fraction: float) -> float:
+    """Integral of 10u^3 - 15u^4 + 6u^5 on [0, fraction]."""
+    u = float(np.clip(fraction, 0.0, 1.0))
+    return u**4 * (2.5 - 3.0 * u + u**2)
+
+
+def _s_curve_progress(fraction: float) -> float:
+    """Fast rest-to-rest progress with smooth 20% ramps and 60% cruise."""
+    u = float(np.clip(fraction, 0.0, 1.0))
+    ramp = _SCURVE_RAMP_FRACTION
+    raw_total = 1.0 - ramp
+    if u < ramp:
+        raw = ramp * _quintic_ramp_integral(u / ramp)
+    elif u <= 1.0 - ramp:
+        raw = 0.5 * ramp + (u - ramp)
+    else:
+        remaining = ramp * _quintic_ramp_integral((1.0 - u) / ramp)
+        raw = raw_total - remaining
+    return raw / raw_total
+
+
+def _limited_linear_speed(limits: MotionLimits, speed_m_s: float) -> MotionLimits:
+    episode_scale = limits.linear_speed_m_s / _COARSE_LINEAR_SPEED_M_S
+    return MotionLimits(
+        linear_speed_m_s=min(limits.linear_speed_m_s, speed_m_s * episode_scale),
+        angular_speed_rad_s=limits.angular_speed_rad_s,
+        command_rate_hz=limits.command_rate_hz,
     )
 
 
@@ -52,6 +126,91 @@ def _geom_id(model: mujoco.MjModel, name: str) -> int:
     return geom_id
 
 
+def _mesh_vertices_in_body(model: mujoco.MjModel, geom_id: int) -> np.ndarray:
+    """Return a mesh geom's vertices in its owning body frame."""
+    mesh_id = int(model.geom_dataid[geom_id])
+    first = int(model.mesh_vertadr[mesh_id])
+    count = int(model.mesh_vertnum[mesh_id])
+    vertices = model.mesh_vert[first:first + count]
+    rotation_flat = np.empty(9)
+    mujoco.mju_quat2Mat(rotation_flat, model.geom_quat[geom_id])
+    rotation = rotation_flat.reshape(3, 3)
+    return vertices @ rotation.T + model.geom_pos[geom_id]
+
+
+@dataclass(frozen=True)
+class GripperVerticalEnvelope:
+    """Tool-axis dimensions used by every top/side pinch grasp."""
+
+    base_above_ee_m: float
+    contact_upper_above_ee_m: float
+
+    def object_center_offset_range(self, vertical_half_extent: float) -> tuple[float, float]:
+        """Return deepest-to-shallowest legal EE heights from object centre."""
+        top = float(vertical_half_extent)
+        deepest = top - (
+            self.base_above_ee_m
+            - _MINIMUM_GRIPPER_BASE_CLEARANCE_M
+            - _GRASP_TRACKING_RESERVE_M
+        )
+        shallowest = top - self.contact_upper_above_ee_m
+        if deepest > shallowest:
+            raise RuntimeError(
+                "The gripper geometry has no legal vertical grasp interval "
+                f"({deepest=:.4f}, {shallowest=:.4f})"
+            )
+        return deepest, shallowest
+
+
+def panda_gripper_vertical_envelope(model: mujoco.MjModel) -> GripperVerticalEnvelope:
+    """Measure the Panda palm and fingertip-pad envelope from the MJCF model."""
+    hand_id = _body_id(model, "hand")
+    ee_site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "ee_site")
+    if ee_site_id < 0 or int(model.site_bodyid[ee_site_id]) != hand_id:
+        raise RuntimeError("Panda ee_site must be attached directly to hand")
+    ee_z = float(model.site_pos[ee_site_id, 2])
+
+    hand_meshes = [
+        geom_id for geom_id in range(model.ngeom)
+        if int(model.geom_bodyid[geom_id]) == hand_id
+        and int(model.geom_contype[geom_id]) != 0
+        and int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_MESH)
+    ]
+    if not hand_meshes:
+        raise RuntimeError("Panda hand has no collision mesh")
+    base_lowest_z = max(
+        float(np.max(_mesh_vertices_in_body(model, geom_id)[:, 2]))
+        for geom_id in hand_meshes
+    )
+    base_above_ee = ee_z - base_lowest_z
+
+    pad_upper_z: list[float] = []
+    for finger_name in ("left_finger", "right_finger"):
+        finger_id = _body_id(model, finger_name)
+        if int(model.body_parentid[finger_id]) != hand_id:
+            raise RuntimeError("Panda fingers must be direct children of hand")
+        # The current Panda model rotates fingers only around local Z, so their
+        # local Z coordinates are identical in the hand frame.
+        for geom_id in range(model.ngeom):
+            if (
+                int(model.geom_bodyid[geom_id]) == finger_id
+                and int(model.geom_contype[geom_id]) != 0
+                and int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_BOX)
+            ):
+                half = model.geom_size[geom_id]
+                rotation_flat = np.empty(9)
+                mujoco.mju_quat2Mat(rotation_flat, model.geom_quat[geom_id])
+                rotation = rotation_flat.reshape(3, 3)
+                vertical_half = float(np.abs(rotation[2]) @ half)
+                pad_upper_z.append(
+                    float(model.body_pos[finger_id, 2] + model.geom_pos[geom_id, 2] - vertical_half)
+                )
+    if not pad_upper_z:
+        raise RuntimeError("Panda fingers have no fingertip pad collision boxes")
+    contact_upper_above_ee = ee_z - min(pad_upper_z)
+    return GripperVerticalEnvelope(base_above_ee, contact_upper_above_ee)
+
+
 def append_dwell(
     frames: list[TaskFrame],
     position: np.ndarray,
@@ -66,7 +225,7 @@ def append_dwell(
     )
 
 
-def append_motion(
+def append_blended_motion(
     frames: list[TaskFrame],
     start_position: np.ndarray,
     start_rotation: np.ndarray,
@@ -75,83 +234,73 @@ def append_motion(
     gripper_closed: bool,
     phase: str,
     limits: MotionLimits,
+    start_speed_m_s: float,
+    end_speed_m_s: float,
 ) -> None:
-    """Append one speed-limited Cartesian segment."""
-    distance = float(np.linalg.norm(goal_position - start_position))
+    """Append a segment with nonzero, continuous scalar boundary speeds.
+
+    Cubic Hermite path timing avoids stopping at intermediate waypoints.  The
+    geometric segment remains straight, preserving obstacle clearances; only
+    its scalar speed is blended with adjacent segments.
+    """
+    delta = goal_position - start_position
+    distance = float(np.linalg.norm(delta))
+    if distance <= 1e-12:
+        return
+    start_speed = float(np.clip(start_speed_m_s, 0.0, limits.linear_speed_m_s))
+    end_speed = float(np.clip(end_speed_m_s, 0.0, limits.linear_speed_m_s))
     relative_vector = rotation_vector(start_rotation.T @ goal_rotation)
     angle = float(np.linalg.norm(relative_vector))
     duration = max(
         distance / limits.linear_speed_m_s,
-        angle / limits.angular_speed_rad_s,
+        _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s,
         1.0 / limits.command_rate_hz,
     )
+
+    # Increase duration until the Hermite segment respects its speed cap.
+    samples = np.linspace(0.0, 1.0, 129)
+    for _ in range(12):
+        derivative = (
+            distance * (-6.0 * samples**2 + 6.0 * samples)
+            + duration * start_speed * (3.0 * samples**2 - 4.0 * samples + 1.0)
+            + duration * end_speed * (3.0 * samples**2 - 2.0 * samples)
+        ) / duration
+        peak_speed = float(np.max(derivative))
+        if peak_speed <= limits.linear_speed_m_s * (1.0 + 1e-9):
+            break
+        duration *= peak_speed / limits.linear_speed_m_s * 1.001
+
     steps = max(1, int(math.ceil(duration * limits.command_rate_hz)))
+    while True:
+        duration = steps / limits.command_rate_hz
+        derivative = (
+            distance * (-6.0 * samples**2 + 6.0 * samples)
+            + duration * start_speed * (3.0 * samples**2 - 4.0 * samples + 1.0)
+            + duration * end_speed * (3.0 * samples**2 - 2.0 * samples)
+        ) / duration
+        if float(np.max(derivative)) <= limits.linear_speed_m_s * (1.0 + 1e-9):
+            break
+        steps += 1
     for step in range(1, steps + 1):
-        fraction = step / steps
-        position = (1.0 - fraction) * start_position + fraction * goal_position
+        u = step / steps
+        h01 = -2.0 * u**3 + 3.0 * u**2
+        h10 = u**3 - 2.0 * u**2 + u
+        h11 = u**3 - u**2
+        travelled = (
+            h01 * distance
+            + h10 * duration * start_speed
+            + h11 * duration * end_speed
+        )
+        fraction = float(np.clip(travelled / distance, 0.0, 1.0))
+        position = start_position + fraction * delta
+        rotation_fraction = _s_curve_progress(u)
         if angle > 1e-9:
-            rotation = start_rotation @ axis_angle_matrix(relative_vector / angle, fraction * angle)
+            rotation = start_rotation @ axis_angle_matrix(
+                relative_vector / angle, rotation_fraction * angle,
+            )
         else:
             rotation = start_rotation.copy()
         frames.append(TaskFrame(position.copy(), rotation.copy(), gripper_closed, phase))
-
-
-def append_approach_path(
-    frames: list[TaskFrame],
-    start_position: np.ndarray,
-    start_rotation: np.ndarray,
-    waypoints: tuple[tuple[np.ndarray, str], ...],
-    goal_rotation: np.ndarray,
-    gripper_closed: bool,
-    limits: MotionLimits,
-) -> None:
-    """Follow positional waypoints while spreading rotation over the whole path.
-
-    This is used before grasping: position first reaches a point above the
-    object and then descends.  Wrist rotation is not assigned to either phase;
-    it progresses uniformly over every generated 10 Hz command.
-    """
-    points = (start_position,) + tuple(position for position, _ in waypoints)
-    lengths = np.asarray([
-        np.linalg.norm(points[index + 1] - points[index])
-        for index in range(len(waypoints))
-    ], dtype=float)
-    total_distance = float(np.sum(lengths))
-    relative_vector = rotation_vector(start_rotation.T @ goal_rotation)
-    angle = float(np.linalg.norm(relative_vector))
-    duration = max(
-        total_distance / limits.linear_speed_m_s,
-        angle / limits.angular_speed_rad_s,
-        len(waypoints) / limits.command_rate_hz,
-    )
-    total_steps = max(len(waypoints), int(math.ceil(duration * limits.command_rate_hz)))
-
-    if total_distance > 1e-12:
-        raw_counts = total_steps * lengths / total_distance
-    else:
-        raw_counts = np.full(len(waypoints), total_steps / len(waypoints))
-    counts = np.maximum(1, np.floor(raw_counts).astype(int))
-    while int(np.sum(counts)) < total_steps:
-        index = int(np.argmax(raw_counts - counts))
-        counts[index] += 1
-    while int(np.sum(counts)) > total_steps:
-        candidates = np.flatnonzero(counts > 1)
-        index = int(candidates[np.argmax(counts[candidates] - raw_counts[candidates])])
-        counts[index] -= 1
-
-    completed_steps = 0
-    for segment_index, ((goal_position, phase), steps) in enumerate(zip(waypoints, counts, strict=True)):
-        segment_start = points[segment_index]
-        for step in range(1, int(steps) + 1):
-            position_fraction = step / int(steps)
-            position = (1.0 - position_fraction) * segment_start + position_fraction * goal_position
-            rotation_fraction = (completed_steps + step) / total_steps
-            if angle > 1e-9:
-                rotation = start_rotation @ axis_angle_matrix(relative_vector / angle, rotation_fraction * angle)
-            else:
-                rotation = start_rotation.copy()
-            frames.append(TaskFrame(position.copy(), rotation.copy(), gripper_closed, phase))
-        completed_steps += int(steps)
 
 
 @dataclass(frozen=True)
@@ -184,22 +333,26 @@ def _plan_top_pick(
     center: np.ndarray,
     vertical_half_extent: float,
     horizontal_radius: float,
-    nominal_gripper_offset: float,
+    gripper_envelope: GripperVerticalEnvelope,
     grasp_rotation: np.ndarray,
     current_position: np.ndarray,
     current_rotation: np.ndarray,
     limits: MotionLimits,
-    grasp_height_fraction: float,
+    grasp_height_sample: float,
+    approach_offset: np.ndarray,
     approach_clearance_m: float,
     lift_clearance_m: float,
     object_label: str,
     object_body_id: int,
 ) -> PickResult:
-    gripper_offset_z = float(np.clip(
-        nominal_gripper_offset + grasp_height_fraction * vertical_half_extent,
-        -0.60 * vertical_half_extent,
-        0.60 * vertical_half_extent,
-    ))
+    if not 0.0 <= grasp_height_sample <= 1.0:
+        raise ValueError("grasp_height_sample must be in [0, 1]")
+    deepest, shallowest = gripper_envelope.object_center_offset_range(
+        vertical_half_extent,
+    )
+    gripper_offset_z = float(
+        deepest + grasp_height_sample * (shallowest - deepest)
+    )
     grasp_position = center.copy()
     grasp_position[2] += gripper_offset_z
     above_position = grasp_position.copy()
@@ -207,27 +360,45 @@ def _plan_top_pick(
         float(current_position[2]),
         float(center[2] + vertical_half_extent + approach_clearance_m),
     )
+    approach_offset = np.asarray(approach_offset, dtype=float)
+    if approach_offset.shape != (3,):
+        raise ValueError("approach_offset must contain XYZ offsets")
+    prealign_position = above_position + np.clip(
+        approach_offset, -_APPROACH_OFFSET_LIMIT_M, _APPROACH_OFFSET_LIMIT_M,
+    )
     lifted_position = grasp_position.copy()
     lifted_position[2] += lift_clearance_m
 
     frames: list[TaskFrame] = []
     append_dwell(frames, current_position, current_rotation, False, "Open gripper", 10)
-    append_approach_path(
-        frames,
-        current_position,
-        current_rotation,
-        (
-            (above_position, f"Move above {object_label}"),
-            (grasp_position, f"Descend to {object_label}"),
-        ),
-        grasp_rotation,
-        False,
-        limits,
+    alignment_limits = _limited_linear_speed(limits, _ALIGNMENT_LINEAR_SPEED_M_S)
+    descent_limits = _limited_linear_speed(limits, _GRASP_DESCENT_LINEAR_SPEED_M_S)
+    lift_limits = _limited_linear_speed(limits, _LIFT_LINEAR_SPEED_M_S)
+    alignment_speed = alignment_limits.linear_speed_m_s
+    descent_speed = descent_limits.linear_speed_m_s
+    append_blended_motion(
+        frames, current_position, current_rotation,
+        prealign_position, grasp_rotation, False,
+        f"Move near {object_label}", limits,
+        start_speed_m_s=0.0, end_speed_m_s=alignment_speed,
+    )
+    append_blended_motion(
+        frames, prealign_position, grasp_rotation,
+        above_position, grasp_rotation, False,
+        f"Move above {object_label}", alignment_limits,
+        start_speed_m_s=alignment_speed, end_speed_m_s=descent_speed,
+    )
+    append_blended_motion(
+        frames, above_position, grasp_rotation,
+        grasp_position, grasp_rotation, False,
+        f"Descend to {object_label}", descent_limits,
+        start_speed_m_s=descent_speed, end_speed_m_s=0.0,
     )
     append_dwell(frames, grasp_position, grasp_rotation, True, "Close gripper", 12)
-    append_motion(
+    append_blended_motion(
         frames, grasp_position, grasp_rotation,
-        lifted_position, grasp_rotation, True, f"Lift {object_label}", limits,
+        lifted_position, grasp_rotation, True, f"Lift {object_label}", lift_limits,
+        start_speed_m_s=0.0, end_speed_m_s=lift_limits.linear_speed_m_s,
     )
     return PickResult(
         tuple(frames), grasp_position, grasp_rotation, lifted_position,
@@ -250,6 +421,7 @@ class PickBox:
         self.model = model
         self.body_id = _body_id(model, body_name)
         self.geom_id = _geom_id(model, geom_name)
+        self.gripper_envelope = panda_gripper_vertical_envelope(model)
         self.approach_clearance_m = approach_clearance_m
         self.lift_clearance_m = lift_clearance_m
 
@@ -259,7 +431,8 @@ class PickBox:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
-        grasp_height_fraction: float = 0.0,
+        grasp_height_sample: float = 0.5,
+        approach_offset: np.ndarray | None = None,
     ) -> PickResult:
         center = data.xpos[self.body_id].copy()
         object_rotation = data.xmat[self.body_id].reshape(3, 3).copy()
@@ -267,13 +440,11 @@ class PickBox:
         vertical_half_extent = float(np.sum(np.abs(object_rotation[2]) * half_size))
         horizontal_radius = float(np.linalg.norm(half_size[:2]))
         grasp_rotation = self._downward_grasp_rotation(object_rotation, half_size, current_rotation)
-        nominal_gripper_offset = min(0.020, 0.50 * vertical_half_extent)
-        # Keep the grasp near the already verified nominal contact band.  For
-        # the 90 mm block this is approximately +/-6.75 mm.
         return _plan_top_pick(
             center, vertical_half_extent, horizontal_radius,
-            nominal_gripper_offset, grasp_rotation,
-            current_position, current_rotation, limits, grasp_height_fraction,
+            self.gripper_envelope, grasp_rotation,
+            current_position, current_rotation, limits, grasp_height_sample,
+            np.zeros(3) if approach_offset is None else approach_offset,
             self.approach_clearance_m, self.lift_clearance_m, "block", self.body_id,
         )
 
@@ -315,6 +486,7 @@ class PickSphere:
         self.model = model
         self.body_id = _body_id(model, body_name)
         self.geom_id = _geom_id(model, geom_name)
+        self.gripper_envelope = panda_gripper_vertical_envelope(model)
         self.approach_clearance_m = approach_clearance_m
         self.lift_clearance_m = lift_clearance_m
 
@@ -324,13 +496,15 @@ class PickSphere:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
-        grasp_height_fraction: float = 0.0,
+        grasp_height_sample: float = 0.5,
+        approach_offset: np.ndarray | None = None,
     ) -> PickResult:
         radius = float(self.model.geom_size[self.geom_id, 0])
         return _plan_top_pick(
             data.xpos[self.body_id].copy(), radius, radius,
-            0.0, _nearest_downward_rotation(current_rotation),
-            current_position, current_rotation, limits, grasp_height_fraction,
+            self.gripper_envelope, _nearest_downward_rotation(current_rotation),
+            current_position, current_rotation, limits, grasp_height_sample,
+            np.zeros(3) if approach_offset is None else approach_offset,
             self.approach_clearance_m, self.lift_clearance_m, "ball", self.body_id,
         )
 
@@ -349,6 +523,7 @@ class PickCylinder:
         self.model = model
         self.body_id = _body_id(model, body_name)
         self.geom_id = _geom_id(model, geom_name)
+        self.gripper_envelope = panda_gripper_vertical_envelope(model)
         self.approach_clearance_m = approach_clearance_m
         self.lift_clearance_m = lift_clearance_m
 
@@ -358,18 +533,19 @@ class PickCylinder:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
-        grasp_height_fraction: float = 0.0,
+        grasp_height_sample: float = 0.5,
+        approach_offset: np.ndarray | None = None,
     ) -> PickResult:
         object_rotation = data.xmat[self.body_id].reshape(3, 3)
         if abs(float(object_rotation[2, 2])) < 0.95:
             raise RuntimeError("The current cylinder skill supports upright cylinders only.")
         radius = float(self.model.geom_size[self.geom_id, 0])
         half_height = float(self.model.geom_size[self.geom_id, 1])
-        nominal_offset = min(0.018, 0.45 * half_height)
         return _plan_top_pick(
             data.xpos[self.body_id].copy(), half_height, radius,
-            nominal_offset, _nearest_downward_rotation(current_rotation),
-            current_position, current_rotation, limits, grasp_height_fraction,
+            self.gripper_envelope, _nearest_downward_rotation(current_rotation),
+            current_position, current_rotation, limits, grasp_height_sample,
+            np.zeros(3) if approach_offset is None else approach_offset,
             self.approach_clearance_m, self.lift_clearance_m, "cylinder", self.body_id,
         )
 
@@ -509,19 +685,27 @@ class PlaceOnPlate:
         # Once the object is grasped, all placement segments keep the exact
         # grasp orientation: in particular there is no additional tool-Z yaw.
         frames: list[TaskFrame] = []
+        lift_limits = _limited_linear_speed(limits, _LIFT_LINEAR_SPEED_M_S)
+        transfer_limits = _limited_linear_speed(limits, _TRANSFER_LINEAR_SPEED_M_S)
+        precision_limits = _limited_linear_speed(limits, _PRECISION_LINEAR_SPEED_M_S)
+        lift_speed = lift_limits.linear_speed_m_s
+        precision_speed = precision_limits.linear_speed_m_s
         if transfer_height > pick.lifted_position[2] + 1e-9:
-            append_motion(
+            append_blended_motion(
                 frames, pick.lifted_position, pick.grasp_rotation,
                 raised_position, pick.grasp_rotation, True,
-                "Raise to transfer height", limits,
+                "Raise to transfer height", lift_limits,
+                start_speed_m_s=lift_speed, end_speed_m_s=lift_speed,
             )
-        append_motion(
+        append_blended_motion(
             frames, raised_position, pick.grasp_rotation,
-            above_plate, pick.grasp_rotation, True, "Move above plate", limits,
+            above_plate, pick.grasp_rotation, True, "Move above plate", transfer_limits,
+            start_speed_m_s=lift_speed, end_speed_m_s=precision_speed,
         )
-        append_motion(
+        append_blended_motion(
             frames, above_plate, pick.grasp_rotation,
-            place_position, pick.grasp_rotation, True, "Lower into plate", limits,
+            place_position, pick.grasp_rotation, True, "Lower into plate", precision_limits,
+            start_speed_m_s=precision_speed, end_speed_m_s=0.0,
         )
         append_dwell(
             frames, place_position, pick.grasp_rotation,

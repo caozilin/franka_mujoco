@@ -38,11 +38,13 @@ class BlockToPlateEvaluator:
     def __init__(
         self,
         model: mujoco.MjModel,
+        data: mujoco.MjData | None = None,
         *,
         stable_frames: int = 5,
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
         plate_edge_margin_m: float = 0.003,
+        topple_angle_rad: float = np.deg2rad(60.0),
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
@@ -51,6 +53,7 @@ class BlockToPlateEvaluator:
         self.linear_speed_limit_m_s = float(linear_speed_limit_m_s)
         self.angular_speed_limit_rad_s = float(angular_speed_limit_rad_s)
         self.plate_edge_margin_m = float(plate_edge_margin_m)
+        self.topple_angle_rad = float(topple_angle_rad)
         self.target_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block",
         )
@@ -69,6 +72,16 @@ class BlockToPlateEvaluator:
             receptacle_body_name="teleop_plate",
             distractor_body_names=("teleop_cube", "teleop_ball", "teleop_cylinder"),
         )
+        # Only elongated upright distractors can meaningfully be knocked over.
+        # The sphere may roll and the cube is orientation-symmetric, so neither
+        # should turn an otherwise valid demonstration into a failure.
+        self._topple_body_ids = {
+            _required_id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_cylinder"),
+        }
+        self._initial_up_local: dict[int, np.ndarray] = {}
+        self._knocked_over: dict[str, Any] | None = None
+        if data is not None:
+            self.capture_initial_state(data)
         self._stable_count = 0
         self._success = False
         self._subgoals = {
@@ -85,11 +98,58 @@ class BlockToPlateEvaluator:
     def collision(self):
         return self.contacts.collision
 
-    def observe_contacts(self, data: mujoco.MjData, frame_index: int) -> None:
-        """Inspect contacts after every physics step so brief impacts are kept."""
-        self.contacts.observe(data, frame_index)
+    @property
+    def knocked_over(self) -> dict[str, Any] | None:
+        return self._knocked_over
 
-    def observe_frame(self, data: mujoco.MjData, gripper_closed: bool) -> None:
+    def capture_initial_state(self, data: mujoco.MjData) -> None:
+        """Capture each monitored object's initial upright direction."""
+        world_up = np.array((0.0, 0.0, 1.0))
+        self._initial_up_local = {
+            body_id: data.xmat[body_id].reshape(3, 3).T @ world_up
+            for body_id in self._topple_body_ids
+        }
+
+    def _observe_toppling(
+        self, data: mujoco.MjData, frame_index: int, time_s: float,
+    ) -> None:
+        if self._knocked_over is not None:
+            return
+        if not self._initial_up_local:
+            self.capture_initial_state(data)
+            return
+        world_up = np.array((0.0, 0.0, 1.0))
+        for body_id, initial_up_local in self._initial_up_local.items():
+            current_up = data.xmat[body_id].reshape(3, 3) @ initial_up_local
+            cosine = float(np.clip(current_up @ world_up, -1.0, 1.0))
+            tilt = float(np.arccos(cosine))
+            if tilt < self.topple_angle_rad:
+                continue
+            self._knocked_over = {
+                "frame_index": int(frame_index),
+                "time_s": float(time_s),
+                "body": mujoco.mj_id2name(
+                    self.model, mujoco.mjtObj.mjOBJ_BODY, body_id,
+                ),
+                "tilt_angle_rad": tilt,
+                "threshold_rad": self.topple_angle_rad,
+            }
+            return
+
+    def observe_contacts(
+        self, data: mujoco.MjData, frame_index: int, time_s: float,
+    ) -> None:
+        """Inspect contacts after every physics step so brief impacts are kept."""
+        self.contacts.observe(data, frame_index, time_s)
+
+    def observe_frame(
+        self,
+        data: mujoco.MjData,
+        gripper_closed: bool,
+        frame_index: int = 0,
+        time_s: float = 0.0,
+    ) -> None:
+        self._observe_toppling(data, frame_index, time_s)
         corners = box_world_corners(self.model, data, self.target_geom)
         plate_center = data.geom_xpos[self.plate_geom]
         plate_radius = float(self.model.geom_size[self.plate_geom, 0])
@@ -131,7 +191,7 @@ class BlockToPlateEvaluator:
         }.items():
             self._subgoals[name] = self._subgoals[name] or bool(value)
 
-        valid_final = placed and released and stable and self.collision is None
+        valid_final = placed and released and stable and self.knocked_over is None
         self._stable_count = self._stable_count + 1 if valid_final else 0
         if self._stable_count >= self.stable_frames:
             self._success = True
@@ -148,20 +208,21 @@ class BlockToPlateEvaluator:
             "plate_surface_z_m": plate_surface,
             "linear_speed_m_s": linear_speed,
             "angular_speed_rad_s": angular_speed,
+            "knocked_over": self.knocked_over is not None,
         }
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and self.knocked_over is None
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return self.knocked_over is not None
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.collision is not None:
-            reason = self.collision.category
+        if self.knocked_over is not None:
+            reason = "object_knocked_over"
         elif task_success:
             reason = "success"
         elif timed_out:
@@ -182,4 +243,5 @@ class BlockToPlateEvaluator:
             "subgoals": dict(self._subgoals),
             "final_conditions": dict(self._last_conditions),
             "collision": None if self.collision is None else self.collision.as_dict(),
+            "knocked_over": self.knocked_over,
         }

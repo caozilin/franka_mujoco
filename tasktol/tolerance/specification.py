@@ -33,8 +33,8 @@ class StageTolerance:
     symmetric_limits_rad: np.ndarray
 
     def __post_init__(self) -> None:
-        if self.phase is ManipulationPhase.TRANSITION:
-            raise ValueError("Transition inherits a neighbouring stable-phase annotation")
+        if self.phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
+            raise ValueError("Grasp and Release are strict zero-tolerance phases")
         target = _vector3(self.target_rotation_vector_base_rad, "target rotation")
         frame = _vector3(self.tolerance_frame_rotation_vector_base_rad, "tolerance frame")
         limits = _vector3(self.symmetric_limits_rad, "symmetric limits")
@@ -51,20 +51,20 @@ class StageTolerance:
 
 @dataclass(frozen=True)
 class TaskTolerance:
-    """Free/Attached tolerance labels for one pick-and-place subtask."""
+    """Pre-grasp/Post-grasp tolerance labels for one pick-place subtask."""
 
-    free: StageTolerance
-    attached: StageTolerance
+    pregrasp: StageTolerance
+    postgrasp: StageTolerance
 
     def __post_init__(self) -> None:
-        if self.free.phase is not ManipulationPhase.FREE:
-            raise ValueError("free annotation must use the Free phase")
-        if self.attached.phase is not ManipulationPhase.ATTACHED:
-            raise ValueError("attached annotation must use the Attached phase")
+        if self.pregrasp.phase is not ManipulationPhase.PREGRASP:
+            raise ValueError("pregrasp annotation must use the Pre-grasp phase")
+        if self.postgrasp.phase is not ManipulationPhase.POSTGRASP:
+            raise ValueError("postgrasp annotation must use the Post-grasp phase")
 
     def stable_stage(self, phase: ManipulationPhase) -> StageTolerance:
-        if phase is ManipulationPhase.FREE:
-            return self.free
-        if phase is ManipulationPhase.ATTACHED:
-            return self.attached
-        raise ValueError("Transition annotations are assigned from the nearest stable stage")
+        if phase is ManipulationPhase.PREGRASP:
+            return self.pregrasp
+        if phase is ManipulationPhase.POSTGRASP:
+            return self.postgrasp
+        raise ValueError("Grasp and Release are strict zero-tolerance phases")

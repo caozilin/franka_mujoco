@@ -43,6 +43,7 @@ button { color: inherit; }
 .dataset-item.active { border-color: #315663; background: var(--cyan-soft); }
 .dataset-item strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dataset-item span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+.dataset-item strong { letter-spacing: .01em; }
 .episode-list { flex: 1; overflow: auto; padding: 0 10px 14px; }
 .episode-item { width: 100%; display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 9px; padding: 9px; margin-bottom: 5px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; }
 .episode-item:hover { background: #121d25; }
@@ -125,7 +126,7 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
 .metric-pair div { padding: 9px; border: 1px solid var(--line-soft); background: #0b1319; }
 .metric-pair span { display: block; color: var(--muted); font-size: 8px; text-transform: uppercase; }
 .metric-pair strong { display: block; margin-top: 5px; font: 10px ui-monospace, Consolas, monospace; }
-.phase-badge.free { border-color: #315a63; color: var(--cyan); }.phase-badge.transition { border-color: #775a32; background: rgba(255,177,90,.1); color: var(--orange); }.phase-badge.attached { border-color: #4a4368; background: rgba(195,151,255,.1); color: var(--purple); }
+.phase-badge.pregrasp { border-color: #315a63; color: var(--cyan); }.phase-badge.grasp { border-color: #775a32; background: rgba(255,177,90,.1); color: var(--orange); }.phase-badge.postgrasp { border-color: #4a4368; background: rgba(195,151,255,.1); color: var(--purple); }.phase-badge.release { border-color: #68454a; background: rgba(255,107,114,.1); color: #ff8e94; }
 
 .timeline-panel, .metadata-panel { margin-top: 14px; }
 .timeline-legend { display: flex; gap: 12px; color: var(--muted); font-size: 9px; }

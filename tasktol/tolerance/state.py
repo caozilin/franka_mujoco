@@ -11,13 +11,17 @@ from ..geometry import rotation_error_in_frame, rotation_matrix
 DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 45.0))
 DEFAULT_STAGE_RANGED = np.array((
     (False, False, False),
-    # Transition is deliberately rigid. It owns no released rotational
-    # directions; the live target is simply the previous optimizer output.
     (False, False, False),
     (True, True, True),
+    (False, False, False),
 ), dtype=bool)
-DEFAULT_STAGE_LIMITS_DEG = np.tile(np.array((30.0, 30.0, 45.0)), (3, 1))
-ROTATION_STAGE_COUNT = 3
+DEFAULT_STAGE_LIMITS_DEG = np.tile(np.array((30.0, 30.0, 45.0)), (4, 1))
+ROTATION_STAGE_COUNT = 4
+PREGRASP_STAGE = 0
+GRASP_STAGE = 1
+POSTGRASP_STAGE = 2
+RELEASE_STAGE = 3
+STRICT_ROTATION_STAGES = (GRASP_STAGE, RELEASE_STAGE)
 
 # At 10 Hz a full-speed keyboard command is 4.5 deg per planner step. These
 # normalized thresholds also work for continuous VLA actions below full scale.
@@ -45,8 +49,8 @@ class RotationalToleranceState:
     _instant_activity: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _stage_targets: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
-    _attached_error_bias: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
-    _attached_bias_captured: bool = field(default=False, init=False, repr=False)
+    _postgrasp_error_bias: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
+    _postgrasp_bias_captured: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.limits = np.asarray(self.limits, dtype=float).copy()
@@ -69,6 +73,8 @@ class RotationalToleranceState:
         target: np.ndarray,
         frame: np.ndarray,
         limits: np.ndarray,
+        *,
+        preserve_postgrasp_bias: bool = False,
     ) -> None:
         """Activate one stage and adopt its goal, axes and tolerances.
 
@@ -94,10 +100,10 @@ class RotationalToleranceState:
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
             self._instant_activity[stage] = 0.0
-            # A recorded Attached offset belongs to one exact goal/frame
+            # A recorded Post-grasp offset belongs to one exact goal/frame
             # pair. Editing either coordinate system invalidates it.
-            if stage == 2:
-                self.clear_transition_bias()
+            if stage == POSTGRASP_STAGE and not preserve_postgrasp_bias:
+                self.clear_postgrasp_bias()
         self.active_stage = stage
         self.target = target.copy()
         self.frame = frame.copy()
@@ -111,47 +117,54 @@ class RotationalToleranceState:
         return rotation_error_in_frame(current_rotation, self.target, self.frame)
 
     @property
-    def transition_error_bias(self) -> np.ndarray:
-        """Fixed Attached-stage boundary offset in tolerance coordinates."""
-        return self._attached_error_bias.copy()
+    def postgrasp_error_bias(self) -> np.ndarray:
+        """Fixed post-grasp boundary offset in tolerance coordinates."""
+        return self._postgrasp_error_bias.copy()
 
     @property
-    def transition_bias_active(self) -> bool:
-        return self.active_stage == 2 and self._attached_bias_captured
+    def postgrasp_bias_active(self) -> bool:
+        return (
+            self.active_stage == POSTGRASP_STAGE
+            and self._postgrasp_bias_captured
+        )
 
-    def clear_transition_bias(self) -> None:
-        """Start a new grasp subtask without an inherited Attached offset."""
-        self._attached_error_bias[:] = 0.0
-        self._attached_bias_captured = False
+    def clear_postgrasp_bias(self) -> None:
+        """Start a new grasp subtask without an inherited post-grasp offset."""
+        self._postgrasp_error_bias[:] = 0.0
+        self._postgrasp_bias_captured = False
 
-    def handle_stage_transition(
+    def handle_phase_transition(
         self,
         previous_stage: int,
         new_stage: int,
         current_rotation: np.ndarray,
     ) -> None:
-        """Capture the range-coordinate bias once at Transition -> Attached.
+        """Capture once after grasp and reset only after release completes.
 
         The bias does not alter the commanded orientation or add an objective
         term. It only changes the error coordinate used to choose the live
         one-/two-sided ranged interval. It remains fixed through release and
-        is cleared on entry to the next Free phase.
+        is cleared on Release -> Pre-grasp, i.e. after release is complete.
         """
         if not 0 <= previous_stage < ROTATION_STAGE_COUNT:
             raise IndexError("Previous tolerance stage is out of range.")
         if not 0 <= new_stage < ROTATION_STAGE_COUNT:
             raise IndexError("New tolerance stage is out of range.")
-        if new_stage == 0:
-            self.clear_transition_bias()
-        elif previous_stage == 1 and new_stage == 2 and not self._attached_bias_captured:
-            self._attached_error_bias = self.actual_tolerance(current_rotation)
-            self._attached_bias_captured = True
+        if previous_stage == RELEASE_STAGE and new_stage == PREGRASP_STAGE:
+            self.clear_postgrasp_bias()
+        elif (
+            previous_stage == GRASP_STAGE
+            and new_stage == POSTGRASP_STAGE
+            and not self._postgrasp_bias_captured
+        ):
+            self._postgrasp_error_bias = self.actual_tolerance(current_rotation)
+            self._postgrasp_bias_captured = True
 
     def boundary_tolerance(self, current_rotation: np.ndarray) -> np.ndarray:
         """Error used only for live ranged-boundary construction."""
         actual = self.actual_tolerance(current_rotation)
-        if self.transition_bias_active:
-            actual = actual - self._attached_error_bias
+        if self.postgrasp_bias_active:
+            actual = actual - self._postgrasp_error_bias
         return actual
 
     def accept_ranged_step(
@@ -234,6 +247,8 @@ class RotationalToleranceState:
             self._instant_activity[stage] = self._smoothstep(np.abs(sample), _ACTIVITY_LOW, _ACTIVITY_HIGH)
 
     def task(self, axis: int, current_rotation: np.ndarray) -> AxisTask:
+        if self.active_stage in STRICT_ROTATION_STAGES:
+            return AxisTask(TaskKind.SPECIFIC, goal=0.0)
         if self.ranged[axis]:
             # Boundary availability is determined from the measured EE pose,
             # never from an integral of previous optimizer deviations.

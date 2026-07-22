@@ -240,10 +240,11 @@ def run(args: argparse.Namespace) -> str | None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             previous_active_stage = rotational_tolerance.active_stage
-            if snapshot.active_stage == 1:
-                # Transition inherits the preceding stable phase's coordinate
-                # system. Only its modes change (all rotation axes Specific).
-                rotational_tolerance.active_stage = 1
+            if snapshot.active_stage in (1, 3):
+                # Grasp and Release retain the preceding stable coordinate
+                # system but force every rotational axis to Specific.
+                rotational_tolerance.active_stage = snapshot.active_stage
+                rotational_tolerance.ranged[:] = False
             else:
                 rotational_tolerance.configure_stage(
                     snapshot.active_stage,
@@ -253,7 +254,7 @@ def run(args: argparse.Namespace) -> str | None:
                 )
             if snapshot.active_stage != previous_active_stage:
                 _, transition_rotation = ee_pose(data, handles)
-                rotational_tolerance.handle_stage_transition(
+                rotational_tolerance.handle_phase_transition(
                     previous_active_stage, snapshot.active_stage, transition_rotation,
                 )
             if snapshot.capture_tolerance_target_stage is not None:
@@ -395,7 +396,7 @@ def run(args: argparse.Namespace) -> str | None:
         if reset:
             preset_task.cancel("cancelled by Home")
             rotational_tolerance.reset_intent()
-            rotational_tolerance.clear_transition_bias()
+            rotational_tolerance.clear_postgrasp_bias()
             if controller_mode == "impedance":
                 # Torque mode has no joint-space Home servo.  H therefore
                 # restores the official Home *end-effector* task pose.
@@ -576,7 +577,7 @@ def run(args: argparse.Namespace) -> str | None:
                 rotation, goal_error, diagnostics,
                 home_hold, tolerance_deg, active_dofs[3:], rotational_tolerance.intent_preference,
                 np.degrees(rotational_tolerance.boundary_tolerance(rotation)),
-                np.degrees(rotational_tolerance.transition_error_bias),
+                np.degrees(rotational_tolerance.postgrasp_error_bias),
             )
             summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT, commanded=evaluation_commanded)
             panel.evaluation(summary, evaluation_recorder.recording)

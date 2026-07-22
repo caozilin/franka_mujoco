@@ -11,7 +11,7 @@ from tasktol.benchmark.metrics import (
     EvaluationSummary,
     aggregate_episode_results,
 )
-from tasktol.policies.openpi import libero_style_observation
+from tasktol.policies.openpi import franka_mujoco_observation
 from tasktol.tasks.phases import ManipulationPhase
 from tasktol.tolerance.specification import StageTolerance, TaskTolerance
 
@@ -27,20 +27,21 @@ def _stage(phase: ManipulationPhase, limits: tuple[float, float, float]) -> Stag
 
 def main() -> None:
     tolerance = TaskTolerance(
-        free=_stage(ManipulationPhase.FREE, (0.0, math.pi / 6.0, 0.0)),
-        attached=_stage(ManipulationPhase.ATTACHED, (0.0, 0.0, math.pi / 4.0)),
+        pregrasp=_stage(ManipulationPhase.PREGRASP, (0.0, math.pi / 6.0, 0.0)),
+        postgrasp=_stage(ManipulationPhase.POSTGRASP, (0.0, 0.0, math.pi / 4.0)),
     )
-    np.testing.assert_array_equal(tolerance.free.ranged_axes, (False, True, False))
-    np.testing.assert_array_equal(tolerance.attached.ranged_axes, (False, False, True))
-    assert not tolerance.free.symmetric_limits_rad.flags.writeable
+    np.testing.assert_array_equal(tolerance.pregrasp.ranged_axes, (False, True, False))
+    np.testing.assert_array_equal(tolerance.postgrasp.ranged_axes, (False, False, True))
+    assert not tolerance.pregrasp.symmetric_limits_rad.flags.writeable
 
-    observation = libero_style_observation(
-        np.zeros(7), 0.08,
+    observation = franka_mujoco_observation(
+        np.array((0.4, 0.0, 0.5)), np.array((math.pi, 0.0, 0.0)),
+        np.array((0.04, 0.04)),
         np.zeros((480, 640, 3), dtype=np.uint8),
         np.zeros((480, 640, 3), dtype=np.uint8),
         "Place the blue block on the white plate",
     )
-    assert observation["observation/state"].shape == (8,)
+    assert observation["observation/state"].shape == (7,)
     assert observation["observation/image"].shape == (480, 640, 3)
 
     trajectory = EvaluationSummary(samples=10, mean_joint_movement_rad=0.02)

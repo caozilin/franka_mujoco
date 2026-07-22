@@ -37,7 +37,7 @@ class OpenPIWebsocketPolicy:
     def server_metadata(self) -> dict[str, Any]:
         return dict(self._client.get_server_metadata())
 
-    def infer(self, observation: dict[str, Any]) -> np.ndarray:
+    def infer(self, observation: dict[str, Any]) -> dict[str, Any]:
         response = self._client.infer(observation)
         if self.config.action_key not in response:
             raise KeyError(
@@ -48,26 +48,60 @@ class OpenPIWebsocketPolicy:
             actions = actions[None, :]
         if actions.ndim != 2 or actions.shape[1] < 7:
             raise ValueError("OpenPI actions must have shape [horizon, >=7]")
-        return actions
+        result = dict(response)
+        result[self.config.action_key] = actions[:, :7]
+        tolerance_keys = (
+            "stage_target_pose", "tolerance_frame", "rotation_tolerance",
+        )
+        present = [key in response for key in tolerance_keys]
+        if any(present) and not all(present):
+            missing = [key for key, exists in zip(tolerance_keys, present) if not exists]
+            raise KeyError(
+                "Incomplete OpenPI TaskTol output; missing " + ", ".join(missing)
+            )
+        if all(present):
+            for key in tolerance_keys:
+                value = np.asarray(response[key], dtype=float)
+                if value.ndim == 1:
+                    value = value[None, :]
+                if value.shape != (actions.shape[0], 3):
+                    raise ValueError(
+                        f"OpenPI {key} must have shape [{actions.shape[0]}, 3]"
+                    )
+                if not np.all(np.isfinite(value)):
+                    raise ValueError(f"OpenPI {key} must be finite")
+                result[key] = value
+            if np.any(result["rotation_tolerance"] < 0.0):
+                raise ValueError("OpenPI rotation_tolerance cannot be negative")
+        return result
 
     def reset(self) -> None:
         self._client.reset()
 
 
-def libero_style_observation(
-    joint_position_rad: np.ndarray,
-    gripper_position: float,
+def franka_mujoco_observation(
+    ee_position_m: np.ndarray,
+    ee_rotation_vector_base_rad: np.ndarray,
+    finger_positions_m: np.ndarray,
     main_rgb: np.ndarray,
     wrist_rgb: np.ndarray,
     prompt: str,
 ) -> dict[str, Any]:
-    """Build the OpenPI LIBERO-style request used by this two-camera setup."""
+    """Build the exact runtime input used by ``pi05_franka_mujoco``."""
+    position = np.asarray(ee_position_m, dtype=np.float32)
+    rotation = np.asarray(ee_rotation_vector_base_rad, dtype=np.float32)
+    fingers = np.asarray(finger_positions_m, dtype=np.float32)
+    if position.shape != (3,) or rotation.shape != (3,) or fingers.shape != (2,):
+        raise ValueError("Franka pose must be 3+3 and finger state must contain two values")
+    if not all(np.all(np.isfinite(value)) for value in (position, rotation, fingers)):
+        raise ValueError("Franka OpenPI state must be finite")
     state = np.concatenate((
-        np.asarray(joint_position_rad, dtype=np.float32),
-        np.asarray((gripper_position,), dtype=np.float32),
+        position,
+        rotation,
+        np.asarray((0.5 * float(np.sum(fingers)),), dtype=np.float32),
     ))
-    if state.shape != (8,):
-        raise ValueError("Panda OpenPI state must contain seven joints and one gripper value")
+    if state.shape != (7,):
+        raise AssertionError("pi05_franka_mujoco state must be seven-dimensional")
     return {
         "observation/state": state,
         "observation/image": np.asarray(main_rgb, dtype=np.uint8),

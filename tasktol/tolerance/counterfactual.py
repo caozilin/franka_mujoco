@@ -34,8 +34,8 @@ def conservative_symmetric_limit(
     success nor untested feasibility. Statistical confidence and adaptive
     sampling can be layered on top without changing stored trial records.
     """
-    if phase is ManipulationPhase.TRANSITION:
-        raise ValueError("Transition inherits tolerance and is not calibrated directly")
+    if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
+        raise ValueError("Grasp and Release are strict and are not calibrated")
     selected = [
         trial for trial in trials
         if trial.phase is phase and trial.axis == axis and not trial.collision
