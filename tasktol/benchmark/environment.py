@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -16,20 +15,27 @@ from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
     DEFAULT_MAX_GRIPPER_FORCE,
-    GRIPPER_CLOSED_CTRL,
-    GRIPPER_OPEN_CTRL,
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
 from ..control.dls import TargetPose
+from ..control.block_sqp import (
+    BLOCK_POSITION_TOLERANCE_M,
+    BLOCK_ROTATION_TOLERANCE_RAD,
+    BLOCK_STEP_TOLERANCE_RAD,
+    BlockSQPIK,
+    BlockSQPSettings,
+)
+from ..control.constrained_sqp import SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
-from ..geometry import continuous_rotation_vector, rotation_matrix
+from ..geometry import continuous_rotation_vector, rotation_matrix, rotation_vector
 from ..policies.base import PolicyStep
 from ..policies.openpi.client import franka_mujoco_observation
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.loader import load_scene_model
+from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
@@ -54,12 +60,20 @@ from ..tolerance.oracle import (
     PlannedTaskTolerance,
     precompute_dataset_oracle_tolerance,
 )
-from ..tolerance.state import RotationalToleranceState
-from .metrics import BenchmarkEpisodeResult, EvaluationRecorder
+from ..tolerance.state import (
+    counterfactual_release_target,
+    projected_release_target,
+    RotationalToleranceState,
+    stage_handoff_target,
+)
+from .metrics import (
+    BenchmarkEpisodeResult,
+    EvaluationRecorder,
+    interpolate_pose_reference,
+)
 from .runner import BenchmarkCase
 
 
-_INITIAL_ROTATION_VECTOR = np.array((math.pi, 0.0, 0.0))
 _SETTLE_TIME_S = 1.0
 
 
@@ -89,20 +103,27 @@ def _layout_json(layout: Any) -> dict[str, Any]:
 @dataclass(frozen=True)
 class BenchmarkEnvironmentConfig:
     output_dir: Path
+    robot_uid: str = "panda"
     width: int = 640
     height: int = 480
     object_clearance_m: float = 0.05
     tolerance_mode: str = TOLERANCE_MODE_OFF
     rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]] | None = None
     environment_randomization: bool = True
+    controller_mode: str = "ranged"
 
     def __post_init__(self) -> None:
+        get_robot_spec(self.robot_uid)
         if self.width <= 0 or self.height <= 0 or self.width * 3 != self.height * 4:
             raise ValueError("Benchmark RGB images must use a positive 4:3 resolution")
         if self.width % 2 or self.height % 2:
             raise ValueError("H.264 yuv420p requires even image dimensions")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
+        if self.controller_mode not in {"ranged", "block_sqp"}:
+            raise ValueError(
+                f"Unknown benchmark controller: {self.controller_mode}",
+            )
         if (
             self.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
             and not self.rotation_tolerance_profiles_rad
@@ -134,6 +155,10 @@ class MuJoCoVLABenchmarkEnvironment:
         self._oracle_tolerance: PlannedTaskTolerance | None = None
         self._rotational_tolerance: RotationalToleranceState | None = None
         self._active_phase: ManipulationPhase | None = None
+        self._action_block: tuple[PolicyStep, ...] = ()
+        self._block_joint_plan: np.ndarray | None = None
+        self._block_plan_index = 0
+        self._block_diagnostics: Any = None
 
     def reset(self, case: BenchmarkCase) -> dict[str, Any]:
         if self.case is not None:
@@ -141,8 +166,9 @@ class MuJoCoVLABenchmarkEnvironment:
         self.case = case
         self.config.output_dir.mkdir(parents=True, exist_ok=False)
 
-        model = load_scene_model(case.scene)
-        handles = find_handles(model)
+        spec = get_robot_spec(self.config.robot_uid)
+        model = load_scene_model(case.scene, self.config.robot_uid)
+        handles = find_handles(model, spec)
         configure_contact_solver(model, 0.001)
         configure_gripper(
             model, handles, DEFAULT_GRIPPER_FORCE_SCALE,
@@ -150,6 +176,7 @@ class MuJoCoVLABenchmarkEnvironment:
         )
         data = mujoco.MjData(model)
         set_home(model, data, handles)
+        home_rotation_vector = rotation_vector(ee_pose(data, handles)[1])
         scene_manager = SceneManager(model, loaded_scene=case.scene)
         scene_manager.activate(data, case.scene)
 
@@ -182,7 +209,13 @@ class MuJoCoVLABenchmarkEnvironment:
         ).sample(seed_routing.environment_seed)
         model.cam_pos[front_id] = camera_pose.position
         model.cam_quat[front_id] = camera_pose.quaternion
-        set_wrist_camera_calibration(model, wrist_id, 0.0, 0.004, 0.0)
+        set_wrist_camera_calibration(
+            model, wrist_id,
+            float(spec.wrist_camera_trim_pos[0]),
+            float(spec.wrist_camera_trim_pos[2]),
+            spec.wrist_camera_trim_pitch_deg,
+            spec.wrist_camera_pos, spec.wrist_camera_quat,
+        )
 
         light_randomizer = LightRandomizer(model)
         lighting = light_randomizer.sample(seed_routing.environment_seed)
@@ -192,7 +225,7 @@ class MuJoCoVLABenchmarkEnvironment:
             mujoco.mj_step(model, data)
 
         self.model, self.data, self.handles = model, data, handles
-        self.phase_classifier = PhaseClassifier(model)
+        self.phase_classifier = PhaseClassifier(model, handles)
         self.evaluator = create_task_evaluator(case.scene, case.task, model, data)
         position, rotation = ee_pose(data, handles)
         if self.config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE:
@@ -201,26 +234,43 @@ class MuJoCoVLABenchmarkEnvironment:
                 model, data, handles,
                 scene=case.scene,
                 task=case.task,
-                seed=seed_routing.task_planning_seed,
                 profiles_rad=self.config.rotation_tolerance_profiles_rad,
+                initial_rotation_vector=home_rotation_vector,
             )
             self._rotational_tolerance = RotationalToleranceState()
             self._configure_stable_tolerance(ManipulationPhase.PREGRASP)
         elif self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
             self._rotational_tolerance = RotationalToleranceState()
         self.target = TargetPose(position.copy(), rotation.copy())
+        self._instantaneous_rotation_target = rotation.copy()
         self.ik = RangedIK(
             model, handles,
             OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
             ObjectiveSettings.reference_defaults(),
         )
+        self.block_ik = BlockSQPIK(
+            model,
+            handles,
+            BlockSQPSettings(
+                horizon=case.replan_steps,
+                sqp=SQPSettings(
+                    max_iterations=3,
+                    max_time_s=0.095,
+                    max_qp_iterations=48,
+                    step_tolerance=BLOCK_STEP_TOLERANCE_RAD,
+                    position_tolerance=BLOCK_POSITION_TOLERANCE_M,
+                    rotation_tolerance=BLOCK_ROTATION_TOLERANCE_RAD,
+                ),
+            ),
+            ObjectiveSettings.reference_defaults(),
+        )
         self.active_dofs = np.ones(6, dtype=bool)
         self.joint_command = data.qpos[handles.qpos_ids].copy()
-        self.gripper_ctrl = GRIPPER_OPEN_CTRL
+        self.gripper_ctrl = spec.gripper_open_ctrl
         self.gripper_closed = False
-        self.gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
+        self.gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
         self.physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
-        self.previous_rotvec = _INITIAL_ROTATION_VECTOR.copy()
+        self.previous_rotvec = home_rotation_vector.copy()
         self.metrics = EvaluationRecorder()
         self.metrics.toggle()
 
@@ -276,6 +326,7 @@ class MuJoCoVLABenchmarkEnvironment:
         state = self._rotational_tolerance
         if state is None:
             return
+        previous_ranged_axes = state.ranged.copy()
         if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
             if not policy_step.has_predicted_tolerance:
                 raise RuntimeError(
@@ -302,8 +353,20 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
                 state.ranged = policy_step.rotation_tolerance_rad > 0.0
             if phase is not self._active_phase:
+                self.target.rotation = stage_handoff_target(
+                    self.target.rotation,
+                    self._instantaneous_rotation_target,
+                    previous_ranged_axes,
+                    stage_changed=True,
+                )
+                self._instantaneous_rotation_target = (
+                    self.target.rotation.copy()
+                )
                 state.handle_phase_transition(
-                    previous_stage, state.active_stage, measured_rotation,
+                    previous_stage,
+                    state.active_stage,
+                    measured_rotation,
+                    self.target.rotation,
                 )
             self._active_phase = phase
             return
@@ -317,13 +380,26 @@ class MuJoCoVLABenchmarkEnvironment:
             self._configure_stable_tolerance(phase)
             planned = self._oracle_tolerance.stable_stage(phase).rotation
             state.ranged = planned.ranged_axes.copy()
-        state.handle_phase_transition(previous_stage, state.active_stage, measured_rotation)
+        self.target.rotation = stage_handoff_target(
+            self.target.rotation,
+            self._instantaneous_rotation_target,
+            previous_ranged_axes,
+            stage_changed=True,
+        )
+        self._instantaneous_rotation_target = self.target.rotation.copy()
+        state.handle_phase_transition(
+            previous_stage,
+            state.active_stage,
+            measured_rotation,
+            self.target.rotation,
+        )
         self._active_phase = phase
 
     def _tolerance_frame_record(
         self,
         phase: ManipulationPhase,
         measured_rotation: np.ndarray,
+        release_rotation_vector: np.ndarray,
     ) -> dict[str, Any]:
         if self._rotational_tolerance is None:
             return {
@@ -337,8 +413,14 @@ class MuJoCoVLABenchmarkEnvironment:
             "phase": phase.key,
             "ranged_axes": state.ranged.tolist(),
             "rotation_tolerance_rad": state.limits.tolist(),
-            "actual_task_error_rad": state.actual_tolerance(measured_rotation).tolist(),
-            "boundary_error_rad": state.boundary_tolerance(measured_rotation).tolist(),
+            "actual_task_error_rad": state.actual_tolerance(
+                measured_rotation, self.target.rotation,
+            ).tolist(),
+            "boundary_error_rad": state.boundary_tolerance(
+                measured_rotation, self.target.rotation,
+            ).tolist(),
+            "counterfactual_release_rad":
+                np.asarray(release_rotation_vector, dtype=float).tolist(),
             "intent_preference": state.intent_preference.tolist(),
             "postgrasp_error_bias_rad": state.postgrasp_error_bias.tolist(),
         }
@@ -349,7 +431,7 @@ class MuJoCoVLABenchmarkEnvironment:
         position, rotation = ee_pose(self.data, self.handles)
         rotvec = continuous_rotation_vector(rotation, self.previous_rotvec)
         self.previous_rotvec = rotvec
-        fingers = self.data.qpos[self.phase_classifier.qpos_ids].copy()
+        fingers = self.phase_classifier.finger_positions(self.data)
         main_rgb = _render(self._main_renderer, self.data, "front_view")
         wrist_rgb = _render(self._wrist_renderer, self.data, "wrist_camera")
         self._cached_raw = {
@@ -371,6 +453,15 @@ class MuJoCoVLABenchmarkEnvironment:
     def mark_timeout(self) -> None:
         self._timed_out = True
 
+    def set_action_block(
+        self, actions: tuple[PolicyStep, ...],
+    ) -> None:
+        """Expose one policy chunk to BlockSQP without changing execution."""
+        self._action_block = tuple(actions)
+        self._block_joint_plan = None
+        self._block_plan_index = 0
+        self._block_diagnostics = None
+
     def step(self, action: PolicyStep | np.ndarray) -> tuple[dict[str, Any], bool]:
         if self._cached_observation is None or self._cached_raw is None:
             raise RuntimeError("Benchmark environment has not been reset")
@@ -387,6 +478,8 @@ class MuJoCoVLABenchmarkEnvironment:
         assert self.model is not None and self.data is not None
         raw = self._cached_raw
         frame_index = len(self._frames)
+        evaluation_start_position = self.target.position.copy()
+        evaluation_start_rotation = self._instantaneous_rotation_target.copy()
         next_gripper_closed = bool(action[6] >= 0.0)
         phase = self.phase_classifier.update_from_data(
             self.data, next_gripper_closed,
@@ -410,23 +503,198 @@ class MuJoCoVLABenchmarkEnvironment:
             self.active_dofs[3:] = ~state.ranged
             tolerance_rotation = state.frame
             for axis in range(3):
-                self.ik.set_axis_task(axis + 3, state.task(axis, measured_rotation))
+                axis_task = state.task(
+                    axis, measured_rotation, self.target.rotation,
+                )
+                self.ik.set_axis_task(axis + 3, axis_task)
+                self.block_ik.set_axis_task(axis + 3, axis_task)
         self.gripper_closed = next_gripper_closed
         nominal_target_position = self.target.position.copy()
         nominal_target_rotation = self.target.rotation.copy()
-        joint_target, diagnostics = self.ik.solve(
-            self.data, self.target, self.active_dofs, tolerance_rotation,
-        )
-        # Match main.py's receding-horizon semantics in both benchmark arms:
-        # the next policy increment starts from the complete pose selected by
-        # this solve. Tolerance release is therefore the only method change.
-        optimized_pose = self.ik.kinematics.evaluate(
+        if self.config.controller_mode == "block_sqp":
+            if (
+                self._block_joint_plan is not None
+                and self._block_plan_index
+                < len(self._block_joint_plan)
+            ):
+                joint_target = self._block_joint_plan[
+                    self._block_plan_index
+                ].copy()
+                self._block_plan_index += 1
+                assert self._block_diagnostics is not None
+                diagnostics = replace(
+                    self._block_diagnostics,
+                    status=(
+                        "executing cached chunk plan "
+                        f"{self._block_plan_index}/"
+                        f"{len(self._block_joint_plan)}"
+                    ),
+                    execution_index=self._block_plan_index,
+                    plan_length=len(self._block_joint_plan),
+                    solved_this_cycle=False,
+                )
+            else:
+                pending = (
+                    self._action_block
+                    if self._action_block
+                    else (policy_step,)
+                )
+                block_targets = [
+                    TargetPose(
+                        nominal_target_position.copy(),
+                        nominal_target_rotation.copy(),
+                    ),
+                ]
+                block_active = [self.active_dofs.copy()]
+                block_frames = [
+                    None if tolerance_rotation is None
+                    else tolerance_rotation.copy()
+                ]
+                future_position = nominal_target_position.copy()
+                future_rotation = nominal_target_rotation.copy()
+                current_ranged = (
+                    np.zeros(3, dtype=bool)
+                    if self._rotational_tolerance is None
+                    else self._rotational_tolerance.ranged.copy()
+                )
+                crossed_gripper_boundary = False
+                for future_step in pending[1:]:
+                    future_action = np.asarray(
+                        future_step.action, dtype=float,
+                    )
+                    if (
+                        bool(future_action[6] >= 0.0)
+                        != next_gripper_closed
+                    ):
+                        crossed_gripper_boundary = True
+                    future_ranged = (
+                        np.zeros(3, dtype=bool)
+                        if crossed_gripper_boundary
+                        else current_ranged
+                    )
+                    future_frame = tolerance_rotation
+                    if (
+                        not crossed_gripper_boundary
+                        and self.config.tolerance_mode
+                        == TOLERANCE_MODE_POLICY_PREDICTED
+                        and future_step.has_predicted_tolerance
+                    ):
+                        assert (
+                            future_step.rotation_tolerance_rad is not None
+                        )
+                        future_ranged = (
+                            future_step.rotation_tolerance_rad > 0.0
+                        )
+                        assert (
+                            future_step
+                            .tolerance_frame_rotation_vector_base_rad
+                            is not None
+                        )
+                        future_frame = rotation_matrix(
+                            future_step
+                            .tolerance_frame_rotation_vector_base_rad
+                        )
+                    future_position = (
+                        future_position + future_action[:3]
+                    )
+                    future_rotation = (
+                        future_rotation
+                        @ rotation_matrix(future_action[3:6])
+                    )
+                    future_active = np.ones(6, dtype=bool)
+                    future_active[3:] = ~future_ranged
+                    block_targets.append(TargetPose(
+                        future_position.copy(), future_rotation.copy(),
+                    ))
+                    block_active.append(future_active)
+                    block_frames.append(
+                        None if future_frame is None
+                        else future_frame.copy()
+                    )
+                plan, diagnostics = self.block_ik.solve_block(
+                    self.data,
+                    tuple(block_targets),
+                    tuple(block_active),
+                    tuple(block_frames),
+                )
+                self._block_joint_plan = plan.copy()
+                self._block_plan_index = 1
+                diagnostics = replace(
+                    diagnostics,
+                    execution_index=1,
+                    plan_length=len(plan),
+                    solved_this_cycle=True,
+                )
+                self._block_diagnostics = diagnostics
+                joint_target = plan[0]
+            specific_joint_target = None
+        else:
+            specific_joint_target = (
+                self.ik.solve_specific_counterfactual(
+                    self.data,
+                    self.target,
+                    self.active_dofs,
+                    tolerance_rotation,
+                )[0]
+                if (
+                    self._rotational_tolerance is not None
+                    and np.any(self._rotational_tolerance.ranged)
+                )
+                else None
+            )
+            joint_target, diagnostics = self.ik.solve(
+                self.data,
+                self.target,
+                self.active_dofs,
+                tolerance_rotation,
+            )
+        optimized_pose = self.block_ik.kinematics.evaluate(
             joint_target,
             include_manipulability=False,
             include_link_points=False,
         )
-        self.target.position = optimized_pose.position.copy()
-        self.target.rotation = optimized_pose.rotation.copy()
+        if (
+            self.config.controller_mode == "block_sqp"
+            and self._rotational_tolerance is not None
+            and np.any(self._rotational_tolerance.ranged)
+        ):
+            (
+                released_target_rotation,
+                release_rotation_vector,
+            ) = projected_release_target(
+                nominal_target_rotation,
+                optimized_pose.rotation,
+                tolerance_rotation,
+                self._rotational_tolerance.ranged,
+            )
+        elif specific_joint_target is None:
+            release_rotation_vector = np.zeros(3)
+            released_target_rotation = nominal_target_rotation.copy()
+        else:
+            specific_pose = self.ik.kinematics.evaluate(
+                specific_joint_target,
+                include_manipulability=False,
+                include_link_points=False,
+            )
+            (
+                released_target_rotation,
+                release_rotation_vector,
+            ) = counterfactual_release_target(
+                nominal_target_rotation,
+                optimized_pose.rotation,
+                specific_pose.rotation,
+                tolerance_rotation,
+            )
+        self._instantaneous_rotation_target = (
+            released_target_rotation.copy()
+        )
+        if self._action_block:
+            self._action_block = self._action_block[1:]
+        evaluation_goal_position = self.target.position.copy()
+        evaluation_goal_rotation = self._instantaneous_rotation_target.copy()
+        evaluation_commanded = bool(np.linalg.norm(action[:6]) > 1e-12)
+        # The optimizer controls only joint_target. The next 6-D action is
+        # always integrated from the nominal action target above.
 
         self._main_writer.send(raw["main_rgb"])
         self._wrist_writer.send(raw["wrist_rgb"])
@@ -435,8 +703,12 @@ class MuJoCoVLABenchmarkEnvironment:
             "time_s": frame_index * TELEOP_DT,
             "video_frame_index": frame_index,
             "joint_state": {
-                "position_rad": _array(self.data.qpos[self.handles.qpos_ids]),
-                "velocity_rad_s": _array(self.data.qvel[self.handles.dof_ids]),
+                "position_rad": _array(dataset_joint_state(
+                    self.data.qpos[self.handles.qpos_ids], self.handles.spec,
+                )),
+                "velocity_rad_s": _array(dataset_joint_state(
+                    self.data.qvel[self.handles.dof_ids], self.handles.spec,
+                )),
             },
             "ee_state": {
                 "position_m": _array(raw["position"]),
@@ -470,10 +742,10 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
             },
             "controller_target_pose": {
-                "position_m": _array(self.target.position),
+                "position_m": _array(nominal_target_position),
                 "rotation_vector_base_rad": _array(
                     continuous_rotation_vector(
-                        self.target.rotation, raw["rotation_vector"],
+                        released_target_rotation, raw["rotation_vector"],
                     )
                 ),
             },
@@ -482,8 +754,29 @@ class MuJoCoVLABenchmarkEnvironment:
                 "cost": float(diagnostics.cost),
                 "elapsed_ms": float(diagnostics.elapsed_ms),
                 "manipulability": float(diagnostics.manipulability or 0.0),
+                "status": str(getattr(diagnostics, "status", "")),
+                "requested_horizon": int(
+                    getattr(diagnostics, "requested_horizon", 1),
+                ),
+                "feasible_horizon": int(
+                    getattr(diagnostics, "feasible_horizon", 1),
+                ),
+                "block_feasible": bool(
+                    getattr(diagnostics, "block_feasible", True),
+                ),
+                "solved_this_cycle": bool(
+                    getattr(diagnostics, "solved_this_cycle", True),
+                ),
+                "execution_index": int(
+                    getattr(diagnostics, "execution_index", 1),
+                ),
+                "plan_length": int(
+                    getattr(diagnostics, "plan_length", 1),
+                ),
             },
-            "tolerance": self._tolerance_frame_record(phase, measured_rotation),
+            "tolerance": self._tolerance_frame_record(
+                phase, measured_rotation, release_rotation_vector,
+            ),
         })
 
         interpolation_start = self.joint_command.copy()
@@ -493,13 +786,37 @@ class MuJoCoVLABenchmarkEnvironment:
                 (1.0 - alpha) * interpolation_start + alpha * joint_target
             )
             self.data.ctrl[self.handles.actuator_ids] = self.joint_command
-            gripper_goal = GRIPPER_CLOSED_CTRL if self.gripper_closed else GRIPPER_OPEN_CTRL
+            spec = self.handles.spec
+            gripper_goal = (
+                spec.gripper_closed_ctrl if self.gripper_closed
+                else spec.gripper_open_ctrl
+            )
             maximum_step = self.gripper_speed * float(self.model.opt.timestep)
             self.gripper_ctrl += float(np.clip(
                 gripper_goal - self.gripper_ctrl, -maximum_step, maximum_step,
             ))
             self.data.ctrl[self.handles.gripper_id] = self.gripper_ctrl
             mujoco.mj_step(self.model, self.data)
+            reference_position, reference_rotation = interpolate_pose_reference(
+                evaluation_start_position,
+                evaluation_start_rotation,
+                evaluation_goal_position,
+                evaluation_goal_rotation,
+                alpha,
+            )
+            actual_position, actual_rotation = ee_pose(
+                self.data, self.handles,
+            )
+            self.metrics.sample(
+                reference_position,
+                reference_rotation,
+                actual_position,
+                actual_rotation,
+                self.data.qpos[self.handles.qpos_ids],
+                diagnostics.manipulability,
+                float(self.model.opt.timestep),
+                commanded=evaluation_commanded,
+            )
             self.evaluator.observe_contacts(
                 self.data, frame_index,
                 frame_index * TELEOP_DT
@@ -509,14 +826,6 @@ class MuJoCoVLABenchmarkEnvironment:
         self.evaluator.observe_frame(
             self.data, self.gripper_closed,
             frame_index, (frame_index + 1) * TELEOP_DT,
-        )
-        actual_position, actual_rotation = ee_pose(self.data, self.handles)
-        self.metrics.sample(
-            self.target.position, self.target.rotation,
-            actual_position, actual_rotation,
-            self.data.qpos[self.handles.qpos_ids], diagnostics.manipulability,
-            TELEOP_DT,
-            commanded=bool(np.linalg.norm(action[:6]) > 1e-12),
         )
         terminated = bool(self.evaluator.should_abort or self.evaluator.success)
         if terminated:
@@ -558,22 +867,38 @@ class MuJoCoVLABenchmarkEnvironment:
         payload = {
             "episode": {
                 "scene": self.case.scene,
+                "robot": {
+                    "uid": self.handles.spec.uid,
+                    "name": self.handles.spec.label,
+                    "arm_dof": self.handles.spec.arm_dof,
+                },
                 "task": self.case.task,
                 "instruction": self.case.instruction,
                 "seed": self.case.seed,
                 "frequency_hz": 1.0 / TELEOP_DT,
+                "evaluation": {
+                    "feedback_frequency_hz":
+                        1.0 / float(self.model.opt.timestep),
+                    "joint_state_source": "MuJoCo qpos after each physics step",
+                    "cartesian_reference":
+                        "10 Hz controller target interpolated at physics rate",
+                },
                 "action_format": {
                     "translation": "base-frame delta XYZ in metres",
                     "rotation": "tool-frame rotation-vector delta RxRyRz in radians",
                     "gripper": "negative open, non-negative close",
                 },
                 "controller": (
-                    "RangedIK with all six Cartesian axes Specific"
-                    if self.config.tolerance_mode == TOLERANCE_MODE_OFF
+                    "BlockSQP coordinated action block"
+                    if self.config.controller_mode == "block_sqp"
                     else (
-                        "TaskTol RangedIK with policy-predicted rotation tolerance"
-                        if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
-                        else "TaskTol RangedIK with dataset-oracle rotation tolerance"
+                        "RangedIK with all six Cartesian axes Specific"
+                        if self.config.tolerance_mode == TOLERANCE_MODE_OFF
+                        else (
+                            "TaskTol RangedIK with policy-predicted rotation tolerance"
+                            if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
+                            else "TaskTol RangedIK with dataset-oracle rotation tolerance"
+                        )
                     )
                 ),
                 "tolerance_mode": self.config.tolerance_mode,

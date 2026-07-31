@@ -23,6 +23,7 @@ class DatasetTaskSpec:
     height: int
     maximum_steps: int
     rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]]
+    robot_uid: str = "panda"
 
 
 def _read_json(path: Path) -> dict:
@@ -69,20 +70,24 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
                 metadata.get("collection", {}).get("maximum_frames_per_episode", 600)
             ),
             rotation_tolerance_profiles_rad=profiles,
+            robot_uid=str(metadata.get("robot", {}).get("uid", "panda")),
         ))
     return tuple(tasks)
 
 
-def resolve_dataset_task(dataset_root: Path, requested: str) -> DatasetTaskSpec:
+def resolve_dataset_task(
+    dataset_root: Path, requested: str, robot_uid: str | None = None,
+) -> DatasetTaskSpec:
     tasks = discover_dataset_tasks(dataset_root)
     normalized = requested.strip().casefold()
     matches = [
         task for task in tasks
         if normalized in {task.task_id.casefold(), task.task_name.casefold()}
+        and (robot_uid is None or task.robot_uid == robot_uid)
     ]
     if len(matches) == 1:
         return matches[0]
-    available = ", ".join(sorted({task.task_name for task in tasks})) or "<none>"
+    available = ", ".join(sorted({f"{task.task_name} [{task.robot_uid}]" for task in tasks})) or "<none>"
     if not matches:
         raise ValueError(f"Unknown dataset task {requested!r}; available: {available}")
     raise ValueError(f"Ambiguous dataset task {requested!r}; available: {available}")

@@ -84,6 +84,22 @@ _BOUND_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         (f"robocasa_saucepan_{suffix}", f"robocasa_lid_{suffix}")
         for suffix in ("002", "003", "004", "006", "008", "013")
     ),
+    "Insert Charger": tuple(
+        (f"insert_strip_{count}_{shape}", f"charger_{pins}pin")
+        for count in (2, 3, 4)
+        for shape in ("round", "rocker")
+        for pins in (2, 3)
+    ),
+}
+
+_SCENE_POSITION_STD_SCALE = {
+    # Keep the precision task near its reachable pickup-to-socket placement;
+    # a small shared translation still varies the complete task case.
+    "Insert Charger": 0.01,
+}
+
+_SCENE_YAW_LIMIT_RAD = {
+    "Insert Charger": 0.0,
 }
 
 
@@ -286,6 +302,9 @@ class ObjectLayoutRandomizer:
         preferred = np.clip(preferred, table_bounds[:, 0] + margin, table_bounds[:, 1] - margin)
         span = table_bounds[:, 1] - table_bounds[:, 0]
         standard_deviation = span * np.asarray(self.limits.position_std_fraction)
+        standard_deviation *= _SCENE_POSITION_STD_SCALE.get(
+            self.scene_manager.current_name, 1.0,
+        )
         return preferred, standard_deviation
 
     def _apply_group(self, data: mujoco.MjData, group: _GroupTemplate, anchor: np.ndarray, yaw: float) -> None:
@@ -297,18 +316,687 @@ class ObjectLayoutRandomizer:
             mujoco.mju_mulQuat(quaternion, yaw_quaternion, member.quaternion)
             self.scene_manager.set_layout_pose(data, member.body_name, position, quaternion)
 
+    def _apply_insert_object_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Apply the task's hole-up or constrained front-facing layout."""
+        objects = {
+            item.body_name: item
+            for item in self.scene_manager.layout_objects(data)
+        }
+        object_name = next(
+            name for name in objects if name.startswith("insert_object_")
+        )
+        container_name = next(
+            name for name in objects if name.startswith("insert_container_")
+        )
+        inserted_object = objects[object_name]
+        container = objects[container_name]
+        scene_stream = zlib.crc32(b"Insert Object layout")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, scene_stream,
+        ))))
+
+        object_position = inserted_object.position.copy()
+        object_position[:2] = (
+            rng.uniform(0.37, 0.45),
+            rng.uniform(-0.10, 0.10),
+        )
+        object_yaw = float(rng.uniform(-0.35 * np.pi, 0.35 * np.pi))
+        object_yaw_quat = np.array((
+            math.cos(0.5 * object_yaw),
+            0.0,
+            0.0,
+            math.sin(0.5 * object_yaw),
+        ))
+
+        container_position = container.position.copy()
+        if container_name.endswith("_up"):
+            object_geom = mujoco.mj_name2id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_GEOM,
+                f"{object_name}_geom",
+            )
+            if object_geom < 0:
+                raise RuntimeError(
+                    f"Missing insertion object geom for {object_name!r}",
+                )
+            if int(self.model.geom_type[object_geom]) == int(
+                mujoco.mjtGeom.mjGEOM_BOX,
+            ):
+                half_length = float(
+                    self.model.geom_size[object_geom, 2],
+                )
+                lying_half_height = float(
+                    self.model.geom_size[object_geom, 0],
+                )
+            else:
+                half_length = float(
+                    self.model.geom_size[object_geom, 1],
+                )
+                lying_half_height = float(
+                    self.model.geom_size[object_geom, 0],
+                )
+            table_height = (
+                float(inserted_object.position[2])
+                - lying_half_height
+            )
+            object_position[2] = table_height + half_length
+            # With an upward-facing hole the object starts upright.  Its
+            # local +Z insertion axis is world +Z; yaw remains randomized.
+            object_quaternion = object_yaw_quat
+            container_position[:2] = (
+                rng.uniform(0.61, 0.66),
+                rng.uniform(-0.20, 0.20),
+            )
+            container_yaw = float(rng.uniform(-np.pi, np.pi))
+            container_quaternion = np.array((
+                math.cos(0.5 * container_yaw),
+                0.0,
+                0.0,
+                math.sin(0.5 * container_yaw),
+            ))
+        else:
+            object_quaternion = np.empty(4)
+            mujoco.mju_mulQuat(
+                object_quaternion,
+                object_yaw_quat,
+                inserted_object.quaternion,
+            )
+            left_side = container_name.endswith("_front_left")
+            container_position[:2] = (
+                rng.uniform(0.49, 0.54),
+                (
+                    rng.uniform(0.19, 0.23)
+                    if left_side
+                    else rng.uniform(-0.23, -0.19)
+                ),
+            )
+            # Face the table centre along +/-Y.  The only allowed planar
+            # error rotates the opening toward world +X by 0..15 degrees.
+            centre_sign_y = -1.0 if left_side else 1.0
+            yaw_offset = float(rng.uniform(
+                0.0,
+                np.deg2rad(15.0),
+            ))
+            cosine = math.cos(yaw_offset)
+            sine = math.sin(yaw_offset)
+            z_axis = np.array((
+                sine,
+                centre_sign_y * cosine,
+                0.0,
+            ))
+            y_axis = np.array((0.0, 0.0, 1.0))
+            x_axis = np.cross(y_axis, z_axis)
+            rotation = np.column_stack((x_axis, y_axis, z_axis))
+            container_quaternion = np.empty(4)
+            mujoco.mju_mat2Quat(
+                container_quaternion,
+                rotation.reshape(-1),
+            )
+
+        self.scene_manager.set_layout_pose(
+            data,
+            object_name,
+            object_position,
+            object_quaternion,
+        )
+        self.scene_manager.set_layout_pose(
+            data,
+            container_name,
+            container_position,
+            container_quaternion,
+        )
+        mujoco.mj_forward(self.model, data)
+
+        def rectangle(
+            center: np.ndarray,
+            half_x: float,
+            half_y: float,
+            yaw: float,
+        ) -> np.ndarray:
+            local = np.array((
+                (-half_x, -half_y),
+                (half_x, -half_y),
+                (half_x, half_y),
+                (-half_x, half_y),
+            ))
+            return self._rotate(local, yaw) + center[:2]
+
+        object_points = []
+        for geom_id in inserted_object.geom_ids:
+            if self.model.geom_contype[geom_id]:
+                object_points.append(
+                    _geom_world_points(
+                        self.model, data, int(geom_id),
+                    )[:, :2],
+                )
+        object_footprint = _convex_hull(np.vstack(object_points))
+        container_footprint = rectangle(
+            container_position,
+            0.07,
+            0.07,
+            0.0,
+        )
+        minimum = polygon_distance(
+            object_footprint,
+            container_footprint,
+        )
+        placements = (
+            LayoutPlacement(
+                (object_name,),
+                object_position[:2].copy(),
+                object_yaw,
+                object_footprint,
+            ),
+            LayoutPlacement(
+                (container_name,),
+                container_position[:2].copy(),
+                0.0,
+                container_footprint,
+            ),
+        )
+        return RandomizedObjectLayout(
+            seed,
+            table_bounds,
+            (self.workspace.minimum_planar_reach_m, outer_reach),
+            preferred_center,
+            position_std,
+            placements,
+            minimum,
+        )
+
+    def _apply_paper_placement_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Randomize source and decal yaw independently for matching."""
+        objects = {
+            item.body_name: item
+            for item in self.scene_manager.layout_objects(data)
+        }
+        object_name = next(
+            name for name in objects
+            if name.startswith("paper_object_")
+        )
+        decal_name = next(
+            name for name in objects
+            if name.startswith("paper_decal_")
+        )
+        manipulated = objects[object_name]
+        decal = objects[decal_name]
+        scene_stream = zlib.crc32(b"Paper Placement layout")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, scene_stream,
+        ))))
+        object_yaw = float(rng.uniform(-np.pi, np.pi))
+        decal_yaw = float(rng.uniform(-np.pi, np.pi))
+
+        def yaw_quaternion(yaw: float) -> np.ndarray:
+            return np.array((
+                math.cos(0.5 * yaw),
+                0.0,
+                0.0,
+                math.sin(0.5 * yaw),
+            ))
+
+        object_quaternion = np.empty(4)
+        mujoco.mju_mulQuat(
+            object_quaternion,
+            yaw_quaternion(object_yaw),
+            manipulated.quaternion,
+        )
+        decal_quaternion = np.empty(4)
+        mujoco.mju_mulQuat(
+            decal_quaternion,
+            yaw_quaternion(decal_yaw),
+            decal.quaternion,
+        )
+        self.scene_manager.set_layout_pose(
+            data,
+            object_name,
+            manipulated.position,
+            object_quaternion,
+        )
+        self.scene_manager.set_layout_pose(
+            data,
+            decal_name,
+            decal.position,
+            decal_quaternion,
+        )
+
+        colors = np.array((
+            (0.88, 0.12, 0.10, 1.0),
+            (0.12, 0.62, 0.20, 1.0),
+            (0.10, 0.32, 0.88, 1.0),
+        ))
+        color = colors[int(rng.integers(0, len(colors)))]
+        collision_geoms = manipulated.geom_ids[
+            self.model.geom_contype[manipulated.geom_ids] != 0
+        ]
+        self.model.geom_rgba[collision_geoms] = color
+        mujoco.mj_forward(self.model, data)
+
+        object_points = np.vstack([
+            _geom_world_points(self.model, data, int(geom_id))[:, :2]
+            for geom_id in collision_geoms
+        ])
+        object_footprint = _convex_hull(object_points)
+        decal_geom = int(decal.geom_ids[0])
+        decal_half = self.model.geom_size[decal_geom, :2]
+        decal_local = np.array((
+            (-decal_half[0], -decal_half[1]),
+            (decal_half[0], -decal_half[1]),
+            (decal_half[0], decal_half[1]),
+            (-decal_half[0], decal_half[1]),
+        ))
+        decal_footprint = (
+            self._rotate(decal_local, decal_yaw)
+            + decal.position[:2]
+        )
+        return RandomizedObjectLayout(
+            seed,
+            table_bounds,
+            (
+                self.workspace.minimum_planar_reach_m,
+                outer_reach,
+            ),
+            preferred_center,
+            position_std,
+            (
+                LayoutPlacement(
+                    (object_name,),
+                    manipulated.position[:2].copy(),
+                    object_yaw,
+                    object_footprint,
+                ),
+                LayoutPlacement(
+                    (decal_name,),
+                    decal.position[:2].copy(),
+                    decal_yaw,
+                    decal_footprint,
+                ),
+            ),
+            self.limits.minimum_clearance_m,
+        )
+
+    def _apply_fruit_receptacle_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Randomize all three fruit poses while keeping task lanes clear."""
+        templates = {
+            group.members[0].body_name: group
+            for group in self._groups(data)
+            if len(group.members) == 1
+        }
+        fruit_regions = {
+            "fruit_task_banana": np.array(((0.30, 0.35), (-0.23, -0.17))),
+            "fruit_task_strawberry": np.array(((0.36, 0.43), (-0.035, 0.035))),
+            "fruit_task_pear": np.array(((0.27, 0.34), (0.15, 0.22))),
+        }
+        yaw_limits = {
+            # The long curved banana is later tilted into the bowl.  Keeping
+            # its initial yaw within 60 degrees avoids a wrist-wrap joint
+            # limit while retaining substantial seeded direction variation.
+            "fruit_task_banana": np.deg2rad(60.0),
+            "fruit_task_strawberry": np.pi,
+            "fruit_task_pear": np.pi,
+        }
+        missing = set(fruit_regions) - templates.keys()
+        if missing:
+            raise RuntimeError(
+                f"Fruit layout is missing templates: {sorted(missing)}",
+            )
+
+        # Receptacles stay fixed, but their complete collision footprints are
+        # obstacles for fruit sampling.
+        accepted = [
+            group.footprint_local + group.anchor_xy
+            for name, group in templates.items()
+            if name.startswith(("fruit_task_plate_", "fruit_task_bowl_"))
+        ]
+        scene_stream = zlib.crc32(b"Fruit Receptacles layout")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, scene_stream,
+        ))))
+        sampled: list[tuple[_GroupTemplate, np.ndarray, float, np.ndarray]] = []
+        for name in (
+            "fruit_task_banana",
+            "fruit_task_strawberry",
+            "fruit_task_pear",
+        ):
+            group = templates[name]
+            region = fruit_regions[name]
+            for _ in range(self.limits.maximum_group_attempts):
+                anchor = np.array((
+                    rng.uniform(*region[0]),
+                    rng.uniform(*region[1]),
+                ))
+                yaw_limit = float(yaw_limits[name])
+                yaw = float(rng.uniform(-yaw_limit, yaw_limit))
+                footprint = (
+                    self._rotate(group.footprint_local, yaw) + anchor
+                )
+                if self._valid_footprint(
+                    footprint,
+                    table_bounds,
+                    outer_reach,
+                    accepted,
+                ):
+                    sampled.append((group, anchor, yaw, footprint))
+                    accepted.append(footprint)
+                    break
+            else:
+                raise RuntimeError(
+                    f"Unable to sample a valid seeded pose for {name!r}",
+                )
+
+        for group, anchor, yaw, _ in sampled:
+            # _apply_group left-multiplies world yaw onto the nominal pose.
+            # Consequently the pear's local long axis remains horizontal.
+            self._apply_group(data, group, anchor, yaw)
+        mujoco.mj_forward(self.model, data)
+        return RandomizedObjectLayout(
+            seed,
+            table_bounds,
+            (self.workspace.minimum_planar_reach_m, outer_reach),
+            preferred_center,
+            position_std,
+            tuple(
+                LayoutPlacement(
+                    tuple(member.body_name for member in group.members),
+                    anchor.copy(),
+                    yaw,
+                    footprint.copy(),
+                )
+                for group, anchor, yaw, footprint in sampled
+            ),
+            self.limits.minimum_clearance_m,
+        )
+
+    def _apply_rotate_knob_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Randomize knob color and its articulated initial angle."""
+        root_name = next(
+            name for name in self.scene_manager.active_body_names
+            if name.startswith("rotate_knob_")
+        )
+        scene_stream = zlib.crc32(b"Rotate Knob layout")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, scene_stream,
+        ))))
+        joint_id = mujoco.mj_name2id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_JOINT,
+            f"{root_name}_joint",
+        )
+        root_body_id = mujoco.mj_name2id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_BODY,
+            root_name,
+        )
+        paddle_visual_id = mujoco.mj_name2id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"{root_name}_paddle_visual_geom",
+        )
+        if joint_id < 0 or root_body_id < 0 or paddle_visual_id < 0:
+            raise RuntimeError(
+                f"Rotate Knob is missing joint or geom for {root_name}",
+            )
+        qpos_id = int(self.model.jnt_qposadr[joint_id])
+        dof_id = int(self.model.jnt_dofadr[joint_id])
+        world_knob_yaw = float(rng.uniform(-np.pi, np.pi))
+        base_yaw = float(rng.uniform(-np.pi, np.pi))
+        initial_angle = float(np.arctan2(
+            np.sin(world_knob_yaw - base_yaw),
+            np.cos(world_knob_yaw - base_yaw),
+        ))
+        self.model.body_quat[root_body_id] = (
+            np.cos(0.5 * base_yaw),
+            0.0,
+            0.0,
+            np.sin(0.5 * base_yaw),
+        )
+        data.qpos[qpos_id] = initial_angle
+        data.qvel[dof_id] = 0.0
+        colors = np.array((
+            (0.88, 0.12, 0.10, 1.0),
+            (0.12, 0.62, 0.20, 1.0),
+            (0.10, 0.32, 0.88, 1.0),
+        ))
+        self.model.geom_rgba[paddle_visual_id] = colors[
+            int(rng.integers(0, len(colors)))
+        ]
+        mujoco.mj_forward(self.model, data)
+        return RandomizedObjectLayout(
+            seed,
+            table_bounds,
+            (
+                self.workspace.minimum_planar_reach_m,
+                outer_reach,
+            ),
+            preferred_center,
+            position_std,
+            (),
+            self.limits.minimum_clearance_m,
+        )
+
+    def _set_nominal_insert_object_upright(
+        self,
+        data: mujoco.MjData,
+    ) -> None:
+        objects = {
+            item.body_name: item
+            for item in self.scene_manager.layout_objects(data)
+        }
+        container_name = next(
+            name for name in objects
+            if name.startswith("insert_container_")
+        )
+        if not container_name.endswith("_up"):
+            return
+        object_name = next(
+            name for name in objects
+            if name.startswith("insert_object_")
+        )
+        inserted_object = objects[object_name]
+        geom_id = mujoco.mj_name2id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"{object_name}_geom",
+        )
+        if int(self.model.geom_type[geom_id]) == int(
+            mujoco.mjtGeom.mjGEOM_BOX,
+        ):
+            half_length = float(self.model.geom_size[geom_id, 2])
+            lying_half_height = float(self.model.geom_size[geom_id, 0])
+        else:
+            half_length = float(self.model.geom_size[geom_id, 1])
+            lying_half_height = float(self.model.geom_size[geom_id, 0])
+        position = inserted_object.position.copy()
+        table_height = float(position[2]) - lying_half_height
+        position[2] = table_height + half_length
+        self.scene_manager.set_layout_pose(
+            data,
+            object_name,
+            position,
+            np.array((1.0, 0.0, 0.0, 0.0)),
+        )
+        mujoco.mj_forward(self.model, data)
+
+    def _apply_color_block_stack_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Keep source positions fixed but randomize every tabletop yaw."""
+        objects = {
+            item.body_name: item
+            for item in self.scene_manager.layout_objects(data)
+        }
+        scene_stream = zlib.crc32(b"Color Block Stack layout")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, scene_stream,
+        ))))
+        # Preserve robot/table workspace translations while randomizing the
+        # authored Panda coordinates below.
+        workspace_xy = (
+            objects["stack_paper_target"].position[:2]
+            - np.array((0.62, 0.02))
+        )
+        fixed_sources = {
+            "stack_cube_red": (0.38, -0.13),
+            "stack_cube_green": (0.43, 0.02),
+            "stack_cube_purple": (0.38, 0.17),
+        }
+        placements: list[LayoutPlacement] = []
+        footprints: list[np.ndarray] = []
+        for name in (
+            "stack_cube_red",
+            "stack_cube_green",
+            "stack_cube_purple",
+            "stack_paper_target",
+        ):
+            item = objects[name]
+            position = item.position.copy()
+            if name == "stack_paper_target":
+                position[:2] = (
+                    rng.uniform(0.60, 0.63),
+                    rng.uniform(0.00, 0.04),
+                )
+            else:
+                position[:2] = fixed_sources[name]
+            position[:2] += workspace_xy
+            # Cubes and the square paper are rotationally symmetric for the
+            # task, but each receives an independent full-range yaw so the
+            # top-pick planner must align to the observed object pose.
+            yaw = float(rng.uniform(-np.pi, np.pi))
+            yaw_quaternion = np.array((
+                math.cos(0.5 * yaw), 0.0, 0.0, math.sin(0.5 * yaw),
+            ))
+            quaternion = np.empty(4)
+            mujoco.mju_mulQuat(quaternion, yaw_quaternion, item.quaternion)
+            self.scene_manager.set_layout_pose(
+                data, name, position, quaternion,
+            )
+            mujoco.mj_forward(self.model, data)
+            footprint = _convex_hull(np.vstack([
+                _geom_world_points(self.model, data, int(geom_id))[:, :2]
+                for geom_id in item.geom_ids
+            ]))
+            footprints.append(footprint)
+            placements.append(LayoutPlacement(
+                (name,), position[:2].copy(), yaw, footprint,
+            ))
+        minimum = min(
+            (
+                polygon_distance(first, second)
+                for index, first in enumerate(footprints)
+                for second in footprints[index + 1:]
+            ),
+            default=float("inf"),
+        )
+        return RandomizedObjectLayout(
+            seed,
+            table_bounds,
+            (self.workspace.minimum_planar_reach_m, outer_reach),
+            preferred_center,
+            position_std,
+            tuple(placements),
+            minimum,
+        )
+
     def apply(self, data: mujoco.MjData, seed: int) -> RandomizedObjectLayout:
         if seed < -1:
             raise ValueError("Domain seed must be -1 (disabled) or a non-negative integer")
         # Always start from the scene's nominal pose at the current table offset.
+        # Scenes with interchangeable object models select exactly one variant
+        # through a separate deterministic stream before layout randomization.
+        self.scene_manager.select_seeded_variant(seed)
         self.scene_manager.activate(data, self.scene_manager.current_name)
         table_bounds, table_height = self._table_bounds(data)
         outer_reach = self.workspace.planar_outer_radius(table_height)
         preferred_center, position_std = self._preferred_distribution(table_bounds, outer_reach)
         if seed == -1:
+            if self.scene_manager.current_name == "Insert Object":
+                self._set_nominal_insert_object_upright(data)
             return RandomizedObjectLayout(
                 seed, table_bounds, (self.workspace.minimum_planar_reach_m, outer_reach),
                 preferred_center, position_std, (), self.limits.minimum_clearance_m,
+            )
+        if self.scene_manager.current_name == "Insert Object":
+            return self._apply_insert_object_layout(
+                data,
+                seed,
+                table_bounds,
+                outer_reach,
+                preferred_center,
+                position_std,
+            )
+        if self.scene_manager.current_name == "Fruit Receptacles":
+            return self._apply_fruit_receptacle_layout(
+                data,
+                seed,
+                table_bounds,
+                outer_reach,
+                preferred_center,
+                position_std,
+            )
+        if self.scene_manager.current_name == "Paper Placement":
+            return self._apply_paper_placement_layout(
+                data,
+                seed,
+                table_bounds,
+                outer_reach,
+                preferred_center,
+                position_std,
+            )
+        if self.scene_manager.current_name == "Color Block Stack":
+            return self._apply_color_block_stack_layout(
+                data,
+                seed,
+                table_bounds,
+                outer_reach,
+                preferred_center,
+                position_std,
+            )
+        if self.scene_manager.current_name == "Rotate Knob":
+            return self._apply_rotate_knob_layout(
+                data,
+                seed,
+                table_bounds,
+                outer_reach,
+                preferred_center,
+                position_std,
             )
 
         scene_stream = zlib.crc32(self.scene_manager.current_name.encode("utf-8"))
@@ -321,7 +1009,10 @@ class ObjectLayoutRandomizer:
             for group in groups:
                 for _ in range(self.limits.maximum_group_attempts):
                     anchor = rng.normal(preferred_center, position_std)
-                    yaw = float(rng.uniform(-np.pi, np.pi))
+                    yaw_limit = _SCENE_YAW_LIMIT_RAD.get(
+                        self.scene_manager.current_name, np.pi,
+                    )
+                    yaw = float(rng.uniform(-yaw_limit, yaw_limit))
                     footprint = self._rotate(group.footprint_local, yaw) + anchor
                     if self._valid_footprint(footprint, table_bounds, outer_reach, accepted):
                         accepted.append(footprint)

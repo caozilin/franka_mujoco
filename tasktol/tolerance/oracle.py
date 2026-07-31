@@ -9,13 +9,12 @@ episodes are annotated, but computed before a VLA rollout begins.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 from typing import Mapping
 
 import mujoco
 import numpy as np
 
-from ..geometry import continuous_rotation_vector
+from ..geometry import continuous_rotation_vector, rotation_vector
 from ..simulation.robot import RobotHandles, ee_pose
 from ..tasks.phases import ManipulationPhase
 from ..tasks.planning.presets import PresetTaskExecutor
@@ -32,9 +31,6 @@ TOLERANCE_MODES = (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_POLICY_PREDICTED,
 )
-_INITIAL_ROTATION_VECTOR = np.array((math.pi, 0.0, 0.0))
-
-
 def _vector3(value: object, name: str) -> np.ndarray:
     result = np.asarray(value, dtype=float)
     if result.shape != (3,) or not np.all(np.isfinite(result)):
@@ -136,8 +132,8 @@ def precompute_dataset_oracle_tolerance(
     *,
     scene: str,
     task: str,
-    seed: int,
     profiles_rad: Mapping[str, object],
+    initial_rotation_vector: np.ndarray | None = None,
 ) -> PlannedTaskTolerance:
     """Recreate dataset endpoint annotations before a policy rollout.
 
@@ -151,8 +147,13 @@ def precompute_dataset_oracle_tolerance(
             "Dataset task metadata must define pregrasp and postgrasp tolerances"
         )
     position, rotation = ee_pose(data, handles)
-    planner = PresetTaskExecutor(model)
-    planner.start(task, scene, data, position, rotation, seed)
+    home_rotation_vector = (
+        rotation_vector(rotation)
+        if initial_rotation_vector is None
+        else _vector3(initial_rotation_vector, "initial rotation-vector reference")
+    )
+    planner = PresetTaskExecutor(model, handles)
+    planner.start(task, scene, data, position, rotation)
     frames = planner.frames
     closed_indices = [index for index, frame in enumerate(frames) if frame.gripper_closed]
     if not closed_indices or closed_indices[0] == 0:
@@ -165,8 +166,8 @@ def precompute_dataset_oracle_tolerance(
         ManipulationPhase.PREGRASP,
         pregrasp_frame,
         profiles_rad["pregrasp"],
-        _INITIAL_ROTATION_VECTOR,
-        _INITIAL_ROTATION_VECTOR,
+        home_rotation_vector,
+        home_rotation_vector,
     )
     postgrasp, _, _ = _stage(
         ManipulationPhase.POSTGRASP,

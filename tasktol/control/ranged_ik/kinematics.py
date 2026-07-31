@@ -18,7 +18,7 @@ class KinematicState:
     link_points: np.ndarray | None
 
 
-class PandaKinematics:
+class RobotKinematics:
     """Side-effect-free MuJoCo FK queries used by the optimizer."""
 
     def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
@@ -27,11 +27,7 @@ class PandaKinematics:
         self._data = mujoco.MjData(model)
         # The author implementation represents a serial arm as joint-frame
         # points and measures distances between non-adjacent frame segments.
-        self._link_body_ids = np.array(
-            [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, f"link{i}") for i in range(8)], dtype=int
-        )
-        if np.any(self._link_body_ids < 0):
-            raise RuntimeError("The Panda model is missing link0 through link7 bodies required for self-collision IK.")
+        self._link_body_ids = handles.link_body_ids.copy()
 
     def evaluate(self, q: np.ndarray, *, include_manipulability: bool = True, include_link_points: bool = True) -> KinematicState:
         self._data.qpos[self.handles.qpos_ids] = q
@@ -71,3 +67,63 @@ class PandaKinematics:
             # through world into the fixed rotational tolerance frame.
             rotation_error = tolerance_rotation.T @ goal_rotation @ rotation_error
         return np.concatenate((position_error, rotation_error))
+
+    @staticmethod
+    def pose_error_jacobian(
+        state: KinematicState,
+        goal_rotation: np.ndarray,
+        tolerance_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Analytic Jacobian of :meth:`pose_error`.
+
+        MuJoCo supplies world-frame geometric angular velocity. The SO(3)
+        left-Jacobian inverse maps that velocity through the logarithm used by
+        ``pose_error``; this remains exact away from the log map's pi branch.
+        """
+        goal_rotation = np.asarray(goal_rotation, dtype=float)
+        error_goal = rotation_vector(goal_rotation.T @ state.rotation)
+        angle = float(np.linalg.norm(error_goal))
+        skew = np.array((
+            (0.0, -error_goal[2], error_goal[1]),
+            (error_goal[2], 0.0, -error_goal[0]),
+            (-error_goal[1], error_goal[0], 0.0),
+        ))
+        if angle < 1e-5:
+            coefficient = 1.0 / 12.0 + angle * angle / 720.0
+        else:
+            coefficient = (
+                1.0 - 0.5 * angle / np.tan(0.5 * angle)
+            ) / (angle * angle)
+        log_left_inverse = (
+            np.eye(3)
+            - 0.5 * skew
+            + coefficient * (skew @ skew)
+        )
+        # ``state.jacobian`` stores tool-frame angular rows.
+        angular_world = state.rotation @ state.jacobian[3:]
+        output_frame = (
+            goal_rotation.T
+            if tolerance_rotation is None
+            else np.asarray(tolerance_rotation, dtype=float).T
+        )
+        rotation_jacobian = (
+            output_frame @ angular_world
+        )
+        # The log derivative acts before the final fixed-frame transform.
+        if tolerance_rotation is None:
+            rotation_jacobian = (
+                log_left_inverse @ rotation_jacobian
+            )
+        else:
+            rotation_jacobian = (
+                tolerance_rotation.T
+                @ goal_rotation
+                @ log_left_inverse
+                @ goal_rotation.T
+                @ angular_world
+            )
+        return np.vstack((state.jacobian[:3], rotation_jacobian))
+
+
+# Backwards-compatible public name used by existing tests and imports.
+PandaKinematics = RobotKinematics

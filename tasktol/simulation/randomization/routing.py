@@ -1,4 +1,4 @@
-"""Central seed routing for task variation versus environment interference."""
+"""Central seed routing for object variation versus environment interference."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ _ENVIRONMENT_SELECTION_STREAM = 0x454E5653454C4543  # "ENVSELEC"
 class RandomizationSeedRouting:
     """Bind every randomizer to either the environment or task seed group.
 
-    Object layout and scripted grasp/placement variation define the task case
-    and always use ``episode_seed``.  Table pose, RGB camera and lighting are
+    Object identity and layout define the task case and always use
+    ``episode_seed``. Table pose, RGB camera and lighting are
     visual/environment interference and collectively use ``-1`` when that
-    interference is disabled.
+    interference is disabled. Scripted motion planning is deterministic.
     """
 
     episode_seed: int
@@ -49,10 +49,6 @@ class RandomizationSeedRouting:
     def object_layout_seed(self) -> int:
         return int(self.episode_seed)
 
-    @property
-    def task_planning_seed(self) -> int:
-        return int(self.episode_seed)
-
     def as_dict(self) -> dict[str, int | float | bool]:
         return {
             "episode_seed": int(self.episode_seed),
@@ -67,5 +63,4 @@ class RandomizationSeedRouting:
             "front_camera_seed": self.environment_seed,
             "lighting_seed": self.environment_seed,
             "object_layout_seed": self.object_layout_seed,
-            "task_planning_seed": self.task_planning_seed,
         }

@@ -1,0 +1,68 @@
+{
+  "source": "assets/objects/ycb/016_pear/visual.obj",
+  "sections": {
+    "pear_collision_bulb": {
+      "source_z_range_m": [
+        0.0,
+        0.064
+      ],
+      "source_vertex_count": 1399,
+      "section_vertex_count": 1424,
+      "section_triangle_count": 2190,
+      "bounds_m": [
+        [
+          -0.0332675,
+          -0.0328225,
+          0.0
+        ],
+        [
+          0.0332675,
+          0.0328225,
+          0.068196
+        ]
+      ]
+    },
+    "pear_collision_neck": {
+      "source_z_range_m": [
+        0.052,
+        0.087
+      ],
+      "source_vertex_count": 596,
+      "section_vertex_count": 653,
+      "section_triangle_count": 961,
+      "bounds_m": [
+        [
+          -0.0304785,
+          -0.0296205,
+          0.047019
+        ],
+        [
+          0.0303695,
+          0.0327975,
+          0.090068
+        ]
+      ]
+    },
+    "pear_collision_top": {
+      "source_z_range_m": [
+        0.077,
+        0.101
+      ],
+      "source_vertex_count": 476,
+      "section_vertex_count": 505,
+      "section_triangle_count": 732,
+      "bounds_m": [
+        [
+          -0.0160625,
+          -0.0080545,
+          0.072167
+        ],
+        [
+          0.0210275,
+          0.0327975,
+          0.100482
+        ]
+      ]
+    }
+  }
+}

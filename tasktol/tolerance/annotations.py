@@ -9,6 +9,7 @@ import numpy as np
 
 from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
+from ..tasks.catalog import STACK_COLORED_BLOCKS_TASK
 
 
 BOX_ROTATION_TOLERANCE_RAD = {
@@ -17,6 +18,23 @@ BOX_ROTATION_TOLERANCE_RAD = {
     "postgrasp": np.array((0.0, 0.0, math.radians(45.0))),
     "release": np.zeros(3),
 }
+
+STACK_ROTATION_TOLERANCE_RAD = {
+    "pregrasp": np.array((0.0, math.radians(30.0), 0.0)),
+    "grasp": np.zeros(3),
+    "postgrasp": np.zeros(3),
+    "release": np.zeros(3),
+}
+
+
+def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
+    """Return the declared profile used by collection and benchmarking."""
+    profiles = (
+        STACK_ROTATION_TOLERANCE_RAD
+        if task == STACK_COLORED_BLOCKS_TASK
+        else BOX_ROTATION_TOLERANCE_RAD
+    )
+    return {name: value.copy() for name, value in profiles.items()}
 
 
 def box_tolerance_frame(target_rotation: np.ndarray) -> np.ndarray:
@@ -47,7 +65,11 @@ def _pose(position: np.ndarray, rotvec: np.ndarray) -> dict[str, Any]:
     }
 
 
-def annotate_box_phases(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def annotate_box_phases(
+    frames: list[dict[str, Any]],
+    *,
+    initial_rotation_vector: np.ndarray | None = None,
+) -> list[dict[str, Any]]:
     """Attach stage endpoint, tolerance frame and tolerance to every frame.
 
     Pre-grasp, Post-grasp and Release runs receive their own final nominal
@@ -58,6 +80,14 @@ def annotate_box_phases(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     if not frames:
         raise ValueError("Cannot annotate an empty trajectory")
+    if initial_rotation_vector is None:
+        initial_rotation_vector = np.asarray(
+            frames[0]["ee_state"]["rotation_vector_base_rad"], dtype=float,
+        )
+    else:
+        initial_rotation_vector = np.asarray(initial_rotation_vector, dtype=float)
+    if initial_rotation_vector.shape != (3,) or not np.all(np.isfinite(initial_rotation_vector)):
+        raise ValueError("Initial rotation-vector reference must contain three finite values")
     phases = [ManipulationPhase.from_key(str(frame["phase"])) for frame in frames]
 
     runs: list[tuple[int, int, ManipulationPhase]] = []
@@ -69,7 +99,7 @@ def annotate_box_phases(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     episode_annotations: list[dict[str, Any]] = []
     run_annotations: dict[int, dict[str, Any]] = {}
-    previous_tolerance_rotvec = np.array((math.pi, 0.0, 0.0))
+    previous_tolerance_rotvec = initial_rotation_vector.copy()
     for run_index, (first, end, phase) in enumerate(runs):
         if phase is ManipulationPhase.GRASP:
             continue

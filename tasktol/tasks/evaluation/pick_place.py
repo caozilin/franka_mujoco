@@ -45,6 +45,7 @@ class BlockToPlateEvaluator:
         angular_speed_limit_rad_s: float = 0.30,
         plate_edge_margin_m: float = 0.003,
         topple_angle_rad: float = np.deg2rad(60.0),
+        target_upright_angle_rad: float = np.deg2rad(15.0),
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
@@ -54,6 +55,9 @@ class BlockToPlateEvaluator:
         self.angular_speed_limit_rad_s = float(angular_speed_limit_rad_s)
         self.plate_edge_margin_m = float(plate_edge_margin_m)
         self.topple_angle_rad = float(topple_angle_rad)
+        self.target_upright_angle_rad = float(target_upright_angle_rad)
+        if not 0.0 < self.target_upright_angle_rad < np.pi / 2.0:
+            raise ValueError("target_upright_angle_rad must be between 0 and pi/2")
         self.target_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block",
         )
@@ -66,11 +70,21 @@ class BlockToPlateEvaluator:
         self.table_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
         )
+        if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "link0") >= 0:
+            robot_root, fingers = "link0", ("left_finger", "right_finger")
+        elif mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "link_base") >= 0:
+            robot_root, fingers = "link_base", ("left_finger", "right_finger")
+        elif mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "rb_base") >= 0:
+            robot_root, fingers = "base", ("rb_left_pad", "rb_right_pad")
+        else:
+            raise RuntimeError("Cannot identify the robot gripper for task evaluation")
         self.contacts = PickPlaceContactMonitor(
             model,
             target_body_name="teleop_tall_block",
             receptacle_body_name="teleop_plate",
             distractor_body_names=("teleop_cube", "teleop_ball", "teleop_cylinder"),
+            robot_root_name=robot_root,
+            finger_body_names=fingers,
         )
         # Only elongated upright distractors can meaningfully be knocked over.
         # The sphere may roll and the cube is orientation-symmetric, so neither
@@ -79,6 +93,7 @@ class BlockToPlateEvaluator:
             _required_id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_cylinder"),
         }
         self._initial_up_local: dict[int, np.ndarray] = {}
+        self._target_up_local: np.ndarray | None = None
         self._knocked_over: dict[str, Any] | None = None
         if data is not None:
             self.capture_initial_state(data)
@@ -105,6 +120,9 @@ class BlockToPlateEvaluator:
     def capture_initial_state(self, data: mujoco.MjData) -> None:
         """Capture each monitored object's initial upright direction."""
         world_up = np.array((0.0, 0.0, 1.0))
+        self._target_up_local = (
+            data.xmat[self.target_body].reshape(3, 3).T @ world_up
+        )
         self._initial_up_local = {
             body_id: data.xmat[body_id].reshape(3, 3).T @ world_up
             for body_id in self._topple_body_ids
@@ -170,6 +188,16 @@ class BlockToPlateEvaluator:
             linear_speed, angular_speed,
             self.linear_speed_limit_m_s, self.angular_speed_limit_rad_s,
         )
+        if self._target_up_local is None:
+            self.capture_initial_state(data)
+        assert self._target_up_local is not None
+        target_up = (
+            data.xmat[self.target_body].reshape(3, 3) @ self._target_up_local
+        )
+        target_tilt = float(np.arccos(np.clip(
+            target_up @ np.array((0.0, 0.0, 1.0)), -1.0, 1.0,
+        )))
+        target_upright = target_tilt <= self.target_upright_angle_rad
         finger_contacts = self.contacts.finger_target_contacts(data)
         grasped = bool(
             gripper_closed and finger_contacts == self.contacts.finger_bodies
@@ -191,7 +219,13 @@ class BlockToPlateEvaluator:
         }.items():
             self._subgoals[name] = self._subgoals[name] or bool(value)
 
-        valid_final = placed and released and stable and self.knocked_over is None
+        valid_final = (
+            placed
+            and released
+            and stable
+            and target_upright
+            and self.knocked_over is None
+        )
         self._stable_count = self._stable_count + 1 if valid_final else 0
         if self._stable_count >= self.stable_frames:
             self._success = True
@@ -208,6 +242,9 @@ class BlockToPlateEvaluator:
             "plate_surface_z_m": plate_surface,
             "linear_speed_m_s": linear_speed,
             "angular_speed_rad_s": angular_speed,
+            "target_tilt_angle_rad": target_tilt,
+            "target_upright_threshold_rad": self.target_upright_angle_rad,
+            "target_upright": target_upright,
             "knocked_over": self.knocked_over is not None,
         }
 
@@ -235,6 +272,8 @@ class BlockToPlateEvaluator:
             reason = "release_failed"
         elif not self._subgoals["placed"]:
             reason = "placement_failed"
+        elif not bool(self._last_conditions.get("target_upright", False)):
+            reason = "target_not_upright"
         else:
             reason = "unstable_placement"
         return {

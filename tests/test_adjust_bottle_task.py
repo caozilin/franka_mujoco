@@ -1,0 +1,365 @@
+"""Adjust Bottle scene, seeded variants, trajectory, and execution regression."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from tasktol.config import (
+    DEFAULT_FINGER_SLIDE_FRICTION,
+    DEFAULT_GRIPPER_FORCE_SCALE,
+    DEFAULT_MAX_GRIPPER_FORCE,
+    GRIPPER_TRAVEL_TIME,
+    TELEOP_DT,
+)
+from tasktol.control.dls import TargetPose
+from tasktol.geometry import rotation_matrix
+from tasktol.control.ranged_ik import RangedIK
+from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.ranged_ik.types import OptimizerSettings
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.robot import (
+    configure_contact_solver,
+    configure_gripper,
+    ee_pose,
+    find_handles,
+    set_gripper_fully_open,
+    set_home,
+)
+from tasktol.simulation.robots import get_robot_spec
+from tasktol.simulation.scenes import SceneManager
+from tasktol.tasks import create_task_evaluator
+from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK
+from tasktol.tasks.planning.adjust_bottle import (
+    StandFallenBottle,
+    _bottle_local_geometry,
+)
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.planning.types import MotionLimits, TaskFrame
+
+
+def check_seeded_bottle_variants() -> None:
+    model = load_scene_model("Adjust Bottle", "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene="Adjust Bottle")
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    randomizer.apply(data, -1)
+    assert manager.active_body_names == ("adjust_bottle_base0",)
+    randomizer.apply(data, 1)
+    assert manager.active_body_names == ("adjust_bottle_robotwin0",)
+    randomizer.apply(data, 2)
+    assert manager.active_body_names == ("adjust_bottle_base1",)
+    randomizer.apply(data, 5)
+    assert manager.active_body_names == ("adjust_bottle_robotwin1",)
+    randomizer.apply(data, 1)
+    assert manager.active_body_names == ("adjust_bottle_robotwin0",)
+
+
+def check_task_bottle_geometry() -> None:
+    model = load_scene_model("Adjust Bottle", "panda")
+    expected_radii = {
+        "adjust_bottle_base0": 0.031,
+        "adjust_bottle_base1": 0.0315,
+        "adjust_bottle_robotwin0": 0.03238,
+        "adjust_bottle_robotwin1": 0.03251,
+    }
+    for body_name, expected_radius in expected_radii.items():
+        body_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_BODY, body_name,
+        )
+        visual_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_GEOM, f"{body_name}_visual",
+        )
+        assert int(model.geom_type[visual_id]) == int(
+            mujoco.mjtGeom.mjGEOM_MESH,
+        )
+        local_min, local_max, _ = _bottle_local_geometry(model, body_id)
+        physical_radius = 0.5 * float(np.max(
+            local_max[:2] - local_min[:2],
+        ))
+        assert np.isclose(physical_radius, expected_radius, atol=1e-5)
+        collision_ids = np.flatnonzero(
+            (model.geom_bodyid == body_id)
+            & (model.geom_contype != 0)
+        )
+        assert collision_ids.size == 3
+        assert np.all(model.geom_condim[collision_ids] == 6)
+
+
+def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
+    spec = get_robot_spec(robot_uid)
+    model = load_scene_model("Adjust Bottle", robot_uid)
+    configure_contact_solver(model, 0.001)
+    handles = find_handles(model, spec)
+    configure_gripper(
+        model,
+        handles,
+        DEFAULT_GRIPPER_FORCE_SCALE,
+        DEFAULT_MAX_GRIPPER_FORCE,
+        DEFAULT_FINGER_SLIDE_FRICTION,
+    )
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene="Adjust Bottle")
+    manager.activate(data, "Adjust Bottle")
+    ObjectLayoutRandomizer(model, manager).apply(data, seed)
+    set_gripper_fully_open(model, data, handles)
+    for _ in range(int(round(1.0 / model.opt.timestep))):
+        mujoco.mj_step(model, data)
+
+    evaluator = create_task_evaluator(
+        "Adjust Bottle", ADJUST_BOTTLE_TASK, model, data,
+    )
+    executor = PresetTaskExecutor(model, handles)
+    position, rotation = ee_pose(data, handles)
+    executor.start(
+        ADJUST_BOTTLE_TASK,
+        "Adjust Bottle",
+        data,
+        position,
+        rotation,
+    )
+    assert any(frame.phase == "Place bottle upright" for frame in executor.frames)
+    assert any(
+        frame.phase == "CPU RRTConnect approach"
+        for frame in executor.frames
+    )
+    assert any(
+        frame.phase == "CPU RRTConnect transfer"
+        for frame in executor.frames
+    )
+    assert any(
+        frame.phase == "Hold bottle upright" and frame.gripper_closed
+        for frame in executor.frames
+    )
+    assert executor.frames[-1].phase == "Post-release stability check"
+    assert not executor.frames[-1].gripper_closed
+    assert not any(
+        frame.phase == "Move near fallen bottle" for frame in executor.frames
+    )
+    grasp_rotation = next(
+        frame.rotation for frame in reversed(executor.frames)
+        if frame.phase == "Descend to fixed bottle grasp"
+    )
+    upright_rotation = executor.frames[-1].rotation
+    assert np.allclose(grasp_rotation[:, 2], (0.0, 0.0, -1.0))
+    bottle_id = next(
+        body_id for body_id in range(model.nbody)
+        if (
+            mujoco.mj_id2name(
+                model, mujoco.mjtObj.mjOBJ_BODY, body_id,
+            ) or ""
+        ).startswith("adjust_bottle_")
+        and float(data.xpos[body_id, 2]) > 0.0
+    )
+    assert np.isfinite(upright_rotation).all()
+
+    ik = RangedIK(
+        model,
+        handles,
+        OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
+        ObjectiveSettings.reference_defaults(),
+    )
+    active_dofs = np.ones(6, dtype=bool)
+    joint_command = data.qpos[handles.qpos_ids].copy()
+    gripper_ctrl = spec.gripper_open_ctrl
+    gripper_speed = abs(
+        spec.gripper_open_ctrl - spec.gripper_closed_ctrl
+    ) / GRIPPER_TRAVEL_TIME
+    physics_steps = max(
+        1, int(round(TELEOP_DT / float(model.opt.timestep))),
+    )
+    actions = tuple(executor.actions)
+    assert len(actions) == len(executor.frames)
+    hold_frames = 20
+    robot_root = handles.link_body_ids[0]
+    robot_bodies = {
+        body_id for body_id in range(model.nbody)
+        if int(model.body_rootid[body_id]) == int(model.body_rootid[robot_root])
+    }
+    first_self_collision: dict | None = None
+    minimum_joint_margin_rad = float("inf")
+    maximum_self_collision_penalty = 0.0
+    trace: list[dict] = []
+    previous_phase = ""
+    nominal_position = position.copy()
+    nominal_rotation = rotation.copy()
+    final_action = actions[-1]
+    for frame_index in range(len(actions) + hold_frames):
+        if frame_index < len(actions):
+            action = actions[frame_index]
+            nominal_position += action.value[:3]
+            nominal_rotation = (
+                nominal_rotation @ rotation_matrix(action.value[3:6])
+            )
+            final_action = action
+        frame = TaskFrame(
+            nominal_position.copy(),
+            nominal_rotation.copy(),
+            final_action.gripper_closed,
+            final_action.phase,
+        )
+        target = TargetPose(frame.position.copy(), frame.rotation.copy())
+        joint_target, diagnostics = ik.solve(data, target, active_dofs)
+        minimum_joint_margin_rad = min(
+            minimum_joint_margin_rad,
+            float(np.min(np.minimum(
+                joint_target - handles.joint_lower,
+                handles.joint_upper - joint_target,
+            ))),
+        )
+        maximum_self_collision_penalty = max(
+            maximum_self_collision_penalty,
+            float(diagnostics.task_penalties.get("Self collision", 0.0)),
+        )
+        start = joint_command.copy()
+        for physics_index in range(physics_steps):
+            alpha = (physics_index + 1) / physics_steps
+            joint_command = (1.0 - alpha) * start + alpha * joint_target
+            data.ctrl[handles.actuator_ids] = joint_command
+            gripper_goal = (
+                spec.gripper_closed_ctrl
+                if frame.gripper_closed
+                else spec.gripper_open_ctrl
+            )
+            maximum_step = gripper_speed * float(model.opt.timestep)
+            gripper_ctrl += float(np.clip(
+                gripper_goal - gripper_ctrl,
+                -maximum_step,
+                maximum_step,
+            ))
+            data.ctrl[handles.gripper_id] = gripper_ctrl
+            mujoco.mj_step(model, data)
+            if first_self_collision is None:
+                for contact_index in range(data.ncon):
+                    contact = data.contact[contact_index]
+                    geom_a, geom_b = int(contact.geom1), int(contact.geom2)
+                    body_a = int(model.geom_bodyid[geom_a])
+                    body_b = int(model.geom_bodyid[geom_b])
+                    if (
+                        body_a != body_b
+                        and body_a in robot_bodies
+                        and body_b in robot_bodies
+                        and float(contact.dist) <= 1e-6
+                    ):
+                        first_self_collision = {
+                            "frame": frame_index,
+                            "phase": frame.phase,
+                            "body_a": mujoco.mj_id2name(
+                                model, mujoco.mjtObj.mjOBJ_BODY, body_a,
+                            ),
+                            "body_b": mujoco.mj_id2name(
+                                model, mujoco.mjtObj.mjOBJ_BODY, body_b,
+                            ),
+                        }
+                        break
+            evaluator.observe_contacts(
+                data,
+                frame_index,
+                frame_index * TELEOP_DT
+                + (physics_index + 1) * float(model.opt.timestep),
+            )
+        evaluator.observe_frame(
+            data,
+            frame.gripper_closed,
+            frame_index,
+            (frame_index + 1) * TELEOP_DT,
+        )
+        if (
+            frame.phase != previous_phase
+            or frame_index == len(actions) - 1
+        ):
+            actual_ee_position, actual_ee_rotation = ee_pose(data, handles)
+            trace.append({
+                "frame": frame_index,
+                "phase": frame.phase,
+                "bottle_position": data.xpos[bottle_id].round(4).tolist(),
+                "bottle_axis": data.xmat[bottle_id].reshape(3, 3)[:, 2]
+                .round(4).tolist(),
+                "finger_positions": data.qpos[handles.finger_qpos_ids]
+                .round(4).tolist(),
+                "ee_position": actual_ee_position.round(4).tolist(),
+                "ee_tool_x": actual_ee_rotation[:, 0].round(4).tolist(),
+                "target_tool_x": frame.rotation[:, 0].round(4).tolist(),
+                "joint_angles_deg": np.degrees(
+                    data.qpos[handles.qpos_ids],
+                ).round(2).tolist(),
+                "self_collision_penalty": diagnostics.task_penalties.get(
+                    "Self collision", 0.0,
+                ),
+            })
+            previous_phase = frame.phase
+    result = evaluator.result(executor_finished=True)
+    result["trace"] = trace
+    result["self_collision"] = first_self_collision
+    result["minimum_joint_margin_rad"] = minimum_joint_margin_rad
+    result["maximum_self_collision_penalty"] = (
+        maximum_self_collision_penalty
+    )
+    return result
+
+
+def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
+    spec = get_robot_spec("panda")
+    model = load_scene_model("Adjust Bottle", "panda")
+    handles = find_handles(model, spec)
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene="Adjust Bottle")
+    manager.activate(data, "Adjust Bottle")
+    ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    position, rotation = ee_pose(data, handles)
+    planner = StandFallenBottle(model, handles)
+    frames = planner.plan(
+        data,
+        position,
+        rotation,
+        MotionLimits(),
+    )
+    stats = planner.last_planning_stats
+    assert stats["fixed_grasp_templates"] == 4
+    assert 2 <= stats["reachable_grasp_branches"] <= 4
+    assert stats["sampled_candidates"] > 32
+    assert stats["filtered_candidates"] > 0
+    assert stats["rrt_candidates_attempted"] == min(
+        32,
+        stats["filtered_candidates"],
+    )
+    assert np.isfinite(stats["selected_cost"])
+    assert any(frame.phase == "CPU RRTConnect approach" for frame in frames)
+    assert any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
+    grasp = next(
+        frame for frame in frames
+        if frame.phase == "Descend to fixed bottle grasp"
+    )
+    assert np.allclose(grasp.rotation[:, 2], (0.0, 0.0, -1.0))
+    assert sum(
+        frame.phase == "Post-release stability check"
+        for frame in frames
+    ) == 5
+    assert frames[-1].phase == "Post-release stability check"
+    assert not frames[-1].gripper_closed
+
+
+def main() -> None:
+    check_seeded_bottle_variants()
+    check_task_bottle_geometry()
+    for seed in (-1, 2, 1, 5):
+        result = run_episode("panda", seed)
+        assert result["success"], result
+        assert result["subgoals"]["released"], result
+        assert result["subgoals"]["stable"], result
+        assert result["final_conditions"]["table_contact"], result
+        assert result["final_conditions"]["released"], result
+        assert (
+            result["final_conditions"]["post_release_elapsed_s"]
+            >= 0.5
+        ), result
+        assert result["self_collision"] is None, result
+        assert result["minimum_joint_margin_rad"] >= np.deg2rad(5.0), result
+    print("Adjust Bottle Panda task passed for all four bottle variants")
+
+
+if __name__ == "__main__":
+    main()

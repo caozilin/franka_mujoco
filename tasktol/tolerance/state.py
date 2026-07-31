@@ -5,14 +5,18 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..control.ranged_ik.types import AxisTask, TaskKind
-from ..geometry import rotation_error_in_frame, rotation_matrix
+from ..geometry import (
+    rotation_error_in_frame,
+    rotation_matrix,
+    rotation_vector,
+)
 
 
 DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 45.0))
 DEFAULT_STAGE_RANGED = np.array((
     (False, False, False),
     (False, False, False),
-    (True, True, True),
+    (False, False, False),
     (False, False, False),
 ), dtype=bool)
 DEFAULT_STAGE_LIMITS_DEG = np.tile(np.array((30.0, 30.0, 45.0)), (4, 1))
@@ -32,6 +36,79 @@ _CONFIDENCE_RELEASE_S = 0.80
 _ACTIVITY_LOW = 0.05 * _NOMINAL_ACTION_STEP_RAD
 _ACTIVITY_HIGH = 0.35 * _NOMINAL_ACTION_STEP_RAD
 _INSTANT_PREFERENCE_FLOOR = 0.15
+
+
+def counterfactual_release_target(
+    planned_rotation: np.ndarray,
+    ranged_rotation: np.ndarray,
+    specific_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Apply only this cycle's Ranged-vs-Specific rotation to the plan."""
+    planned = np.asarray(planned_rotation, dtype=float)
+    ranged = np.asarray(ranged_rotation, dtype=float)
+    specific = np.asarray(specific_rotation, dtype=float)
+    frame = np.asarray(tolerance_frame, dtype=float)
+    if any(matrix.shape != (3, 3) for matrix in (
+        planned, ranged, specific, frame,
+    )):
+        raise ValueError("Counterfactual rotations must be 3x3 matrices")
+    release_world = ranged @ specific.T
+    return (
+        release_world @ planned,
+        frame.T @ rotation_vector(release_world),
+    )
+
+
+def projected_release_target(
+    planned_rotation: np.ndarray,
+    optimized_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+    ranged_axes: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Project an optimized pose onto only the currently released axes.
+
+    Full-space controllers already enforce the remaining rotational axes as
+    hard constraints, so their optimized pose is the best available
+    instantaneous release target.  Explicit projection prevents small hard
+    constraint residuals from being baked into the next strict stage.
+    """
+    planned = np.asarray(planned_rotation, dtype=float)
+    optimized = np.asarray(optimized_rotation, dtype=float)
+    frame = np.asarray(tolerance_frame, dtype=float)
+    ranged = np.asarray(ranged_axes, dtype=bool)
+    if (
+        planned.shape != (3, 3)
+        or optimized.shape != (3, 3)
+        or frame.shape != (3, 3)
+        or ranged.shape != (3,)
+    ):
+        raise ValueError("Invalid projected release state")
+    release = rotation_error_in_frame(optimized, planned, frame)
+    release[~ranged] = 0.0
+    return rotation_matrix(frame @ release) @ planned, release
+
+
+def stage_handoff_target(
+    planned_rotation: np.ndarray,
+    instantaneous_rotation: np.ndarray,
+    previous_ranged: np.ndarray,
+    *,
+    stage_changed: bool,
+) -> np.ndarray:
+    """Merge the last instantaneous release into the sole target at handoff."""
+    planned = np.asarray(planned_rotation, dtype=float)
+    instantaneous = np.asarray(instantaneous_rotation, dtype=float)
+    ranged = np.asarray(previous_ranged, dtype=bool)
+    if (
+        planned.shape != (3, 3)
+        or instantaneous.shape != (3, 3)
+        or ranged.shape != (3,)
+    ):
+        raise ValueError("Invalid stage handoff state")
+    if stage_changed and np.any(ranged):
+        return instantaneous.copy()
+    return planned.copy()
 
 
 @dataclass
@@ -109,12 +186,23 @@ class RotationalToleranceState:
         self.frame = frame.copy()
         self.limits = limits.copy()
 
-    def actual_tolerance(self, current_rotation: np.ndarray) -> np.ndarray:
+    def actual_tolerance(
+        self,
+        current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
         """Actual-minus-target rotation error in the independent frame."""
         current_rotation = np.asarray(current_rotation, dtype=float)
         if current_rotation.shape != (3, 3):
             raise ValueError("Current EE rotation must be a 3x3 matrix.")
-        return rotation_error_in_frame(current_rotation, self.target, self.frame)
+        goal = (
+            self.target
+            if target_rotation is None
+            else np.asarray(target_rotation, dtype=float)
+        )
+        if goal.shape != (3, 3):
+            raise ValueError("Target EE rotation must be a 3x3 matrix.")
+        return rotation_error_in_frame(current_rotation, goal, self.frame)
 
     @property
     def postgrasp_error_bias(self) -> np.ndarray:
@@ -138,6 +226,7 @@ class RotationalToleranceState:
         previous_stage: int,
         new_stage: int,
         current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
     ) -> None:
         """Capture once after grasp and reset only after release completes.
 
@@ -157,32 +246,21 @@ class RotationalToleranceState:
             and new_stage == POSTGRASP_STAGE
             and not self._postgrasp_bias_captured
         ):
-            self._postgrasp_error_bias = self.actual_tolerance(current_rotation)
+            self._postgrasp_error_bias = self.actual_tolerance(
+                current_rotation, target_rotation,
+            )
             self._postgrasp_bias_captured = True
 
-    def boundary_tolerance(self, current_rotation: np.ndarray) -> np.ndarray:
+    def boundary_tolerance(
+        self,
+        current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
         """Error used only for live ranged-boundary construction."""
-        actual = self.actual_tolerance(current_rotation)
+        actual = self.actual_tolerance(current_rotation, target_rotation)
         if self.postgrasp_bias_active:
             actual = actual - self._postgrasp_error_bias
         return actual
-
-    def accept_ranged_step(
-        self,
-        commanded_rotation: np.ndarray,
-        step_error: np.ndarray,
-    ) -> np.ndarray:
-        """Accept only ranged components into the next-cycle rotation target.
-
-        Specific-axis residuals remain outstanding tracking errors instead of
-        being silently absorbed by re-anchoring the complete optimized pose.
-        """
-        accepted = np.asarray(step_error, dtype=float).copy()
-        if accepted.shape != (3,):
-            raise ValueError("Optimized rotational step must be a 3-vector.")
-        accepted[~self.ranged] = 0.0
-        world_increment = self.frame @ accepted
-        return rotation_matrix(world_increment) @ np.asarray(commanded_rotation, dtype=float)
 
     @staticmethod
     def _smoothstep(value: np.ndarray, lower: float, upper: float) -> np.ndarray:
@@ -246,13 +324,20 @@ class RotationalToleranceState:
             self._intent_confidence[stage] += alpha * (raw_confidence - self._intent_confidence[stage])
             self._instant_activity[stage] = self._smoothstep(np.abs(sample), _ACTIVITY_LOW, _ACTIVITY_HIGH)
 
-    def task(self, axis: int, current_rotation: np.ndarray) -> AxisTask:
+    def task(
+        self,
+        axis: int,
+        current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
+    ) -> AxisTask:
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
         if self.ranged[axis]:
             # Boundary availability is determined from the measured EE pose,
             # never from an integral of previous optimizer deviations.
-            actual = self.boundary_tolerance(current_rotation)
+            actual = self.boundary_tolerance(
+                current_rotation, target_rotation,
+            )
             value = float(actual[axis])
             limit = float(self.limits[axis])
             if value > limit:
@@ -299,27 +384,13 @@ class RotationalToleranceState:
     def reconcile_modes(
         self,
         target_rotation: np.ndarray,
-        optimized_rotation: np.ndarray,
         active_rotations: np.ndarray,
         toggled_axes: tuple[int, ...],
     ) -> np.ndarray:
-        """Apply UI mode toggles without introducing a stale-goal jump.
-
-        A newly ranged axis keeps the target. Before any ranged axis is
-        restored to specific, the complete target orientation is reset to the
-        current optimized orientation, preventing a discontinuous correction.
-        """
+        """Change Specific/Ranged modes without changing the nominal target."""
         active_rotations = np.asarray(active_rotations, dtype=bool)
-        recovered = np.zeros(3, dtype=bool)
         for axis in toggled_axes:
             if not 0 <= axis < 3:
                 raise IndexError("Rotational axis must be in [0, 2].")
-            if active_rotations[axis]:
-                recovered[axis] = True
-
-        updated = np.asarray(target_rotation, dtype=float).copy()
-        if np.any(recovered):
-            updated = np.asarray(optimized_rotation, dtype=float).copy()
-
         self.ranged = ~active_rotations
-        return updated
+        return np.asarray(target_rotation, dtype=float).copy()

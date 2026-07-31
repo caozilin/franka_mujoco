@@ -8,12 +8,19 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 import mujoco
+import numpy as np
 
 from ..config import PROJECT_ROOT, SCENE_PATH
 from .scenes import SceneManager
+from .robots import RobotSpec, get_robot_spec
 
 
 _PANDA_INCLUDE = "assets/mujoco_menagerie/franka_emika_panda/panda.xml"
+_ROBOT_INCLUDES = {
+    "assets/mujoco_menagerie/franka_emika_panda/panda.xml",
+    "assets/mujoco_menagerie/ufactory_xarm7/xarm7.xml",
+    "assets/mujoco_menagerie/universal_robots_ur5e/ur5e.xml",
+}
 _SCENE_INCLUDES = {
     "Water bottles": "assets/objects/water_bottles/model.xml",
     "Fruits": "assets/objects/fruits/model.xml",
@@ -25,6 +32,17 @@ _SCENE_INCLUDES = {
     "Cylindrical containers": "assets/objects/gso_cylindrical/model.xml",
     "Rectangular objects": "assets/objects/gso_rectangular/model.xml",
     "RoboCasa saucepans": "assets/objects/robocasa_saucepans/model.xml",
+    "RoboTwin bottles": "assets/objects/robotwin_bottles/model.xml",
+    "Adjust Bottle": "assets/objects/robotwin_bottles/model.xml",
+    "Click Bell": "assets/objects/press_devices/model.xml",
+    "Press Button": "assets/objects/press_devices/model.xml",
+    "Press Power Strip": "assets/objects/press_devices/model.xml",
+    "Insert Charger": "assets/objects/charger_insert/model.xml",
+    "Insert Object": "assets/objects/object_insert/model.xml",
+    "Fruit Receptacles": "assets/objects/fruit_receptacles/model.xml",
+    "Paper Placement": "assets/objects/paper_placement/model.xml",
+    "Color Block Stack": "assets/objects/color_block_stack/model.xml",
+    "Rotate Knob": "assets/objects/rotate_knob/model.xml",
 }
 
 
@@ -69,6 +87,26 @@ def _prune_object_assets(root: ET.Element) -> None:
             asset.remove(element)
 
 
+def _prune_removed_body_pairs(root: ET.Element) -> None:
+    """Drop contact exclusions whose variant body was pruned from an include."""
+    contact = root.find("contact")
+    if contact is None:
+        return
+    body_names = {
+        body.get("name", "")
+        for body in root.iter("body")
+        if body.get("name")
+    }
+    for pair in list(contact):
+        referenced = {
+            pair.get(attribute, "")
+            for attribute in ("body1", "body2")
+            if pair.get(attribute)
+        }
+        if referenced and not referenced.issubset(body_names):
+            contact.remove(pair)
+
+
 def _temporary_xml(root: ET.Element) -> Path:
     handle, raw_path = tempfile.mkstemp(prefix=".active_scene_", suffix=".xml", dir=PROJECT_ROOT)
     os.close(handle)
@@ -77,20 +115,242 @@ def _temporary_xml(root: ET.Element) -> Path:
     return path
 
 
-def build_scene_xml(scene_name: str) -> tuple[Path, list[Path]]:
+def _find_body(root: ET.Element, name: str) -> ET.Element:
+    for body in root.iter("body"):
+        if body.get("name") == name:
+            return body
+    raise RuntimeError(f"Robot model is missing body {name!r}")
+
+
+def _find_geom(root: ET.Element, name: str) -> ET.Element:
+    for geom in root.iter("geom"):
+        if geom.get("name") == name:
+            return geom
+    raise RuntimeError(f"Scene is missing geom {name!r}")
+
+
+def _configure_robot_pedestal(root: ET.Element, spec: RobotSpec) -> None:
+    """Make the common stand physically meet the selected robot base."""
+    pedestal = _find_body(root, "robot_raised_pedestal")
+    base_x, base_y, mounting_height = map(float, spec.base_position_m)
+    pedestal.set("pos", f"{base_x:.9g} {base_y:.9g} 0")
+
+    # Feet and bottom rails remain on the floor. Posts extend from z=0.03 to
+    # the top-rail centre; the plate's upper face exactly meets the robot's
+    # calibrated mounting plane.
+    top_rail_z = mounting_height - 0.030
+    post_bottom_z = 0.030
+    post_half_height = 0.5 * (top_rail_z - post_bottom_z)
+    post_center_z = 0.5 * (top_rail_z + post_bottom_z)
+    for suffix in ("fl", "fr", "rl", "rr"):
+        geom = _find_geom(pedestal, f"pedestal_post_{suffix}")
+        position = [float(value) for value in geom.get("pos", "").split()]
+        size = [float(value) for value in geom.get("size", "").split()]
+        position[2] = post_center_z
+        size[2] = post_half_height
+        geom.set("pos", " ".join(f"{value:.9g}" for value in position))
+        geom.set("size", " ".join(f"{value:.9g}" for value in size))
+
+    for suffix in ("x1", "x2", "y1", "y2"):
+        geom = _find_geom(pedestal, f"pedestal_top_{suffix}")
+        position = [float(value) for value in geom.get("pos", "").split()]
+        position[2] = top_rail_z
+        geom.set("pos", " ".join(f"{value:.9g}" for value in position))
+
+    mid_z = 0.5 * mounting_height
+    for suffix in ("x", "y"):
+        geom = _find_geom(pedestal, f"pedestal_mid_{suffix}")
+        position = [float(value) for value in geom.get("pos", "").split()]
+        position[2] = mid_z
+        geom.set("pos", " ".join(f"{value:.9g}" for value in position))
+
+    brace_bottom_z = mounting_height - 0.130
+    brace_coordinates = {
+        "pedestal_brace_x_neg": (-0.18, 0.0, brace_bottom_z, -0.08, 0.0, top_rail_z),
+        "pedestal_brace_x_pos": (0.18, 0.0, brace_bottom_z, 0.08, 0.0, top_rail_z),
+        "pedestal_brace_y_neg": (0.0, -0.18, brace_bottom_z, 0.0, -0.08, top_rail_z),
+        "pedestal_brace_y_pos": (0.0, 0.18, brace_bottom_z, 0.0, 0.08, top_rail_z),
+    }
+    for name, coordinates in brace_coordinates.items():
+        _find_geom(pedestal, name).set(
+            "fromto", " ".join(f"{value:.9g}" for value in coordinates),
+        )
+
+    plate = _find_geom(pedestal, "robot_mounting_plate")
+    plate_size_z = float(plate.get("size", "").split()[2])
+    plate.set("pos", f"0 0 {mounting_height - plate_size_z:.9g}")
+
+
+def _configure_robot_workspace(root: ET.Element, spec: RobotSpec) -> None:
+    """Translate the table to the selected robot's 6-D workspace centre."""
+    table = _find_body(root, "work_surface")
+    position = np.asarray(
+        [float(value) for value in table.get("pos", "").split()],
+        dtype=float,
+    )
+    position += spec.table_offset_m
+    table.set("pos", " ".join(f"{value:.9g}" for value in position))
+
+
+def _add_wrist_camera(root: ET.Element, spec: RobotSpec) -> None:
+    if any(camera.get("name") == "wrist_camera" for camera in root.iter("camera")):
+        return
+    mount = _find_body(root, spec.wrist_camera_mount)
+    ET.SubElement(mount, "camera", {
+        "name": "wrist_camera",
+        "pos": " ".join(f"{value:.9g}" for value in spec.wrist_camera_pos),
+        "quat": " ".join(f"{value:.9g}" for value in spec.wrist_camera_quat),
+        "fovy": "42",
+    })
+
+
+def _add_fill_light(root: ET.Element) -> None:
+    worldbody = root.find("worldbody")
+    if worldbody is None:
+        raise RuntimeError("Robot model has no worldbody")
+    if not any(light.get("name") == "top" for light in worldbody.findall("light")):
+        worldbody.insert(0, ET.Element("light", {
+            "name": "top", "pos": "0 0 2", "mode": "trackcom", "castshadow": "false",
+        }))
+
+
+def _prefix_robotiq(root: ET.Element) -> None:
+    """Namespace the standalone 2F-85 before merging it into UR5e."""
+    for mesh in root.findall("./asset/mesh"):
+        if not mesh.get("name"):
+            mesh.set("name", Path(mesh.get("file", "mesh")).stem)
+
+    named_tags = {"body", "joint", "site", "geom", "mesh", "material", "fixed", "general"}
+    mappings: dict[str, str] = {}
+    for element in root.iter():
+        name = element.get("name")
+        if name and element.tag in named_tags:
+            mappings[name] = f"rb_{name}"
+    class_names = {
+        element.get("class")
+        for element in root.iter("default")
+        if element.get("class")
+    }
+    class_mappings = {name: f"rb_{name}" for name in class_names}
+
+    reference_attributes = {
+        "body1", "body2", "joint", "joint1", "joint2", "site", "tendon",
+        "mesh", "material", "target",
+    }
+    for element in root.iter():
+        name = element.get("name")
+        if name in mappings and element.tag in named_tags:
+            element.set("name", mappings[name])
+        for attribute in reference_attributes:
+            value = element.get(attribute)
+            if value in mappings:
+                element.set(attribute, mappings[value])
+        for attribute in ("class", "childclass"):
+            value = element.get(attribute)
+            if value in class_mappings:
+                element.set(attribute, class_mappings[value])
+
+    for mesh in root.findall("./asset/mesh"):
+        mesh.set("file", f"../../robotiq_2f85/assets/{mesh.get('file')}")
+
+
+def _merge_robotiq_into_ur5(root: ET.Element) -> None:
+    gripper_path = PROJECT_ROOT / "assets/mujoco_menagerie/robotiq_2f85/2f85.xml"
+    gripper = ET.parse(gripper_path).getroot()
+    _prefix_robotiq(gripper)
+
+    robot_asset = root.find("asset")
+    robot_default = root.find("default")
+    if robot_asset is None or robot_default is None:
+        raise RuntimeError("UR5e model is missing asset/default sections")
+    gripper_asset = gripper.find("asset")
+    for child in list(gripper_asset if gripper_asset is not None else ()):
+        robot_asset.append(child)
+    gripper_default = gripper.find("default")
+    if gripper_default is not None:
+        for child in list(gripper_default):
+            robot_default.append(child)
+
+    wrist = _find_body(root, "wrist_3_link")
+    attachment = ET.SubElement(wrist, "body", {
+        "name": "robotiq_mount", "pos": "0 0.1 0", "quat": "-0.70710678 0.70710678 0 0",
+    })
+    gripper_worldbody = gripper.find("worldbody")
+    if gripper_worldbody is None or not list(gripper_worldbody.findall("body")):
+        raise RuntimeError("Robotiq model has no root body")
+    attachment.append(list(gripper_worldbody.findall("body"))[0])
+
+    for section_name in ("contact", "tendon", "equality", "actuator"):
+        source = gripper.find(section_name)
+        if source is None:
+            continue
+        destination = root.find(section_name)
+        if destination is None:
+            destination = ET.SubElement(root, section_name)
+        for child in list(source):
+            destination.append(child)
+
+    # The original six-axis keyframe no longer has the articulation's full qpos.
+    keyframe = root.find("keyframe")
+    if keyframe is not None:
+        root.remove(keyframe)
+
+
+def _build_robot_include(spec: RobotSpec) -> Path | None:
+    if spec.uid == "panda":
+        return None
+    root = ET.parse(PROJECT_ROOT / spec.source_xml).getroot()
+    compiler = root.find("compiler")
+    if compiler is None:
+        compiler = ET.Element("compiler")
+        root.insert(0, compiler)
+    source_folder = Path(spec.source_xml).parent
+    source_asset_folder = PROJECT_ROOT / source_folder / "assets"
+    # The master scene has its own compiler settings.  Absolute asset paths
+    # prevent that later compiler element from rebasing an included robot.
+    compiler.set("meshdir", "")
+    for mesh in root.findall("./asset/mesh"):
+        mesh.set("file", (source_asset_folder / mesh.get("file", "")).as_posix())
+
+    _find_body(root, spec.base_body).set(
+        "pos", " ".join(f"{value:.9g}" for value in spec.base_position_m),
+    )
+    if spec.uid == "ur5e":
+        _merge_robotiq_into_ur5(root)
+        robotiq_assets = PROJECT_ROOT / "assets/mujoco_menagerie/robotiq_2f85/assets"
+        for mesh in root.findall("./asset/mesh"):
+            if mesh.get("name", "").startswith("rb_"):
+                mesh.set("file", (robotiq_assets / Path(mesh.get("file", "")).name).as_posix())
+    _add_wrist_camera(root, spec)
+    _add_fill_light(root)
+    return _temporary_xml(root)
+
+
+def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, list[Path]]:
     """Generate temporary XML beside the master so relative paths stay valid."""
     if scene_name not in SceneManager.NAMES:
         raise ValueError(f"Unknown scene: {scene_name}")
+    spec = get_robot_spec(robot_uid)
     root = ET.parse(SCENE_PATH).getroot()
+    _configure_robot_pedestal(root, spec)
+    _configure_robot_workspace(root, spec)
     active_names = set(SceneManager.body_names(scene_name))
     known_names = set(SceneManager.body_names())
     _remove_inactive_bodies(root, active_names, known_names)
 
     wanted_include = _SCENE_INCLUDES.get(scene_name)
     temporary_paths: list[Path] = []
+    robot_include = _build_robot_include(spec)
+    if robot_include is not None:
+        temporary_paths.append(robot_include)
     for include in list(root.findall("include")):
         include_file = include.get("file", "").replace("\\", "/")
-        if include_file == _PANDA_INCLUDE:
+        if include_file in _ROBOT_INCLUDES:
+            if include_file != _PANDA_INCLUDE:
+                root.remove(include)
+                continue
+            if robot_include is not None:
+                include.set("file", robot_include.name)
             continue
         if include_file != wanted_include:
             root.remove(include)
@@ -101,6 +361,7 @@ def build_scene_xml(scene_name: str) -> tuple[Path, list[Path]]:
         # still consume RAM/VRAM despite the master-model body filtering.
         include_root = ET.parse(PROJECT_ROOT / include_file).getroot()
         _remove_inactive_bodies(include_root, active_names, known_names)
+        _prune_removed_body_pairs(include_root)
         _prune_object_assets(include_root)
         include_path = _temporary_xml(include_root)
         temporary_paths.append(include_path)
@@ -111,9 +372,9 @@ def build_scene_xml(scene_name: str) -> tuple[Path, list[Path]]:
     return model_path, temporary_paths
 
 
-def load_scene_model(scene_name: str) -> mujoco.MjModel:
+def load_scene_model(scene_name: str, robot_uid: str = "panda") -> mujoco.MjModel:
     """Compile one scene and delete its transient XML immediately afterward."""
-    model_path, temporary_paths = build_scene_xml(scene_name)
+    model_path, temporary_paths = build_scene_xml(scene_name, robot_uid)
     try:
         return mujoco.MjModel.from_xml_path(str(model_path))
     finally:

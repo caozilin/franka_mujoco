@@ -94,6 +94,7 @@ def run_checks() -> None:
             episode = summary_path.parent / summary["episodes"][0]["path"]
             rollout = json.loads((episode / "rollout.json").read_text(encoding="utf-8"))
             assert len(rollout["rollout"]) == 2
+            assert rollout["episode"]["evaluation"]["feedback_frequency_hz"] == 1000.0
             assert rollout["episode"]["controller"].endswith("Specific")
             assert rollout["rollout"][0]["tolerance"]["mode"] == "off"
             assert rollout["rollout"][0]["policy_task_tolerance_prediction"] is not None
@@ -138,7 +139,7 @@ def run_checks() -> None:
             assert routing["episode_seed"] == 7
             assert routing["environment_seed"] == -1
             assert routing["object_layout_seed"] == 7
-            assert routing["task_planning_seed"] == 7
+            assert "task_planning_seed" not in routing
             np.testing.assert_allclose(
                 tolerance_rollout["episode"]["domain_randomization"]["table_offset_m"],
                 np.zeros(3),
@@ -194,10 +195,48 @@ def run_checks() -> None:
                 "policy_task_tolerance_prediction"
             ]
             np.testing.assert_allclose(prediction["rotation_tolerance_rad"], (0.0, 0.2, 0.0))
+
+            block_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
+                task=BLOCK_TO_PLATE_TASK,
+                count=1,
+                dataset_root=dataset_root,
+                output_root=root / "block_sqp_benchmark_results",
+                seed=9,
+                host="127.0.0.1",
+                port=server.socket.getsockname()[1],
+                maximum_steps=2,
+                replan_steps=2,
+                controller_mode="block_sqp",
+                environment_randomization=False,
+            ))
+            block_summary = json.loads(
+                block_summary_path.read_text(encoding="utf-8")
+            )
+            assert block_summary["configuration"]["controller"] == (
+                "BlockSQP coordinated action block"
+            )
+            block_episode = (
+                block_summary_path.parent
+                / block_summary["episodes"][0]["path"]
+            )
+            block_rollout = json.loads(
+                (block_episode / "rollout.json").read_text(encoding="utf-8")
+            )
+            assert block_rollout["episode"]["controller"] == (
+                "BlockSQP coordinated action block"
+            )
+            first_optimizer = block_rollout["rollout"][0]["optimizer"]
+            assert first_optimizer["requested_horizon"] == 2
+            assert first_optimizer["feasible_horizon"] >= 1
+            assert first_optimizer["solved_this_cycle"] is True
+            second_optimizer = block_rollout["rollout"][1]["optimizer"]
+            assert second_optimizer["solved_this_cycle"] is False
+            assert second_optimizer["execution_index"] == 2
+            assert second_optimizer["plan_length"] == 2
     finally:
         server.shutdown()
         thread.join(timeout=2.0)
-    assert len(observed_states) == 3
+    assert len(observed_states) == 4
     assert all(state.shape == (7,) for state in observed_states)
 
 

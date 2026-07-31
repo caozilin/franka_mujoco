@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+import mujoco
 import numpy as np
 
 from .config import ANGULAR_SPEED, LINEAR_SPEED
@@ -15,36 +16,16 @@ def axis_angle_matrix(axis: np.ndarray, angle: float) -> np.ndarray:
 
 
 def rotation_vector(rotation: np.ndarray) -> np.ndarray:
-    """Return the principal SO(3) logarithm, robust at zero and pi."""
+    """Return MuJoCo's principal SO(3) logarithm."""
     rotation = np.asarray(rotation, dtype=float).reshape(3, 3)
-    cosine = float(np.clip((np.trace(rotation) - 1.0) / 2.0, -1.0, 1.0))
-    angle = math.acos(cosine)
-    if angle < 1e-12:
-        return np.zeros(3)
-    if abs(angle - math.pi) < 1e-6:
-        diagonal = np.diag(rotation)
-        axis = np.sqrt(np.maximum((diagonal + 1.0) * 0.5, 0.0))
-        if axis[0] > 1e-8:
-            axis[1] = (rotation[0, 1] + rotation[1, 0]) / (4.0 * axis[0])
-            axis[2] = (rotation[0, 2] + rotation[2, 0]) / (4.0 * axis[0])
-        elif axis[1] > 1e-8:
-            axis[0] = (rotation[0, 1] + rotation[1, 0]) / (4.0 * axis[1])
-            axis[2] = (rotation[1, 2] + rotation[2, 1]) / (4.0 * axis[1])
-        else:
-            axis[0] = (rotation[0, 2] + rotation[2, 0]) / (4.0 * axis[2])
-            axis[1] = (rotation[1, 2] + rotation[2, 1]) / (4.0 * axis[2])
-        norm = float(np.linalg.norm(axis))
-        return np.zeros(3) if norm < 1e-12 else angle * axis / norm
-    skew = np.array(
-        [
-            rotation[2, 1] - rotation[1, 2],
-            rotation[0, 2] - rotation[2, 0],
-            rotation[1, 0] - rotation[0, 1],
-        ]
-    )
-    if angle < 1e-6:
-        return 0.5 * skew
-    return angle * skew / (2.0 * math.sin(angle))
+    quaternion = np.empty(4)
+    mujoco.mju_mat2Quat(quaternion, rotation.reshape(9))
+    result = np.empty(3)
+    # For dt=1, quaternion angular velocity is the principal rotation
+    # vector. MuJoCo's quaternion path handles both zero and pi without the
+    # ill-conditioned angle/sin(angle) matrix-log quotient.
+    mujoco.mju_quat2Vel(result, quaternion, 1.0)
+    return result
 
 
 def continuous_rotation_vector(

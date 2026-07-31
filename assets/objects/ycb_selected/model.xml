@@ -11,9 +11,11 @@
     <mesh name="ycb_baseball_mesh" file="../../../objects/ycb/055_baseball/visual.obj"/>
     <mesh name="ycb_tennis_mesh" file="../../../objects/ycb/056_tennis_ball/visual.obj"/>
     <mesh name="ycb_golf_mesh" file="../../../objects/ycb/058_golf_ball/visual.obj"/>
-    <mesh name="ycb_cup_a_mesh" file="../../../objects/ycb/065-a_cups/visual.obj"/>
-    <mesh name="ycb_cup_d_mesh" file="../../../objects/ycb/065-d_cups/visual.obj"/>
-    <mesh name="ycb_cup_i_mesh" file="../../../objects/ycb/065-i_cups/visual.obj"/>
+    <mesh name="ycb_cup_a_mesh" file="../../../objects/disposable_cups/ycb_cup_small.obj"/>
+    <mesh name="ycb_cup_d_mesh" file="../../../objects/disposable_cups/ycb_cup_medium.obj"/>
+    <mesh name="ycb_cup_i_mesh" file="../../../objects/disposable_cups/ycb_cup_large.obj"/>
+    <mesh name="disposable_plastic_cup_mesh" file="../../../objects/disposable_cups/plastic_cup.obj"/>
+    <mesh name="disposable_paper_cup_mesh" file="../../../objects/disposable_cups/paper_cup.obj"/>
 
     <texture name="ycb_master_chef_tex" type="2d" file="assets/objects/ycb/002_master_chef_can/albedo.png"/>
     <texture name="ycb_cracker_box_tex" type="2d" file="assets/objects/ycb/003_cracker_box/albedo.png"/>
@@ -47,9 +49,11 @@
     <material name="ycb_baseball_mat" texture="ycb_baseball_tex" specular="0.14" shininess="0.09"/>
     <material name="ycb_tennis_mat" texture="ycb_tennis_tex" specular="0.08" shininess="0.05"/>
     <material name="ycb_golf_mat" texture="ycb_golf_tex" specular="0.18" shininess="0.12"/>
-    <material name="ycb_cup_a_mat" texture="ycb_cup_a_tex" specular="0.22" shininess="0.16"/>
-    <material name="ycb_cup_d_mat" texture="ycb_cup_d_tex" specular="0.22" shininess="0.16"/>
-    <material name="ycb_cup_i_mat" texture="ycb_cup_i_tex" specular="0.22" shininess="0.16"/>
+    <material name="ycb_cup_a_mat" rgba="0.88 0.27 0.04 1" specular="0.22" shininess="0.16"/>
+    <material name="ycb_cup_d_mat" rgba="0.62 0.58 0.04 1" specular="0.22" shininess="0.16"/>
+    <material name="ycb_cup_i_mat" rgba="0.08 0.52 0.07 1" specular="0.22" shininess="0.16"/>
+    <material name="disposable_plastic_cup_mat" rgba="0.72 0.90 1.0 0.30" specular="0.90" shininess="0.82"/>
+    <material name="disposable_paper_cup_mat" rgba="0.94 0.88 0.74 1" specular="0.08" shininess="0.04"/>
   </asset>
 
   <default>
@@ -162,33 +166,111 @@
       <geom class="ycb_visual" type="mesh" mesh="ycb_golf_mesh" material="ycb_golf_mat"/>
     </body>
 
-    <!-- Three visibly different cup sizes: YCB 065-a, 065-d and 065-i. -->
-    <body name="ycb_cup_small" pos="0.42 -0.15 0.275">
+    <!-- Five open cups with straight inner/outer profiles and plain rims. -->
+    <body name="ycb_cup_small" pos="0.39 -0.18 0.275">
       <freejoint/><inertial pos="0 0 0.031" mass="0.013" diaginertia="0.000008 0.000008 0.000006"/>
-      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.024 0.0025"/>
-      <geom class="ycb_contact" type="box" pos="0.027 0 0.031" size="0.002 0.017 0.031"/>
-      <geom class="ycb_contact" type="box" pos="-0.027 0 0.031" size="0.002 0.017 0.031"/>
-      <geom class="ycb_contact" type="box" pos="0 0.027 0.031" size="0.017 0.002 0.031"/>
-      <geom class="ycb_contact" type="box" pos="0 -0.027 0.031" size="0.017 0.002 0.031"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0009" size="0.024 0.0009"/>
+      <geom class="ycb_contact" type="box" pos="0.0252 0 0.0162" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="0.017819 0.017819 0.0162" quat="0.9238795 0 0 0.3826834" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0252 0.0162" quat="0.7071068 0 0 0.7071068" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="-0.017819 0.017819 0.0162" quat="0.3826834 0 0 0.9238795" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="-0.0252 0 0.0162" quat="0 0 0 1" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="-0.017819 -0.017819 0.0162" quat="-0.3826834 0 0 0.9238795" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0252 0.0162" quat="-0.7071068 0 0 0.7071068" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="0.017819 -0.017819 0.0162" quat="-0.9238795 0 0 0.3826834" size="0.0012 0.0104 0.0153"/>
+      <geom class="ycb_contact" type="box" pos="0.0274 0 0.0461" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="0.019375 0.019375 0.0461" quat="0.9238795 0 0 0.3826834" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0274 0.0461" quat="0.7071068 0 0 0.7071068" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="-0.019375 0.019375 0.0461" quat="0.3826834 0 0 0.9238795" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="-0.0274 0 0.0461" quat="0 0 0 1" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="-0.019375 -0.019375 0.0461" quat="-0.3826834 0 0 0.9238795" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0274 0.0461" quat="-0.7071068 0 0 0.7071068" size="0.0012 0.0114 0.0154"/>
+      <geom class="ycb_contact" type="box" pos="0.019375 -0.019375 0.0461" quat="-0.9238795 0 0 0.3826834" size="0.0012 0.0114 0.0154"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_cup_a_mesh" material="ycb_cup_a_mat"/>
     </body>
-    <body name="ycb_cup_medium" pos="0.52 0.0 0.275">
+    <body name="ycb_cup_medium" pos="0.50 -0.18 0.275">
       <freejoint/><inertial pos="0 0 0.034" mass="0.019" diaginertia="0.000014 0.000014 0.000010"/>
-      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.030 0.0025"/>
-      <geom class="ycb_contact" type="box" pos="0.034 0 0.034" size="0.0025 0.021 0.034"/>
-      <geom class="ycb_contact" type="box" pos="-0.034 0 0.034" size="0.0025 0.021 0.034"/>
-      <geom class="ycb_contact" type="box" pos="0 0.034 0.034" size="0.021 0.0025 0.034"/>
-      <geom class="ycb_contact" type="box" pos="0 -0.034 0.034" size="0.021 0.0025 0.034"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.001" size="0.0285 0.001"/>
+      <geom class="ycb_contact" type="box" pos="0.0303 0 0.0183" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0.021425 0.021425 0.0183" quat="0.9238795 0 0 0.3826834" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0303 0.0183" quat="0.7071068 0 0 0.7071068" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.021425 0.021425 0.0183" quat="0.3826834 0 0 0.9238795" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.0303 0 0.0183" quat="0 0 0 1" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.021425 -0.021425 0.0183" quat="-0.3826834 0 0 0.9238795" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0303 0.0183" quat="-0.7071068 0 0 0.7071068" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0.021425 -0.021425 0.0183" quat="-0.9238795 0 0 0.3826834" size="0.0014 0.0126 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0.0337 0 0.0527" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0.023829 0.023829 0.0527" quat="0.9238795 0 0 0.3826834" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0337 0.0527" quat="0.7071068 0 0 0.7071068" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.023829 0.023829 0.0527" quat="0.3826834 0 0 0.9238795" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.0337 0 0.0527" quat="0 0 0 1" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="-0.023829 -0.023829 0.0527" quat="-0.3826834 0 0 0.9238795" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0337 0.0527" quat="-0.7071068 0 0 0.7071068" size="0.0014 0.0140 0.0173"/>
+      <geom class="ycb_contact" type="box" pos="0.023829 -0.023829 0.0527" quat="-0.9238795 0 0 0.3826834" size="0.0014 0.0140 0.0173"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_cup_d_mesh" material="ycb_cup_d_mat"/>
     </body>
-    <body name="ycb_cup_large" pos="0.62 0.17 0.275">
+    <body name="ycb_cup_large" pos="0.62 -0.18 0.275">
       <freejoint/><inertial pos="0 0 0.038" mass="0.035" diaginertia="0.000032 0.000032 0.000025"/>
-      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0025" size="0.043 0.0025"/>
-      <geom class="ycb_contact" type="box" pos="0.047 0 0.038" size="0.0025 0.029 0.038"/>
-      <geom class="ycb_contact" type="box" pos="-0.047 0 0.038" size="0.0025 0.029 0.038"/>
-      <geom class="ycb_contact" type="box" pos="0 0.047 0.038" size="0.029 0.0025 0.038"/>
-      <geom class="ycb_contact" type="box" pos="0 -0.047 0.038" size="0.029 0.0025 0.038"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0011" size="0.039 0.0011"/>
+      <geom class="ycb_contact" type="box" pos="0.0416 0 0.0200" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0.029416 0.029416 0.0200" quat="0.9238795 0 0 0.3826834" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0416 0.0200" quat="0.7071068 0 0 0.7071068" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.029416 0.029416 0.0200" quat="0.3826834 0 0 0.9238795" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.0416 0 0.0200" quat="0 0 0 1" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.029416 -0.029416 0.0200" quat="-0.3826834 0 0 0.9238795" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0416 0.0200" quat="-0.7071068 0 0 0.7071068" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0.029416 -0.029416 0.0200" quat="-0.9238795 0 0 0.3826834" size="0.0017 0.0172 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0.0466 0 0.0578" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0.032951 0.032951 0.0578" quat="0.9238795 0 0 0.3826834" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0466 0.0578" quat="0.7071068 0 0 0.7071068" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.032951 0.032951 0.0578" quat="0.3826834 0 0 0.9238795" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.0466 0 0.0578" quat="0 0 0 1" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="-0.032951 -0.032951 0.0578" quat="-0.3826834 0 0 0.9238795" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0466 0.0578" quat="-0.7071068 0 0 0.7071068" size="0.0017 0.0193 0.0189"/>
+      <geom class="ycb_contact" type="box" pos="0.032951 -0.032951 0.0578" quat="-0.9238795 0 0 0.3826834" size="0.0017 0.0193 0.0189"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_cup_i_mesh" material="ycb_cup_i_mat"/>
+    </body>
+    <body name="disposable_plastic_cup" pos="0.43 0.15 0.275">
+      <freejoint/><inertial pos="0 0 0.0525" mass="0.012" diaginertia="0.0000156 0.0000156 0.0000091"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.00075" size="0.0305 0.00075"/>
+      <geom class="ycb_contact" type="box" pos="0.0325 0 0.0270" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0.022981 0.022981 0.0270" quat="0.9238795 0 0 0.3826834" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0325 0.0270" quat="0.7071068 0 0 0.7071068" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.022981 0.022981 0.0270" quat="0.3826834 0 0 0.9238795" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.0325 0 0.0270" quat="0 0 0 1" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.022981 -0.022981 0.0270" quat="-0.3826834 0 0 0.9238795" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0325 0.0270" quat="-0.7071068 0 0 0.7071068" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0.022981 -0.022981 0.0270" quat="-0.9238795 0 0 0.3826834" size="0.0010 0.0135 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0.0366 0 0.0795" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0.025880 0.025880 0.0795" quat="0.9238795 0 0 0.3826834" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0366 0.0795" quat="0.7071068 0 0 0.7071068" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.025880 0.025880 0.0795" quat="0.3826834 0 0 0.9238795" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.0366 0 0.0795" quat="0 0 0 1" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="-0.025880 -0.025880 0.0795" quat="-0.3826834 0 0 0.9238795" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0366 0.0795" quat="-0.7071068 0 0 0.7071068" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_contact" type="box" pos="0.025880 -0.025880 0.0795" quat="-0.9238795 0 0 0.3826834" size="0.0010 0.0152 0.0263"/>
+      <geom class="ycb_visual" type="mesh" mesh="disposable_plastic_cup_mesh" material="disposable_plastic_cup_mat"/>
+    </body>
+    <body name="disposable_paper_cup" pos="0.59 0.15 0.275">
+      <freejoint/><inertial pos="0 0 0.050" mass="0.010" diaginertia="0.0000134 0.0000134 0.0000101"/>
+      <geom class="ycb_contact" type="cylinder" pos="0 0 0.0009" size="0.032 0.0009"/>
+      <geom class="ycb_contact" type="box" pos="0.0353 0 0.0259" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0.024961 0.024961 0.0259" quat="0.9238795 0 0 0.3826834" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0353 0.0259" quat="0.7071068 0 0 0.7071068" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.024961 0.024961 0.0259" quat="0.3826834 0 0 0.9238795" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.0353 0 0.0259" quat="0 0 0 1" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.024961 -0.024961 0.0259" quat="-0.3826834 0 0 0.9238795" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0353 0.0259" quat="-0.7071068 0 0 0.7071068" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0.024961 -0.024961 0.0259" quat="-0.9238795 0 0 0.3826834" size="0.0011 0.0146 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0.0418 0 0.0759" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0.029557 0.029557 0.0759" quat="0.9238795 0 0 0.3826834" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0 0.0418 0.0759" quat="0.7071068 0 0 0.7071068" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.029557 0.029557 0.0759" quat="0.3826834 0 0 0.9238795" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.0418 0 0.0759" quat="0 0 0 1" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="-0.029557 -0.029557 0.0759" quat="-0.3826834 0 0 0.9238795" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0 -0.0418 0.0759" quat="-0.7071068 0 0 0.7071068" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_contact" type="box" pos="0.029557 -0.029557 0.0759" quat="-0.9238795 0 0 0.3826834" size="0.0011 0.0173 0.0250"/>
+      <geom class="ycb_visual" type="mesh" mesh="disposable_paper_cup_mesh" material="disposable_paper_cup_mat"/>
     </body>
   </worldbody>
 </mujoco>

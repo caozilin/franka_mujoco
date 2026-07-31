@@ -5,13 +5,47 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+from ..tasks.catalog import (
+    ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_TASK,
+    BANANA_TO_BOWL_TASK,
+    BANANA_TO_PLATE_TASK,
+    CLICK_BELL_TASK,
+    CYLINDER_TO_PLATE_TASK,
+    INSERT_CHARGER_TASK,
+    INSERT_OBJECT_TASK,
+    PEAR_TO_BOWL_TASK,
+    PEAR_TO_PLATE_TASK,
+    PLACE_OBJECT_ON_PAPER_TASK,
+    ROTATE_KNOB_TASK,
+    STACK_COLORED_BLOCKS_TASK,
+    PRESS_BUTTON_TASK,
+    PRESS_POWER_STRIP_TASK,
+    STRAWBERRY_TO_BOWL_TASK,
+    STRAWBERRY_TO_PLATE_TASK,
+)
 
 
 TASK_LANGUAGE = {
     BLOCK_TO_PLATE_TASK: "Place the blue rectangular block on the round white plate",
     BALL_TO_PLATE_TASK: "Place the ball on the plate",
     CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
+    ADJUST_BOTTLE_TASK: "Stand up the fallen bottle",
+    CLICK_BELL_TASK: "Press the bell",
+    PRESS_BUTTON_TASK: "Press the button",
+    PRESS_POWER_STRIP_TASK: "Press the power strip switch",
+    INSERT_CHARGER_TASK: "Insert the charger plug into the power strip",
+    INSERT_OBJECT_TASK: "Insert the object into the matching hole",
+    BANANA_TO_PLATE_TASK: "Place the banana on the plate",
+    BANANA_TO_BOWL_TASK: "Place the banana in the bowl",
+    STRAWBERRY_TO_PLATE_TASK: "Place the strawberry on the plate",
+    STRAWBERRY_TO_BOWL_TASK: "Place the strawberry in the bowl",
+    PEAR_TO_PLATE_TASK: "Place the pear on the plate",
+    PEAR_TO_BOWL_TASK: "Place the pear in the bowl",
+    PLACE_OBJECT_ON_PAPER_TASK: "Place the object inside the matching white paper region",
+    ROTATE_KNOB_TASK: "Rotate the knob clockwise by 90 degrees",
+    STACK_COLORED_BLOCKS_TASK: "Stack the red, green, and purple blocks in order on the white paper target",
 }
 
 TASK_INSTRUCTION_VARIANTS = {
@@ -26,6 +60,70 @@ TASK_INSTRUCTION_VARIANTS = {
         "Move the tall rectangular block to the white plate",
         "Pick up the upright rectangular block and set it on the round white plate",
         "Transfer the tall rectangular block onto the white plate",
+    ),
+    CLICK_BELL_TASK: (
+        "Press the bell",
+        "Click the bell",
+        "Push down the bell button",
+    ),
+    PRESS_BUTTON_TASK: (
+        "Press the button",
+        "Push down the industrial button",
+        "Depress the mushroom button",
+    ),
+    PRESS_POWER_STRIP_TASK: (
+        "Press the power strip switch",
+        "Push the button on the power strip",
+        "Depress the power strip power button",
+    ),
+    INSERT_CHARGER_TASK: (
+        "Insert the charger plug into the power strip",
+        "Plug the charger into the matching power strip socket",
+        "Pick up the charger and insert its pins into the outlet",
+    ),
+    INSERT_OBJECT_TASK: (
+        "Insert the object into the matching hole",
+        "Pick up the object and place it into the matching container opening",
+        "Align the object with the matching slot and insert it",
+    ),
+    BANANA_TO_PLATE_TASK: (
+        "Place the banana on the plate",
+        "Pick up the banana and put it on the plate",
+    ),
+    BANANA_TO_BOWL_TASK: (
+        "Place the banana in the bowl",
+        "Pick up the banana and put it into the bowl",
+    ),
+    STRAWBERRY_TO_PLATE_TASK: (
+        "Place the strawberry on the plate",
+        "Pick up the strawberry and put it on the plate",
+    ),
+    STRAWBERRY_TO_BOWL_TASK: (
+        "Place the strawberry in the bowl",
+        "Pick up the strawberry and put it into the bowl",
+    ),
+    PEAR_TO_PLATE_TASK: (
+        "Place the pear on the plate",
+        "Pick up the pear and put it on the plate",
+    ),
+    PEAR_TO_BOWL_TASK: (
+        "Place the pear in the bowl",
+        "Pick up the pear and put it into the bowl",
+    ),
+    PLACE_OBJECT_ON_PAPER_TASK: (
+        "Place the object inside the matching white paper region",
+        "Pick up the colored object and align it with the white shape",
+        "Move the object completely within the matching paper outline",
+    ),
+    ROTATE_KNOB_TASK: (
+        "Rotate the knob clockwise by 90 degrees",
+        "Turn the tabletop knob 90 degrees clockwise",
+        "Grip the knob and rotate it one quarter turn clockwise",
+    ),
+    STACK_COLORED_BLOCKS_TASK: (
+        "Stack the red, green, and purple blocks in order on the white paper target",
+        "Place the red block first, the green block second, and the purple block on top",
+        "Build a red-green-purple tower centered on the white paper square",
     ),
 }
 

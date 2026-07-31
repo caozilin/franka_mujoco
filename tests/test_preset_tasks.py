@@ -17,12 +17,11 @@ from tasktol.config import (
 from tasktol.control.dls import NullspaceIK, TargetPose
 from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
 from tasktol.tasks.phases import ManipulationPhase, PhaseClassifier
-from tasktol.geometry import rotation_vector
-from tasktol.simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from tasktol.geometry import rotation_matrix, rotation_vector
+from tasktol.simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_home
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.pick_place import (
     panda_gripper_vertical_envelope,
-    sample_height_variation,
 )
 from tasktol.simulation.scenes import SceneManager
 
@@ -51,15 +50,11 @@ def test_block_to_plate_plan_uses_live_geometry() -> None:
     assert any(frame.gripper_closed for frame in executor.frames)
     assert not executor.frames[-1].gripper_closed
 
-    near_frames = [frame for frame in executor.frames if frame.phase == "Move near block"]
     above_frames = [frame for frame in executor.frames if frame.phase == "Move above block"]
     grasp_frames = [frame for frame in executor.frames if frame.phase == "Descend to block"]
     place_frames = [frame for frame in executor.frames if frame.phase == "Lower into plate"]
-    assert near_frames and above_frames and grasp_frames
-    np.testing.assert_allclose(
-        near_frames[-1].position - above_frames[-1].position,
-        np.array((0.010, -0.010, 0.010)), atol=1e-12,
-    )
+    assert above_frames and grasp_frames
+    assert not any(frame.phase == "Move near block" for frame in executor.frames)
     assert np.allclose(above_frames[-1].position[:2], moved_center[:2])
     assert above_frames[-1].position[2] > grasp_frames[-1].position[2]
     assert np.allclose(grasp_frames[-1].position[:2], moved_center[:2])
@@ -81,23 +76,18 @@ def test_block_to_plate_plan_uses_live_geometry() -> None:
         ))
         assert np.linalg.norm(delta) > 1e-12, frame.phase
 
-    # Coarse motion completes wrist alignment before the Cartesian correction.
-    # Exact XYZ alignment and grasp descent are both limited to 52.5 mm/s.
-    alignment_positions = np.asarray([
-        near_frames[-1].position,
-        *(frame.position for frame in above_frames),
-    ])
+    # The arm moves directly to the exact above-object pose. Only the final
+    # vertical grasp descent uses the 52.5 mm/s precision speed.
     descent_positions = np.asarray([
         above_frames[-1].position,
         *(frame.position for frame in grasp_frames),
     ])
-    assert np.max(np.linalg.norm(np.diff(alignment_positions, axis=0), axis=1)) <= 0.0052501
     assert np.max(np.linalg.norm(np.diff(descent_positions, axis=0), axis=1)) <= 0.0052501
     if len(place_frames) > 1:
         place_positions = np.asarray([frame.position for frame in place_frames])
         assert np.max(np.linalg.norm(np.diff(place_positions, axis=0), axis=1)) <= 0.0052501
     aligned_rotation = above_frames[-1].rotation
-    for frame in above_frames + grasp_frames:
+    for frame in grasp_frames:
         np.testing.assert_allclose(frame.rotation, aligned_rotation, atol=1e-12)
 
     # Once grasped, lift, transfer, lowering and release preserve the complete
@@ -123,47 +113,35 @@ def test_block_to_plate_plan_uses_live_geometry() -> None:
     assert np.isclose(
         nominal_grasp_z - moved_center[2], np.mean(legal_grasp_offsets), atol=1e-12,
     )
-    height_samples = np.asarray([
-        sample_height_variation(seed)[0] for seed in range(1000)
-    ])
-    assert np.all((0.0 <= height_samples) & (height_samples <= 1.0))
-    assert abs(float(np.mean(height_samples)) - 0.5) < 0.03
-    assert float(np.min(height_samples)) < 0.01
-    assert float(np.max(height_samples)) > 0.99
     assert np.isclose(nominal_lift_z - nominal_grasp_z, 0.040)
-    seeded_heights = []
-    for seed in range(24):
-        executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation, seed)
-        seeded_grasp_z = next(
-            frame.position[2] for frame in reversed(executor.frames)
-            if frame.phase == "Descend to block"
-        )
-        seeded_place_z = next(
-            frame.position[2] for frame in reversed(executor.frames)
-            if frame.phase == "Lower into plate"
-        )
-        seeded_lift_z = next(
-            frame.position[2] for frame in reversed(executor.frames)
-            if frame.phase == "Lift block"
-        )
-        grasp_offset = seeded_grasp_z - moved_center[2]
-        release_clearance = (seeded_place_z - seeded_grasp_z) - (nominal_place_z - nominal_grasp_z)
-        assert legal_grasp_offsets[0] <= grasp_offset <= legal_grasp_offsets[1]
-        assert -1e-12 <= release_clearance <= 0.006 + 1e-12
-        assert 0.035 <= seeded_lift_z - seeded_grasp_z <= 0.045
-        seeded_heights.append((seeded_grasp_z, seeded_place_z))
-    assert len(set(seeded_heights)) == len(seeded_heights)
 
-    # The task-height stream is reproducible and independent of execution.
-    executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation, 7)
-    first_seeded_plan = [(frame.position.copy(), frame.rotation.copy()) for frame in executor.frames]
-    executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation, 7)
-    for frame, (expected_position, expected_rotation) in zip(executor.frames, first_seeded_plan, strict=True):
+    # Motion planning has no seed input. Replanning unchanged live geometry
+    # always yields exactly the same plan.
+    nominal_plan = [
+        (frame.position.copy(), frame.rotation.copy(), frame.gripper_closed)
+        for frame in executor.frames
+    ]
+    for _ in range(24):
+        executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation)
+        assert len(executor.frames) == len(nominal_plan)
+        for frame, (
+            expected_position,
+            expected_rotation,
+            expected_gripper_closed,
+        ) in zip(executor.frames, nominal_plan, strict=True):
+            np.testing.assert_allclose(frame.position, expected_position, atol=1e-12)
+            np.testing.assert_allclose(frame.rotation, expected_rotation, atol=1e-12)
+            assert frame.gripper_closed == expected_gripper_closed
+
+    executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation)
+    for frame, (
+        expected_position,
+        expected_rotation,
+        expected_gripper_closed,
+    ) in zip(executor.frames, nominal_plan, strict=True):
         np.testing.assert_allclose(frame.position, expected_position, atol=1e-12)
         np.testing.assert_allclose(frame.rotation, expected_rotation, atol=1e-12)
-
-    # Restore the nominal plan for the released-axis gating check below.
-    executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation)
+        assert frame.gripper_closed == expected_gripper_closed
 
     # Released task axes must neither be controlled nor stall waypoint gating.
     executor.index = next(index for index, frame in enumerate(executor.frames) if frame.phase == "Move above block")
@@ -208,7 +186,7 @@ def test_round_object_plans_use_live_geometry() -> None:
             )
         mujoco.mj_forward(model, data)
         body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, body_name)
-        executor.start(task_name, "Blocks", data, position, rotation, 19)
+        executor.start(task_name, "Blocks", data, position, rotation)
         descend = [frame for frame in executor.frames if frame.phase == f"Descend to {label}"]
         assert descend and np.allclose(descend[-1].position[:2], data.xpos[body_id, :2])
         assert executor.frames[-1].phase == f"Release {label}"
@@ -240,6 +218,122 @@ def test_trajectory_commands_stream_every_precomputed_frame_once() -> None:
         np.testing.assert_allclose(command.position, frame.position, atol=0.0)
         np.testing.assert_allclose(command.rotation, frame.rotation, atol=0.0)
         assert command.gripper_closed == frame.gripper_closed
+
+
+def test_absolute_plan_is_offline_compiled_to_exact_6_plus_1_actions() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    SceneManager(model).activate(data, "Blocks")
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model)
+    executor.start(
+        BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation,
+    )
+
+    assert len(executor.actions) == len(executor.frames)
+    integrated_position = position.copy()
+    integrated_rotation = rotation.copy()
+    for action, frame in zip(
+        executor.actions, executor.frames, strict=True,
+    ):
+        assert action.value.shape == (7,)
+        integrated_position += action.value[:3]
+        integrated_rotation = (
+            integrated_rotation @ rotation_matrix(action.value[3:6])
+        )
+        np.testing.assert_allclose(
+            integrated_position, frame.position, atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            integrated_rotation, frame.rotation, atol=1e-12,
+        )
+        assert action.gripper_closed == frame.gripper_closed
+
+
+def test_rate_scaled_increment_stream_holds_zero_and_composes_skips() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    SceneManager(model).activate(data, "Blocks")
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model)
+    executor.start(
+        BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation,
+    )
+
+    integrated_position = position.copy()
+    integrated_rotation = rotation.copy()
+    first = executor.rate_scaled_trajectory_action(0.5)
+    held = executor.rate_scaled_trajectory_action(0.5)
+    second = executor.rate_scaled_trajectory_action(0.5)
+    assert first is not None and held is not None and second is not None
+    assert np.count_nonzero(held.value[:6]) == 0
+    for action in (first, held, second):
+        integrated_position += action.value[:3]
+        integrated_rotation = (
+            integrated_rotation @ rotation_matrix(action.value[3:6])
+        )
+    np.testing.assert_allclose(
+        integrated_position, executor.frames[1].position, atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        integrated_rotation, executor.frames[1].rotation, atol=1e-12,
+    )
+
+    merged = executor.rate_scaled_trajectory_action(2.0)
+    assert merged is not None
+    integrated_position += merged.value[:3]
+    integrated_rotation = (
+        integrated_rotation @ rotation_matrix(merged.value[3:6])
+    )
+    np.testing.assert_allclose(
+        integrated_position, executor.frames[3].position, atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        integrated_rotation, executor.frames[3].rotation, atol=1e-12,
+    )
+
+
+def test_live_speed_scale_controls_preset_playback_rate() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    SceneManager(model).activate(data, "Blocks")
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model)
+    executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation)
+    expected = list(executor.frames)
+
+    first = executor.rate_scaled_trajectory_command(0.5)
+    held = executor.rate_scaled_trajectory_command(0.5)
+    second = executor.rate_scaled_trajectory_command(0.5)
+    assert first is not None and held is not None and second is not None
+    np.testing.assert_allclose(first.position, expected[0].position)
+    np.testing.assert_allclose(held.position, expected[0].position)
+    np.testing.assert_allclose(second.position, expected[1].position)
+
+    # Changing the live multiplier to 2x consumes two source frames on the
+    # next controller tick without rebuilding the geometric trajectory.
+    faster = executor.rate_scaled_trajectory_command(2.0)
+    assert faster is not None
+    np.testing.assert_allclose(faster.position, expected[3].position)
+    assert executor.index == 4
+
+
+def test_live_speed_scale_controls_gripper_rate() -> None:
+    base_step = scaled_gripper_control_step(0.08, 0.001, 1.0)
+    np.testing.assert_allclose(
+        scaled_gripper_control_step(0.08, 0.001, 0.5),
+        0.5 * base_step,
+    )
+    np.testing.assert_allclose(
+        scaled_gripper_control_step(0.08, 0.001, 2.0),
+        2.0 * base_step,
+    )
 
 
 def test_recording_can_start_at_first_moving_trajectory_frame() -> None:
@@ -312,7 +406,6 @@ def test_transfer_height_adapts_to_obstacles() -> None:
 def _object_to_plate_executes_in_physics(
     task_name: str,
     object_body_name: str,
-    domain_seed: int = -1,
     cylinder_obstacle: bool = False,
 ) -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
@@ -341,7 +434,7 @@ def _object_to_plate_executes_in_physics(
     executor = PresetTaskExecutor(model)
     phase_classifier = PhaseClassifier(model)
     observed_phases: set[ManipulationPhase] = set()
-    executor.start(task_name, "Blocks", data, position, rotation, domain_seed)
+    executor.start(task_name, "Blocks", data, position, rotation)
     ik = NullspaceIK(model, handles)
     active = np.ones(6, dtype=bool)
     joint_target = data.qpos[handles.qpos_ids].copy()
@@ -401,9 +494,9 @@ def _object_to_plate_executes_in_physics(
         assert np.linalg.norm(data.xpos[cylinder_id, :2] - obstacle_start[:2]) < 0.020
 
 
-def test_block_to_plate_executes_in_physics(domain_seed: int = -1) -> None:
+def test_block_to_plate_executes_in_physics() -> None:
     _object_to_plate_executes_in_physics(
-        BLOCK_TO_PLATE_TASK, "teleop_tall_block", domain_seed,
+        BLOCK_TO_PLATE_TASK, "teleop_tall_block",
     )
 
 
@@ -422,6 +515,9 @@ if __name__ == "__main__":
     test_block_to_plate_plan_uses_live_geometry()
     test_round_object_plans_use_live_geometry()
     test_trajectory_commands_stream_every_precomputed_frame_once()
+    test_absolute_plan_is_offline_compiled_to_exact_6_plus_1_actions()
+    test_rate_scaled_increment_stream_holds_zero_and_composes_skips()
+    test_live_speed_scale_controls_preset_playback_rate()
     test_recording_can_start_at_first_moving_trajectory_frame()
     test_transfer_height_adapts_to_obstacles()
     test_block_to_plate_executes_in_physics()

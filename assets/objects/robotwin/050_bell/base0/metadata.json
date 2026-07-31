@@ -1,0 +1,74 @@
+{
+  "source": {
+    "dataset": "RoboTwin-OD",
+    "category": "050_bell",
+    "instance": "base0",
+    "repository": "https://huggingface.co/datasets/TianxingChen/RoboTwin2.0",
+    "license": "MIT (dataset declaration; retain upstream attribution)",
+    "source_stable_annotation": true
+  },
+  "dimensions_m": [
+    0.09495284855365754,
+    0.09470419883728029,
+    0.06610954999923706
+  ],
+  "center_m": [
+    0.0,
+    0.0,
+    0.03305477499961853
+  ],
+  "source_scale": [
+    0.05,
+    0.05,
+    0.05
+  ],
+  "source_to_mujoco_rotation": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0
+    ]
+  ],
+  "contact_points": [
+    [
+      [
+        1.0,
+        0.0,
+        0.0,
+        -4.075467586517334e-06
+      ],
+      [
+        0.0,
+        0.0,
+        -1.0,
+        -4.249811172484658e-06
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.03803800046443939
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ]
+  ],
+  "functional_points": [],
+  "contact_descriptions": [],
+  "functional_descriptions": [],
+  "collision_parts": 5
+}

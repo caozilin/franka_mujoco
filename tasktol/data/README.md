@@ -6,13 +6,13 @@
 Generate the first supported task as a reproducible batch:
 
 ```powershell
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15
 ```
 
 To vary only the task case while keeping environmental interference nominal:
 
 ```powershell
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --no-environment-randomization
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15 --no-environment-randomization
 ```
 
 In this mode the episode seed still controls object layout and scripted
@@ -21,7 +21,7 @@ routed to seed `-1`. A mixed dataset can apply those environmental disturbances
 to a deterministic per-episode proportion, for example 50%:
 
 ```powershell
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 100 --environment-randomization-probability 0.5
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
 ```
 
 The value is a Bernoulli probability, not a forced exact episode count. The
@@ -37,7 +37,7 @@ existing episodes, continue from the largest episode index, add newly
 randomized seeds, and merge the manifest.
 
 Episode collection uses Windows spawn-based processes. The CLI defaults to
-`--workers 10` (and only starts as many jobs as the batch needs); each worker
+`--bs 10` (and only starts as many jobs as the collection needs); each process
 owns its MuJoCo model, OpenGL renderers, optimizer,
 and video writers, while only the parent process updates manifests.
 
@@ -48,7 +48,8 @@ random unsigned 32-bit seed. Those
 values change between batch runs but are persisted in the manifest and episode
 JSON; rerunning an individual recorded seed therefore remains deterministic.
 
-`--bs` is the number of **successful** episodes requested. Every attempt is
+`--episodes` is the total number of **successful** episodes requested.
+`--bs` is the maximum number of episode processes run concurrently. Every attempt is
 checked from MuJoCo ground-truth geometry, velocity, gripper contacts, and
 upright-object toppling. Contacts are retained as diagnostics but do not by
 themselves invalidate an episode. A failed attempt is moved intact to
@@ -69,6 +70,20 @@ Task success semantics do not live in the collector. They are registered in
 the collector only consumes their result to retain or archive an attempt.
 Each non-negative seed controls the table, objects, front camera, lighting, and
 task-height randomization.
+
+The block task also requires the released target block to remain within 15
+degrees of its initial upright axis for the same five stable frames.  Offline
+task-level counterfactual annotation reuses this evaluator:
+
+```powershell
+uv run python annotate_tolerance.py --robot panda --trials 5 --success-rate 0.8 --bs 5
+```
+
+The initial search modifies one Pre-grasp or Post-grasp stage target at a time,
+tests both signs of each tolerance-frame axis, and performs integer bisection
+from 1 to 90 degrees.  The threshold is strict, so `--success-rate 0.8` with
+five fixed case seeds requires 5/5 successes.  Raw resumable trials and the final symmetric task label are
+written beside the robot-specific task dataset.
 
 The task root contains all fields shared by episodes:
 

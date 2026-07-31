@@ -1,48 +1,138 @@
-# Run from G:\Code\franka_mujoco in PowerShell.
+﻿# 请在 PowerShell 中进入 G:\Code\franka_mujoco 后运行以下命令。
 
-# Interactive TaskTol-VLA teleoperation (RangedIK by default).
+# 启动 TaskTol-VLA 交互式遥操作，默认使用 RangedIK。
 uv run python main.py
 
-# Headless smoke test.
+# 直接进入按门铃场景。门铃会在两个 RoboTwin 外观中按 seed 随机选择。
+uv run python main.py --scene "Click Bell"
+
+# 直接进入工业按钮场景。外壳和按钮颜色会按 seed 随机选择。
+uv run python main.py --scene "Press Button"
+
+# 直接进入插排开关场景。525、555、5225三种布局会按 seed 随机选择。
+uv run python main.py --scene "Press Power Strip"
+
+# 直接进入插入充电头场景。六种插排外观以及两脚、三脚充电头
+# 会按 seed 随机组合，任务是在抓取后将充电头插入匹配插孔。
+uv run python main.py --scene "Insert Charger"
+
+# 直接进入物体插入场景。长方体/圆柱体、三种尺寸和三种颜色会按
+# seed 随机匹配；当前仅启用孔朝上的容器布局。
+uv run python main.py --scene "Insert Object"
+
+# 直接进入水果放置场景。香蕉、草莓和梨会同时出现，盘子与碗也会
+# 同时出现并分别随机选择红色或白色；任务菜单提供3×2共6项任务。
+uv run python main.py --scene "Fruit Receptacles"
+
+# 启动正方体放置到白色纸片区域的场景
+uv run python main.py --scene "Paper Placement"
+
+# 启动顺时针旋转九十度的桌面旋钮场景
+uv run python main.py --scene "Rotate Knob"
+
+# 无窗口、无图形界面的快速冒烟测试，运行1秒后退出。
 uv run python main.py --no-viewer --no-gui --duration 1
 
-# Core controller regression tests.
+# 运行核心控制器回归测试。
 uv run python -m tests.test_ranged_ik
 
-# Camera calibration modes; normal startup keeps calibration disabled.
+# 运行门铃、工业按钮和插排开关任务的模型及实体执行回归测试。
+uv run python -m pytest tests/test_press_device_tasks.py -q
+
+# 调整主相机；正常启动时不会进入相机标定模式。
 uv run python main.py --camera-adjust main
+
+# 调整腕部相机。
 uv run python main.py --camera-adjust wrist
 
-# Capture the current three-window layout for future launches.
+# 选择其他机械臂并调整其腕部相机。
+uv run python main.py --robot xarm7 --camera-adjust wrist
+uv run python main.py --robot ur5e --camera-adjust wrist
+
+# 保存当前三个窗口的位置和大小，供以后启动时恢复。
 uv run python -m tasktol.teleop.capture_window_layout
 
-# Collect five successful demonstrations; CLI defaults to up to 10 parallel workers.
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
 
-# Vary object placement and grasp planning only; keep table/camera/light nominal.
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --no-environment-randomization
+# ==================== 数据集采集 ====================
 
-# Apply table/camera/light randomization to roughly 50% of episodes.
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 100 --environment-randomization-probability 0.5
+# 总共采集15条成功轨迹。默认 Panda:xArm7:UR5e 比例为1:1:1，
+# 因此分别采集5条、5条和5条。
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15
 
-# Append five successful demonstrations to an existing task dataset.
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append
+# 自定义 Panda:xArm7:UR5e 比例。总数20、比例2:1:1时，
+# 三种机械臂分别采集10条、5条和5条。
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 20 --robot-ratio 2:1:1
 
-# Browse all datasets and episodes with synchronized videos and trajectory/tolerance plots.
+# 只使用指定机械臂采集5条轨迹。
+uv run python collect_dataset.py --robot xarm7 --scene Blocks --task "Blue block -> plate" --episodes 5
+
+# 只随机化物体位置和抓取规划，保持桌面、相机及光照不变。
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 5 --no-environment-randomization
+
+# 以约50%的概率随机化桌面、相机和光照。
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
+
+# 向已有任务数据集中追加5条成功轨迹。
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 5 --mode append
+
+
+# ==================== 反事实容差搜索 ====================
+
+# 搜索 Panda 方块放置任务的旋转容差。
+# 默认每个候选值使用5个固定 seed，成功率门槛为80%，并使用10个并行进程。
+uv run python annotate_tolerance.py --scene Blocks --task "Blue block -> plate" --robot panda
+
+# 搜索 Panda 扶起水瓶任务的旋转容差。
+# 该任务默认搜索 Pre-grasp 的X、Y轴，以及 Post-grasp 的Z轴。
+uv run python annotate_tolerance.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda
+
+# 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
+# 固定候选为 rx={10,20,30}、ry={15,30,45}、rz={20,40,60} 度；
+# 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.25倍。
+uv run python annotate_tolerance.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.25 --bs 10
+
+
+# ==================== 指定任务结果渲染 ====================
+
+# 渲染方块任务的单轴及联合容差边界案例。
+# 每个视频会并排显示主相机和腕部相机画面。
+uv run python render_tolerance_boundaries.py --scene Blocks --task "Blue block -> plate" --robot panda --annotation "datasets\panda\blocks_blue_block_to_plate\tolerance_annotation.json"
+
+# 渲染扶起水瓶任务的单轴及联合容差边界案例。
+uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json"
+
+# 将扶瓶任务视频输出到指定目录，并仅渲染主相机画面。
+uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json" --output "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\main_view_videos" --view main
+
+# 优先使用指定 seed 选择扶瓶任务的成功和失败案例；若该 seed 无法同时
+# 提供两种结果，程序会自动改用其他已缓存 seed。
+uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json" --seed 3653403231
+
+
+# ==================== 数据查看 ====================
+
+# 浏览全部数据集和轨迹，并查看同步视频、轨迹曲线及容差图。
 uv run python view_dataset.py
 
-# In G:\Code\openpi, serve the trained Pi0.5 Franka checkpoint first:
-# uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_franka_mujoco --policy.dir=<checkpoint> --port=8000
 
-# Back in this repository, run ten conventional VLA benchmark rollouts.
+# ==================== OpenPI 策略评测 ====================
+
+# 首先在 G:\Code\openpi 中启动训练好的 Pi0.5 Franka 检查点服务：
+# uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_franka_mujoco --policy.dir=<模型检查点路径> --port=8000
+
+# 回到本项目后，运行10次传统 VLA 方块放置评测。
 uv run python benchmark_openpi.py "Blue block -> plate" 10
 
-# Vary object placement and grasp planning only; keep table/camera/light nominal.
+# 分别使用 xArm7 和 UR5e 运行10次评测。
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --robot xarm7
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --robot ur5e
+
+# 只随机化物体位置和抓取规划，保持桌面、相机及光照不变。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --no-environment-randomization
 
-# Use dataset-equivalent precomputed oracle tolerance parameters.
+# 使用数据集预先计算的等价 oracle 容差参数。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
 
-# Use stage target/frame/tolerance predicted by pi05_franka_mujoco_joint16.
-# Without this flag, predicted fields are recorded but all six axes stay Specific.
+# 使用 pi05_franka_mujoco_joint16 预测的阶段目标、容差坐标系和旋转容差。
+# 不添加该参数时仍会记录预测字段，但六个轴全部保持 Specific。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy

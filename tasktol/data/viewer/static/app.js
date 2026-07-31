@@ -175,7 +175,10 @@ function buildDerivedFrames() {
     toleranceError: [0,1,2].map(i => state.frames.map(frame => frame._toleranceError ? degrees(frame._toleranceError[i]) : null)),
     tolerancePositive: [0,1,2].map(i => state.frames.map(frame => frame._limits ? degrees(frame._limits[i]) : null)),
     toleranceNegative: [0,1,2].map(i => state.frames.map(frame => frame._limits ? -degrees(frame._limits[i]) : null)),
-    joints: [0,1,2,3,4,5,6].map(i => state.frames.map(frame => frame.joint_state.position_rad[i])),
+    joints: Array.from(
+      {length: state.frames[0]?.joint_state?.position_rad?.length || 0},
+      (_, i) => state.frames.map(frame => frame.joint_state.position_rad[i]),
+    ),
     actionTranslationMm: [0,1,2].map(i => state.frames.map(frame => frame.action[i] * 1000)),
     actionRotationDeg: [3,4,5].map(i => state.frames.map(frame => degrees(frame.action[i]))),
     actionGripper: [state.frames.map(frame => frame.action[6])],

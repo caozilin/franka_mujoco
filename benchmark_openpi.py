@@ -11,6 +11,7 @@ from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
 )
+from tasktol.simulation.robots import ROBOT_CHOICES
 
 
 TOLERANCE_CLI_MODES = {
@@ -24,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", help="task_id or task_name read from task_metadata.json")
     parser.add_argument("count", type=int, help="number of rollout episodes")
+    parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda")
     parser.add_argument("--seed", type=int, default=-1, help="first domain seed; default -1 is nominal")
     parser.add_argument("--dataset-root", type=Path, default=Path("datasets"))
     parser.add_argument("--output-root", type=Path, default=Path("benchmark_results"))
@@ -32,6 +34,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--api-key")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
+    parser.add_argument(
+        "--controller",
+        choices=("ranged", "block-sqp"),
+        default="ranged",
+        help="Cartesian controller; block-sqp jointly optimizes each action chunk",
+    )
     parser.add_argument(
         "--environment-randomization",
         action=argparse.BooleanOptionalAction,
@@ -58,6 +66,7 @@ def main() -> None:
     result = run_openpi_benchmark(OpenPIBenchmarkConfig(
         task=args.task,
         count=args.count,
+        robot_uid=args.robot,
         dataset_root=args.dataset_root,
         output_root=args.output_root,
         seed=args.seed,
@@ -68,6 +77,7 @@ def main() -> None:
         replan_steps=args.replan_steps,
         tolerance_mode=TOLERANCE_CLI_MODES[args.tolerance],
         environment_randomization=args.environment_randomization,
+        controller_mode=args.controller.replace("-", "_"),
     ))
     print(f"Benchmark complete: {result}")
 

@@ -29,3 +29,22 @@ class TaskCommand:
     rotation: np.ndarray
     gripper_closed: bool
     status: str
+
+
+@dataclass(frozen=True)
+class TaskAction:
+    """One real-time 6-D Cartesian increment plus one gripper command."""
+
+    value: np.ndarray
+    phase: str
+    status: str
+
+    def __post_init__(self) -> None:
+        value = np.asarray(self.value, dtype=float)
+        if value.shape != (7,) or not np.all(np.isfinite(value)):
+            raise ValueError("TaskAction must contain seven finite values")
+        object.__setattr__(self, "value", value.copy())
+
+    @property
+    def gripper_closed(self) -> bool:
+        return bool(self.value[6] > 0.0)

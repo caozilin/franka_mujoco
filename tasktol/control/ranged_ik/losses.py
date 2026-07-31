@@ -41,10 +41,72 @@ def groove(value: float | np.ndarray, goal: float | np.ndarray, parameters: Loss
     return gaussian(value, goal, parameters.c) + polynomial(value, goal, parameters.a2, parameters.m)
 
 
+def groove_derivative(
+    value: float | np.ndarray,
+    goal: float | np.ndarray,
+    parameters: LossParameters,
+) -> np.ndarray:
+    error = _array(value) - _array(goal)
+    gaussian_part = (
+        np.exp(-0.5 * np.square(error / parameters.c))
+        * error
+        / (parameters.c * parameters.c)
+    )
+    polynomial_part = (
+        parameters.a2
+        * parameters.m
+        * np.power(error, parameters.m - 1)
+    )
+    return gaussian_part + polynomial_part
+
+
+def _wall_unit_and_derivative(
+    scaled_value: np.ndarray,
+    parameters: LossParameters,
+) -> tuple[np.ndarray, np.ndarray]:
+    absolute = np.abs(scaled_value)
+    raw_exponent = np.power(
+        absolute / parameters.wall_scale, parameters.n,
+    )
+    exponent = np.minimum(raw_exponent, 700.0)
+    decay = np.exp(-exponent)
+    derivative_exponent = (
+        parameters.n
+        * np.power(absolute, parameters.n - 1)
+        * np.sign(scaled_value)
+        / np.power(parameters.wall_scale, parameters.n)
+    )
+    derivative_exponent = np.where(
+        raw_exponent < 700.0, derivative_exponent, 0.0,
+    )
+    return 1.0 - decay, decay * derivative_exponent
+
+
 def swamp(value: float | np.ndarray, lower: float | np.ndarray, upper: float | np.ndarray, parameters: LossParameters) -> np.ndarray:
     x = scaled(value, lower, upper)
     exponent = -np.minimum(np.power(np.abs(x) / parameters.wall_scale, parameters.n), 700.0)
     return (parameters.a1 + parameters.a2 * np.power(x, parameters.m)) * (1.0 - np.exp(exponent)) - 1.0
+
+
+def swamp_derivative(
+    value: float | np.ndarray,
+    lower: float | np.ndarray,
+    upper: float | np.ndarray,
+    parameters: LossParameters,
+) -> np.ndarray:
+    width = _array(upper) - _array(lower)
+    x = scaled(value, lower, upper)
+    wall_unit, wall_derivative = _wall_unit_and_derivative(x, parameters)
+    polynomial = parameters.a1 + parameters.a2 * np.power(x, parameters.m)
+    polynomial_derivative = (
+        parameters.a2
+        * parameters.m
+        * np.power(x, parameters.m - 1)
+    )
+    return (
+        polynomial_derivative * wall_unit
+        + polynomial * wall_derivative
+    ) * (2.0 / width)
 
 
 def swamp_groove(value: float | np.ndarray, lower: float | np.ndarray, upper: float | np.ndarray, goal: float | np.ndarray, parameters: LossParameters) -> np.ndarray:
@@ -53,3 +115,26 @@ def swamp_groove(value: float | np.ndarray, lower: float | np.ndarray, upper: fl
     exponent = -np.minimum(np.power(np.abs(x) / parameters.wall_scale, parameters.n), 700.0)
     error = _array(value) - _array(goal)
     return -parameters.a1 * np.exp(-0.5 * np.square(error / parameters.c)) + parameters.a2 * np.power(error, parameters.m) + parameters.a3 * (1.0 - np.exp(exponent))
+
+
+def swamp_groove_derivative(
+    value: float | np.ndarray,
+    lower: float | np.ndarray,
+    upper: float | np.ndarray,
+    goal: float | np.ndarray,
+    parameters: LossParameters,
+) -> np.ndarray:
+    width = _array(upper) - _array(lower)
+    x = scaled(value, lower, upper)
+    _, wall_derivative = _wall_unit_and_derivative(x, parameters)
+    error = _array(value) - _array(goal)
+    return (
+        parameters.a1
+        * np.exp(-0.5 * np.square(error / parameters.c))
+        * error
+        / (parameters.c * parameters.c)
+        + parameters.a2
+        * parameters.m
+        * np.power(error, parameters.m - 1)
+        + parameters.a3 * wall_derivative * (2.0 / width)
+    )

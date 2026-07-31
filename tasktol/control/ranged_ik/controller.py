@@ -29,16 +29,26 @@ class RangedIKDiagnostics:
     task_penalties: dict[str, float]
     # ``dls`` means the objective was sampled for visualisation, not minimized.
     controller_mode: str = "ranged"
+    converged: bool | None = None
 
 
 class RangedIK:
     """Per-instant RangedIK controller with hard position and rate bounds."""
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles, settings: OptimizerSettings = OptimizerSettings(), objective_settings: ObjectiveSettings | None = None) -> None:
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        settings: OptimizerSettings = OptimizerSettings(),
+        objective_settings: ObjectiveSettings | None = None,
+        *,
+        use_measured_history: bool = False,
+    ) -> None:
         self.handles = handles
         self.kinematics = PandaKinematics(model, handles)
         self.solver = PANOCSolver(settings)
         self.objective_settings = objective_settings or ObjectiveSettings()
+        self.use_measured_history = use_measured_history
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
         self._previous_state2: np.ndarray | None = None
@@ -110,7 +120,11 @@ class RangedIK:
 
     def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, RangedIKDiagnostics]:
         q = data.qpos[self.handles.qpos_ids].copy()
-        xopt = q.copy() if self._xopt is None else self._xopt
+        xopt = (
+            q.copy()
+            if self.use_measured_history or self._xopt is None
+            else self._xopt
+        )
         previous_state = xopt.copy() if self._previous_state is None else self._previous_state
         previous_state2 = previous_state.copy() if self._previous_state2 is None else self._previous_state2
         motion = MotionState(xopt, previous_state, previous_state2)
@@ -132,5 +146,54 @@ class RangedIK:
         self._xopt = result.q.copy()
         state = self.kinematics.evaluate(result.q)
         singular_values = np.linalg.svd(state.jacobian, compute_uv=False)
-        diagnostics = RangedIKDiagnostics(float(singular_values[-1]), state.manipulability, 0.0, result.cost, result.iterations, result.gradient_norm, result.elapsed_ms, result.task_costs, objective.penalty_breakdown(result.task_costs), "ranged")
+        diagnostics = RangedIKDiagnostics(
+            float(singular_values[-1]),
+            state.manipulability,
+            0.0,
+            result.cost,
+            result.iterations,
+            result.gradient_norm,
+            result.elapsed_ms,
+            result.task_costs,
+            objective.penalty_breakdown(result.task_costs),
+            "ranged",
+            result.converged,
+        )
         return result.q, diagnostics
+
+    def solve_specific_counterfactual(
+        self,
+        data: mujoco.MjData,
+        target: TargetPose,
+        active_dofs: np.ndarray,
+        tolerance_rotation: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, RangedIKDiagnostics]:
+        """Solve an all-Specific rotational shadow without advancing state.
+
+        The live Ranged solve that follows starts from the exact same PANOC
+        warm start and motion history.  The resulting FK difference therefore
+        isolates the instantaneous effect of releasing rotational tolerance.
+        """
+        saved_xopt = None if self._xopt is None else self._xopt.copy()
+        saved_previous = (
+            None if self._previous_state is None
+            else self._previous_state.copy()
+        )
+        saved_previous2 = (
+            None if self._previous_state2 is None
+            else self._previous_state2.copy()
+        )
+        saved_tasks = self._axis_tasks.copy()
+        try:
+            for axis in range(3, 6):
+                self._axis_tasks[axis] = AxisTask(
+                    TaskKind.SPECIFIC, goal=0.0,
+                )
+            return self.solve(
+                data, target, active_dofs, tolerance_rotation,
+            )
+        finally:
+            self._xopt = saved_xopt
+            self._previous_state = saved_previous
+            self._previous_state2 = saved_previous2
+            self._axis_tasks = saved_tasks

@@ -8,6 +8,8 @@ from enum import IntEnum
 import mujoco
 import numpy as np
 
+from ..simulation.robot import RobotHandles
+
 
 class ManipulationPhase(IntEnum):
     """Canonical TaskTol-VLA phase labels stored in datasets and benchmarks."""
@@ -55,21 +57,36 @@ class PhaseClassifier:
     def __init__(
         self,
         model: mujoco.MjModel,
+        handles: RobotHandles | None = None,
         motion_threshold_m: float = 0.0002,
-        endpoint_threshold_m: float = 0.0005,
+        endpoint_threshold_m: float | None = None,
         held_aperture_threshold_m: float = 0.001,
         symmetry_threshold_m: float = 0.0005,
     ) -> None:
-        joint_ids = np.array([
-            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint1"),
-            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint2"),
-        ])
+        if handles is None:
+            joint_ids = np.array([
+                mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint1"),
+                mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint2"),
+            ])
+            self._open_at_upper = True
+            self._maximum_aperture_m = 0.080
+            default_endpoint_threshold = 0.0005
+        else:
+            joint_ids = handles.finger_joint_ids.copy()
+            self._open_at_upper = handles.spec.gripper_open_at_upper
+            self._maximum_aperture_m = handles.spec.gripper_max_aperture_m
+            default_endpoint_threshold = handles.spec.gripper_endpoint_threshold_m
         if np.any(joint_ids < 0):
-            raise RuntimeError("The Panda model is missing its two finger joints.")
+            raise RuntimeError("The robot model is missing its two observed gripper joints.")
         self.qpos_ids = model.jnt_qposadr[joint_ids].astype(int)
-        self.maximum_positions = model.jnt_range[joint_ids, 1].copy()
+        self._joint_lower = model.jnt_range[joint_ids, 0].copy()
+        self._joint_upper = model.jnt_range[joint_ids, 1].copy()
+        self.maximum_positions = np.full(2, 0.5 * self._maximum_aperture_m)
         self.motion_threshold_m = float(motion_threshold_m)
-        self.endpoint_threshold_m = float(endpoint_threshold_m)
+        self.endpoint_threshold_m = float(
+            default_endpoint_threshold
+            if endpoint_threshold_m is None else endpoint_threshold_m
+        )
         self.held_aperture_threshold_m = float(held_aperture_threshold_m)
         self.symmetry_threshold_m = float(symmetry_threshold_m)
         if min(
@@ -163,4 +180,15 @@ class PhaseClassifier:
         data: mujoco.MjData,
         commanded_closed: bool,
     ) -> PhaseObservation:
-        return self.update(data.qpos[self.qpos_ids], commanded_closed)
+        return self.update(self.finger_positions(data), commanded_closed)
+
+    def finger_positions(self, data: mujoco.MjData) -> np.ndarray:
+        """Return two normalized physical finger openings in metres."""
+        raw = data.qpos[self.qpos_ids]
+        span = np.maximum(self._joint_upper - self._joint_lower, 1e-9)
+        fraction = (
+            (raw - self._joint_lower) / span
+            if self._open_at_upper
+            else (self._joint_upper - raw) / span
+        )
+        return np.clip(fraction, 0.0, 1.0) * (0.5 * self._maximum_aperture_m)

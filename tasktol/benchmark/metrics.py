@@ -7,12 +7,30 @@ from typing import Any
 
 import numpy as np
 
-from ..geometry import rotation_vector
+from ..geometry import rotation_matrix, rotation_vector
 
 
 POSITION_TOLERANCE_M = 0.01
 ROTATION_TOLERANCE_RAD = 0.10
 IDLE_JOINT_MOVEMENT_THRESHOLD_RAD = 0.002
+IDLE_JOINT_SPEED_THRESHOLD_RAD_S = 0.02
+
+
+def interpolate_pose_reference(
+    start_position: np.ndarray,
+    start_rotation: np.ndarray,
+    goal_position: np.ndarray,
+    goal_rotation: np.ndarray,
+    alpha: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Interpolate a 10 Hz Cartesian reference at the physics sampling rate."""
+    fraction = float(np.clip(alpha, 0.0, 1.0))
+    position = (
+        (1.0 - fraction) * start_position + fraction * goal_position
+    )
+    rotation_delta = rotation_vector(start_rotation.T @ goal_rotation)
+    rotation = start_rotation @ rotation_matrix(fraction * rotation_delta)
+    return position, rotation
 
 
 @dataclass(frozen=True)
@@ -119,7 +137,7 @@ def aggregate_episode_results(
 
 
 class EvaluationRecorder:
-    """Accumulate absolute 10 Hz trajectory metrics without sign cancellation."""
+    """Accumulate physics-rate feedback metrics without sign cancellation."""
 
     def __init__(self) -> None:
         self.recording = False
@@ -162,7 +180,8 @@ class EvaluationRecorder:
         self._previous_q = q.copy()
         self._previous_velocity = velocity
         self._previous_acceleration = acceleration
-        if not commanded and movement < IDLE_JOINT_MOVEMENT_THRESHOLD_RAD:
+        joint_speed = movement / dt
+        if not commanded and joint_speed < IDLE_JOINT_SPEED_THRESHOLD_RAD_S:
             return self.summary
         values = np.array((
             position_error,

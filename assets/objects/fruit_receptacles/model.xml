@@ -1,0 +1,140 @@
+<mujoco model="Fruit placement with YCB receptacles">
+  <asset>
+    <mesh name="fruit_task_banana_visual" file="../../../objects/ycb/011_banana/visual.obj" smoothnormal="true"/>
+    <mesh name="fruit_task_strawberry_visual" file="../../../objects/ycb/012_strawberry/visual.obj" smoothnormal="true"/>
+    <mesh name="fruit_task_pear_visual" file="../../../objects/ycb/016_pear/visual.obj" smoothnormal="true"/>
+    <mesh name="fruit_task_pear_collision_bulb" file="assets/objects/fruit_receptacles/pear_collision_bulb.obj"/>
+    <mesh name="fruit_task_pear_collision_neck" file="assets/objects/fruit_receptacles/pear_collision_neck.obj"/>
+    <mesh name="fruit_task_pear_collision_top" file="assets/objects/fruit_receptacles/pear_collision_top.obj"/>
+    <mesh name="fruit_task_bowl_visual" file="../../../objects/ycb/024_bowl/visual.obj"/>
+    <mesh name="fruit_task_plate_visual" file="../../../objects/ycb/029_plate/visual.obj"/>
+    <texture name="fruit_task_banana_tex" type="2d" file="assets/objects/ycb/011_banana/albedo.png"/>
+    <texture name="fruit_task_strawberry_tex" type="2d" file="assets/objects/ycb/012_strawberry/albedo.png"/>
+    <texture name="fruit_task_pear_tex" type="2d" file="assets/objects/ycb/016_pear/albedo.png"/>
+    <texture name="fruit_task_bowl_white_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_white.png"/>
+    <texture name="fruit_task_bowl_red_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_red.png"/>
+    <texture name="fruit_task_plate_white_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_white.png"/>
+    <texture name="fruit_task_plate_red_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_red.png"/>
+    <material name="fruit_task_banana_mat" texture="fruit_task_banana_tex" specular="0.12" shininess="0.10"/>
+    <material name="fruit_task_strawberry_mat" texture="fruit_task_strawberry_tex" specular="0.18" shininess="0.14"/>
+    <material name="fruit_task_pear_mat" texture="fruit_task_pear_tex" specular="0.14" shininess="0.10"/>
+    <material name="fruit_task_bowl_white_mat" texture="fruit_task_bowl_white_tex" specular="0.30" shininess="0.22"/>
+    <material name="fruit_task_bowl_red_mat" texture="fruit_task_bowl_red_tex" specular="0.30" shininess="0.22"/>
+    <material name="fruit_task_plate_white_mat" texture="fruit_task_plate_white_tex" specular="0.30" shininess="0.22"/>
+    <material name="fruit_task_plate_red_mat" texture="fruit_task_plate_red_tex" specular="0.30" shininess="0.22"/>
+  </asset>
+  <default>
+    <default class="fruit_task_contact">
+      <geom rgba="0 0 0 0" friction="1.45 0.015 0.003"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
+    </default>
+    <default class="fruit_task_visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="fruit_task_banana" pos="0.38 -0.15 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.018" mass="0.066" diaginertia="0.000044 0.000109 0.000144"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="-0.087 0.036 0.018 -0.072 0.022 0.017" size="0.0125"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="-0.072 0.022 0.017 -0.054 0.002 0.0165" size="0.0135"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="-0.054 0.002 0.0165 -0.034 -0.018 0.016" size="0.0145"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="-0.034 -0.018 0.016 -0.012 -0.030 0.016" size="0.0155"/>
+      <geom name="fruit_task_banana_grasp_geom" class="fruit_task_contact" type="capsule"
+            fromto="-0.012 -0.030 0.016 0.012 -0.030 0.016" size="0.016"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="0.012 -0.030 0.016 0.034 -0.018 0.016" size="0.0155"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="0.034 -0.018 0.016 0.054 0.002 0.0165" size="0.0145"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="0.054 0.002 0.0165 0.072 0.022 0.017" size="0.0135"/>
+      <geom class="fruit_task_contact" type="capsule" fromto="0.072 0.022 0.017 0.087 0.036 0.018" size="0.0125"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.045 0.016"
+            size="0.018 0.0015 0.011"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.015 0.016"
+            size="0.018 0.0015 0.011"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_banana_visual" material="fruit_task_banana_mat"/>
+    </body>
+    <body name="fruit_task_strawberry" pos="0.40 0 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.023" mass="0.018" diaginertia="0.0000036 0.0000036 0.0000036"/>
+      <geom class="fruit_task_contact" type="ellipsoid" pos="0 0 0.010"
+            size="0.012 0.012 0.010"/>
+      <geom name="fruit_task_strawberry_grasp_geom" class="fruit_task_contact"
+            type="ellipsoid" pos="0 0 0.024" size="0.0205 0.0205 0.017"/>
+      <geom class="fruit_task_contact" type="ellipsoid" pos="0 0 0.035"
+            size="0.022 0.022 0.011"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0 0.0015"
+            size="0.009 0.009 0.0015"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_strawberry_visual" material="fruit_task_strawberry_mat"/>
+    </body>
+    <body name="fruit_task_pear" pos="0.33 0.15 0.3085"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <inertial pos="0 0 0.050" mass="0.049" diaginertia="0.000035 0.000035 0.000021"/>
+      <geom name="fruit_task_pear_grasp_geom" class="fruit_task_contact"
+            type="mesh" mesh="fruit_task_pear_collision_bulb"/>
+      <geom class="fruit_task_contact" type="mesh"
+            mesh="fruit_task_pear_collision_neck"/>
+      <geom class="fruit_task_contact" type="mesh"
+            mesh="fruit_task_pear_collision_top"/>
+      <!-- Thin inset contact patch: the scan is nearly rotationally round and
+           otherwise rolls away during settling.  In the authored side pose,
+           local +X faces the table, so this supplies the pear's stable side
+           without changing its visible silhouette or finger contact width. -->
+      <geom class="fruit_task_contact" type="box" pos="0.032 0 0.042"
+            size="0.0015 0.018 0.025"/>
+      <!-- Inset planar pinch bands approximate the small local flattening of
+           real fruit under finger pressure and prevent the smooth ellipsoid
+           union from squirting out of a strong parallel-jaw grasp. -->
+      <geom class="fruit_task_contact" type="box" pos="0 0.031 0.047"
+            size="0.020 0.0015 0.018"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.031 0.047"
+            size="0.020 0.0015 0.018"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_pear_visual" material="fruit_task_pear_mat"/>
+    </body>
+
+    <body name="fruit_task_plate_white" pos="0.64 -0.20 0.275">
+      <geom name="fruit_task_plate_white_bottom" class="fruit_task_contact"
+            type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_plate_visual" material="fruit_task_plate_white_mat"/>
+    </body>
+    <body name="fruit_task_plate_red" pos="0.64 -0.20 0.275">
+      <geom name="fruit_task_plate_red_bottom" class="fruit_task_contact"
+            type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_plate_visual" material="fruit_task_plate_red_mat"/>
+    </body>
+
+    <body name="fruit_task_bowl_white" pos="0.64 0.20 0.275">
+      <geom name="fruit_task_bowl_white_bottom" class="fruit_task_contact"
+            type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
+      <geom class="fruit_task_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="-0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="-0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_bowl_visual" material="fruit_task_bowl_white_mat"/>
+    </body>
+    <body name="fruit_task_bowl_red" pos="0.64 0.20 0.275">
+      <geom name="fruit_task_bowl_red_bottom" class="fruit_task_contact"
+            type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
+      <geom class="fruit_task_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="-0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="-0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_bowl_visual" material="fruit_task_bowl_red_mat"/>
+    </body>
+  </worldbody>
+</mujoco>

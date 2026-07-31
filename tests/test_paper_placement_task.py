@@ -1,0 +1,125 @@
+"""Randomly oriented object placement on a matching paper decal."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+import pytest
+
+from tasktol.counterfactual.runner import (
+    CounterfactualTrialSpec,
+    run_counterfactual_trial,
+)
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.scenes import SceneManager
+from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.registry import registered_tasks
+
+
+SCENE = "Paper Placement"
+SHAPE_SIZES = (
+    ("cube", "2", 0.020, 0.020),
+    ("cube", "3", 0.030, 0.030),
+    ("cube", "4", 0.040, 0.040),
+    ("box", "medium", 0.080, 0.030),
+    ("box", "large", 0.100, 0.050),
+    ("box", "small", 0.090, 0.040),
+    ("cylinder", "medium", 0.080, 0.030),
+    ("cylinder", "large", 0.100, 0.050),
+    ("cylinder", "small", 0.090, 0.040),
+)
+REPRESENTATIVE_SEEDS = (0, 24, 3, 2, 12, 4, 1, 5, 7)
+
+
+def test_scene_defines_all_nine_shape_size_variants() -> None:
+    assert set(SceneManager._SEEDED_VARIANTS[SCENE]) == {
+        (
+            f"paper_object_{shape}_{size}",
+            f"paper_decal_{shape}_{size}",
+        )
+        for shape, size, _, _ in SHAPE_SIZES
+    }
+
+
+def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
+    model = load_scene_model(SCENE, "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    observed_variants: set[tuple[str, str]] = set()
+    observed_colors: set[tuple[float, float, float]] = set()
+    yaw_pairs: set[tuple[float, float]] = set()
+    for seed in range(256):
+        layout = randomizer.apply(data, seed)
+        objects = [
+            name for name in manager.active_body_names
+            if name.startswith("paper_object_")
+        ]
+        decals = [
+            name for name in manager.active_body_names
+            if name.startswith("paper_decal_")
+        ]
+        assert len(objects) == len(decals) == 1
+        shape, size = objects[0].split("_")[2:]
+        assert decals[0] == f"paper_decal_{shape}_{size}"
+        observed_variants.add((shape, size))
+        object_geom = model.geom(f"{objects[0]}_geom").id
+        observed_colors.add(tuple(
+            int(round(float(value) * 100.0))
+            for value in model.geom_rgba[object_geom, :3]
+        ))
+        assert len(layout.placements) == 2
+        yaw_pairs.add(tuple(
+            round(placement.yaw_rad, 4)
+            for placement in layout.placements
+        ))
+    assert observed_variants == {
+        (shape, size) for shape, size, _, _ in SHAPE_SIZES
+    }
+    assert observed_colors == {
+        (88, 12, 10),
+        (12, 62, 20),
+        (10, 32, 88),
+    }
+    assert len(yaw_pairs) > 200
+    assert any(abs(object_yaw - decal_yaw) > 0.5 for object_yaw, decal_yaw in yaw_pairs)
+
+
+def test_every_decal_has_a_five_millimetre_border_and_no_collision() -> None:
+    model = load_scene_model(SCENE, "panda")
+    for shape, size, length, width in SHAPE_SIZES:
+        decal = model.geom(f"paper_decal_{shape}_{size}_geom")
+        assert int(decal.type[0]) == int(mujoco.mjtGeom.mjGEOM_PLANE)
+        assert np.allclose(
+            2.0 * decal.size[:2],
+            (length + 0.010, width + 0.010),
+        )
+        assert int(decal.contype[0]) == 0
+        assert int(decal.conaffinity[0]) == 0
+
+
+def test_scene_registers_one_generic_object_task() -> None:
+    assert PresetTaskExecutor.task_names(SCENE) == (
+        PLACE_OBJECT_ON_PAPER_TASK,
+    )
+    assert (SCENE, PLACE_OBJECT_ON_PAPER_TASK) in set(registered_tasks())
+
+
+@pytest.mark.parametrize("seed", REPRESENTATIVE_SEEDS)
+def test_every_shape_size_has_a_successful_panda_execution(seed: int) -> None:
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene=SCENE,
+        task=PLACE_OBJECT_ON_PAPER_TASK,
+        robot_uid="panda",
+        seed=seed,
+        angle_deg=0,
+        maximum_frames=1500,
+    ))
+    assert result.success, result.as_dict()
+    assert result.evaluation["subgoals"]["grasped"] is True
+    assert result.evaluation["subgoals"]["lifted"] is True
+    assert result.evaluation["subgoals"]["placed"] is True
+    assert result.evaluation["subgoals"]["stable"] is True
+    assert result.evaluation["collision"] is None

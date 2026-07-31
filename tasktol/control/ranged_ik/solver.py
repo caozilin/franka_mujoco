@@ -62,6 +62,28 @@ class PANOCSolver:
             gradient[index] = (float(objective.evaluate(perturbed)) - base) / h
         return gradient
 
+    def _solve_gradient(
+        self,
+        source_objective: RangedObjective,
+        cached_objective: RangedObjective,
+        q: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+    ) -> np.ndarray:
+        """Use the hybrid derivative path without removing the reference FD."""
+        if (
+            self.settings.use_analytic_gradient
+            and hasattr(source_objective, "gradient")
+        ):
+            return source_objective.gradient(
+                q,
+                self.settings.gradient_epsilon,
+                lower,
+                upper,
+                self.settings.expensive_gradient_refresh_rad,
+            )
+        return self._gradient(cached_objective, q, lower, upper)
+
     @staticmethod
     def _lbfgs_apply(vector: np.ndarray, s_history: list[np.ndarray], y_history: list[np.ndarray], rho_history: list[float]) -> np.ndarray:
         """``lbfgs 0.2::Lbfgs::apply_hessian`` in NumPy form.
@@ -190,10 +212,14 @@ class PANOCSolver:
         q = np.clip(seed.copy(), lower, upper)
         # OpEn LipschitzEstimator: h_i=max(eps*q_i, delta), then ||dg||/||h||.
         # Its public implementation intentionally leaves ``u`` at u+h.
-        g = self._gradient(objective, q, lower, upper)
+        g = self._solve_gradient(
+            source_objective, objective, q, lower, upper,
+        )
         h = np.maximum(self._LIP_EPS * q, self._LIP_DELTA)
         q_lip = q + h
-        g_lip = self._gradient(objective, q_lip, lower, upper)
+        g_lip = self._solve_gradient(
+            source_objective, objective, q_lip, lower, upper,
+        )
         lip = float(np.linalg.norm(g_lip - g) / max(np.linalg.norm(h), 1e-10))
         q = q_lip
         gamma = self._GAMMA_COEFF / max(lip, 1e-10)
@@ -245,7 +271,9 @@ class PANOCSolver:
                     # case caused by its final unconditional u_plus copy).
                     candidate = trial
                     trial_cost = float(objective.evaluate(trial))
-                    trial_g = self._gradient(objective, trial, lower, upper)
+                    trial_g = self._solve_gradient(
+                        source_objective, objective, trial, lower, upper,
+                    )
                     trial_step, trial_half = self._half_step(trial, trial_g, gamma, lower, upper)
                     if self._fbe(trial_cost, trial_g, trial_step, trial_half, gamma) <= fbe_rhs:
                         candidate = trial
@@ -258,7 +286,9 @@ class PANOCSolver:
                     pass
 
             q = candidate
-            g = self._gradient(objective, q, lower, upper)
+            g = self._solve_gradient(
+                source_objective, objective, q, lower, upper,
+            )
 
         final_cost, parts = objective.evaluate(q, include_breakdown=True)
         final_step, final_half = self._half_step(q, g, gamma, lower, upper)

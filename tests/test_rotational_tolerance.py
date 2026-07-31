@@ -5,9 +5,12 @@ import numpy as np
 from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.geometry import rotation_matrix
 from tasktol.tolerance.state import (
+    counterfactual_release_target,
     DEFAULT_STAGE_LIMITS_DEG,
     DEFAULT_STAGE_RANGED,
+    projected_release_target,
     RotationalToleranceState,
+    stage_handoff_target,
 )
 
 
@@ -17,7 +20,7 @@ def run_checks() -> None:
 
     assert np.array_equal(DEFAULT_STAGE_RANGED[0], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[1], (False, False, False))
-    assert np.array_equal(DEFAULT_STAGE_RANGED[2], (True, True, True))
+    assert np.array_equal(DEFAULT_STAGE_RANGED[2], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[3], (False, False, False))
     assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 45.0), (4, 1)))
 
@@ -40,7 +43,7 @@ def run_checks() -> None:
             for axis in range(3)
         )
     state.active_stage = 0
-    state.ranged = DEFAULT_STAGE_RANGED[2].copy()
+    state.ranged[:] = True
     state.limits = np.radians(np.array((12.0, 18.0, 27.0)))
     assert all(state.task(axis, frame).kind is TaskKind.FLAT_RANGE for axis in range(3))
     assert all(np.isclose(state.task(axis, frame).upper, state.limits[axis]) for axis in range(3))
@@ -63,30 +66,88 @@ def run_checks() -> None:
     current = target @ rotation_matrix(error_in_target)
     assert np.allclose(state.error(current, target), target_error, atol=1e-10)
 
-    # When Rx is restored to specific, the complete target rotation becomes
-    # the optimizer target, not the lagging measured pose or old target.
+    # Specific/Ranged mode changes never redefine the nominal command target.
     optimized = frame @ rotation_matrix(np.array((0.20, -0.14, 0.11)))
     old_target = frame @ rotation_matrix(np.array((-0.08, 0.06, -0.04)))
     state.ranged[:] = True
     reconciled = state.reconcile_modes(
-        old_target, optimized,
+        old_target,
         active_rotations=np.array((True, False, False)),
         toggled_axes=(0,),
     )
     error = state.error(optimized, reconciled)
-    assert np.allclose(reconciled, optimized, atol=1e-12)
-    assert np.linalg.norm(error) < 1e-12
+    assert np.allclose(reconciled, old_target, atol=1e-12)
+    assert np.linalg.norm(error) > 1e-3
     assert np.array_equal(state.ranged, (False, True, True))
 
-    # Recovering all three axes makes the target orientation exactly the
-    # optimized orientation, hence all new specific tasks begin at zero.
+    # Recovering all three axes changes only the task modes. Any outstanding
+    # error remains visible and is corrected toward the same nominal target.
     reconciled = state.reconcile_modes(
-        reconciled, optimized,
+        reconciled,
         active_rotations=np.ones(3, dtype=bool),
         toggled_axes=(1, 2),
     )
-    assert np.allclose(reconciled, optimized, atol=1e-9)
-    assert np.linalg.norm(state.error(optimized, reconciled)) < 1e-9
+    assert np.allclose(reconciled, old_target, atol=1e-12)
+    assert np.linalg.norm(state.error(optimized, reconciled)) > 1e-3
+
+    # Counterfactual tolerance is an instantaneous offset from the current
+    # planned pose, never a product of offsets accumulated over earlier steps.
+    release = rotation_matrix(np.array((0.05, -0.03, 0.02)))
+    planned_next = old_target @ rotation_matrix(
+        np.array((0.01, 0.02, -0.01)),
+    )
+    released_now, release_vector = counterfactual_release_target(
+        old_target, release @ old_target, old_target, frame,
+    )
+    released_next, next_release_vector = counterfactual_release_target(
+        planned_next,
+        release @ planned_next,
+        planned_next,
+        frame,
+    )
+    np.testing.assert_allclose(released_now, release @ old_target)
+    np.testing.assert_allclose(released_next, release @ planned_next)
+    np.testing.assert_allclose(next_release_vector, release_vector)
+
+    # A full-space controller's optimized pose is reduced to released-axis
+    # motion before handoff. Hard-axis residuals must never enter the new goal.
+    mixed_release = np.array((0.05, -0.03, 0.02))
+    optimized = rotation_matrix(frame @ mixed_release) @ planned_next
+    projected, projected_vector = projected_release_target(
+        planned_next,
+        optimized,
+        frame,
+        np.array((True, False, True)),
+    )
+    expected_release = np.array((0.05, 0.0, 0.02))
+    np.testing.assert_allclose(projected_vector, expected_release, atol=1e-10)
+    np.testing.assert_allclose(
+        projected,
+        rotation_matrix(frame @ expected_release) @ planned_next,
+        atol=1e-10,
+    )
+
+    # A Ranged -> Specific handoff merges the last instantaneous target once
+    # into the sole action target, preventing a return to the planned branch.
+    handed_off = stage_handoff_target(
+        planned_next,
+        released_next,
+        np.array((False, True, False)),
+        stage_changed=True,
+    )
+    np.testing.assert_allclose(handed_off, released_next)
+    following_increment = rotation_matrix(np.array((0.01, 0.0, -0.02)))
+    np.testing.assert_allclose(
+        handed_off @ following_increment,
+        released_next @ following_increment,
+    )
+    untouched = stage_handoff_target(
+        planned_next,
+        released_next,
+        np.zeros(3, dtype=bool),
+        stage_changed=True,
+    )
+    np.testing.assert_allclose(untouched, planned_next)
 
     # The measured EE orientation relative to the fixed stage centre determines
     # this cycle's remaining range. Optimizer history is deliberately absent.
@@ -100,14 +161,6 @@ def run_checks() -> None:
     assert np.allclose(state.actual_tolerance(measured), (0.60, 0.0, 0.0), atol=1e-10)
     assert np.isclose(state.task(0, measured).lower, -2.0 * state.limits[0])
     assert state.task(0, measured).upper == 0.0
-
-    # Only ranged components are accepted into the next target. Specific-axis
-    # residuals remain visible and therefore continue to be corrected.
-    state.ranged[:] = (False, True, False)
-    commanded = frame @ rotation_matrix(np.array((0.03, -0.02, 0.01)))
-    accepted = state.accept_ranged_step(commanded, np.array((0.10, 0.20, -0.15)))
-    assert np.allclose(state.error(accepted, commanded), (0.0, 0.20, 0.0), atol=1e-10)
-    state.ranged[:] = True
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
     state.configure_stage(2, frame, frame, state.limits)

@@ -1,0 +1,120 @@
+<mujoco model="One object and one matching paper decal">
+  <asset>
+    <texture name="paper_decal_texture" type="2d" builtin="flat"
+             rgb1="0.99 0.99 0.97" width="128" height="128"/>
+    <material name="paper_decal_material" texture="paper_decal_texture"
+              texuniform="true" specular="0.02" shininess="0.01"/>
+  </asset>
+  <default>
+    <default class="paper_object_contact">
+      <geom condim="6" friction="3.0 0.05 0.010"
+            solref="0.008 1" solimp="0.95 0.99 0.002"
+            rgba="0.88 0.12 0.10 1"/>
+    </default>
+    <default class="paper_decal_visual">
+      <!-- Finite, textured planes appear pasted onto the table and never
+           participate in collision detection. -->
+      <geom type="plane" material="paper_decal_material"
+            contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+  <worldbody>
+    <!-- Cubes: edge lengths 2, 3 and 4 cm. -->
+    <body name="paper_object_cube_2" pos="0.40 -0.08 0.285">
+      <freejoint/>
+      <geom name="paper_object_cube_2_geom" class="paper_object_contact"
+            type="box" size="0.010 0.010 0.010" mass="0.035"/>
+    </body>
+    <body name="paper_object_cube_3" pos="0.40 -0.08 0.290">
+      <freejoint/>
+      <geom name="paper_object_cube_3_geom" class="paper_object_contact"
+            type="box" size="0.015 0.015 0.015" mass="0.075"/>
+    </body>
+    <body name="paper_object_cube_4" pos="0.40 -0.08 0.295">
+      <freejoint/>
+      <geom name="paper_object_cube_4_geom" class="paper_object_contact"
+            type="box" size="0.020 0.020 0.020" mass="0.135"/>
+    </body>
+
+    <!-- Insert Object dimensions, laid on their side exactly as in that
+         scene: medium 8x3, large 10x5 and small 9x4 cm. -->
+    <body name="paper_object_box_medium" pos="0.40 -0.08 0.290"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_box_medium_geom" class="paper_object_contact"
+            type="box" size="0.015 0.015 0.040" density="600"/>
+    </body>
+    <body name="paper_object_box_large" pos="0.40 -0.08 0.300"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_box_large_geom" class="paper_object_contact"
+            type="box" size="0.025 0.025 0.050" density="600"/>
+    </body>
+    <body name="paper_object_box_small" pos="0.40 -0.08 0.295"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_box_small_geom" class="paper_object_contact"
+            type="box" size="0.020 0.020 0.045" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_medium" pos="0.40 -0.08 0.290"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_cylinder_medium_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.015 0.040" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_large" pos="0.40 -0.08 0.300"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_cylinder_large_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.025 0.050" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_small" pos="0.40 -0.08 0.295"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="paper_object_cylinder_small_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.020 0.045" density="600"/>
+    </body>
+
+    <!-- The cut paper extends 5 mm beyond the object silhouette on every
+         side, forming a visible 5 mm border. -->
+    <body name="paper_decal_cube_2" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cube_2_geom" class="paper_decal_visual"
+            size="0.015 0.015 0.0001"/>
+    </body>
+    <body name="paper_decal_cube_3" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cube_3_geom" class="paper_decal_visual"
+            size="0.020 0.020 0.0001"/>
+    </body>
+    <body name="paper_decal_cube_4" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cube_4_geom" class="paper_decal_visual"
+            size="0.025 0.025 0.0001"/>
+    </body>
+    <body name="paper_decal_box_medium" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_medium_geom" class="paper_decal_visual"
+            size="0.045 0.020 0.0001"/>
+    </body>
+    <body name="paper_decal_box_large" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_large_geom" class="paper_decal_visual"
+            size="0.055 0.030 0.0001"/>
+    </body>
+    <body name="paper_decal_box_small" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_small_geom" class="paper_decal_visual"
+            size="0.050 0.025 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_medium" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_medium_geom" class="paper_decal_visual"
+            size="0.045 0.020 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_large" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_large_geom" class="paper_decal_visual"
+            size="0.055 0.030 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_small" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_small_geom" class="paper_decal_visual"
+            size="0.050 0.025 0.0001"/>
+    </body>
+  </worldbody>
+</mujoco>

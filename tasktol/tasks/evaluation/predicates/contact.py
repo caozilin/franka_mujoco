@@ -53,10 +53,12 @@ class PickPlaceContactMonitor:
         self.robot_bodies = _subtree(
             model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, robot_root_name),
         )
-        self.finger_bodies = {
-            _required_id(model, mujoco.mjtObj.mjOBJ_BODY, name)
+        self.finger_bodies = set().union(*(
+            _subtree(
+                model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, name),
+            )
             for name in finger_body_names
-        }
+        ))
         self.table_bodies = _subtree(
             model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, table_body_name),
         )

@@ -1,30 +1,33 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
 from ..dls import TargetPose
 
 from .kinematics import PandaKinematics
-from .losses import groove, swamp, swamp_groove
+from .losses import (
+    groove,
+    groove_derivative,
+    swamp,
+    swamp_derivative,
+    swamp_groove,
+    swamp_groove_derivative,
+)
 from .types import AxisTask, LossParameters, TaskKind
 
 
-_SELF_COLLISION_PAIRS = tuple(
-    (first_link, second_link)
-    for first_link in range(6)
-    for second_link in range(first_link + 2, 7)
-)
-_SELF_COLLISION_FIRST = np.fromiter((pair[0] for pair in _SELF_COLLISION_PAIRS), dtype=int)
-_SELF_COLLISION_SECOND = np.fromiter((pair[1] for pair in _SELF_COLLISION_PAIRS), dtype=int)
-# The serial-frame approximation used by the upstream method has a persistent
-# Panda baseline.  Keep it explicit so diagnostics show variation about the
-# requested reference rather than a constant 1.70 contribution.
-_SELF_COLLISION_DISPLAY_OFFSET = 1.70
-# The original manipulability metric has a Panda-specific baseline near 0.9
-# in the zero-based task representation used by this UI.
-_MANIPULABILITY_DISPLAY_OFFSET = 0.90
+def joint_jerk_step(
+    q: np.ndarray,
+    previous_q: np.ndarray,
+    previous_q2: np.ndarray,
+    previous_q3: np.ndarray,
+) -> float:
+    """Return the norm of the standard third joint-position difference."""
+    jerk = q - 3.0 * previous_q + 3.0 * previous_q2 - previous_q3
+    return float(np.linalg.norm(jerk))
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,30 @@ class RangedObjective:
         # is shifted by its own theoretical minimum.  The optimizer therefore
         # reports a zero-based total loss without changing task gradients.
         self._pose_minima = tuple(self._pose_task_minimum(task) for task in self.axis_tasks)
+        self._cached_state_key: tuple[bytes, bool, bool] | None = None
+        self._cached_state = None
+        self._expensive_gradient_anchor: np.ndarray | None = None
+        self._expensive_gradient: np.ndarray | None = None
+
+    def _state(
+        self,
+        q: np.ndarray,
+        use_manipulability: bool,
+        use_self_collision: bool,
+    ):
+        key = (
+            np.ascontiguousarray(q).tobytes(),
+            use_manipulability,
+            use_self_collision,
+        )
+        if self._cached_state_key != key:
+            self._cached_state = self.kinematics.evaluate(
+                q,
+                include_manipulability=use_manipulability,
+                include_link_points=use_self_collision,
+            )
+            self._cached_state_key = key
+        return self._cached_state
 
     def _pose_task_minimum(self, task: AxisTask) -> float:
         if task.kind is TaskKind.FREE:
@@ -129,7 +156,7 @@ class RangedObjective:
     def evaluate(self, q: np.ndarray, include_breakdown: bool = False) -> float | tuple[float, dict[str, float]]:
         use_manipulability = self.settings.manipulability_weight != 0.0
         use_self_collision = self.settings.self_collision_weight != 0.0
-        state = self.kinematics.evaluate(q, include_manipulability=use_manipulability, include_link_points=use_self_collision)
+        state = self._state(q, use_manipulability, use_self_collision)
         pose_error = self.kinematics.pose_error(state, self.target.position, self.target.rotation, self.tolerance_rotation)
         parts: dict[str, float] = {}
         for index in range(6):
@@ -189,7 +216,12 @@ class RangedObjective:
             acceleration = np.linalg.norm((q - self.motion.xopt) - (self.motion.xopt - self.motion.previous_state))
             parts["acceleration"] = self.settings.acceleration_weight * (float(groove(acceleration, 0.0, self.groove_loss)) + 1.0)
         if self.settings.jerk_weight != 0.0:
-            jerk = np.linalg.norm(((q - self.motion.xopt) - (self.motion.xopt - self.motion.previous_state)) - ((self.motion.previous_state - self.motion.previous_state2)))
+            jerk = joint_jerk_step(
+                q,
+                self.motion.xopt,
+                self.motion.previous_state,
+                self.motion.previous_state2,
+            )
             parts["jerk"] = self.settings.jerk_weight * (float(groove(jerk, 0.0, self.groove_loss)) + 1.0)
         if self.settings.joint_limit_weight != 0.0:
             parts["joint_limits"] = self.settings.joint_limit_weight * (float(np.sum(swamp(q, self.kinematics.handles.joint_lower, self.kinematics.handles.joint_upper, self.limit_loss))) + q.size)
@@ -197,7 +229,11 @@ class RangedObjective:
             assert state.manipulability is not None
             # Constant diagnostic baseline; it leaves the objective gradient
             # and therefore the optimized configuration unchanged.
-            parts["manipulability"] = self.settings.manipulability_weight * (float(groove(state.manipulability, 1.0, self.manip_loss)) + 1.0) - _MANIPULABILITY_DISPLAY_OFFSET
+            parts["manipulability"] = (
+                self.settings.manipulability_weight
+                * (float(groove(state.manipulability, 1.0, self.manip_loss)) + 1.0)
+                - self.kinematics.handles.spec.manipulability_display_offset
+            )
         collision_loss = 0.0
         # Equivalent to the author's loops j=0..n-3, k=j+2..n-1.
         # Each link is a centreline capsule whose radius is fixed at 5 cm.
@@ -207,9 +243,203 @@ class RangedObjective:
             collision_loss = float(np.sum(swamp(clearances, 0.02, 1.5, self.self_collision_loss))) + clearances.size
             # This is a constant shift, hence it does not alter the optimizer
             # gradient or its solution; it only re-zeroes the reported term.
-            parts["self_collision"] = self.settings.self_collision_weight * collision_loss - _SELF_COLLISION_DISPLAY_OFFSET
+            parts["self_collision"] = (
+                self.settings.self_collision_weight * collision_loss
+                - self.kinematics.handles.spec.self_collision_display_offset
+            )
         total = float(sum(parts.values()))
         return (total, parts) if include_breakdown else total
+
+    def gradient(
+        self,
+        q: np.ndarray,
+        epsilon: float,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        expensive_refresh_distance: float = 0.0,
+    ) -> np.ndarray:
+        """Hybrid analytic gradient for real-time constrained SQP.
+
+        Pose, motion-history and joint-limit terms are differentiated
+        analytically. Manipulability and self-collision retain the original
+        forward-difference semantics because they depend on derivatives of
+        MuJoCo Jacobians and link geometry.
+        """
+        use_manipulability = self.settings.manipulability_weight != 0.0
+        use_self_collision = self.settings.self_collision_weight != 0.0
+        state = self._state(q, use_manipulability, use_self_collision)
+        pose_error = self.kinematics.pose_error(
+            state,
+            self.target.position,
+            self.target.rotation,
+            self.tolerance_rotation,
+        )
+        pose_jacobian = self.kinematics.pose_error_jacobian(
+            state,
+            self.target.rotation,
+            self.tolerance_rotation,
+        )
+        gradient = np.zeros_like(q)
+
+        for index, task in enumerate(self.axis_tasks):
+            if task.kind is TaskKind.FREE:
+                continue
+            weight = (
+                self.settings.position_weight
+                if index < 3
+                else self.settings.rotation_weight
+            )
+            value = float(pose_error[index])
+            derivative = 0.0
+            if task.kind is TaskKind.SPECIFIC:
+                derivative = float(
+                    groove_derivative(value, task.goal, self.groove_loss),
+                )
+            elif task.kind is TaskKind.RANGE:
+                if np.isfinite(task.lower) and np.isfinite(task.upper):
+                    derivative = float(swamp_derivative(
+                        value, task.lower, task.upper, self.range_loss,
+                    ))
+                elif np.isfinite(task.upper) and value > task.upper:
+                    derivative = float(groove_derivative(
+                        value - task.upper, 0.0, self.groove_loss,
+                    ))
+                elif np.isfinite(task.lower) and value < task.lower:
+                    derivative = -float(groove_derivative(
+                        task.lower - value, 0.0, self.groove_loss,
+                    ))
+            elif task.kind is TaskKind.PREFERRED_RANGE:
+                derivative = float(swamp_groove_derivative(
+                    value,
+                    task.lower,
+                    task.upper,
+                    task.goal,
+                    self.range_loss,
+                ))
+            elif task.kind is TaskKind.FLAT_RANGE:
+                if np.isfinite(task.lower) and value < task.lower:
+                    derivative = -float(groove_derivative(
+                        task.lower - value, 0.0, self.groove_loss,
+                    ))
+                if np.isfinite(task.upper) and value > task.upper:
+                    derivative += float(groove_derivative(
+                        value - task.upper, 0.0, self.groove_loss,
+                    ))
+            gradient += weight * derivative * pose_jacobian[index]
+            if (
+                task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
+                and task.preference_weight > 0.0
+            ):
+                preference_derivative = float(groove_derivative(
+                    value, task.preference_goal, self.groove_loss,
+                ))
+                gradient += (
+                    weight
+                    * task.preference_weight
+                    * preference_derivative
+                    * pose_jacobian[index]
+                )
+
+        def add_radial(weight: float, vector: np.ndarray) -> None:
+            norm = float(np.linalg.norm(vector))
+            if weight == 0.0 or norm <= 1e-14:
+                return
+            derivative = float(groove_derivative(
+                norm, 0.0, self.groove_loss,
+            ))
+            gradient[:] += weight * derivative * vector / norm
+
+        add_radial(
+            self.settings.velocity_weight,
+            q - self.motion.xopt,
+        )
+        add_radial(
+            self.settings.acceleration_weight,
+            (q - self.motion.xopt)
+            - (self.motion.xopt - self.motion.previous_state),
+        )
+        add_radial(
+            self.settings.jerk_weight,
+            q
+            - 3.0 * self.motion.xopt
+            + 3.0 * self.motion.previous_state
+            - self.motion.previous_state2,
+        )
+        if self.settings.joint_limit_weight != 0.0:
+            gradient += (
+                self.settings.joint_limit_weight
+                * swamp_derivative(
+                    q,
+                    self.kinematics.handles.joint_lower,
+                    self.kinematics.handles.joint_upper,
+                    self.limit_loss,
+                )
+            )
+
+        def expensive_cost(kinematic_state) -> float:
+            value = 0.0
+            if use_manipulability:
+                assert kinematic_state.manipulability is not None
+                value += self.settings.manipulability_weight * float(
+                    groove(
+                        kinematic_state.manipulability,
+                        1.0,
+                        self.manip_loss,
+                    )
+                )
+            if use_self_collision:
+                assert kinematic_state.link_points is not None
+                clearances = (
+                    self._segment_distances(kinematic_state.link_points)
+                    - 0.05
+                )
+                value += self.settings.self_collision_weight * float(
+                    np.sum(swamp(
+                        clearances,
+                        0.02,
+                        1.5,
+                        self.self_collision_loss,
+                    ))
+                )
+            return value
+
+        if use_manipulability or use_self_collision:
+            if (
+                expensive_refresh_distance > 0.0
+                and self._expensive_gradient_anchor is not None
+                and self._expensive_gradient is not None
+                and float(np.linalg.norm(
+                    q - self._expensive_gradient_anchor,
+                    ord=np.inf,
+                )) <= expensive_refresh_distance
+            ):
+                return gradient + self._expensive_gradient
+            base_expensive = expensive_cost(state)
+            expensive_gradient = np.zeros_like(q)
+            for index in range(q.size):
+                step = (
+                    epsilon
+                    if q[index] + epsilon <= upper[index]
+                    else -epsilon
+                )
+                if q[index] + step < lower[index]:
+                    step = 0.5 * (upper[index] - lower[index])
+                if abs(step) <= np.finfo(float).eps:
+                    continue
+                probe = q.copy()
+                probe[index] += step
+                probe_state = self.kinematics.evaluate(
+                    probe,
+                    include_manipulability=use_manipulability,
+                    include_link_points=use_self_collision,
+                )
+                expensive_gradient[index] = (
+                    expensive_cost(probe_state) - base_expensive
+                ) / step
+            self._expensive_gradient_anchor = q.copy()
+            self._expensive_gradient = expensive_gradient.copy()
+            gradient += expensive_gradient
+        return gradient
 
     @staticmethod
     def _segment_distance(a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray) -> float:
@@ -235,6 +465,22 @@ class RangedObjective:
         return min(float(np.linalg.norm(w + s * u - t * v)) for s, t in candidates)
 
     @staticmethod
+    @lru_cache(maxsize=None)
+    def _segment_pair_indices(
+        segment_count: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Cache the fixed serial-link pair topology across objective calls."""
+        pairs = tuple(
+            (first, second)
+            for first in range(segment_count)
+            for second in range(first + 2, segment_count)
+        )
+        return (
+            np.fromiter((pair[0] for pair in pairs), dtype=int),
+            np.fromiter((pair[1] for pair in pairs), dtype=int),
+        )
+
+    @staticmethod
     def _segment_distances(points: np.ndarray) -> np.ndarray:
         """Exact batched counterpart of :meth:`_segment_distance` for 15 pairs.
 
@@ -242,10 +488,16 @@ class RangedObjective:
         stationary point and the four box-boundary minima.  Keeping it in
         NumPy removes hundreds of tiny Python/NumPy calls per objective value.
         """
-        a0 = points[_SELF_COLLISION_FIRST]
-        a1 = points[_SELF_COLLISION_FIRST + 1]
-        b0 = points[_SELF_COLLISION_SECOND]
-        b1 = points[_SELF_COLLISION_SECOND + 1]
+        segment_count = points.shape[0] - 1
+        first_indices, second_indices = (
+            RangedObjective._segment_pair_indices(segment_count)
+        )
+        if not first_indices.size:
+            return np.empty(0, dtype=float)
+        a0 = points[first_indices]
+        a1 = points[first_indices + 1]
+        b0 = points[second_indices]
+        b1 = points[second_indices + 1]
         u, v, w = a1 - a0, b1 - b0, a0 - b0
         uu = np.einsum("ij,ij->i", u, u)
         uv = np.einsum("ij,ij->i", u, v)

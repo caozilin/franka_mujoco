@@ -11,7 +11,7 @@ from ..config import PROJECT_ROOT
 
 
 MAIN_WINDOW_TITLE = "Franka Panda Teleoperation"
-CAMERAS_WINDOW_TITLE = "Panda cameras"
+CAMERAS_WINDOW_TITLE = "Robot cameras"
 VIEWER_WINDOW_TITLE = "MuJoCo : Franka Panda teleoperation"
 WINDOW_TITLES = {
     "main": MAIN_WINDOW_TITLE,
@@ -62,13 +62,29 @@ def load_layout() -> dict[str, dict[str, int]]:
     return layout
 
 
-def apply_saved_layout(hwnd: int, name: str) -> bool:
-    """Apply one previously captured outer rectangle without making it topmost."""
+def apply_saved_layout(
+    hwnd: int,
+    name: str,
+    *,
+    minimum_width: int = 1,
+    minimum_height: int = 1,
+) -> bool:
+    """Apply a saved rectangle, clamped to the window's usable minimum size."""
     rect = load_layout().get(name)
     if rect is None or not hwnd or sys.platform != "win32":
         return False
+    width = max(int(rect["width"]), int(minimum_width))
+    height = max(int(rect["height"]), int(minimum_height))
     user32 = _user32()
-    return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), _HWND_NOTOPMOST, rect["x"], rect["y"], rect["width"], rect["height"], _SWP_NOACTIVATE))
+    return bool(user32.SetWindowPos(
+        ctypes.c_void_p(hwnd),
+        _HWND_NOTOPMOST,
+        rect["x"],
+        rect["y"],
+        width,
+        height,
+        _SWP_NOACTIVATE,
+    ))
 
 
 def find_window(title: str) -> int:

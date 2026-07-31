@@ -16,6 +16,7 @@ from ..tasks.planning.presets import PresetTaskExecutor
 from ..benchmark.metrics import EvaluationSummary
 from ..tolerance.state import DEFAULT_STAGE_LIMITS_DEG, DEFAULT_STAGE_RANGED, ROTATION_STAGE_COUNT
 from ..simulation.scenes import SceneManager
+from ..simulation.robots import ROBOT_LABELS, ROBOT_UID_BY_LABEL, get_robot_spec
 from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, load_layout, place_window_right_of
 
 
@@ -24,6 +25,7 @@ class InputSnapshot:
     pressed: set[str]
     gripper_closed: bool
     home_requested: bool
+    reset_scene_requested: bool
     toggled_dofs: tuple[int, ...]
     active_dofs: np.ndarray
     active_stage: int
@@ -39,6 +41,7 @@ class InputSnapshot:
     play_trajectory: bool
     objective_weights: np.ndarray
     controller_mode: str
+    robot_uid: str
     scene_name: str
     preset_task_name: str
     execute_preset_task: bool
@@ -54,7 +57,10 @@ class InputSnapshot:
 class KeyboardPanel:
     """Keyboard input panel with live RangedIK and DLS comparison controls."""
 
-    PANEL_WIDTH = 960
+    PANEL_WIDTH = 1040
+    PANEL_HEIGHT = 880
+    MINIMUM_PANEL_WIDTH = 1000
+    MINIMUM_PANEL_HEIGHT = 820
     CHART_WIDTH = PANEL_WIDTH - 40
     CAMERA_PANEL_WIDTH = 840
 
@@ -72,6 +78,8 @@ class KeyboardPanel:
     WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
     CONTROLLER_CHOICES = {
         "RangedIK (PANOC)": "ranged",
+        "Constrained SQP": "sqp",
+        "Block SQP (10-step)": "block_sqp",
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
     }
@@ -80,6 +88,7 @@ class KeyboardPanel:
         initial_weights: np.ndarray,
         camera_adjust_mode: str = "none",
         initial_scene: str = "Blocks",
+        initial_robot: str = "panda",
         initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
         initial_target_rotvec_deg: np.ndarray | None = None,
     ) -> None:
@@ -87,6 +96,7 @@ class KeyboardPanel:
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self._execute_preset_task = False
+        self._reset_scene_requested = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         self.active_dofs = np.ones(6, dtype=bool)
         self.active_stage = 0
@@ -106,9 +116,12 @@ class KeyboardPanel:
         self._capture_tolerance_target_stage: int | None = None
         self._capture_tolerance_frame_stage: int | None = None
         self.running, self.closed, self.home_requested, self.rotation_in_base = True, False, False, False
-        self.camera_x_offset = 0.0
-        self.camera_z_offset = 0.004
-        self.camera_pitch_offset_deg = 0.0
+        initial_robot_spec = get_robot_spec(initial_robot)
+        self.camera_x_offset = float(initial_robot_spec.wrist_camera_trim_pos[0])
+        self.camera_z_offset = float(initial_robot_spec.wrist_camera_trim_pos[2])
+        self.camera_pitch_offset_deg = float(
+            initial_robot_spec.wrist_camera_trim_pitch_deg
+        )
         self.main_camera_x_offset = 0.0
         self.main_camera_z_offset = 0.0
         self.main_camera_pitch_offset_deg = 0.0
@@ -120,9 +133,11 @@ class KeyboardPanel:
 
         self.root = tk.Tk()
         self.root.title(MAIN_WINDOW_TITLE)
+        robot_spec = initial_robot_spec
         if initial_scene not in SceneManager.NAMES:
             raise ValueError(f"Unknown initial scene: {initial_scene}")
         self._scene_name = tk.StringVar(master=self.root, value=initial_scene)
+        self._robot_label = tk.StringVar(master=self.root, value=robot_spec.label)
         initial_tasks = PresetTaskExecutor.task_names(initial_scene)
         self._preset_task_name = tk.StringVar(
             master=self.root,
@@ -147,11 +162,18 @@ class KeyboardPanel:
             tk.StringVar(master=self.root, value=f"{value:.2f}")
             for value in self._stage_frame_rotvec_deg[0]
         ]
-        self.root.geometry(f"{self.PANEL_WIDTH}x735+10+10")
-        self.root.resizable(False, False)
+        self.root.geometry(
+            f"{self.PANEL_WIDTH}x{self.PANEL_HEIGHT}+10+10"
+        )
+        self.root.minsize(
+            self.MINIMUM_PANEL_WIDTH,
+            self.MINIMUM_PANEL_HEIGHT,
+        )
+        self.root.resizable(True, True)
         self.root.configure(bg="#18202a")
         self.root.columnconfigure(0, weight=1)
-        tk.Label(self.root, text="Franka Panda — RangedIK Teleoperation", font=("Segoe UI", 14, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(6, 0))
+        self._title_text = tk.StringVar(master=self.root, value=f"{robot_spec.label} — RangedIK Teleoperation")
+        tk.Label(self.root, textvariable=self._title_text, font=("Segoe UI", 14, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(6, 0))
         tk.Label(self.root, text="Keyboard teleoperation | UI configuration", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 4))
 
         controls = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
@@ -169,7 +191,13 @@ class KeyboardPanel:
         self._domain_seed_entry.pack(side="left")
         self._domain_seed_entry.bind("<KeyPress>", self._weight_entry_keypress)
         self._domain_seed_entry.bind("<Return>", lambda _event: self.root.focus_force())
-        tk.Label(scene_controls, text="Teleop speed ×:", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(12, 4))
+        tk.Label(
+            scene_controls,
+            text="Motion speed ×:",
+            font=("Segoe UI", 9),
+            fg="#aab7c4",
+            bg="#24313f",
+        ).pack(side="left", padx=(12, 4))
         self._teleop_speed_entry = tk.Entry(
             scene_controls, textvariable=self._teleop_speed_scale,
             width=6, justify="right", font=("Consolas", 9),
@@ -179,16 +207,24 @@ class KeyboardPanel:
         self._teleop_speed_entry.bind("<Return>", lambda _event: self.root.focus_force())
 
         actions = tk.Frame(self.root, bg="#18202a")
-        actions.grid(row=3, column=0, pady=4)
+        actions.grid(row=3, column=0, sticky="ew", padx=12, pady=4)
+        actions.columnconfigure(0, weight=1)
         self.status = tk.StringVar()
         self._controller_mode = tk.StringVar(value="RangedIK (PANOC)")
         controller_row = tk.Frame(actions, bg="#18202a")
-        controller_row.grid(row=0, column=0, columnspan=3, sticky="w")
+        controller_row.grid(row=0, column=0, sticky="w")
         tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
         self._controller_selector = ttk.Combobox(controller_row, textvariable=self._controller_mode, values=tuple(self.CONTROLLER_CHOICES), state="readonly", width=21)
         self._controller_selector.pack(side="left")
         self._controller_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
-        tk.Label(controller_row, text="Task:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(22, 6))
+        tk.Label(controller_row, text="Robot:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
+        self._robot_selector = ttk.Combobox(
+            controller_row, textvariable=self._robot_label,
+            values=ROBOT_LABELS, state="readonly", width=18,
+        )
+        self._robot_selector.pack(side="left")
+        self._robot_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
+        tk.Label(controller_row, text="Task:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
         self._preset_task_selector = ttk.Combobox(
             controller_row, textvariable=self._preset_task_name,
             values=initial_tasks if initial_tasks else ("(no preset task)",),
@@ -199,10 +235,27 @@ class KeyboardPanel:
         self._preset_task_button = tk.Button(controller_row, text="EXECUTE", width=8, command=self._request_preset_task)
         self._preset_task_button.pack(side="left", padx=(6, 0))
         self._preset_task_status = tk.StringVar(value="idle")
-        tk.Label(controller_row, textvariable=self._preset_task_status, font=("Segoe UI", 8), fg="#58d68d", bg="#18202a").pack(side="left", padx=(7, 0))
+        task_status_row = tk.Frame(actions, bg="#18202a")
+        task_status_row.grid(row=1, column=0, sticky="ew", pady=(3, 0))
+        tk.Button(
+            task_status_row,
+            text="RESET SCENE + HOME",
+            command=self._request_scene_reset,
+            font=("Segoe UI", 8, "bold"),
+        ).pack(side="right", padx=(8, 7))
+        tk.Label(
+            task_status_row, text="Task execution:", font=("Segoe UI", 8, "bold"),
+            fg="#85c1e9", bg="#18202a",
+        ).pack(side="left", padx=(7, 5))
+        tk.Label(
+            task_status_row, textvariable=self._preset_task_status,
+            font=("Segoe UI", 8), justify="left", anchor="w",
+            wraplength=self.PANEL_WIDTH - 130,
+            fg="#58d68d", bg="#18202a",
+        ).pack(side="left", fill="x", expand=True)
 
         stage_row = tk.Frame(actions, bg="#24313f", padx=8, pady=3)
-        stage_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        stage_row.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         frame_row = tk.Frame(stage_row, bg="#24313f")
         frame_row.pack(anchor="w")
         tk.Label(frame_row, text="Edit:", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(side="left")
@@ -258,9 +311,11 @@ class KeyboardPanel:
 
         summary = tk.Frame(self.root, bg="#203042", padx=9, pady=5)
         summary.grid(row=4, column=0, sticky="ew", padx=12)
+        summary.columnconfigure(0, weight=1)
         self.task_state, self.ik_state = tk.StringVar(), tk.StringVar(value="RangedIK: waiting for simulation")
         tk.Label(summary, textvariable=self.task_state, font=("Consolas", 8), justify="left", fg="#58d68d", bg="#203042").grid(row=0, column=0, sticky="w")
-        tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 9), justify="right", fg="#d7dee7", bg="#203042").grid(row=0, column=1, sticky="e", padx=(30, 0))
+        self._ik_state_label = tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 9), justify="right", fg="#d7dee7", bg="#203042")
+        self._ik_state_label.grid(row=0, column=1, sticky="e", padx=(30, 0))
         self.record_state = tk.StringVar(value="Metrics: idle (8)    Trajectory: idle (9 record, 0 replay)")
         tk.Label(summary, textvariable=self.record_state, font=("Consolas", 8), justify="left", fg="#f5b041", bg="#203042").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
@@ -286,7 +341,16 @@ class KeyboardPanel:
         tolerance_panel = tk.Frame(telemetry, bg="#24313f")
         tolerance_panel.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
         self.rotation_tolerance_state = tk.StringVar(value="Rotation ranges use independent stage target and tolerance frame")
-        tk.Label(tolerance_panel, textvariable=self.rotation_tolerance_state, font=("Consolas", 8), justify="left", fg="#f5b041", bg="#24313f").pack(anchor="w")
+        tk.Label(
+            tolerance_panel,
+            textvariable=self.rotation_tolerance_state,
+            font=("Consolas", 8),
+            justify="left",
+            anchor="w",
+            wraplength=self.PANEL_WIDTH - 44,
+            fg="#f5b041",
+            bg="#24313f",
+        ).pack(anchor="w")
 
         errors = tk.Frame(self.root, bg="#18202a")
         errors.grid(row=7, column=0, sticky="ew", padx=12, pady=(4, 0))
@@ -299,7 +363,16 @@ class KeyboardPanel:
         evaluation.grid(row=8, column=0, sticky="ew", padx=12, pady=(5, 0))
         tk.Label(evaluation, text="RangedIK evaluation (10 Hz)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
         self.evaluation_state = tk.StringVar(value="Press 8 to start measurement")
-        tk.Label(evaluation, textvariable=self.evaluation_state, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").pack(anchor="w", pady=(2, 0))
+        tk.Label(
+            evaluation,
+            textvariable=self.evaluation_state,
+            font=("Consolas", 8),
+            justify="left",
+            anchor="w",
+            wraplength=self.PANEL_WIDTH - 44,
+            fg="#e8edf2",
+            bg="#24313f",
+        ).pack(anchor="w", pady=(2, 0))
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
@@ -308,12 +381,23 @@ class KeyboardPanel:
         camera_x = 10 + self.PANEL_WIDTH
         self.wrist = tk.Toplevel(self.root); self.wrist.title(CAMERAS_WINDOW_TITLE); self.wrist.geometry(f"{self.CAMERA_PANEL_WIDTH}x390+{camera_x}+10"); self.wrist.configure(bg="#18202a")
         camera_grid = tk.Frame(self.wrist, bg="#18202a"); camera_grid.pack(padx=8, pady=(7, 8))
-        tk.Label(camera_grid, text="Wrist camera (D435 RGB 640x480)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
-        tk.Label(camera_grid, text="Table side view", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
-        self.wrist_camera_state = tk.StringVar(value="Fixed trim: dX=+22 mm  dZ=-42 mm  pitch=-18 deg   |   live: dX=+0 mm  dZ=+4 mm  dP=+0 deg")
-        tk.Label(camera_grid, textvariable=self.wrist_camera_state, font=("Consolas", 8), justify="left", fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 3))
-        self.side_camera_state = tk.StringVar(value="Fixed: X=+0.400  Y=+0.910  Z=+0.920 m  P=-2.0 deg")
-        tk.Label(camera_grid, textvariable=self.side_camera_state, font=("Consolas", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=1, pady=(0, 3))
+        tk.Label(camera_grid, text="Wrist RGB", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(0, 3))
+        tk.Label(camera_grid, text="Side RGB", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=1, pady=(0, 0))
+        self.wrist_camera_state = tk.StringVar()
+        self._refresh_camera_state()
+        tk.Label(
+            camera_grid, textvariable=self.wrist_camera_state,
+            font=("Consolas", 8), justify="center", anchor="center",
+            width=48, wraplength=390,
+            fg="#aab7c4", bg="#18202a",
+        ).grid(row=1, column=0, pady=(0, 3))
+        self.side_camera_state = tk.StringVar(value="X +0.400  Y +0.910  Z +0.920 m  P -2°")
+        tk.Label(
+            camera_grid, textvariable=self.side_camera_state,
+            font=("Consolas", 8), justify="center", anchor="center",
+            width=48, wraplength=390,
+            fg="#aab7c4", bg="#18202a",
+        ).grid(row=1, column=1, pady=(0, 3))
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=2, column=0, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
         self._refresh_camera_state()
@@ -324,7 +408,12 @@ class KeyboardPanel:
         """Restore a captured layout, or make the camera panel flush to the right."""
         saved_layout = load_layout()
         if "main" in saved_layout or "cameras" in saved_layout:
-            apply_saved_layout(self.root.winfo_id(), "main")
+            apply_saved_layout(
+                self.root.winfo_id(),
+                "main",
+                minimum_width=self.MINIMUM_PANEL_WIDTH,
+                minimum_height=self.MINIMUM_PANEL_HEIGHT,
+            )
             apply_saved_layout(self.wrist.winfo_id(), "cameras")
         else:
             place_window_right_of(self.root.winfo_id(), self.wrist.winfo_id())
@@ -428,6 +517,12 @@ class KeyboardPanel:
         if self._preset_task_name.get() != "(no preset task)":
             self._execute_preset_task = True
             self._preset_task_status.set("queued")
+        self.root.focus_force()
+    def _request_scene_reset(self) -> None:
+        self._reset_scene_requested = True
+        self.closed = False
+        self._preset_task_status.set("scene reset queued")
+        self._refresh_task_state()
         self.root.focus_force()
     def _load_stage_editor(self) -> None:
         for axis in range(3):
@@ -566,14 +661,23 @@ class KeyboardPanel:
         self._refresh_task_state()
     def _refresh_camera_state(self) -> None:
         if self.camera_adjust_mode == "main":
-            text = (f"Adjust MAIN: dX={self.main_camera_x_offset * 1000.0:+.0f} mm  "
-                    f"dZ={self.main_camera_z_offset * 1000.0:+.0f} mm  dP={self.main_camera_pitch_offset_deg:+.0f} deg  |  [ ] ; ' , .")
+            text = (
+                f"MAIN ADJUST  X {self.main_camera_x_offset * 1000.0:+.0f}  "
+                f"Z {self.main_camera_z_offset * 1000.0:+.0f} mm  "
+                f"P {self.main_camera_pitch_offset_deg:+.0f}°"
+            )
         elif self.camera_adjust_mode == "wrist":
-            text = ("Fixed dX=+22 mm dZ=-42 mm pitch=-18 deg | "
-                    f"Adjust WRIST: dX={self.camera_x_offset * 1000.0:+.0f} mm  "
-                    f"dZ={self.camera_z_offset * 1000.0:+.0f} mm  dP={self.camera_pitch_offset_deg:+.0f} deg")
+            text = (
+                f"ADJUST  X {self.camera_x_offset * 1000.0:+.0f}  "
+                f"Z {self.camera_z_offset * 1000.0:+.0f} mm  "
+                f"P {self.camera_pitch_offset_deg:+.0f}°"
+            )
         else:
-            text = "Fixed dX=+22 mm  dZ=-42 mm  pitch=-18 deg  |  default live dZ=+4 mm; adjustment disabled"
+            text = (
+                f"FIXED  X {self.camera_x_offset * 1000.0:+.0f}  "
+                f"Z {self.camera_z_offset * 1000.0:+.0f} mm  "
+                f"P {self.camera_pitch_offset_deg:+.0f}°"
+            )
         self.wrist_camera_state.set(text)
     def _refresh_task_state(self) -> None:
         specific = " ".join(l for l, e in zip(DOF_LABELS, self.active_dofs, strict=True) if e) or "none"
@@ -603,6 +707,7 @@ class KeyboardPanel:
         try: self.root.update_idletasks(); self.root.update()
         except tk.TclError: self.running = False
         toggles, self._toggled_dofs = tuple(self._toggled_dofs), []; home, self.home_requested = self.home_requested, False
+        reset_scene, self._reset_scene_requested = self._reset_scene_requested, False
         evaluation, self._toggle_evaluation = self._toggle_evaluation, False
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
@@ -637,7 +742,8 @@ class KeyboardPanel:
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
         tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[self.active_stage]))
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
-        return InputSnapshot(set(self._pressed), self.closed, home, toggles, self.active_dofs.copy(), self.active_stage, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value)
+        robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._preset_task_name.get(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -650,14 +756,15 @@ class KeyboardPanel:
     def evaluation(self, summary: EvaluationSummary, recording: bool) -> None:
         state = "RECORDING" if recording else "LAST RESULT"
         self.evaluation_state.set(
-            f"{state} | n={summary.samples} | exceed if pos>10 mm or rot>0.10 rad | idle<0.002 rad\n"
+            f"{state} | 1 kHz feedback, 10 Hz display | n={summary.samples} | exceed if pos>10 mm or rot>0.10 rad | idle<0.02 rad/s\n"
             f"Pos {summary.mean_position_error_m:.5f} m | Rot {summary.mean_rotation_error_rad:.5f} rad | Vel {summary.mean_joint_velocity_rad_s:.4f} rad/s | Acc {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²\n"
             f"Jerk {summary.mean_joint_jerk_rad_s3:.4f} rad/s³ | Manip {summary.mean_manipulability:.5f} | Exceed {summary.exceed_tolerances} | Joint move {summary.mean_joint_movement_rad:.5f} rad"
         )
     def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None) -> None:
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
-        self.joints.set("  ".join(f"q{i + 1}: {q_deg[i]:+7.2f} deg" for i in range(4)) + "\n" + "  ".join(f"q{i + 5}: {q_deg[i + 4]:+7.2f} deg" for i in range(3))); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
+        joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]
+        self.joints.set("  ".join(joint_fields[:4]) + "\n" + "  ".join(joint_fields[4:])); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
         if tolerance_deg is None:
             self.rotation_tolerance_state.set("Rotation tolerance: inactive")
         else:
@@ -697,8 +804,55 @@ class KeyboardPanel:
                        f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), postgrasp_bias_deg, strict=True)
                    ))
             )
+        self._ik_state_label.configure(fg="#d7dee7")
         if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
         elif getattr(diagnostics, "controller_mode", "") == "impedance": self.ik_state.set(f"Operational impedance  |wrench|={diagnostics.wrench_norm:.2f} N/Nm   |tau|={diagnostics.torque_norm:.2f} Nm   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart({})
+        elif getattr(diagnostics, "controller_mode", "") == "block_sqp":
+            if not diagnostics.block_feasible:
+                self._ik_state_label.configure(fg="#ff6b6b")
+            state = (
+                "feasible"
+                if diagnostics.block_feasible
+                else f"BLOCK {diagnostics.failure_code or 'INFEASIBLE'}"
+            )
+            if diagnostics.solved_this_cycle:
+                progress = (
+                    f"SOLVED H={diagnostics.feasible_horizon}/"
+                    f"{diagnostics.requested_horizon}  "
+                    f"{diagnostics.elapsed_ms:.1f} ms"
+                )
+            else:
+                progress = (
+                    f"CACHED executing {diagnostics.execution_index}/"
+                    f"{diagnostics.plan_length}  "
+                    f"(solve {diagnostics.elapsed_ms:.1f} ms)"
+                )
+            if not diagnostics.block_feasible:
+                fail_ep = diagnostics.failure_position_residual
+                fail_er = diagnostics.failure_rotation_residual
+                self.ik_state.set(
+                    f"Block SQP  {state}  {progress}\n"
+                    f"Rejected H={diagnostics.failure_horizon}"
+                    f" -> H={diagnostics.feasible_horizon}  "
+                    f"|ep|={fail_ep:.2e}  |eR|={fail_er:.2e}"
+                )
+            else:
+                self.ik_state.set(
+                    f"Block SQP  {state}  {progress}\n"
+                    f"|ep|={diagnostics.position_residual:.2e}  "
+                    f"|eR|={diagnostics.strict_rotation_residual:.2e}  "
+                    f"{diagnostics.status}"
+                )
+            self._draw_penalty_chart(diagnostics.task_penalties)
+        elif getattr(diagnostics, "controller_mode", "") == "sqp":
+            feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
+            self.ik_state.set(
+                f"Constrained SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
+                f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
+                f"|ep|={diagnostics.position_residual:.2e}   "
+                f"|eR|={diagnostics.strict_rotation_residual:.2e}"
+            )
+            self._draw_penalty_chart(diagnostics.task_penalties)
         elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
         elif hasattr(diagnostics, "iterations"): self.ik_state.set(f"DLS  objective={diagnostics.cost:.3f}   no iteration   eval={diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
         elif diagnostics.sigma_min is None: self.ik_state.set(f"DLS: all Cartesian DOFs released | null speed {diagnostics.nullspace_speed:.3f} rad/s"); self._draw_penalty_chart({})

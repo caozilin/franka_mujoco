@@ -39,6 +39,8 @@ SCENES = {
         "ycb_cup_small": 0.013,
         "ycb_cup_medium": 0.019,
         "ycb_cup_large": 0.035,
+        "disposable_plastic_cup": 0.012,
+        "disposable_paper_cup": 0.010,
     },
 }
 

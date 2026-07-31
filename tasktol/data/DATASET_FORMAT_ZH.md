@@ -16,23 +16,32 @@
 
 ```text
 datasets/
-└─ blocks_blue_block_to_plate/
-   ├─ task_metadata.json
-   ├─ instructions.json
-   ├─ manifest.json
-   ├─ episode_0000_seed_-1/
-   │  ├─ main_rgb.mp4
-   │  ├─ wrist_rgb.mp4
-   │  └─ trajectory.json
-   ├─ episode_0001_seed_123456789/
-   │  └─ ...
-   └─ failed_episodes/
-      ├─ manifest.json
-      └─ attempt_.../
-         ├─ main_rgb.mp4
-         ├─ wrist_rgb.mp4
-         └─ trajectory.json
+├─ panda/
+│  └─ blocks_blue_block_to_plate/
+│     ├─ task_metadata.json
+│     ├─ instructions.json
+│     ├─ manifest.json
+│     ├─ episode_0000_seed_-1/
+│     │  ├─ main_rgb.mp4
+│     │  ├─ wrist_rgb.mp4
+│     │  └─ trajectory.json
+│     ├─ episode_0001_seed_123456789/
+│     │  └─ ...
+│     └─ failed_episodes/
+│        ├─ manifest.json
+│        └─ attempt_.../
+│           ├─ main_rgb.mp4
+│           ├─ wrist_rgb.mp4
+│           └─ trajectory.json
+├─ xarm7/
+│  └─ blocks_blue_block_to_plate/
+│     └─ ...
+└─ ur5e/
+   └─ blocks_blue_block_to_plate/
+      └─ ...
 ```
+
+第一层按机器人 `uid` 分类，第二层按任务分类。同一任务在不同机器人上的 episode、相机标定、Home 轴角参考和关节轨迹互不覆盖。未传入 `--output` 时，采集器自动使用 `datasets/<robot_uid>/<task_slug>/`；显式传入 `--output` 时，该路径仍被视为完整的任务目录。
 
 各文件职责如下：
 
@@ -63,6 +72,17 @@ datasets/
 | `instruction_file` | string | 指令文件名，当前为 `instructions.json` |
 | `frequency_hz` | number | 状态、动作和视频的共同频率，当前为 10 Hz |
 
+`robot` 描述该任务目录使用的机械臂：
+
+| 字段 | 含义 |
+|---|---|
+| `robot.uid` | `panda`、`xarm7` 或 `ur5e` |
+| `robot.name` | 机器人展示名称 |
+| `robot.arm_dof` | 真实机械臂自由度；Panda/xArm7 为 7，UR5e 为 6 |
+| `robot.joint_names` | 真实关节名称，不包含补齐维 |
+| `robot.joint_state_dimension` | 数据集关节状态固定维数，当前恒为 7 |
+| `robot.joint_state_padding` | 补齐规则；UR5e 在 6 个真实关节后追加一个恒为 0 的占位维 |
+
 读取程序应首先检查 `schema_version`，不能把其他 schema 的文件静默当作 5.0 解析。复现实验时还应同时记录发布版本、生成器版本和 MuJoCo 版本。
 
 ### 3.2 动作定义
@@ -75,7 +95,7 @@ datasets/
 
 | 分量 | 坐标系 | 单位 | 语义 |
 |---|---|---|---|
-| `dx,dy,dz` | Franka 基座系 | m | 当前名义目标到下一名义目标的位置增量 |
+| `dx,dy,dz` | 当前机器人基座系 | m | 当前名义目标到下一名义目标的位置增量 |
 | `dRx,dRy,dRz` | 当前工具/末端系 | rad | 相邻名义目标之间的相对旋转向量 |
 | `gripper` | 无 | 无量纲 | `-1` 为打开，`+1` 为关闭 |
 
@@ -352,8 +372,8 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 | `index` | int | 从 0 开始的轨迹帧号 |
 | `time_s` | float | `index / frequency_hz`，第一帧为 0 |
 | `video_frame_index` | int | 两个 MP4 中对应的零基帧号，当前等于 `index` |
-| `joint_state.position_rad` | `[7]` | Panda 七关节位置 |
-| `joint_state.velocity_rad_s` | `[7]` | Panda 七关节速度 |
+| `joint_state.position_rad` | `[7]` | 机械臂关节位置；Panda/xArm7 为 7 个真实关节，UR5e 为 6 个真实关节后补一个 `0` |
+| `joint_state.velocity_rad_s` | `[7]` | 机械臂关节速度；UR5e 的最后一维同样恒为 `0` |
 | `ee_state.position_m` | `[3]` | 实际末端在基座系的位置 |
 | `ee_state.rotation_vector_base_rad` | `[3]` | 实际末端连续旋转向量 |
 | `gripper_state.finger_positions_m` | `[2]` | 左右手指关节位置 |
@@ -399,24 +419,39 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 基础命令：
 
 ```powershell
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15
 ```
+
+默认机器人比例为 `panda:xarm7:ur5e = 1:1:1`。`--episodes` 表示所有机器人合计的成功 episode 数；若总数不能按比例整除，则使用最大余数法进行确定性分配。自定义比例示例：
+
+```powershell
+# 总计 15 条：Panda、xArm7、UR5e 各 5 条
+uv run python collect_dataset.py --episodes 15
+
+# 总计 20 条：Panda 10 条、xArm7 5 条、UR5e 5 条
+uv run python collect_dataset.py --episodes 20 --robot-ratio 2:1:1
+
+# 只生成 xArm7 5 条
+uv run python collect_dataset.py --robot xarm7 --episodes 5
+```
+
+比例顺序固定为 `Panda:xArm7:UR5e`，允许用 `0` 跳过某种机器人，但不能全部为 0。显式 `--robot` 会覆盖比例设置。
 
 常用参数：
 
 ```powershell
 # 保留已有成功 episode 并继续追加
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --mode append
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 5 --mode append
 
 # 指定并行进程数；排查问题时建议使用 1
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --bs 5 --workers 10
+uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15 --bs 10
 ```
 
-`--bs` 表示所需的成功 episode 数，不是尝试次数。默认模式是 `overwrite`；它删除旧 episode、失败归档和 manifest，但保留人工维护的 `instructions.json`。`append` 要求现有 `task_metadata.json` 与当前配置完全一致；它会优先补齐缺失的 episode 编号，再分配新编号。若旧批次在写出主清单前中断，append 还能从完整的 `episode_*` 目录恢复清单。
+`--episodes` 表示所需的成功 episode 总数，不是尝试次数；`--bs` 表示并发采集进程数。默认模式是 `overwrite`；它删除旧 episode、失败归档和 manifest，但保留人工维护的 `instructions.json`。`append` 要求现有 `task_metadata.json` 与当前配置完全一致；它会优先补齐缺失的 episode 编号，再分配新编号。若旧批次在写出主清单前中断，append 还能从完整的 `episode_*` 目录恢复清单。
 
-Windows 下使用 spawn 多进程。每个 worker 独占 MuJoCo 模型、数据、渲染器、优化器和视频编码器；父进程统一排序结果并写 manifest。实际 worker 数为 `min(--workers, --bs)`。
+Windows 下使用 spawn 多进程。每个采集进程独占 MuJoCo 模型、数据、渲染器、优化器和视频编码器；父进程统一排序结果并写 manifest。单种机器人采集时的实际并发数为 `min(--bs, 分配给该机器人的 episode 数)`。
 
-首次尝试使用 seed `-1`。之后每次尝试使用不重复的随机无符号 32 位 seed。失败轨迹完整转移到 `failed_episodes`，随后用新 seed 补采，直到成功数达到 `--bs` 或达到 `--max-attempts`。未显式指定上限时，默认总尝试数为 `bs + max(10, ceil(0.30×bs))`；例如 `bs=100` 时最多尝试 130 次。
+首次尝试使用 seed `-1`。之后每次尝试使用不重复的随机无符号 32 位 seed。失败轨迹完整转移到 `failed_episodes`，随后用新 seed 补采，直到成功数达到 `--episodes` 或达到 `--max-attempts`。未显式指定上限时，每种机器人默认总尝试数为 `episodes + max(10, ceil(0.30×episodes))`；例如某种机器人分配到 100 条时最多尝试 130 次。
 
 ## 9. 训练读取建议
 
@@ -474,6 +509,7 @@ uv run python view_dataset.py
 ## 11. 兼容性约定
 
 - 当前采集器只支持 schema 5.0 的双 MP4 表示，不兼容旧的逐帧图片格式。
+- 三种机械臂共享完全相同的逐帧字段和张量形状；关节状态统一为 7 维，UR5e 仅在末尾补零，不应把该占位维发送给六轴机器人控制器。
 - 任务级字段变化应提升 schema 或数据发布版本，避免新旧语义混用。
 - 新任务应复用本说明中的通用字段，只在任务注册处新增规划规则、语言集合、阶段容差和成功判据。
 - 下游代码不应依赖 JSON 对象键顺序，也不应假设 episode 的随机 seed 按数值递增。

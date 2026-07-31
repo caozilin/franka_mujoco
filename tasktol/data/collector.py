@@ -27,24 +27,31 @@ from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
     DEFAULT_MAX_GRIPPER_FORCE,
-    GRIPPER_CLOSED_CTRL,
-    GRIPPER_OPEN_CTRL,
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
 from ..tasks.phases import PhaseClassifier
 from ..control.dls import TargetPose
 from ..simulation.randomization.light import LightRandomizer
-from ..geometry import continuous_rotation_vector, rotation_vector
+from ..geometry import (
+    continuous_rotation_vector,
+    rotation_matrix,
+    rotation_vector,
+)
 from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..tasks.catalog import BLOCK_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..simulation.loader import load_scene_model
+from ..simulation.robots import (
+    DATASET_JOINT_STATE_DIMENSION,
+    dataset_joint_state,
+    get_robot_spec,
+)
 from ..simulation.scenes import SceneManager
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.randomization.routing import RandomizationSeedRouting
-from ..tolerance.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases
+from ..tolerance.annotations import annotate_box_phases, task_rotation_tolerance_profiles
 from .instructions import TASK_LANGUAGE, load_or_create_instructions
 from .seeding import sample_batch_seeds
 
@@ -52,7 +59,6 @@ from .seeding import sample_batch_seeds
 DATASET_SCHEMA_VERSION = "5.0"
 DATASET_RELEASE_VERSION = "2.0"
 GENERATOR_VERSION = "1.0.0"
-ROTATION_VECTOR_INITIAL_REFERENCE = np.array((np.pi, 0.0, 0.0))
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 
 
@@ -96,10 +102,11 @@ class _CollectionProgress:
 
 @dataclass(frozen=True)
 class CollectionConfig:
+    robot_uid: str = "panda"
     scene: str = "Blocks"
     task: str = BLOCK_TO_PLATE_TASK
     batch_size: int = 5
-    output_dir: Path = Path("datasets/blocks_blue_block_to_plate")
+    output_dir: Path | None = None
     width: int = 640
     height: int = 480
     maximum_frames: int = 600
@@ -110,6 +117,15 @@ class CollectionConfig:
     environment_randomization_probability: float = 0.0
 
     def __post_init__(self) -> None:
+        get_robot_spec(self.robot_uid)
+        if self.output_dir is None:
+            object.__setattr__(
+                self,
+                "output_dir",
+                Path("datasets") / self.robot_uid / "blocks_blue_block_to_plate",
+            )
+        else:
+            object.__setattr__(self, "output_dir", Path(self.output_dir))
         if self.batch_size <= 0:
             raise ValueError("batch_size must be positive")
         if self.width <= 0 or self.height <= 0 or self.width * 3 != self.height * 4:
@@ -234,11 +250,18 @@ def _layout_json(layout: Any) -> dict[str, Any]:
 
 def _camera_calibration(config: CollectionConfig) -> dict[str, Any]:
     """Return task-invariant simulated RGB intrinsics and nominal extrinsics."""
-    model = load_scene_model(config.scene)
+    spec = get_robot_spec(config.robot_uid)
+    model = load_scene_model(config.scene, config.robot_uid)
     wrist_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
     if wrist_id < 0:
         raise RuntimeError("Dataset scene is missing wrist_camera")
-    set_wrist_camera_calibration(model, wrist_id, 0.0, 0.004, 0.0)
+    set_wrist_camera_calibration(
+        model, wrist_id,
+        float(spec.wrist_camera_trim_pos[0]),
+        float(spec.wrist_camera_trim_pos[2]),
+        spec.wrist_camera_trim_pitch_deg,
+        spec.wrist_camera_pos, spec.wrist_camera_quat,
+    )
 
     def camera(name: str) -> dict[str, Any]:
         camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, name)
@@ -273,9 +296,20 @@ def _camera_calibration(config: CollectionConfig) -> dict[str, Any]:
     }
 
 
+def _home_rotation_vector(config: CollectionConfig) -> np.ndarray:
+    """Return this robot model's EE rotation-vector branch at Home."""
+    spec = get_robot_spec(config.robot_uid)
+    model = load_scene_model(config.scene, config.robot_uid)
+    handles = find_handles(model, spec)
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+    return rotation_vector(ee_pose(data, handles)[1])
+
+
 def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str, Any]:
     """Return fields that are invariant across every episode of this task."""
     weights = ObjectiveSettings.reference_defaults()
+    tolerance_profiles = task_rotation_tolerance_profiles(config.task)
     return {
         "schema_version": DATASET_SCHEMA_VERSION,
         "dataset_release_version": DATASET_RELEASE_VERSION,
@@ -285,6 +319,19 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "mujoco_version": mujoco.__version__,
         },
         "scene": config.scene,
+        "robot": {
+            "uid": (spec := get_robot_spec(config.robot_uid)).uid,
+            "name": spec.label,
+            "arm_dof": spec.arm_dof,
+            "joint_names": list(spec.joint_names),
+            "joint_state_dimension": DATASET_JOINT_STATE_DIMENSION,
+            "joint_state_padding": (
+                "none" if spec.arm_dof == DATASET_JOINT_STATE_DIMENSION
+                else "append zero after the physical joints"
+            ),
+            "ee_site": spec.ee_site,
+            "gripper_max_aperture_m": spec.gripper_max_aperture_m,
+        },
         "task_id": config.task,
         "task_name": TASK_LANGUAGE[config.task],
         "instruction_file": instruction_file,
@@ -305,7 +352,10 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "type": "temporally continuous rotation vector",
             "frame": "base",
             "unit": "rad",
-            "initial_branch_reference_rad": _json_array(ROTATION_VECTOR_INITIAL_REFERENCE),
+            "initial_branch_reference_rad": _json_array(
+                _home_rotation_vector(config),
+            ),
+            "initial_branch_reference_source": "selected robot Home EE pose",
             "branch_rule": "nearest equivalent 2*pi branch to previous frame",
         },
         "video": {
@@ -341,7 +391,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
-                "task": ["object_layout", "task_planning"],
+                "task": ["object_layout"],
             },
         },
         "annotation": {
@@ -351,7 +401,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "rotation_tolerance_profiles_rad": {
                 name: _json_array(value)
-                for name, value in BOX_ROTATION_TOLERANCE_RAD.items()
+                for name, value in tolerance_profiles.items()
             },
             "transition_assignment": "first half uses preceding stable annotation; second half uses following stable annotation",
         },
@@ -361,6 +411,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "linear_speed_limit_m_s": 0.03,
             "angular_speed_limit_rad_s": 0.30,
             "plate_edge_margin_m": 0.003,
+            "target_upright_angle_limit_rad": float(np.deg2rad(15.0)),
             "contact_policy": (
                 "contacts are recorded for diagnostics but do not invalidate success"
             ),
@@ -418,8 +469,9 @@ def _collect_episode(
     main_video_path = episode_dir / "main_rgb.mp4"
     wrist_video_path = episode_dir / "wrist_rgb.mp4"
 
-    model = load_scene_model(config.scene)
-    handles = find_handles(model)
+    spec = get_robot_spec(config.robot_uid)
+    model = load_scene_model(config.scene, config.robot_uid)
+    handles = find_handles(model, spec)
     configure_contact_solver(model, 0.001)
     configure_gripper(
         model, handles, DEFAULT_GRIPPER_FORCE_SCALE,
@@ -427,6 +479,7 @@ def _collect_episode(
     )
     data = mujoco.MjData(model)
     set_home(model, data, handles)
+    home_rotation_vector = rotation_vector(ee_pose(data, handles)[1])
     scene_manager = SceneManager(model, loaded_scene=config.scene)
     scene_manager.activate(data, config.scene)
 
@@ -460,7 +513,13 @@ def _collect_episode(
     ).sample(seed_routing.environment_seed)
     model.cam_pos[front_camera_id] = camera_pose.position
     model.cam_quat[front_camera_id] = camera_pose.quaternion
-    set_wrist_camera_calibration(model, wrist_camera_id, 0.0, 0.004, 0.0)
+    set_wrist_camera_calibration(
+        model, wrist_camera_id,
+        float(spec.wrist_camera_trim_pos[0]),
+        float(spec.wrist_camera_trim_pos[2]),
+        spec.wrist_camera_trim_pitch_deg,
+        spec.wrist_camera_pos, spec.wrist_camera_quat,
+    )
 
     light_randomizer = LightRandomizer(model)
     lighting = light_randomizer.sample(seed_routing.environment_seed)
@@ -490,19 +549,14 @@ def _collect_episode(
     )
     main_writer.send(None)
     wrist_writer.send(None)
-    executor = PresetTaskExecutor(model)
-    phase_classifier = PhaseClassifier(model)
+    executor = PresetTaskExecutor(model, handles)
+    phase_classifier = PhaseClassifier(model, handles)
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
-    executor.start(
-        config.task, config.scene, data, position, rotation,
-        seed_routing.task_planning_seed,
-    )
+    executor.start(config.task, config.scene, data, position, rotation)
     target = TargetPose(position.copy(), rotation.copy())
-    previous_nominal_position = position.copy()
-    previous_nominal_rotation = rotation.copy()
-    previous_nominal_rotvec = ROTATION_VECTOR_INITIAL_REFERENCE.copy()
-    previous_actual_rotvec = ROTATION_VECTOR_INITIAL_REFERENCE.copy()
+    previous_nominal_rotvec = home_rotation_vector.copy()
+    previous_actual_rotvec = home_rotation_vector.copy()
     # Dataset demonstrations use the same complete optimization framework as
     # the ranged controller, with all six Cartesian axes kept Specific. This
     # makes tolerance release the only method-level change in later studies.
@@ -513,9 +567,9 @@ def _collect_episode(
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
-    gripper_ctrl = GRIPPER_OPEN_CTRL
+    gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
-    gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
+    gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
     timed_out = False
@@ -524,8 +578,8 @@ def _collect_episode(
 
     # Initial open-gripper dwell belongs to simulator preparation, not to the
     # demonstration. Start JSON and both videos at the first moving command.
-    first_command = executor.first_moving_trajectory_command(position, rotation)
-    if first_command is None:
+    first_action = executor.first_moving_trajectory_action()
+    if first_action is None:
         raise RuntimeError("The preset trajectory contains no Cartesian motion")
 
     try:
@@ -538,27 +592,33 @@ def _collect_episode(
             # 10 Hz frame.  Robot feedback is recorded as state, but must not
             # inject controller-wait no-ops into the demonstrated action.
             if frame_index == 0:
-                command = first_command
+                planned_action = first_action
             else:
-                command = executor.trajectory_command() if executor.active else None
-            if command is not None:
-                target.position = command.position.copy()
-                target.rotation = command.rotation.copy()
-                gripper_closed = bool(command.gripper_closed)
+                planned_action = (
+                    executor.trajectory_action()
+                    if executor.active else None
+                )
+            if planned_action is not None:
+                action = planned_action.value.copy()
+                target.position = target.position + action[:3]
+                target.rotation = (
+                    target.rotation @ rotation_matrix(action[3:6])
+                )
+                gripper_closed = planned_action.gripper_closed
                 has_closed_command = has_closed_command or gripper_closed
-
-            action = np.concatenate((
-                target.position - previous_nominal_position,
-                rotation_vector(previous_nominal_rotation.T @ target.rotation),
-                np.array((1.0 if gripper_closed else -1.0,)),
-            ))
+            else:
+                action = np.array((
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    1.0 if gripper_closed else -1.0,
+                ))
             if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
             joint_target, diagnostics = ik.solve(data, target, active_dofs)
-            phase = phase_classifier.update_from_data(
+            phase_observation = phase_classifier.update_from_data(
                 data, gripper_closed,
-            ).phase.key
+            )
+            phase = phase_observation.phase.key
             nominal_rotvec = continuous_rotation_vector(
                 target.rotation, previous_nominal_rotvec,
             )
@@ -570,15 +630,19 @@ def _collect_episode(
             previous_actual_rotvec = actual_rotvec
             main_writer.send(_render_rgb(main_renderer, data, "front_view"))
             wrist_writer.send(_render_rgb(wrist_renderer, data, "wrist_camera"))
-            finger_positions = data.qpos[phase_classifier.qpos_ids].copy()
+            finger_positions = phase_classifier.finger_positions(data)
             frames.append({
                 "index": frame_index,
                 "time_s": frame_index * TELEOP_DT,
                 # Both MP4 streams use exactly this zero-based frame index.
                 "video_frame_index": frame_index,
                 "joint_state": {
-                    "position_rad": _json_array(data.qpos[handles.qpos_ids]),
-                    "velocity_rad_s": _json_array(data.qvel[handles.dof_ids]),
+                    "position_rad": _json_array(dataset_joint_state(
+                        data.qpos[handles.qpos_ids], spec,
+                    )),
+                    "velocity_rad_s": _json_array(dataset_joint_state(
+                        data.qvel[handles.dof_ids], spec,
+                    )),
                 },
                 "ee_state": _pose_json(actual_position, actual_rotvec),
                 "gripper_state": {
@@ -594,15 +658,16 @@ def _collect_episode(
                 },
             })
 
-            previous_nominal_position = target.position.copy()
-            previous_nominal_rotation = target.rotation.copy()
 
             interpolation_start = joint_command.copy()
             for physics_index in range(physics_steps):
                 alpha = (physics_index + 1) / physics_steps
                 joint_command = (1.0 - alpha) * interpolation_start + alpha * joint_target
                 data.ctrl[handles.actuator_ids] = joint_command
-                gripper_goal = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
+                gripper_goal = (
+                    spec.gripper_closed_ctrl if gripper_closed
+                    else spec.gripper_open_ctrl
+                )
                 maximum_step = gripper_speed * float(model.opt.timestep)
                 gripper_ctrl += float(np.clip(gripper_goal - gripper_ctrl, -maximum_step, maximum_step))
                 data.ctrl[handles.gripper_id] = gripper_ctrl
@@ -616,7 +681,7 @@ def _collect_episode(
             evaluator.observe_frame(
                 data, gripper_closed, frame_index, (frame_index + 1) * TELEOP_DT,
             )
-            finger_positions_after = data.qpos[phase_classifier.qpos_ids]
+            finger_positions_after = phase_classifier.finger_positions(data)
             release_complete = bool(
                 has_closed_command
                 and not gripper_closed
@@ -642,7 +707,9 @@ def _collect_episode(
         main_renderer.close()
         wrist_renderer.close()
 
-    stage_annotations = annotate_box_phases(frames)
+    stage_annotations = annotate_box_phases(
+        frames, initial_rotation_vector=home_rotation_vector,
+    )
     block_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block")
     plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
     horizontal_error = float(np.linalg.norm(data.xpos[block_id, :2] - data.xpos[plate_id, :2]))

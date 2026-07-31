@@ -2,12 +2,21 @@
   <include file="assets/mujoco_menagerie/franka_emika_panda/panda.xml"/>
   <include file="assets/objects/water_bottles/model.xml"/>
   <include file="assets/objects/fruits/model.xml"/>
+  <include file="assets/objects/fruit_receptacles/model.xml"/>
+  <include file="assets/objects/paper_placement/model.xml"/>
+  <include file="assets/objects/color_block_stack/model.xml"/>
+  <include file="assets/objects/rotate_knob/model.xml"/>
   <include file="assets/objects/ycb_selected/model.xml"/>
   <include file="assets/objects/gso_cylindrical/model.xml"/>
   <include file="assets/objects/gso_rectangular/model.xml"/>
   <include file="assets/objects/robocasa_saucepans/model.xml"/>
+  <include file="assets/objects/robotwin_bottles/model.xml"/>
+  <include file="assets/objects/press_devices/model.xml"/>
+  <include file="assets/objects/charger_insert/model.xml"/>
+  <include file="assets/objects/object_insert/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
+  <size memory="64M"/>
   <!-- SceneManager parks inactive free bodies far outside the workcell. Keep
        those storage poses from inflating the renderer's near clipping plane. -->
   <statistic center="0 0 1.2" extent="2.5"/>
@@ -39,7 +48,7 @@
     <!-- With extent=2.5 m this yields a 5 mm near plane and 5 m far plane,
          preserving wrist-close geometry without wasting depth precision. -->
     <map znear="0.002" zfar="2"/>
-    <headlight diffuse="0.42 0.42 0.42" ambient="0.12 0.12 0.12" specular="0.12 0.12 0.12"/>
+    <headlight diffuse="0.42 0.42 0.42" ambient="0.22 0.22 0.22" specular="0.10 0.10 0.10"/>
   </visual>
 
   <worldbody>
@@ -49,7 +58,7 @@
     <!-- Fixed side camera for the combined wrist/table preview panel. -->
     <camera name="table_side_view" pos="0.40 0.91 1.42" quat="0 0 0.508876297 0.860839657" fovy="45"/>
     <light name="key_light" pos="0.4 -0.5 2.1" directional="true" dir="-0.2 0.3 -1"
-           diffuse="0.38 0.38 0.38" ambient="0.03 0.03 0.03" specular="0.10 0.10 0.10"/>
+           diffuse="0.14 0.14 0.14" ambient="0.02 0.02 0.02" specular="0.04 0.04 0.04"/>
     <geom name="floor" type="plane" size="2 2 0.1" material="terrazzo_tile"/>
     <!-- 0.5 m square tile layout.  The thin grout strips are visual-only and
          sit just above the physical floor plane to keep contact perfectly flat. -->
@@ -108,10 +117,10 @@
       </body>
     </body>
 
-    <!-- 0.50 m aluminium-extrusion pedestal modelled after the photographed
-         square tower: four posts, perimeter rails, centre cross-members,
-         diagonal corner braces, and a machined Panda mounting plate. -->
-    <body name="panda_raised_pedestal">
+    <!-- Robot-specific aluminium-extrusion pedestal modelled after the
+         photographed square tower. The scene loader aligns its XY centre and
+         top mounting surface with the selected robot's calibrated base pose. -->
+    <body name="robot_raised_pedestal">
       <!-- Four 40 mm profile posts. -->
       <geom name="pedestal_post_fl" type="box" pos="-0.18 -0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
       <geom name="pedestal_post_fr" type="box" pos="-0.18 0.18 0.25" size="0.020 0.020 0.22" material="aluminum_extrusion"/>
@@ -134,7 +143,7 @@
       <geom name="pedestal_brace_x_pos" type="capsule" fromto="0.18 0 0.37  0.08 0 0.47" size="0.014" material="aluminum_extrusion"/>
       <geom name="pedestal_brace_y_neg" type="capsule" fromto="0 -0.18 0.37  0 -0.08 0.47" size="0.014" material="aluminum_extrusion"/>
       <geom name="pedestal_brace_y_pos" type="capsule" fromto="0 0.18 0.37  0 0.08 0.47" size="0.014" material="aluminum_extrusion"/>
-      <geom name="panda_mounting_plate" type="box" pos="0 0 0.492" size="0.145 0.145 0.012" material="mounting_plate"/>
+      <geom name="robot_mounting_plate" type="box" pos="0 0 0.488" size="0.145 0.145 0.012" material="mounting_plate"/>
       <geom name="pedestal_foot_fl" type="box" pos="-0.18 -0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
       <geom name="pedestal_foot_fr" type="box" pos="-0.18 0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>
       <geom name="pedestal_foot_rl" type="box" pos="0.18 -0.18 0.012" size="0.035 0.035 0.012" material="rubber_foot"/>

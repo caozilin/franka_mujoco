@@ -1,0 +1,439 @@
+<mujoco model="Press devices">
+  <asset>
+    <mesh name="click_bell_base0_visual"
+          file="../../../objects/robotwin/050_bell/base0/visual.obj"
+          smoothnormal="true"/>
+    <mesh name="click_bell_base1_visual"
+          file="../../../objects/robotwin/050_bell/base1/visual.obj"
+          smoothnormal="true"/>
+    <mesh name="click_bell_base0_collision_0"
+          file="../../../objects/robotwin/050_bell/base0/collision_0.obj"/>
+    <mesh name="click_bell_base0_collision_1"
+          file="../../../objects/robotwin/050_bell/base0/collision_1.obj"/>
+    <mesh name="click_bell_base0_collision_2"
+          file="../../../objects/robotwin/050_bell/base0/collision_2.obj"/>
+    <mesh name="click_bell_base0_button_collision"
+          file="../../../objects/robotwin/050_bell/base0/collision_3.obj"/>
+    <mesh name="click_bell_base0_collision_4"
+          file="../../../objects/robotwin/050_bell/base0/collision_4.obj"/>
+    <mesh name="click_bell_base1_collision_0"
+          file="../../../objects/robotwin/050_bell/base1/collision_0.obj"/>
+    <mesh name="click_bell_base1_collision_1"
+          file="../../../objects/robotwin/050_bell/base1/collision_1.obj"/>
+    <mesh name="click_bell_base1_collision_2"
+          file="../../../objects/robotwin/050_bell/base1/collision_2.obj"/>
+    <mesh name="click_bell_base1_button_collision"
+          file="../../../objects/robotwin/050_bell/base1/collision_3.obj"/>
+    <mesh name="power_strip_3_body"
+          file="assets/objects/press_devices/meshes/power_strip_3_body.obj"/>
+    <mesh name="power_strip_4_body"
+          file="assets/objects/press_devices/meshes/power_strip_4_body.obj"/>
+    <mesh name="power_strip_socket_plate"
+          file="assets/objects/press_devices/meshes/power_strip_socket_plate.obj"/>
+    <mesh name="power_strip_socket_bezel"
+          file="assets/objects/press_devices/meshes/power_strip_socket_bezel.obj"/>
+    <texture name="click_bell_base0_texture" type="2d"
+             file="assets/objects/robotwin/050_bell/base0/CustomMaterial.png"/>
+    <texture name="click_bell_base1_texture" type="2d"
+             file="assets/objects/robotwin/050_bell/base1/CustomMaterial.png"/>
+    <material name="click_bell_base0_material"
+              texture="click_bell_base0_texture" texuniform="false"
+              specular="0.65" shininess="0.65"/>
+    <material name="click_bell_base1_material"
+              texture="click_bell_base1_texture" texuniform="false"
+              specular="0.65" shininess="0.65"/>
+    <material name="device_white" rgba="0.88 0.90 0.91 1"
+              specular="0.28" shininess="0.25"/>
+    <material name="device_yellow" rgba="0.98 0.58 0.025 1"
+              specular="0.24" shininess="0.22"/>
+    <material name="device_black" rgba="0.035 0.040 0.045 1"
+              specular="0.20" shininess="0.18"/>
+    <material name="button_red" rgba="0.90 0.025 0.035 1"
+              specular="0.48" shininess="0.42"/>
+    <material name="button_green" rgba="0.02 0.70 0.22 1"
+              specular="0.42" shininess="0.38"/>
+    <material name="button_metal" rgba="0.70 0.72 0.73 1"
+              specular="0.85" shininess="0.78"/>
+    <material name="screw_metal" rgba="0.48 0.50 0.52 1"
+              specular="0.78" shininess="0.70"/>
+    <material name="socket_recess" rgba="0.16 0.17 0.18 1"
+              specular="0.12" shininess="0.10"/>
+    <material name="power_strip_white" rgba="0.955 0.960 0.965 1"
+              specular="0.24" shininess="0.20"/>
+    <material name="socket_plate_blue" rgba="0.57 0.77 0.90 1"
+              specular="0.18" shininess="0.15"/>
+    <material name="device_seam" rgba="0.62 0.64 0.65 1"
+              specular="0.14" shininess="0.12"/>
+  </asset>
+
+  <default>
+    <default class="press_device_base">
+      <geom friction="1.3 0.02 0.001"
+            solref="0.004 1" solimp="0.98 0.995 0.002"/>
+    </default>
+    <default class="press_device_visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+    <default class="press_button_joint">
+      <joint type="slide" axis="0 0 -1" limited="true"
+             stiffness="105" damping="1.5" frictionloss="0.05"
+             solreflimit="0.002 1"
+             solimplimit="0.99 0.9999 0.0001"/>
+    </default>
+    <default class="press_button_contact">
+      <geom friction="1.6 0.03 0.002"
+            solref="0.003 1" solimp="0.99 0.999 0.001"/>
+    </default>
+  </default>
+
+  <!-- The moving caps slide into recesses in their housings.  Their travel is
+       constrained by the slide joints; excluding the internal cap/housing
+       pair avoids treating the hidden recess as an external solid surface. -->
+  <contact>
+    <exclude body1="click_bell_base0"
+             body2="click_bell_base0_button"/>
+    <exclude body1="click_bell_base1"
+             body2="click_bell_base1_button"/>
+    <exclude body1="press_button_yellow_red"
+             body2="press_button_yellow_red_button"/>
+    <exclude body1="press_button_white_red"
+             body2="press_button_white_red_button"/>
+    <exclude body1="press_button_white_green"
+             body2="press_button_white_green_button"/>
+    <exclude body1="power_strip_525"
+             body2="power_strip_525_button"/>
+    <exclude body1="power_strip_555"
+             body2="power_strip_555_button"/>
+    <exclude body1="power_strip_5225"
+             body2="power_strip_5225_button"/>
+  </contact>
+
+  <worldbody>
+    <!-- RoboTwin-OD 050_bell.  The upstream convex parts are reused for the
+         shell collision.  Its topmost part is mounted on the slide joint, so
+         the visible top and the physical button share the source geometry. -->
+    <body name="click_bell_base0" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="click_bell_base0_body_collision"
+            type="mesh" mesh="click_bell_base0_collision_4"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_base" type="mesh"
+            mesh="click_bell_base0_collision_0"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_base" type="mesh"
+            mesh="click_bell_base0_collision_1"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_base" type="mesh"
+            mesh="click_bell_base0_collision_2"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_visual" type="mesh"
+            mesh="click_bell_base0_visual"
+            material="click_bell_base0_material"/>
+      <body name="click_bell_base0_button">
+        <joint class="press_button_joint" name="click_bell_base0_button_joint"
+               range="0 0.008"/>
+        <geom class="press_button_contact" name="click_bell_base0_button_geom"
+              type="mesh" mesh="click_bell_base0_button_collision"
+              material="button_metal" mass="0.018"/>
+        <site name="click_bell_base0_button_site" pos="0 0 0.0667"
+              size="0.004" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <body name="click_bell_base1" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="click_bell_base1_body_collision"
+            type="mesh" mesh="click_bell_base1_collision_0"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_base" type="mesh"
+            mesh="click_bell_base1_collision_1"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_base" type="mesh"
+            mesh="click_bell_base1_collision_2"
+            rgba="0 0 0 0"/>
+      <geom class="press_device_visual" type="mesh"
+            mesh="click_bell_base1_visual"
+            material="click_bell_base1_material"/>
+      <body name="click_bell_base1_button">
+        <joint class="press_button_joint" name="click_bell_base1_button_joint"
+               range="0 0.006"/>
+        <geom class="press_button_contact" name="click_bell_base1_button_geom"
+              type="mesh" mesh="click_bell_base1_button_collision"
+              material="button_metal" mass="0.014"/>
+        <site name="click_bell_base1_button_site" pos="0 0 0.05227"
+              size="0.0035" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <!-- Industrial self-resetting mushroom-button boxes based on the supplied
+         reference image. Three colour/enclosure combinations are randomized. -->
+    <body name="press_button_yellow_red" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="press_button_yellow_red_base"
+            type="box" pos="0 0 0.025" size="0.055 0.050 0.025"
+            material="device_black"/>
+      <geom class="press_device_visual" type="box" pos="0 0 0.052"
+            size="0.053 0.048 0.004" material="device_yellow"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <body name="press_button_yellow_red_button" pos="0 0 0.061">
+        <joint class="press_button_joint"
+               name="press_button_yellow_red_button_joint" range="0 0.010"/>
+        <geom class="press_button_contact"
+              name="press_button_yellow_red_button_geom"
+              type="cylinder" pos="0 0 0.006" size="0.021 0.006"
+              material="button_red" mass="0.030"/>
+        <geom class="press_device_visual" type="cylinder" pos="0 0 0.015"
+              size="0.030 0.006" material="button_red"/>
+        <site name="press_button_yellow_red_button_site" pos="0 0 0.021"
+              size="0.005" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <body name="press_button_white_red" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="press_button_white_red_base"
+            type="box" pos="0 0 0.025" size="0.055 0.050 0.025"
+            material="device_black"/>
+      <geom class="press_device_visual" type="box" pos="0 0 0.052"
+            size="0.053 0.048 0.004" material="device_white"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <body name="press_button_white_red_button" pos="0 0 0.061">
+        <joint class="press_button_joint"
+               name="press_button_white_red_button_joint" range="0 0.010"/>
+        <geom class="press_button_contact"
+              name="press_button_white_red_button_geom"
+              type="cylinder" pos="0 0 0.006" size="0.021 0.006"
+              material="button_red" mass="0.030"/>
+        <geom class="press_device_visual" type="cylinder" pos="0 0 0.015"
+              size="0.030 0.006" material="button_red"/>
+        <site name="press_button_white_red_button_site" pos="0 0 0.021"
+              size="0.005" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <body name="press_button_white_green" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="press_button_white_green_base"
+            type="box" pos="0 0 0.025" size="0.055 0.050 0.025"
+            material="device_black"/>
+      <geom class="press_device_visual" type="box" pos="0 0 0.052"
+            size="0.053 0.048 0.004" material="device_white"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <geom class="press_device_visual" type="cylinder"
+            pos="-0.043 -0.038 0.0567" size="0.003 0.0007"
+            material="screw_metal"/>
+      <body name="press_button_white_green_button" pos="0 0 0.061">
+        <joint class="press_button_joint"
+               name="press_button_white_green_button_joint" range="0 0.010"/>
+        <geom class="press_button_contact"
+              name="press_button_white_green_button_geom"
+              type="cylinder" pos="0 0 0.006" size="0.021 0.006"
+              material="button_green" mass="0.030"/>
+        <geom class="press_device_visual" type="cylinder" pos="0 0 0.015"
+              size="0.030 0.006" material="button_green"/>
+        <site name="press_button_white_green_button_site" pos="0 0 0.021"
+              size="0.005" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <!-- Three layouts copied from the reference: 525, 555 and 5225.
+         "5" is one row of three vertical slots plus a diagonal "八" pair;
+         "2" is a horizontal pair of vertical slots. -->
+    <body name="power_strip_525" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="power_strip_525_base"
+            type="mesh" mesh="power_strip_3_body"
+            pos="0 0 0.014" material="power_strip_white"/>
+      <replicate count="2" offset="0.110 0 0">
+        <body pos="-0.080 0 0.028">
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_bezel" pos="0 0 0.0002"
+                material="device_seam"/>
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_plate" pos="0 0 0.0005"
+                material="socket_plate_blue"/>
+          <geom class="press_device_visual" type="box"
+                pos="-0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 -0.610865238198"
+                pos="-0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 0.610865238198"
+                pos="0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+        </body>
+      </replicate>
+      <body pos="-0.025 0 0.028">
+        <geom class="press_device_visual" type="mesh"
+              mesh="power_strip_socket_bezel" pos="0 0 0.0002"
+              material="device_seam"/>
+        <geom class="press_device_visual" type="mesh"
+              mesh="power_strip_socket_plate" pos="0 0 0.0005"
+              material="socket_plate_blue"/>
+        <geom class="press_device_visual" type="box"
+              pos="-0.009 0 0.0013" size="0.0022 0.006 0.0005"
+              material="socket_recess"/>
+        <geom class="press_device_visual" type="box"
+              pos="0.009 0 0.0013" size="0.0022 0.006 0.0005"
+              material="socket_recess"/>
+      </body>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.095 0 0.030" size="0.016 0.0015"
+            material="device_seam"/>
+      <body name="power_strip_525_button" pos="0.095 0 0.033">
+        <joint class="press_button_joint"
+               name="power_strip_525_button_joint" range="0 0.006"/>
+        <geom class="press_button_contact"
+              name="power_strip_525_button_geom"
+              type="cylinder" size="0.014 0.004"
+              material="socket_plate_blue" mass="0.012"/>
+        <geom class="press_device_visual" type="capsule"
+              fromto="0 -0.004 0.0042 0 0.004 0.0042" size="0.0009"
+              material="socket_recess"/>
+        <site name="power_strip_525_button_site" pos="0 0 0.004"
+              size="0.004" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <body name="power_strip_555" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="power_strip_555_base"
+            type="mesh" mesh="power_strip_3_body"
+            pos="0 0 0.014" material="power_strip_white"/>
+      <replicate count="3" offset="0.055 0 0">
+        <body pos="-0.080 0 0.028">
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_bezel" pos="0 0 0.0002"
+                material="device_seam"/>
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_plate" pos="0 0 0.0005"
+                material="socket_plate_blue"/>
+          <geom class="press_device_visual" type="box"
+                pos="-0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 -0.610865238198"
+                pos="-0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 0.610865238198"
+                pos="0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+        </body>
+      </replicate>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.095 0 0.030" size="0.016 0.0015"
+            material="device_seam"/>
+      <body name="power_strip_555_button" pos="0.095 0 0.033">
+        <joint class="press_button_joint"
+               name="power_strip_555_button_joint" range="0 0.006"/>
+        <geom class="press_button_contact"
+              name="power_strip_555_button_geom"
+              type="cylinder" size="0.014 0.004"
+              material="socket_plate_blue" mass="0.012"/>
+        <geom class="press_device_visual" type="capsule"
+              fromto="0 -0.004 0.0042 0 0.004 0.0042" size="0.0009"
+              material="socket_recess"/>
+        <site name="power_strip_555_button_site" pos="0 0 0.004"
+              size="0.004" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+    <body name="power_strip_5225" pos="0.50 0 0.275">
+      <geom class="press_device_base" name="power_strip_5225_base"
+            type="mesh" mesh="power_strip_4_body"
+            pos="0 0 0.014" material="power_strip_white"/>
+      <replicate count="2" offset="0.165 0 0">
+        <body pos="-0.105 0 0.028">
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_bezel" pos="0 0 0.0002"
+                material="device_seam"/>
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_plate" pos="0 0 0.0005"
+                material="socket_plate_blue"/>
+          <geom class="press_device_visual" type="box"
+                pos="-0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 -0.610865238198"
+                pos="-0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box" euler="0 0 0.610865238198"
+                pos="0.008 0.010 0.0013" size="0.006 0.002 0.0005"
+                material="socket_recess"/>
+        </body>
+      </replicate>
+      <replicate count="2" offset="0.055 0 0">
+        <body pos="-0.050 0 0.028">
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_bezel" pos="0 0 0.0002"
+                material="device_seam"/>
+          <geom class="press_device_visual" type="mesh"
+                mesh="power_strip_socket_plate" pos="0 0 0.0005"
+                material="socket_plate_blue"/>
+          <geom class="press_device_visual" type="box"
+                pos="-0.009 0 0.0013" size="0.0022 0.006 0.0005"
+                material="socket_recess"/>
+          <geom class="press_device_visual" type="box"
+                pos="0.009 0 0.0013" size="0.0022 0.006 0.0005"
+                material="socket_recess"/>
+        </body>
+      </replicate>
+      <geom class="press_device_visual" type="cylinder"
+            pos="0.125 0 0.030" size="0.016 0.0015"
+            material="device_seam"/>
+      <body name="power_strip_5225_button" pos="0.125 0 0.033">
+        <joint class="press_button_joint"
+               name="power_strip_5225_button_joint" range="0 0.006"/>
+        <geom class="press_button_contact"
+              name="power_strip_5225_button_geom"
+              type="cylinder" size="0.014 0.004"
+              material="socket_plate_blue" mass="0.012"/>
+        <geom class="press_device_visual" type="capsule"
+              fromto="0 -0.004 0.0042 0 0.004 0.0042" size="0.0009"
+              material="socket_recess"/>
+        <site name="power_strip_5225_button_site" pos="0 0 0.004"
+              size="0.004" rgba="0 0 0 0"/>
+      </body>
+    </body>
+
+  </worldbody>
+</mujoco>

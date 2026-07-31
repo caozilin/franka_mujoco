@@ -63,6 +63,11 @@ class BenchmarkRunner:
                 )
                 count = min(case.replan_steps, len(inferred))
                 action_queue.extend(inferred[:count])
+                set_action_block = getattr(
+                    self.environment, "set_action_block", None,
+                )
+                if set_action_block is not None:
+                    set_action_block(tuple(action_queue))
             observation, terminated = self.environment.step(action_queue.pop(0))
             if terminated:
                 return self.environment.result()

@@ -13,9 +13,17 @@ from tasktol.control.ranged_ik.types import LossParameters, OptimizerSettings
 from tasktol.config import FRANKA_HOME_Q, SCENE_PATH
 from tasktol.control.dls import NullspaceIK, TargetPose
 from tasktol.control.impedance import OperationalSpaceImpedance
-from tasktol.geometry import axis_angle_matrix, rotation_matrix, update_target
+from tasktol.geometry import (
+    axis_angle_matrix,
+    rotation_matrix,
+    rotation_vector,
+    update_target,
+)
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
-from tasktol.benchmark.metrics import EvaluationRecorder
+from tasktol.benchmark.metrics import (
+    EvaluationRecorder,
+    interpolate_pose_reference,
+)
 from tasktol.teleop.recording import TrajectoryRecorder
 from tasktol.simulation.scenes import SceneManager
 
@@ -92,6 +100,26 @@ def test_task_objective_is_zero_based() -> None:
     assert all(np.isclose(value, 0.0) for value in breakdown.values()), breakdown
 
 
+def test_ranged_objective_uses_standard_joint_jerk_difference() -> None:
+    from tasktol.control.ranged_ik.objective import joint_jerk_step
+
+    # A quadratic position sequence has constant acceleration and zero jerk.
+    # This catches the former q[t] - 2*q[t-1] + q[t-3] expression.
+    assert joint_jerk_step(
+        np.full(7, 9.0),
+        np.full(7, 4.0),
+        np.full(7, 1.0),
+        np.zeros(7),
+    ) == 0.0
+
+    q = np.array((0.7, -0.2, 0.5))
+    q1 = np.array((0.4, -0.1, 0.2))
+    q2 = np.array((0.2, 0.0, 0.1))
+    q3 = np.array((0.1, 0.1, -0.1))
+    expected = np.linalg.norm(q - 3.0 * q1 + 3.0 * q2 - q3)
+    assert np.isclose(joint_jerk_step(q, q1, q2, q3), expected)
+
+
 def test_batched_self_collision_matches_scalar_geometry() -> None:
     from tasktol.control.ranged_ik.objective import RangedObjective
 
@@ -137,6 +165,48 @@ def test_evaluation_and_trajectory_recording() -> None:
     assert trajectory.next_step() is None and not trajectory.playing
 
 
+def test_evaluation_uses_physics_timestep() -> None:
+    evaluator = EvaluationRecorder()
+    assert evaluator.toggle()
+    zeros = np.zeros(3)
+    identity = np.eye(3)
+    evaluator.sample(
+        zeros, identity, zeros, identity, np.zeros(7), 0.1, 0.001,
+        commanded=True,
+    )
+    summary = evaluator.sample(
+        zeros, identity, zeros, identity,
+        np.array((0.001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        0.1,
+        0.001,
+        commanded=True,
+    )
+    assert summary.samples == 2
+    assert np.isclose(summary.mean_joint_velocity_rad_s, 0.5)
+    assert np.isclose(summary.mean_joint_acceleration_rad_s2, 500.0)
+    assert np.isclose(summary.mean_joint_jerk_rad_s3, 500_000.0)
+
+
+def test_cartesian_reference_interpolation() -> None:
+    start_position = np.zeros(3)
+    goal_position = np.array((0.1, -0.2, 0.3))
+    start_rotation = np.eye(3)
+    goal_rotation = rotation_matrix(np.array((0.0, 0.0, 0.4)))
+    position, rotation = interpolate_pose_reference(
+        start_position,
+        start_rotation,
+        goal_position,
+        goal_rotation,
+        0.25,
+    )
+    assert np.allclose(position, 0.25 * goal_position)
+    assert np.allclose(
+        rotation_vector(start_rotation.T @ rotation),
+        np.array((0.0, 0.0, 0.1)),
+        atol=1e-12,
+    )
+
+
 def test_panda_solver() -> None:
     model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
     data = mujoco.MjData(model)
@@ -174,6 +244,49 @@ def test_panda_solver() -> None:
     q_c, diag_c = controller_a.solve(data, target_b, active)
     assert np.all(np.isfinite(q_c))
     assert any("preferred_range" in name for name in diag_c.task_costs)
+
+
+def test_specific_counterfactual_does_not_advance_live_solver_state() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    position, rotation = ee_pose(data, handles)
+    active = np.ones(6, dtype=bool)
+    controller = RangedIK(
+        model, handles,
+        OptimizerSettings(max_iterations=4, max_time_s=1.0),
+    )
+    controller.set_axis_task(
+        5, AxisTask(TaskKind.FLAT_RANGE, lower=-0.3, upper=0.3),
+    )
+    target = TargetPose(position, rotation)
+    controller.solve(data, target, active)
+    saved = tuple(
+        None if value is None else value.copy()
+        for value in (
+            controller._xopt,
+            controller._previous_state,
+            controller._previous_state2,
+        )
+    )
+    q_specific, diagnostics = controller.solve_specific_counterfactual(
+        data, target, active, rotation,
+    )
+    assert np.all(np.isfinite(q_specific))
+    assert diagnostics.controller_mode == "ranged"
+    for actual, expected in zip(
+        (
+            controller._xopt,
+            controller._previous_state,
+            controller._previous_state2,
+        ),
+        saved,
+        strict=True,
+    ):
+        np.testing.assert_array_equal(actual, expected)
+    assert controller._axis_tasks[5] is not None
+    assert controller._axis_tasks[5].kind is TaskKind.FLAT_RANGE
 
 
 def test_one_sided_step_tolerance() -> None:
@@ -243,18 +356,18 @@ def test_hierarchical_nullspace_tasks() -> None:
     position, rotation = ee_pose(data, handles)
     controller = NullspaceIK(model, handles)
 
-    # At a fully constrained, already-reached target, secondary terms may use
-    # the one redundant Panda joint direction but must not leak into task space.
+    # At a fully constrained Home target, the posture-only secondary task is
+    # already satisfied and therefore produces no null-space motion.
     velocity, diagnostics = controller.solve(data, TargetPose(position, rotation), np.ones(6, dtype=bool))
-    assert diagnostics.nullspace_speed > 0.0
+    assert np.isclose(diagnostics.nullspace_speed, 0.0, atol=1e-12)
     assert np.linalg.norm(controller._full_jacobian(data) @ velocity) < 1e-10
     assert np.isfinite(controller._collision_cost(data.qpos[handles.qpos_ids]))
 
-    # Releasing every Cartesian row expands the null space to joint space, so
-    # posture/limits/collision and temporal terms can actively choose a motion.
+    # Releasing every Cartesian row expands the null space to joint space, but
+    # Home remains stationary because the sole secondary task is satisfied.
     released_velocity, released_diagnostics = controller.solve(data, TargetPose(position, rotation), np.zeros(6, dtype=bool))
     assert released_diagnostics.sigma_min is None
-    assert released_diagnostics.nullspace_speed > 0.0
+    assert np.isclose(released_diagnostics.nullspace_speed, 0.0, atol=1e-12)
     assert np.all(np.isfinite(released_velocity))
 
 
@@ -274,6 +387,7 @@ if __name__ == "__main__":
     test_losses()
     test_open_panoc_lbfgs_and_lipschitz_ports()
     test_task_objective_is_zero_based()
+    test_ranged_objective_uses_standard_joint_jerk_difference()
     test_batched_self_collision_matches_scalar_geometry()
     test_base_frame_rotation_toggle()
     test_evaluation_and_trajectory_recording()
@@ -283,4 +397,5 @@ if __name__ == "__main__":
     test_object_only_scene_switching()
     test_one_sided_step_tolerance()
     test_panda_solver()
+    test_specific_counterfactual_does_not_advance_live_solver_state()
     print("RangedIK loss and Panda solver checks passed")

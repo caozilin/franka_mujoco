@@ -1,4 +1,4 @@
-"""Direct operational-space impedance control for the Panda arm."""
+"""Direct operational-space impedance control for a configured serial arm."""
 
 from __future__ import annotations
 
@@ -37,8 +37,6 @@ class OperationalSpaceImpedance:
     _POSITION_DAMPING = np.array((28.0, 28.0, 28.0))            # N s / m
     _ROTATION_STIFFNESS = np.array((14.0, 14.0, 14.0))          # N m / rad
     _ROTATION_DAMPING = np.array((2.8, 2.8, 2.8))               # N m s / rad
-    _JOINT_DAMPING = np.array((1.5, 1.5, 1.2, 1.2, 0.5, 0.5, 0.4))
-    _TORQUE_LIMITS = np.array((87.0, 87.0, 87.0, 87.0, 12.0, 12.0, 12.0))
     _JACOBIAN_SCALE = np.array((1.0, 1.0, 1.0, 0.25, 0.25, 0.25))
 
     def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
@@ -46,6 +44,12 @@ class OperationalSpaceImpedance:
         self.handles = handles
         self._servo_gain = model.actuator_gainprm[handles.actuator_ids].copy()
         self._servo_bias = model.actuator_biasprm[handles.actuator_ids].copy()
+        self._joint_damping = np.linspace(1.5, 0.5, handles.spec.arm_dof)
+        force_ranges = np.abs(model.actuator_forcerange[handles.actuator_ids])
+        self._torque_limits = np.max(force_ranges, axis=1)
+        self._torque_limits[self._torque_limits <= 0.0] = 50.0
+        # Backwards-compatible diagnostic name used by the existing checks.
+        self._TORQUE_LIMITS = self._torque_limits
         self._enabled = False
 
     def set_enabled(self, enabled: bool) -> None:
@@ -83,8 +87,8 @@ class OperationalSpaceImpedance:
 
         torque = jacobian.T @ wrench
         torque += data.qfrc_bias[self.handles.dof_ids]
-        torque -= self._JOINT_DAMPING * qvel
-        torque = np.clip(torque, -self._TORQUE_LIMITS, self._TORQUE_LIMITS)
+        torque -= self._joint_damping * qvel
+        torque = np.clip(torque, -self._torque_limits, self._torque_limits)
 
         singular_values = np.linalg.svd(jacobian * self._JACOBIAN_SCALE[:, None], compute_uv=False)
         manipulability = float(np.prod(singular_values))

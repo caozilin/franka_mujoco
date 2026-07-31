@@ -1,0 +1,2284 @@
+<mujoco model="Insert object">
+  <asset>
+    <mesh name="insert_cylinder_holder_medium"
+          file="assets/objects/object_insert/cylinder_holder_medium.obj"/>
+    <mesh name="insert_cylinder_holder_large"
+          file="assets/objects/object_insert/cylinder_holder_large.obj"/>
+    <mesh name="insert_cylinder_holder_small"
+          file="assets/objects/object_insert/cylinder_holder_small.obj"/>
+    <material name="insert_container_tan" rgba="0.82 0.64 0.36 1"
+              specular="0.18" shininess="0.12"/>
+    <material name="insert_object_red" rgba="0.88 0.16 0.10 1"
+              specular="0.28" shininess="0.22"/>
+    <material name="insert_object_green" rgba="0.12 0.68 0.24 1"
+              specular="0.25" shininess="0.20"/>
+    <material name="insert_object_blue" rgba="0.10 0.34 0.88 1"
+              specular="0.28" shininess="0.22"/>
+  </asset>
+  <default>
+    <default class="insert_container_wall">
+      <geom material="insert_container_tan"
+            friction="0.35 0.015 0.001"
+            solref="0.004 1" solimp="0.98 0.995 0.002"/>
+    </default>
+    <default class="insert_container_collision">
+      <geom rgba="0 0 0 0"
+            friction="0.35 0.015 0.001"
+            solref="0.004 1" solimp="0.98 0.995 0.002"/>
+    </default>
+  </default>
+  <worldbody>
+
+    <body name="insert_container_box_medium_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_medium_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_medium_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_medium_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_medium_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.043750 0 0.002500"
+              size="0.026250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.043750 0.002500"
+              size="0.017500 0.026250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_medium_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_large_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_large_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_large_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_large_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_large_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.048750 0 0.002500"
+              size="0.021250 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.048750 0.002500"
+              size="0.027500 0.021250 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_large_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_small_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_small_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_small_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_small_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_box_small_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_wall" type="box"
+              pos="-0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0.046250 0 0.002500"
+              size="0.023750 0.070000 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 -0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0.046250 0.002500"
+              size="0.022500 0.023750 0.030000"/>
+        <geom class="insert_container_wall" type="box"
+              pos="0 0 -0.030000"
+              size="0.070000 0.070000 0.002500"/>
+      <site name="insert_container_box_small_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_medium_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_medium"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.017500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_medium_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_medium_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_medium"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.017500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_medium_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_medium_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.005711 0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011323 0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.016742 0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.021875 0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.026633 0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.030936 0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.034709 0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.037889 0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.040420 0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.042259 0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.043376 0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.043750 0.000000 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.043750 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.005711 -0.043376 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011323 -0.042259 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.016742 -0.040420 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.021875 -0.037889 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.026633 -0.034709 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.030936 -0.030936 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.034709 -0.026633 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.037889 -0.021875 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.040420 -0.016742 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.042259 -0.011323 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.043376 -0.005711 0.002500"
+              size="0.026250 0.003379 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_medium"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.017500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_medium_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_large_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_large"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.027500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_large_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_large_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_large"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.027500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_large_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_large_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006363 0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.012617 0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.018656 0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.024375 0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.029677 0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.034471 0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.038676 0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.042219 0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.045039 0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.047089 0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.048333 0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.048750 0.000000 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.048750 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006363 -0.048333 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.012617 -0.047089 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.018656 -0.045039 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.024375 -0.042219 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.029677 -0.038676 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.034471 -0.034471 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.038676 -0.029677 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.042219 -0.024375 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.045039 -0.018656 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.047089 -0.012617 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.048333 -0.006363 0.002500"
+              size="0.021250 0.003765 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_large"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.027500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_large_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_small_up"
+          pos="0.570000 0.130000 0.307500"
+          quat="1.000000000 0.000000000 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_small"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.022500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_small_up_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_small_front_left"
+          pos="0.520000 0.220000 0.345000"
+          quat="0.707106781 0.707106781 0.000000000 0.000000000">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_small"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.022500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_small_front_left_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_container_cylinder_small_front_right"
+          pos="0.520000 -0.220000 0.345000"
+          quat="0.000000000 0.000000000 0.707106781 0.707106781">
+      
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.000000000"
+              pos="0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.130899694"
+              pos="0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.261799388"
+              pos="0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.392699082"
+              pos="0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.523598776"
+              pos="0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.654498469"
+              pos="0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.785398163"
+              pos="0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 0.916297857"
+              pos="0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.047197551"
+              pos="0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.178097245"
+              pos="0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.308996939"
+              pos="0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.439896633"
+              pos="0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.570796327"
+              pos="0.000000 0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.701696021"
+              pos="-0.006037 0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.832595715"
+              pos="-0.011970 0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 1.963495408"
+              pos="-0.017699 0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.094395102"
+              pos="-0.023125 0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.225294796"
+              pos="-0.028155 0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.356194490"
+              pos="-0.032704 0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.487094184"
+              pos="-0.036693 0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.617993878"
+              pos="-0.040054 0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.748893572"
+              pos="-0.042729 0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 2.879793266"
+              pos="-0.044674 0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.010692960"
+              pos="-0.045854 0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.141592654"
+              pos="-0.046250 0.000000 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.272492347"
+              pos="-0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.403392041"
+              pos="-0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.534291735"
+              pos="-0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.665191429"
+              pos="-0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.796091123"
+              pos="-0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 3.926990817"
+              pos="-0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.057890511"
+              pos="-0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.188790205"
+              pos="-0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.319689899"
+              pos="-0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.450589593"
+              pos="-0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.581489286"
+              pos="-0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.712388980"
+              pos="-0.000000 -0.046250 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.843288674"
+              pos="0.006037 -0.045854 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 4.974188368"
+              pos="0.011970 -0.044674 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.105088062"
+              pos="0.017699 -0.042729 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.235987756"
+              pos="0.023125 -0.040054 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.366887450"
+              pos="0.028155 -0.036693 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.497787144"
+              pos="0.032704 -0.032704 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.628686838"
+              pos="0.036693 -0.028155 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.759586532"
+              pos="0.040054 -0.023125 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 5.890486225"
+              pos="0.042729 -0.017699 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.021385919"
+              pos="0.044674 -0.011970 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="box"
+              euler="0 0 6.152285613"
+              pos="0.045854 -0.006037 0.002500"
+              size="0.023750 0.003572 0.030000"/>
+        <geom class="insert_container_collision" type="cylinder"
+              pos="0 0 -0.030000"
+              size="0.070000 0.002500"/>
+        <geom type="mesh" mesh="insert_cylinder_holder_small"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+        <geom type="cylinder"
+              pos="0 0 -0.028000"
+              size="0.022500 0.0005"
+              material="insert_container_tan"
+              contype="0" conaffinity="0"/>
+      <site name="insert_container_cylinder_small_front_right_hole_site" pos="0 0 0.033500"
+            size="0.004" rgba="0 0 0 0"/>
+    </body>
+
+    <body name="insert_object_box_medium_red" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_medium_red_joint"/>
+      <geom name="insert_object_box_medium_red_geom" type="box" size="0.015000 0.015000 0.040000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_medium_red_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_medium_green" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_medium_green_joint"/>
+      <geom name="insert_object_box_medium_green_geom" type="box" size="0.015000 0.015000 0.040000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_medium_green_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_medium_blue" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_medium_blue_joint"/>
+      <geom name="insert_object_box_medium_blue_geom" type="box" size="0.015000 0.015000 0.040000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_medium_blue_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_large_red" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_large_red_joint"/>
+      <geom name="insert_object_box_large_red_geom" type="box" size="0.025000 0.025000 0.050000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_large_red_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_large_green" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_large_green_joint"/>
+      <geom name="insert_object_box_large_green_geom" type="box" size="0.025000 0.025000 0.050000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_large_green_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_large_blue" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_large_blue_joint"/>
+      <geom name="insert_object_box_large_blue_geom" type="box" size="0.025000 0.025000 0.050000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_large_blue_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_small_red" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_small_red_joint"/>
+      <geom name="insert_object_box_small_red_geom" type="box" size="0.020000 0.020000 0.045000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_small_red_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_small_green" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_small_green_joint"/>
+      <geom name="insert_object_box_small_green_geom" type="box" size="0.020000 0.020000 0.045000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_small_green_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_box_small_blue" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_box_small_blue_joint"/>
+      <geom name="insert_object_box_small_blue_geom" type="box" size="0.020000 0.020000 0.045000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_box_small_blue_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_medium_red" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_medium_red_joint"/>
+      <geom name="insert_object_cylinder_medium_red_geom" type="cylinder" size="0.015000 0.040000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_medium_red_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_medium_green" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_medium_green_joint"/>
+      <geom name="insert_object_cylinder_medium_green_geom" type="cylinder" size="0.015000 0.040000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_medium_green_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_medium_blue" pos="0.40 -0.05 0.290000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_medium_blue_joint"/>
+      <geom name="insert_object_cylinder_medium_blue_geom" type="cylinder" size="0.015000 0.040000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_medium_blue_tip_site" pos="0 0 0.040000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_large_red" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_large_red_joint"/>
+      <geom name="insert_object_cylinder_large_red_geom" type="cylinder" size="0.025000 0.050000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_large_red_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_large_green" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_large_green_joint"/>
+      <geom name="insert_object_cylinder_large_green_geom" type="cylinder" size="0.025000 0.050000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_large_green_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_large_blue" pos="0.40 -0.05 0.300000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_large_blue_joint"/>
+      <geom name="insert_object_cylinder_large_blue_geom" type="cylinder" size="0.025000 0.050000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_large_blue_tip_site" pos="0 0 0.050000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_small_red" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_small_red_joint"/>
+      <geom name="insert_object_cylinder_small_red_geom" type="cylinder" size="0.020000 0.045000"
+            material="insert_object_red" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_small_red_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_small_green" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_small_green_joint"/>
+      <geom name="insert_object_cylinder_small_green_geom" type="cylinder" size="0.020000 0.045000"
+            material="insert_object_green" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_small_green_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+    <body name="insert_object_cylinder_small_blue" pos="0.40 -0.05 0.295000"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint name="insert_object_cylinder_small_blue_joint"/>
+      <geom name="insert_object_cylinder_small_blue_geom" type="cylinder" size="0.020000 0.045000"
+            material="insert_object_blue" density="600"
+            condim="6" friction="0.8 0.03 0.002"/>
+      <site name="insert_object_cylinder_small_blue_tip_site" pos="0 0 0.045000"
+            size="0.003" rgba="0 0 0 0"/>
+    </body>
+  </worldbody>
+</mujoco>

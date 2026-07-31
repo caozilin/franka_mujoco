@@ -6,46 +6,57 @@ import mujoco
 import numpy as np
 
 from ..config import (
-    ARM_ACTUATORS,
     DEFAULT_FINGER_ROLLING_FRICTION,
     DEFAULT_FINGER_TORSIONAL_FRICTION,
-    FRANKA_HOME_Q,
-    GRIPPER_ACTUATOR,
-    GRIPPER_OPEN_CTRL,
     MAX_SAFE_GRIPPER_FORCE_SCALE,
 )
+from .robots import PANDA, RobotSpec
 
 
 @dataclass(frozen=True)
 class RobotHandles:
+    spec: RobotSpec
     joint_ids: np.ndarray
     qpos_ids: np.ndarray
     dof_ids: np.ndarray
     actuator_ids: np.ndarray
     gripper_id: int
     ee_site_id: int
+    finger_joint_ids: np.ndarray
+    finger_qpos_ids: np.ndarray
+    link_body_ids: np.ndarray
     joint_lower: np.ndarray
     joint_upper: np.ndarray
 
 
-def find_handles(model: mujoco.MjModel) -> RobotHandles:
-    joint_ids = np.array(
-        [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, f"joint{i}") for i in range(1, 8)]
-    )
+def find_handles(model: mujoco.MjModel, spec: RobotSpec = PANDA) -> RobotHandles:
+    joint_ids = np.array([
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) for name in spec.joint_names
+    ])
     actuator_ids = np.array(
-        [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, name) for name in ARM_ACTUATORS]
+        [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, name) for name in spec.actuator_names]
     )
-    gripper_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, GRIPPER_ACTUATOR)
-    ee_site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "ee_site")
-    if np.any(joint_ids < 0) or np.any(actuator_ids < 0) or gripper_id < 0 or ee_site_id < 0:
-        raise RuntimeError("The Panda model is missing expected joints, actuators, or the ee_site.")
+    gripper_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, spec.gripper_actuator)
+    ee_site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, spec.ee_site)
+    finger_joint_ids = np.array([
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) for name in spec.finger_joint_names
+    ])
+    link_body_ids = np.array([
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name) for name in spec.link_body_names
+    ])
+    if any(np.any(ids < 0) for ids in (joint_ids, actuator_ids, finger_joint_ids, link_body_ids)) or gripper_id < 0 or ee_site_id < 0:
+        raise RuntimeError(f"The {spec.label} model is missing expected joints, actuators, links, gripper, or EE site.")
     return RobotHandles(
+        spec=spec,
         joint_ids=joint_ids,
         qpos_ids=model.jnt_qposadr[joint_ids],
         dof_ids=model.jnt_dofadr[joint_ids],
         actuator_ids=actuator_ids,
         gripper_id=gripper_id,
         ee_site_id=ee_site_id,
+        finger_joint_ids=finger_joint_ids,
+        finger_qpos_ids=model.jnt_qposadr[finger_joint_ids].astype(int),
+        link_body_ids=link_body_ids,
         joint_lower=model.jnt_range[joint_ids, 0].copy(),
         joint_upper=model.jnt_range[joint_ids, 1].copy(),
     )
@@ -77,7 +88,7 @@ def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale:
     for geom_id in range(model.ngeom):
         body_id = int(model.geom_bodyid[geom_id])
         body_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
-        if "finger" not in body_name.lower():
+        if "finger" not in body_name.lower() and "pad" not in body_name.lower():
             continue
         if not (model.geom_contype[geom_id] or model.geom_conaffinity[geom_id]):
             continue
@@ -86,32 +97,47 @@ def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale:
         model.geom_friction[geom_id, 2] = max(float(model.geom_friction[geom_id, 2]), DEFAULT_FINGER_ROLLING_FRICTION)
 
 
+def scaled_gripper_control_step(
+    gripper_speed: float,
+    physics_dt: float,
+    speed_scale: float,
+) -> float:
+    """Return one physics-step gripper command change at the live speed."""
+    values = np.asarray(
+        (gripper_speed, physics_dt, speed_scale),
+        dtype=float,
+    )
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Gripper speed inputs must be finite")
+    if gripper_speed < 0.0 or physics_dt <= 0.0 or speed_scale <= 0.0:
+        raise ValueError(
+            "Gripper speed must be non-negative and time/scale positive",
+        )
+    return float(gripper_speed * physics_dt * speed_scale)
+
+
 def set_gripper_fully_open(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     handles: RobotHandles,
 ) -> None:
     """Place both fingers symmetrically at their maximum aperture immediately."""
-    finger_joint_ids = np.array([
-        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint1"),
-        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "finger_joint2"),
-    ])
-    if np.any(finger_joint_ids < 0):
-        raise RuntimeError("The Panda model is missing its two finger joints.")
-    finger_qpos_ids = model.jnt_qposadr[finger_joint_ids].astype(int)
+    finger_joint_ids = handles.finger_joint_ids
+    finger_qpos_ids = handles.finger_qpos_ids
     finger_dof_ids = model.jnt_dofadr[finger_joint_ids].astype(int)
-    data.qpos[finger_qpos_ids] = model.jnt_range[finger_joint_ids, 1]
+    endpoint = 1 if handles.spec.gripper_open_at_upper else 0
+    data.qpos[finger_qpos_ids] = model.jnt_range[finger_joint_ids, endpoint]
     data.qvel[finger_dof_ids] = 0.0
     data.qacc[finger_dof_ids] = 0.0
     data.qacc_warmstart[finger_dof_ids] = 0.0
-    data.ctrl[handles.gripper_id] = GRIPPER_OPEN_CTRL
+    data.ctrl[handles.gripper_id] = handles.spec.gripper_open_ctrl
     mujoco.mj_forward(model, data)
 
 
 def set_home(model: mujoco.MjModel, data: mujoco.MjData, handles: RobotHandles) -> None:
-    data.qpos[handles.qpos_ids] = FRANKA_HOME_Q
-    data.ctrl[handles.actuator_ids] = FRANKA_HOME_Q
-    data.ctrl[handles.gripper_id] = GRIPPER_OPEN_CTRL
+    data.qpos[handles.qpos_ids] = handles.spec.home_q
+    data.ctrl[handles.actuator_ids] = handles.spec.home_q
+    data.ctrl[handles.gripper_id] = handles.spec.gripper_open_ctrl
     mujoco.mj_forward(model, data)
 
 

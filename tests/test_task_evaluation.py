@@ -73,6 +73,30 @@ def test_collision_is_diagnostic_but_toppling_aborts() -> None:
     assert result["knocked_over"]["body"] == "teleop_cylinder"
 
 
+def test_target_block_must_finish_upright_without_midflight_abort() -> None:
+    model = load_scene_model("Blocks")
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    evaluator = BlockToPlateEvaluator(model, data)
+    target = _body(model, "teleop_tall_block")
+    joint_id = int(model.body_jntadr[target])
+    qpos_address = int(model.jnt_qposadr[joint_id])
+    half_angle = np.pi / 4.0
+    data.qpos[qpos_address + 3:qpos_address + 7] = (
+        np.cos(half_angle), np.sin(half_angle), 0.0, 0.0,
+    )
+    mujoco.mj_forward(model, data)
+
+    evaluator.observe_frame(data, False, frame_index=1, time_s=0.1)
+    result = evaluator.result(executor_finished=True)
+    assert evaluator.should_abort is False
+    assert result["success"] is False
+    assert result["final_conditions"]["target_upright"] is False
+    assert np.isclose(
+        result["final_conditions"]["target_tilt_angle_rad"], np.pi / 2.0,
+    )
+
+
 def test_failed_attempt_is_archived_and_replaced() -> None:
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
         output = Path(temporary) / "dataset"
@@ -120,5 +144,6 @@ def test_failed_attempt_is_archived_and_replaced() -> None:
 if __name__ == "__main__":
     test_contact_policy_distinguishes_grasp_from_collision()
     test_collision_is_diagnostic_but_toppling_aborts()
+    test_target_block_must_finish_upright_without_midflight_abort()
     test_failed_attempt_is_archived_and_replaced()
     print("Task evaluation and retry checks passed")

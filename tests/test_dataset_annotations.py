@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 
+from collect_dataset import collection_plan, parse_robot_ratio
 from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases, box_tolerance_frame
 from tasktol.data.collector import (
     CollectionConfig,
-    ROTATION_VECTOR_INITIAL_REFERENCE,
     _maximum_attempts,
     _next_episode_indices,
     _task_metadata,
@@ -15,7 +16,11 @@ from tasktol.data.collector import (
 from tasktol.data.instructions import TASK_INSTRUCTION_VARIANTS, TASK_LANGUAGE, validate_instructions
 from tasktol.data.seeding import sample_batch_seeds
 from tasktol.simulation.randomization.routing import RandomizationSeedRouting
-from tasktol.geometry import continuous_rotation_vector, rotation_matrix
+from tasktol.geometry import (
+    continuous_rotation_vector,
+    rotation_matrix,
+    rotation_vector,
+)
 from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
 
 
@@ -37,6 +42,18 @@ def _frame(index: int, phase: str, yaw: float) -> dict[str, object]:
 
 
 def run_checks() -> None:
+    assert parse_robot_ratio("1:1:1") == (1, 1, 1)
+    assert parse_robot_ratio("2:0:1") == (2, 0, 1)
+    assert collection_plan(15) == (
+        ("panda", 5), ("xarm7", 5), ("ur5e", 5),
+    )
+    assert collection_plan(15, (1, 1, 1)) == (
+        ("panda", 5), ("xarm7", 5), ("ur5e", 5),
+    )
+    assert collection_plan(15, (2, 1, 0)) == (
+        ("panda", 10), ("xarm7", 5),
+    )
+    assert collection_plan(5, robot="ur5e") == (("ur5e", 5),)
     frames = [
         _frame(0, "pregrasp", 0.0), _frame(1, "pregrasp", 0.1),
         _frame(2, "grasp", 0.2), _frame(3, "grasp", 0.3),
@@ -74,12 +91,19 @@ def run_checks() -> None:
     np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_RAD["release"], np.zeros(3))
 
     metadata = _task_metadata(CollectionConfig(), "instructions.json")
+    assert CollectionConfig().output_dir == Path(
+        "datasets/panda/blocks_blue_block_to_plate"
+    )
+    assert CollectionConfig(robot_uid="ur5e").output_dir == Path(
+        "datasets/ur5e/blocks_blue_block_to_plate"
+    )
     assert metadata["schema_version"] == "5.0"
     assert metadata["dataset_release_version"] == "2.0"
     assert metadata["generator"]["version"] == "1.0.0"
     assert metadata["generator"]["mujoco_version"]
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0
+    assert metadata["robot"]["joint_state_dimension"] == 7
     assert metadata["video"]["streams"]["main_rgb"] == "main_rgb.mp4"
     assert metadata["camera_calibration"]["main_rgb"]["intrinsics"]["fx"] > 0.0
     assert metadata["camera_calibration"]["wrist_rgb"]["nominal_pose_parent"]["parent_body"]
@@ -101,7 +125,7 @@ def run_checks() -> None:
     assert full_routing.environment_seed == 123
     assert fixed_environment.environment_seed == -1
     assert fixed_environment.object_layout_seed == 123
-    assert fixed_environment.task_planning_seed == 123
+    assert "task_planning_seed" not in fixed_environment.as_dict()
     assert {
         fixed_environment.as_dict()[name]
         for name in ("table_seed", "front_camera_seed", "lighting_seed")
@@ -124,9 +148,10 @@ def run_checks() -> None:
         else:
             raise AssertionError("Invalid environment probability was accepted")
 
-    # The initial [pi, 0, 0] reference fixes the Franka Home branch, and the
+    # A robot-specific Home reference fixes the initial branch, and the
     # temporal lift must pass through pi without changing sign.
-    previous = ROTATION_VECTOR_INITIAL_REFERENCE.copy()
+    home_reference = np.array((math.pi, 0.0, 0.0))
+    previous = home_reference.copy()
     continuous_degrees = []
     for degrees in range(170, 191):
         rotation = rotation_matrix(np.radians((degrees, 0.0, 0.0)))
@@ -135,9 +160,25 @@ def run_checks() -> None:
     np.testing.assert_allclose(continuous_degrees, np.arange(170.0, 191.0), atol=1e-7)
     home = continuous_rotation_vector(
         rotation_matrix(np.array((math.pi, 0.0, 0.0))),
-        ROTATION_VECTOR_INITIAL_REFERENCE,
+        home_reference,
     )
-    np.testing.assert_allclose(home, ROTATION_VECTOR_INITIAL_REFERENCE, atol=1e-10)
+    np.testing.assert_allclose(home, home_reference, atol=1e-10)
+
+    # The SO(3) logarithm must remain stable just outside the exact-pi
+    # branch as well. This previously divided by a ~1e-6 sine and amplified
+    # round-off into a ~1e-3 rotation-matrix error.
+    tilted_axis = np.array((1.0, 2e-4, -3e-4))
+    tilted_axis /= np.linalg.norm(tilted_axis)
+    for epsilon in np.concatenate((
+        -np.logspace(-12, -3, 100),
+        np.array((0.0,)),
+        np.logspace(-12, -3, 100),
+    )):
+        near_pi = rotation_matrix(tilted_axis * (math.pi + epsilon))
+        recovered = rotation_vector(near_pi)
+        np.testing.assert_allclose(
+            rotation_matrix(recovered), near_pi, atol=2e-10,
+        )
 
     seeds = sample_batch_seeds(5)
     assert seeds[0] == -1

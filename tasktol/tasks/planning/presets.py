@@ -7,19 +7,72 @@ import math
 import mujoco
 import numpy as np
 
-from ...geometry import project_rotation_target, rotation_error_in_frame, rotation_vector
+from ...geometry import (
+    project_rotation_target,
+    rotation_error_in_frame,
+    rotation_matrix,
+    rotation_vector,
+)
 from ...simulation.scenes import SceneManager
-from ..catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+from ...simulation.robot import RobotHandles
+from ..catalog import (
+    ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_TASK,
+    CLICK_BELL_TASK,
+    CYLINDER_TO_PLATE_TASK,
+    FRUIT_RECEPTACLE_TASKS,
+    INSERT_CHARGER_TASK,
+    INSERT_OBJECT_TASK,
+    PLACE_OBJECT_ON_PAPER_TASK,
+    PRESS_BUTTON_TASK,
+    PRESS_POWER_STRIP_TASK,
+    ROTATE_KNOB_TASK,
+    STACK_COLORED_BLOCKS_TASK,
+)
+from .adjust_bottle import StandFallenBottle
+from .insert_charger import InsertCharger
+from .insert_object import InsertObject
+from .fruit_receptacles import PlaceFruit
+from .paper_placement import PlaceBlockOnPaper
+from .rotate_knob import RotateKnobClockwise
+from .color_block_stack import StackColoredBlocks
 from .pick_place import (
     PickBox,
     PickCylinder,
     PickSphere,
     PlaceOnPlate,
-    sample_approach_offset,
-    sample_height_variation,
-    sample_motion_speed_scale,
+    gripper_vertical_envelope,
 )
-from .types import MotionLimits, TaskCommand, TaskFrame
+from .press_device import PressDevice
+from .types import MotionLimits, TaskAction, TaskCommand, TaskFrame
+
+
+def compile_task_actions(
+    frames: tuple[TaskFrame, ...] | list[TaskFrame],
+    initial_position: np.ndarray,
+    initial_rotation: np.ndarray,
+) -> list[TaskAction]:
+    """Offline-convert absolute Cartesian frames into exact 6+1 actions."""
+    previous_position = np.asarray(initial_position, dtype=float).copy()
+    previous_rotation = np.asarray(initial_rotation, dtype=float).copy()
+    actions: list[TaskAction] = []
+    for frame in frames:
+        cartesian = np.concatenate((
+            frame.position - previous_position,
+            rotation_vector(previous_rotation.T @ frame.rotation),
+        ))
+        actions.append(TaskAction(
+            np.concatenate((
+                cartesian,
+                np.array((1.0 if frame.gripper_closed else -1.0,)),
+            )),
+            frame.phase,
+            "",
+        ))
+        previous_position = frame.position.copy()
+        previous_rotation = frame.rotation.copy()
+    return actions
 
 
 class PresetTaskExecutor:
@@ -30,18 +83,41 @@ class PresetTaskExecutor:
         BALL_TO_PLATE_TASK: (PickSphere, "teleop_ball", "teleop_ball_geom"),
         CYLINDER_TO_PLATE_TASK: (PickCylinder, "teleop_cylinder", "teleop_cylinder_geom"),
     }
-    TASKS_BY_SCENE = {"Blocks": tuple(_PICK_SPECS)}
+    TASKS_BY_SCENE = {
+        "Blocks": tuple(_PICK_SPECS),
+        "Adjust Bottle": (ADJUST_BOTTLE_TASK,),
+        "Click Bell": (CLICK_BELL_TASK,),
+        "Press Button": (PRESS_BUTTON_TASK,),
+        "Press Power Strip": (PRESS_POWER_STRIP_TASK,),
+        "Insert Charger": (INSERT_CHARGER_TASK,),
+        "Insert Object": (INSERT_OBJECT_TASK,),
+        "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
+        "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
+        "Color Block Stack": (STACK_COLORED_BLOCKS_TASK,),
+        "Rotate Knob": (ROTATE_KNOB_TASK,),
+    }
+    _PRESS_SPECS = {
+        CLICK_BELL_TASK: ("click_bell_", "bell"),
+        PRESS_BUTTON_TASK: ("press_button_", "button"),
+        PRESS_POWER_STRIP_TASK: ("power_strip_", "power strip button"),
+    }
     _LIMITS = MotionLimits(linear_speed_m_s=0.150, angular_speed_rad_s=math.radians(45.0))
     _POSITION_GATE = 0.018
     _ROTATION_GATE = math.radians(12.0)
     _MAX_GATE_TICKS = 6
-    _PLATE_TRANSFER_CLEARANCE_M = 0.030
+    _PLATE_TRANSFER_CLEARANCE_M = 0.040
 
-    def __init__(self, model: mujoco.MjModel) -> None:
+    def __init__(self, model: mujoco.MjModel, handles: RobotHandles | None = None) -> None:
         self.model = model
+        self.handles = handles
+        self.gripper_envelope = gripper_vertical_envelope(model, handles)
         self.frames: list[TaskFrame] = []
+        self.actions: list[TaskAction] = []
         self.index = 0
         self._gate_ticks = 0
+        self._trajectory_credit = 0.0
+        self._last_trajectory_command: TaskCommand | None = None
+        self._last_gripper_closed = False
         self.active = False
         self.status = "Preset task: idle"
 
@@ -51,8 +127,12 @@ class PresetTaskExecutor:
 
     def cancel(self, reason: str = "cancelled") -> None:
         self.frames.clear()
+        self.actions.clear()
         self.index = 0
         self._gate_ticks = 0
+        self._trajectory_credit = 0.0
+        self._last_trajectory_command = None
+        self._last_gripper_closed = False
         self.active = False
         self.status = f"Preset task: {reason}"
 
@@ -63,37 +143,234 @@ class PresetTaskExecutor:
         data: mujoco.MjData,
         current_position: np.ndarray,
         current_rotation: np.ndarray,
-        domain_seed: int = -1,
     ) -> None:
-        if scene_name != "Blocks" or task_name not in self._PICK_SPECS:
+        if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
         mujoco.mj_forward(self.model, data)
 
         # The first standardized task is deliberately only a composition of
         # the two skills that are currently needed.  Additional object rules
         # are added only when a later task requires them.
-        (
-            grasp_height_sample,
-            release_height_fraction,
-            transfer_height_margin,
-        ) = sample_height_variation(domain_seed)
-        speed_scale = sample_motion_speed_scale(domain_seed)
-        motion_limits = MotionLimits(
-            linear_speed_m_s=self._LIMITS.linear_speed_m_s * speed_scale,
-            angular_speed_rad_s=self._LIMITS.angular_speed_rad_s * speed_scale,
-            command_rate_hz=self._LIMITS.command_rate_hz,
-        )
-        transfer_clearance = self._PLATE_TRANSFER_CLEARANCE_M + transfer_height_margin
+        motion_limits = self._LIMITS
+        if scene_name == "Adjust Bottle":
+            assert task_name == ADJUST_BOTTLE_TASK
+            if self.handles is None:
+                raise RuntimeError("Adjust Bottle requires explicit robot handles")
+            self.frames = list(StandFallenBottle(
+                self.model, self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name in self._PRESS_SPECS:
+            if self.handles is None:
+                raise RuntimeError(
+                    f"{scene_name} requires explicit robot handles",
+                )
+            root_prefix, label = self._PRESS_SPECS[task_name]
+            self.frames = list(PressDevice(
+                self.model,
+                self.handles,
+                root_prefix=root_prefix,
+                label=label,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == INSERT_CHARGER_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Insert Charger requires explicit robot handles",
+                )
+            self.frames = list(InsertCharger(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == INSERT_OBJECT_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Insert Object requires explicit robot handles",
+                )
+            self.frames = list(InsertObject(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name in FRUIT_RECEPTACLE_TASKS:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Fruit Receptacles requires explicit robot handles",
+                )
+            self.frames = list(PlaceFruit(
+                self.model,
+                self.handles,
+                task_name,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == PLACE_OBJECT_ON_PAPER_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Paper Placement requires explicit robot handles",
+                )
+            self.frames = list(PlaceBlockOnPaper(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == ROTATE_KNOB_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Rotate Knob requires explicit robot handles",
+                )
+            self.frames = list(RotateKnobClockwise(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == STACK_COLORED_BLOCKS_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Color Block Stack requires explicit robot handles",
+                )
+            self.frames = list(StackColoredBlocks(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
         pick_type, object_body, object_geom = self._PICK_SPECS[task_name]
         pick = pick_type(
             self.model,
             body_name=object_body,
             geom_name=object_geom,
-            lift_clearance_m=transfer_clearance,
+            lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+            gripper_envelope=self.gripper_envelope,
         ).plan(
             data, current_position, current_rotation, motion_limits,
-            grasp_height_sample=grasp_height_sample,
-            approach_offset=sample_approach_offset(domain_seed),
         )
         place = PlaceOnPlate(
             self.model,
@@ -101,17 +378,29 @@ class PresetTaskExecutor:
             bottom_geom_name="teleop_plate_bottom",
             top_geom_name="teleop_plate_top",
             obstacle_body_names=SceneManager.body_names(scene_name),
-            approach_clearance_m=transfer_clearance,
-            obstacle_vertical_margin_m=transfer_height_margin,
+            approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
         ).plan(
             data, pick, motion_limits,
-            release_height_fraction=release_height_fraction,
         )
         self.frames = [*pick.frames, *place]
+        self._compile_actions(current_position, current_rotation)
         self.index = 0
         self._gate_ticks = 0
+        self._trajectory_credit = 0.0
+        self._last_trajectory_command = None
+        self._last_gripper_closed = False
         self.active = True
         self.status = f"Preset task: running 1/{len(self.frames)} - {self.frames[0].phase}"
+
+    def _compile_actions(
+        self,
+        initial_position: np.ndarray,
+        initial_rotation: np.ndarray,
+    ) -> None:
+        """Offline-convert the absolute plan into tool-frame 6+1 actions."""
+        self.actions = compile_task_actions(
+            self.frames, initial_position, initial_rotation,
+        )
 
     def command(
         self,
@@ -173,6 +462,195 @@ class PresetTaskExecutor:
             frame.gripper_closed, self.status,
         )
 
+    def trajectory_action(self) -> TaskAction | None:
+        """Return one precomputed 10 Hz 6+1 incremental action."""
+        if not self.active or not self.actions:
+            return None
+        action = self.actions[self.index]
+        self.index += 1
+        self._last_gripper_closed = action.gripper_closed
+        if self.index >= len(self.actions):
+            self.active = False
+            self.status = "Preset task: completed"
+        else:
+            next_action = self.actions[self.index]
+            self.status = (
+                f"Preset task: running {self.index + 1}/{len(self.actions)}"
+                f" - {next_action.phase}"
+            )
+        return TaskAction(action.value, action.phase, self.status)
+
+    def peek_trajectory_actions(
+        self, limit: int = 10,
+    ) -> tuple[TaskAction, ...]:
+        """Read future 10 Hz actions without advancing the live trajectory."""
+        if limit <= 0 or not self.active or not self.actions:
+            return ()
+        return tuple(self.actions[self.index:self.index + limit])
+
+    def peek_rate_scaled_trajectory_actions(
+        self,
+        speed_scale: float,
+        limit: int = 10,
+    ) -> tuple[TaskAction, ...]:
+        """Preview future controller-tick actions without consuming them."""
+        speed_scale = float(speed_scale)
+        if (
+            limit <= 0
+            or not np.isfinite(speed_scale)
+            or speed_scale <= 0.0
+            or not self.active
+            or not self.actions
+        ):
+            return ()
+        index = self.index
+        credit = self._trajectory_credit
+        last_closed = self._last_gripper_closed
+        preview: list[TaskAction] = []
+        for _ in range(limit):
+            if index >= len(self.actions):
+                break
+            if index == 0:
+                action = self.actions[index]
+                index += 1
+                last_closed = action.gripper_closed
+                preview.append(action)
+                continue
+            credit += speed_scale
+            steps = int(math.floor(credit + 1e-12))
+            if steps <= 0:
+                previous = self.actions[max(0, index - 1)]
+                preview.append(TaskAction(
+                    np.array((
+                        0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                        1.0 if last_closed else -1.0,
+                    )),
+                    previous.phase,
+                    "Preset task: preview",
+                ))
+                continue
+            consumed = list(
+                self.actions[index:min(index + steps, len(self.actions))]
+            )
+            if not consumed:
+                break
+            index += len(consumed)
+            credit -= len(consumed)
+            last_closed = consumed[-1].gripper_closed
+            preview.append(TaskAction(
+                self._merge_actions(consumed),
+                consumed[-1].phase,
+                "Preset task: preview",
+            ))
+        return tuple(preview)
+
+    @staticmethod
+    def _merge_actions(actions: list[TaskAction]) -> np.ndarray:
+        translation = np.sum(
+            [action.value[:3] for action in actions], axis=0,
+        )
+        rotation = np.eye(3)
+        for action in actions:
+            rotation = rotation @ rotation_matrix(action.value[3:6])
+        return np.concatenate((
+            translation,
+            rotation_vector(rotation),
+            np.array((actions[-1].value[6],)),
+        ))
+
+    def rate_scaled_trajectory_action(
+        self,
+        speed_scale: float,
+    ) -> TaskAction | None:
+        """Stream the offline action plan using a fractional live clock."""
+        speed_scale = float(speed_scale)
+        if not np.isfinite(speed_scale) or speed_scale <= 0.0:
+            raise ValueError("Trajectory speed scale must be positive and finite")
+        if not self.active or not self.actions:
+            return None
+
+        if self.index == 0:
+            return self.trajectory_action()
+
+        self._trajectory_credit += speed_scale
+        steps = int(math.floor(self._trajectory_credit + 1e-12))
+        if steps <= 0:
+            return TaskAction(
+                np.array((
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    1.0 if self._last_gripper_closed else -1.0,
+                )),
+                self.actions[max(0, self.index - 1)].phase,
+                self.status,
+            )
+
+        consumed: list[TaskAction] = []
+        while len(consumed) < steps and self.active:
+            action = self.trajectory_action()
+            assert action is not None
+            consumed.append(action)
+        self._trajectory_credit -= len(consumed)
+        if not consumed:
+            return None
+        return TaskAction(
+            self._merge_actions(consumed),
+            consumed[-1].phase,
+            self.status,
+        )
+
+    def first_moving_trajectory_action(
+        self,
+        atol: float = 1e-12,
+    ) -> TaskAction | None:
+        """Skip leading pose holds and return the first moving 6+1 action."""
+        while self.active:
+            action = self.trajectory_action()
+            assert action is not None
+            if np.linalg.norm(action.value[:6]) > atol:
+                return action
+        return None
+
+    def rate_scaled_trajectory_command(
+        self,
+        speed_scale: float,
+    ) -> TaskCommand | None:
+        """Stream the 10 Hz plan using a live dimensionless playback rate."""
+        speed_scale = float(speed_scale)
+        if not np.isfinite(speed_scale) or speed_scale <= 0.0:
+            raise ValueError("Trajectory speed scale must be positive and finite")
+        if not self.active or not self.frames:
+            return None
+
+        # Present frame zero exactly once. Later calls advance a fractional
+        # trajectory clock, so runtime speed edits need no plan rebuild.
+        if self._last_trajectory_command is None:
+            command = self.trajectory_command()
+            assert command is not None
+            self._last_trajectory_command = command
+            return command
+
+        self._trajectory_credit += speed_scale
+        steps = int(math.floor(self._trajectory_credit + 1e-12))
+        if steps <= 0:
+            command = self._last_trajectory_command
+            return TaskCommand(
+                command.position.copy(),
+                command.rotation.copy(),
+                command.gripper_closed,
+                self.status,
+            )
+
+        consumed = 0
+        command = self._last_trajectory_command
+        while consumed < steps and self.active:
+            next_command = self.trajectory_command()
+            assert next_command is not None
+            command = next_command
+            consumed += 1
+        self._trajectory_credit -= consumed
+        self._last_trajectory_command = command
+        return command
+
     def first_moving_trajectory_command(
         self,
         reference_position: np.ndarray,
@@ -191,5 +669,6 @@ class PresetTaskExecutor:
 
 
 __all__ = (
-    "PresetTaskExecutor", "TaskCommand", "TaskFrame",
+    "compile_task_actions", "PresetTaskExecutor", "TaskAction",
+    "TaskCommand", "TaskFrame",
 )

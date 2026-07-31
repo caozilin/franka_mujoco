@@ -116,7 +116,9 @@
   </asset>
 
   <worldbody>
-    <light name="top" pos="0 0 2" mode="trackcom"/>
+    <!-- Fill light follows the robot but does not create a second hard shadow;
+         the workcell key light remains the single physical shadow source. -->
+    <light name="top" pos="0 0 2" mode="trackcom" castshadow="false"/>
     <body name="link0" childclass="panda" pos="0 0 0.5">
       <inertial mass="0.629769" pos="-0.041018 -0.00014 0.049974"
         fullinertia="0.00315 0.00388 0.004285 8.2904e-7 0.00015 8.2299e-6"/>
@@ -211,17 +213,12 @@
                       <inertial mass="0.73" pos="-0.01 0 0.03" diaginertia="0.001 0.0025 0.0017"/>
                       <!-- libfranka nominal EE frame: +103.4 mm along flange Z. -->
                       <site name="ee_site" pos="0 0 0.1034" size="0.008" rgba="0 0.8 1 0"/>
-                      <!-- D435 bracket rotated 180° around the flange: the
-                           camera orientation is unchanged; only its mounting
-                           side is mirrored from -X to +X. -->
-                      <!-- Fixed D435 calibration: original X=-36 mm, Z=+28 mm,
-                           then visual trim dX=+22 mm, dZ=-42 mm; Ry=-18°. -->
-                      <!-- D435 RGB 640x480 profile: 4:3 crop with 42 deg vertical FOV. -->
-                      <camera name="wrist_camera" pos="0.058 0 0.010" quat="0.110616 0.698401 0.698401 0.110616" fovy="42"/>
-                      <geom name="wrist_camera_bracket" type="capsule" fromto="0 0 0.024  0.058 0 0.010" size="0.006"
-                            rgba="0.08 0.10 0.12 1" contype="0" conaffinity="0"/>
-                      <geom name="wrist_d435_housing" type="box" pos="0.058 0 0.010" size="0.012 0.020 0.010"
-                            rgba="0.12 0.15 0.18 1" contype="0" conaffinity="0"/>
+                      <!-- Fixed D435-style calibration: original X=-36 mm,
+                           Z=+28 mm, then trim dX=+22 mm, dZ=-42 mm; Ry=-18 deg. -->
+                      <!-- Sensor only: physical camera housing intentionally omitted. -->
+                      <!-- D435 RGB 640x480 profile: 4:3 crop, 42 deg vertical FOV. -->
+                      <camera name="wrist_camera" pos="0.058 0 0.010"
+                        quat="0.110616 0.698401 0.698401 0.110616" fovy="42"/>
                       <geom mesh="hand_0" material="off_white" class="visual"/>
                       <geom mesh="hand_1" material="black" class="visual"/>
                       <geom mesh="hand_2" material="black" class="visual"/>

@@ -20,12 +20,14 @@ from ..tolerance.oracle import (
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODES,
 )
+from ..simulation.robots import get_robot_spec
 
 
 @dataclass(frozen=True)
 class OpenPIBenchmarkConfig:
     task: str
     count: int
+    robot_uid: str = "panda"
     dataset_root: Path = Path("datasets")
     output_root: Path = Path("benchmark_results")
     seed: int = -1
@@ -36,8 +38,10 @@ class OpenPIBenchmarkConfig:
     replan_steps: int = 10
     tolerance_mode: str = TOLERANCE_MODE_OFF
     environment_randomization: bool = True
+    controller_mode: str = "ranged"
 
     def __post_init__(self) -> None:
+        get_robot_spec(self.robot_uid)
         if self.count <= 0:
             raise ValueError("count must be positive")
         if self.maximum_steps is not None and self.maximum_steps <= 0:
@@ -46,6 +50,8 @@ class OpenPIBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
+        if self.controller_mode not in {"ranged", "block_sqp"}:
+            raise ValueError(f"Unknown controller: {self.controller_mode}")
 
 
 def _jsonable(value: Any) -> Any:
@@ -86,13 +92,22 @@ def _write_summary(
             "dataset_directory": str(task.directory),
         },
         "configuration": {
+            "robot": {
+                "uid": (spec := get_robot_spec(config.robot_uid)).uid,
+                "name": spec.label,
+                "arm_dof": spec.arm_dof,
+            },
             "requested_episodes": config.count,
             "initial_seed": config.seed,
             "seeds": list(seeds),
             "frequency_hz": 10.0,
             "maximum_steps": config.maximum_steps or task.maximum_steps,
             "replan_steps": config.replan_steps,
-            "controller": "RangedIK complete objective",
+            "controller": (
+                "BlockSQP coordinated action block"
+                if config.controller_mode == "block_sqp"
+                else "RangedIK complete objective"
+            ),
             "tolerance_mode": config.tolerance_mode,
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
             "tolerance_parameter_source": (
@@ -106,7 +121,7 @@ def _write_summary(
             "environment_randomization": config.environment_randomization,
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
-                "task": ["object_layout", "task_planning"],
+                "task": ["object_layout"],
             },
         },
         "policy_server": {
@@ -134,7 +149,7 @@ def _write_summary(
 
 
 def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
-    task = resolve_dataset_task(config.dataset_root, config.task)
+    task = resolve_dataset_task(config.dataset_root, config.task, config.robot_uid)
     seeds = benchmark_seed_plan(config.count, config.seed)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     run_root = config.output_root / task.directory.name / timestamp
@@ -158,6 +173,7 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
             episode_dir = run_root / f"episode_{index:04d}_seed_{seed}"
             environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
                 output_dir=episode_dir,
+                robot_uid=config.robot_uid,
                 width=task.width,
                 height=task.height,
                 tolerance_mode=config.tolerance_mode,
@@ -165,6 +181,7 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
                     task.rotation_tolerance_profiles_rad
                 ),
                 environment_randomization=config.environment_randomization,
+                controller_mode=config.controller_mode,
             ))
             try:
                 result = BenchmarkRunner(environment).run_case(

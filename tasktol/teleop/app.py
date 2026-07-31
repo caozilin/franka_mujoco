@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import math
 import time
 
@@ -14,12 +15,18 @@ from ..config import (
     DEFAULT_MAX_GRIPPER_FORCE,
     DEFAULT_MAX_PHYSICS_TIMESTEP,
     DOF_LABELS,
-    FRANKA_HOME_Q,
-    GRIPPER_CLOSED_CTRL,
-    GRIPPER_OPEN_CTRL,
     GRIPPER_TRAVEL_TIME,
+    scaled_solver_time_budget,
     TELEOP_DT,
     VIEWER_REFRESH_HZ,
+)
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.block_sqp import (
+    BLOCK_POSITION_TOLERANCE_M,
+    BLOCK_ROTATION_TOLERANCE_RAD,
+    BLOCK_STEP_TOLERANCE_RAD,
+    BlockSQPIK,
+    BlockSQPSettings,
 )
 from ..control.dls import IKDiagnostics, NullspaceIK, TargetPose
 from ..control.impedance import OperationalSpaceImpedance
@@ -28,16 +35,28 @@ from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_wo
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
-from ..geometry import action_from_pressed, apply_action, continuous_rotation_vector, rotation_error_in_frame
-from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, set_home
+from ..geometry import (
+    action_from_pressed,
+    apply_action,
+    continuous_rotation_vector,
+    rotation_error_in_frame,
+    rotation_matrix,
+    rotation_vector,
+)
+from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
 from .ui import KeyboardPanel
-from ..benchmark.metrics import EvaluationRecorder
+from ..benchmark.metrics import EvaluationRecorder, interpolate_pose_reference
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import (
+    projected_release_target,
+    RotationalToleranceState,
+    stage_handoff_target,
+)
 from ..simulation.scenes import SceneManager
 from ..simulation.loader import load_scene_model
+from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ..control.ranged_ik import RangedIK
@@ -76,19 +95,18 @@ def _has_enabled_command(pressed: set[str], active: np.ndarray) -> bool:
 def _reconcile_target_after_toggle(
     target: TargetPose,
     position: np.ndarray,
-    optimized_rotation: np.ndarray,
     toggled: tuple[int, ...],
     active_dofs: np.ndarray,
     rotational_tolerance: RotationalToleranceState,
 ) -> None:
-    """Prevent target jumps when a free/ranged dimension is recovered."""
+    """Apply mode toggles without redefining the commanded rotation."""
     for index in toggled:
         if index < 3:
             target.position[index] = position[index]
     rotational_toggles = tuple(index - 3 for index in toggled if index >= 3)
     if rotational_toggles:
         target.rotation = rotational_tolerance.reconcile_modes(
-            target.rotation, optimized_rotation, active_dofs[3:], rotational_toggles,
+            target.rotation, active_dofs[3:], rotational_toggles,
         )
 
 
@@ -113,13 +131,14 @@ def _apply_target_action(
     )
 
 
-def run(args: argparse.Namespace) -> str | None:
+def run(args: argparse.Namespace) -> dict[str, str] | None:
     """Run one isolated scene and return the next scene requested by the UI."""
-    model = load_scene_model(args.scene)
+    robot_spec = get_robot_spec(args.robot)
+    model = load_scene_model(args.scene, robot_spec.uid)
     wrist_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
     front_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
     if wrist_camera_id < 0:
-        raise RuntimeError("The Panda model is missing wrist_camera.")
+        raise RuntimeError(f"The {robot_spec.label} model is missing wrist_camera.")
     if front_camera_id < 0:
         raise RuntimeError("The scene is missing front_view.")
     front_camera_base_pos = model.cam_pos[front_camera_id].copy()
@@ -137,23 +156,27 @@ def run(args: argparse.Namespace) -> str | None:
     )
     table_randomizer = TableRandomizer(model.body_pos[work_surface_id])
     light_randomizer = LightRandomizer(model)
-    handles: RobotHandles = find_handles(model)
+    wrist_camera_base_pos = model.cam_pos[wrist_camera_id].copy()
+    wrist_camera_base_quat = model.cam_quat[wrist_camera_id].copy()
+    handles: RobotHandles = find_handles(model, robot_spec)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
     data = mujoco.MjData(model)
     set_home(model, data, handles)
+    set_gripper_fully_open(model, data, handles)
     scene_manager = SceneManager(model, loaded_scene=args.scene)
     scene_manager.activate(data, args.scene)
     object_layout_randomizer = ObjectLayoutRandomizer(
         model, scene_manager,
         limits=ObjectLayoutLimits(minimum_clearance_m=args.object_clearance),
     )
-    preset_task = PresetTaskExecutor(model)
-    gripper_phase_classifier = PhaseClassifier(model)
+    preset_task = PresetTaskExecutor(model, handles)
+    gripper_phase_classifier = PhaseClassifier(model, handles)
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
     home_position, home_rotation = position.copy(), rotation.copy()
+    home_rotation_vector = rotation_vector(home_rotation)
     # Each stage owns an independent rotational target and tolerance frame.
     # Both begin at the official Home EE orientation and can be edited or
     # captured independently in the UI.
@@ -171,10 +194,35 @@ def run(args: argparse.Namespace) -> str | None:
         OptimizerSettings(max_iterations=args.ranged_max_iterations, max_time_s=ranged_time_budget),
         objective_settings,
     )
-    joint_target = FRANKA_HOME_Q.copy()
+    sqp_time_budget = float("inf") if args.sqp_max_time <= 0.0 else args.sqp_max_time
+    constrained_sqp = ConstrainedSQPIK(
+        model,
+        handles,
+        SQPSettings(
+            max_iterations=args.sqp_max_iterations,
+            max_time_s=sqp_time_budget,
+        ),
+        objective_settings,
+    )
+    block_sqp = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(
+            horizon=10,
+            sqp=SQPSettings(
+                max_iterations=min(3, args.sqp_max_iterations),
+                max_time_s=sqp_time_budget,
+                step_tolerance=BLOCK_STEP_TOLERANCE_RAD,
+                position_tolerance=BLOCK_POSITION_TOLERANCE_M,
+                rotation_tolerance=BLOCK_ROTATION_TOLERANCE_RAD,
+            ),
+        ),
+        objective_settings,
+    )
+    joint_target = robot_spec.home_q.copy()
     # A 10 Hz planner produces joint-space waypoints.  The physics loop
     # linearly interpolates the actuator command at every 1 kHz step.
-    joint_command = FRANKA_HOME_Q.copy()
+    joint_command = robot_spec.home_q.copy()
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
@@ -182,11 +230,12 @@ def run(args: argparse.Namespace) -> str | None:
     panel = None if args.no_gui else KeyboardPanel(
         initial_weights, camera_adjust_mode=args.camera_adjust,
         initial_scene=args.scene,
+        initial_robot=robot_spec.uid,
         initial_tolerance_frame_rotvec_deg=np.degrees(continuous_rotation_vector(
-            home_rotation, np.array((np.pi, 0.0, 0.0)),
+            home_rotation, home_rotation_vector,
         )),
         initial_target_rotvec_deg=np.degrees(continuous_rotation_vector(
-            home_rotation, np.array((np.pi, 0.0, 0.0)),
+            home_rotation, home_rotation_vector,
         )),
     )
     # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
@@ -195,12 +244,15 @@ def run(args: argparse.Namespace) -> str | None:
     home_hold = False
     active_dofs = np.ones(6, dtype=bool)
     rotation_in_base = False
-    gripper_ctrl = GRIPPER_OPEN_CTRL
-    gripper_speed = abs(GRIPPER_OPEN_CTRL - GRIPPER_CLOSED_CTRL) / GRIPPER_TRAVEL_TIME
+    gripper_ctrl = robot_spec.gripper_open_ctrl
+    gripper_speed = abs(robot_spec.gripper_open_ctrl - robot_spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_dt = float(model.opt.timestep)
     teleop_accumulator = TELEOP_DT
     telemetry_accumulator = TELEOP_DT
     gripper_phase_accumulator = TELEOP_DT
+    ui_poll_interval = 1.0 / VIEWER_REFRESH_HZ
+    ui_poll_accumulator = ui_poll_interval
+    cached_snapshot = None
     started = time.monotonic()
     diagnostics = IKDiagnostics(None, None, 0.0)
     evaluation_recorder = EvaluationRecorder()
@@ -215,31 +267,94 @@ def run(args: argparse.Namespace) -> str | None:
     previous_front_camera_config: tuple[int, float, float, float] | None = None
     previous_domain_seed: int | None = None
     requested_scene: str | None = None
+    requested_robot: str | None = None
     last_rotation_task_error = np.zeros(3)
+    instantaneous_rotation_target = target.rotation.copy()
+    evaluation_reference_start_position = target.position.copy()
+    evaluation_reference_goal_position = target.position.copy()
+    evaluation_reference_start_rotation = target.rotation.copy()
+    evaluation_reference_goal_rotation = target.rotation.copy()
+    summary = evaluation_recorder.summary
+    block_cached_plan: np.ndarray | None = None
+    block_cached_index = 0
+    block_cached_diagnostics = None
+
+    def clear_block_plan() -> None:
+        nonlocal block_cached_plan
+        nonlocal block_cached_index
+        nonlocal block_cached_diagnostics
+        block_cached_plan = None
+        block_cached_index = 0
+        block_cached_diagnostics = None
+
+    def rebase_evaluation_reference(
+        position: np.ndarray,
+        rotation: np.ndarray,
+    ) -> None:
+        nonlocal evaluation_reference_start_position
+        nonlocal evaluation_reference_goal_position
+        nonlocal evaluation_reference_start_rotation
+        nonlocal evaluation_reference_goal_rotation
+        evaluation_reference_start_position = position.copy()
+        evaluation_reference_goal_position = position.copy()
+        evaluation_reference_start_rotation = rotation.copy()
+        evaluation_reference_goal_rotation = rotation.copy()
 
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
-        nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, diagnostics, trajectory_previous_q, evaluation_commanded
+        nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, ui_poll_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
-        nonlocal previous_front_camera_config, previous_domain_seed, requested_scene
-        nonlocal last_rotation_task_error
+        nonlocal previous_front_camera_config, previous_domain_seed, requested_scene, requested_robot
+        nonlocal last_rotation_task_error, instantaneous_rotation_target
+        nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
+        nonlocal evaluation_reference_start_rotation, evaluation_reference_goal_rotation
+        nonlocal summary
+        nonlocal block_cached_plan, block_cached_index
+        nonlocal block_cached_diagnostics
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
+        reset_scene = False
         toggled: tuple[int, ...] = ()
         controller_mode = "ranged"
         teleop_speed_scale = 1.0
         if panel is not None:
-            snapshot = panel.snapshot()
+            ui_poll_accumulator += physics_dt
+            ui_refreshed = (
+                cached_snapshot is None
+                or ui_poll_accumulator + 1e-12 >= ui_poll_interval
+            )
+            if ui_refreshed:
+                snapshot = panel.snapshot()
+                ui_poll_accumulator %= ui_poll_interval
+                # Cache continuous controls only. One-shot UI events must be
+                # consumed exactly once rather than replayed at 1 kHz.
+                cached_snapshot = replace(
+                    snapshot,
+                    home_requested=False,
+                    reset_scene_requested=False,
+                    toggled_dofs=(),
+                    capture_tolerance_target_stage=None,
+                    capture_tolerance_frame_stage=None,
+                    toggle_evaluation=False,
+                    toggle_trajectory=False,
+                    play_trajectory=False,
+                    execute_preset_task=False,
+                )
+            else:
+                assert cached_snapshot is not None
+                snapshot = cached_snapshot
             if not panel.running:
                 return False
             pressed = snapshot.pressed
             gripper_closed = snapshot.gripper_closed
             reset = snapshot.home_requested
+            reset_scene = snapshot.reset_scene_requested
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             previous_active_stage = rotational_tolerance.active_stage
+            previous_ranged_axes = rotational_tolerance.ranged.copy()
             if snapshot.active_stage in (1, 3):
                 # Grasp and Release retain the preceding stable coordinate
                 # system but force every rotational axis to Specific.
@@ -252,11 +367,7 @@ def run(args: argparse.Namespace) -> str | None:
                     snapshot.rotation_tolerance_frame,
                     snapshot.rotation_tolerance_rad,
                 )
-            if snapshot.active_stage != previous_active_stage:
-                _, transition_rotation = ee_pose(data, handles)
-                rotational_tolerance.handle_phase_transition(
-                    previous_active_stage, snapshot.active_stage, transition_rotation,
-                )
+                rotational_tolerance.ranged = ~active_dofs[3:]
             if snapshot.capture_tolerance_target_stage is not None:
                 _, captured_rotation = ee_pose(data, handles)
                 panel.set_stage_target(snapshot.capture_tolerance_target_stage, captured_rotation)
@@ -278,14 +389,41 @@ def run(args: argparse.Namespace) -> str | None:
                     )
             rotation_in_base = snapshot.rotation_in_base
             teleop_speed_scale = snapshot.teleop_speed_scale
+            if ui_refreshed:
+                ranged_max_time = scaled_solver_time_budget(
+                    ranged_time_budget,
+                    teleop_speed_scale,
+                )
+                if ranged_ik.solver.settings.max_time_s != ranged_max_time:
+                    ranged_ik.solver.settings = replace(
+                        ranged_ik.solver.settings,
+                        max_time_s=ranged_max_time,
+                    )
+                sqp_max_time = scaled_solver_time_budget(
+                    sqp_time_budget,
+                    teleop_speed_scale,
+                )
+                if constrained_sqp.solver.settings.max_time_s != sqp_max_time:
+                    constrained_sqp.solver.settings = replace(
+                        constrained_sqp.solver.settings,
+                        max_time_s=sqp_max_time,
+                    )
+                if block_sqp.solver.settings.max_time_s != sqp_max_time:
+                    block_sqp.solver.settings = replace(
+                        block_sqp.solver.settings,
+                        max_time_s=sqp_max_time,
+                    )
             controller_mode = snapshot.controller_mode
-            set_wrist_camera_calibration(
-                model,
-                wrist_camera_id,
-                snapshot.camera_x_offset,
-                snapshot.camera_z_offset,
-                snapshot.camera_pitch_offset_deg,
-            )
+            if ui_refreshed:
+                set_wrist_camera_calibration(
+                    model,
+                    wrist_camera_id,
+                    snapshot.camera_x_offset,
+                    snapshot.camera_z_offset,
+                    snapshot.camera_pitch_offset_deg,
+                    wrist_camera_base_pos,
+                    wrist_camera_base_quat,
+                )
             front_camera_config = (
                 snapshot.domain_seed,
                 snapshot.main_camera_x_offset,
@@ -306,8 +444,15 @@ def run(args: argparse.Namespace) -> str | None:
                 model.cam_pos[front_camera_id] = randomized_pose.position
                 model.cam_quat[front_camera_id] = randomized_pose.quaternion
                 previous_front_camera_config = front_camera_config
-            if snapshot.domain_seed != previous_domain_seed:
-                preset_task.cancel("cancelled by domain change")
+            if (
+                snapshot.domain_seed != previous_domain_seed
+                or reset_scene
+            ):
+                preset_task.cancel(
+                    "cancelled by scene reset"
+                    if reset_scene
+                    else "cancelled by domain change",
+                )
                 randomized_table = table_randomizer.sample(snapshot.domain_seed)
                 model.body_pos[work_surface_id] = randomized_table.position
                 scene_manager.set_workspace_offset(data, randomized_table.offset)
@@ -318,9 +463,16 @@ def run(args: argparse.Namespace) -> str | None:
                 preset_task.cancel("cancelled by scene change")
                 requested_scene = snapshot.scene_name
                 return False
+            if snapshot.robot_uid != robot_spec.uid:
+                preset_task.cancel("cancelled by robot change")
+                requested_robot = snapshot.robot_uid
+                return False
             # In DLS mode these weights parameterise only the displayed
             # objective; they never enter the DLS velocity computation.
-            ranged_ik.set_objective_weights(snapshot.objective_weights)
+            if ui_refreshed:
+                ranged_ik.set_objective_weights(snapshot.objective_weights)
+                constrained_sqp.set_objective_weights(snapshot.objective_weights)
+                block_sqp.set_objective_weights(snapshot.objective_weights)
             if controller_mode != previous_controller_mode:
                 # Both controller implementations own internal motion state.
                 # Restarting from the actual configuration prevents a stale
@@ -334,6 +486,9 @@ def run(args: argparse.Namespace) -> str | None:
                 dls_previous_q2 = current_q.copy()
                 dls_ik.reset()
                 ranged_ik.reset()
+                constrained_sqp.reset()
+                block_sqp.reset()
+                clear_block_plan()
                 home_hold = False
                 previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
@@ -345,13 +500,21 @@ def run(args: argparse.Namespace) -> str | None:
                 position, rotation = ee_pose(data, handles)
                 target.position = position
                 target.rotation = rotation
+                instantaneous_rotation_target = rotation.copy()
+                rebase_evaluation_reference(position, rotation)
                 trajectory_recorder.start_playback()
             if snapshot.execute_preset_task:
                 current_position, current_rotation = ee_pose(data, handles)
                 try:
                     preset_task.start(
                         snapshot.preset_task_name, active_scene_name, data,
-                        current_position, current_rotation, snapshot.domain_seed,
+                        current_position, current_rotation,
+                    )
+                    target.position = current_position.copy()
+                    target.rotation = current_rotation.copy()
+                    instantaneous_rotation_target = current_rotation.copy()
+                    rebase_evaluation_reference(
+                        current_position, current_rotation,
                     )
                     task_gripper_closed = False
                     home_hold = False
@@ -364,6 +527,9 @@ def run(args: argparse.Namespace) -> str | None:
                     dls_previous_q2 = current_q.copy()
                     dls_ik.reset()
                     ranged_ik.reset()
+                    constrained_sqp.reset()
+                    block_sqp.reset()
+                    clear_block_plan()
                     teleop_accumulator = TELEOP_DT
                 except (RuntimeError, ValueError) as error:
                     preset_task.cancel(str(error))
@@ -371,28 +537,90 @@ def run(args: argparse.Namespace) -> str | None:
                 preset_task.cancel("cancelled by manual motion")
             if preset_task.active:
                 gripper_closed = task_gripper_closed
-            panel.preset_task_status(preset_task.status)
-            panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
-            current_position, current_rotation = ee_pose(data, handles)
-            # Use FK of the optimizer/controller joint target, not the lagging
-            # simulated pose, when a ranged axis is restored to specific.
-            optimized_rotation = ranged_ik.kinematics.evaluate(joint_target).rotation
-            _reconcile_target_after_toggle(
-                target, current_position, optimized_rotation, toggled,
-                active_dofs, rotational_tolerance,
+            if ui_refreshed:
+                panel.preset_task_status(preset_task.status)
+                panel.recording_state(
+                    evaluation_recorder.recording,
+                    trajectory_recorder.recording,
+                    trajectory_recorder.playing,
+                    trajectory_recorder.progress,
+                )
+            if toggled:
+                current_position, _ = ee_pose(data, handles)
+                _reconcile_target_after_toggle(
+                    target, current_position, toggled,
+                    active_dofs, rotational_tolerance,
+                )
+            stage_changed = (
+                snapshot.active_stage != previous_active_stage
             )
+            if stage_changed:
+                clear_block_plan()
+                _, transition_rotation = ee_pose(data, handles)
+                if np.any(previous_ranged_axes):
+                    # The stage-level release is measured once from the
+                    # endpoint pose versus its corresponding planned pose.
+                    last_rotation_task_error = (
+                        rotational_tolerance.error(
+                            transition_rotation, target.rotation,
+                        )
+                    )
+                target.rotation = stage_handoff_target(
+                    target.rotation,
+                    instantaneous_rotation_target,
+                    previous_ranged_axes,
+                    stage_changed=True,
+                )
+                instantaneous_rotation_target = target.rotation.copy()
+                rotational_tolerance.handle_phase_transition(
+                    previous_active_stage,
+                    snapshot.active_stage,
+                    transition_rotation,
+                    target.rotation,
+                )
 
-        # Explicit scalar tasks implement the paper's Specific-Goal and
-        # Ranged-Goal-With-Equally-Valid-Goals rotation semantics. Translation
-        # continues to use the existing active/free behavior.
-        rotational_tolerance.ranged = ~active_dofs[3:]
-        _, measured_rotation = ee_pose(data, handles)
-        for local_axis in range(3):
-            ranged_ik.set_axis_task(
-                local_axis + 3,
-                rotational_tolerance.task(local_axis, measured_rotation),
+        if reset_scene:
+            # Episode-style reset: restore the current seeded scene and place
+            # the robot and gripper at Home immediately, with no stale
+            # controller, playback, or contact-classifier state.
+            preset_task.cancel("scene reset")
+            trajectory_recorder.playing = False
+            trajectory_recorder.recording = False
+            evaluation_recorder.recording = False
+            rotational_tolerance.reset_intent()
+            rotational_tolerance.clear_postgrasp_bias()
+            set_home(model, data, handles)
+            set_gripper_fully_open(model, data, handles)
+            data.qvel[handles.dof_ids] = 0.0
+            data.qacc[handles.dof_ids] = 0.0
+            data.qacc_warmstart[handles.dof_ids] = 0.0
+            mujoco.mj_forward(model, data)
+            target.position, target.rotation = (
+                home_position.copy(),
+                home_rotation.copy(),
             )
-
+            instantaneous_rotation_target = target.rotation.copy()
+            rebase_evaluation_reference(target.position, target.rotation)
+            joint_target = robot_spec.home_q.copy()
+            joint_command = robot_spec.home_q.copy()
+            interpolation_start = robot_spec.home_q.copy()
+            interpolation_goal = robot_spec.home_q.copy()
+            interpolation_elapsed = TELEOP_DT
+            gripper_ctrl = robot_spec.gripper_open_ctrl
+            task_gripper_closed = False
+            home_hold = controller_mode != "impedance"
+            dls_previous_q = robot_spec.home_q.copy()
+            dls_previous_q2 = robot_spec.home_q.copy()
+            trajectory_previous_q = robot_spec.home_q.copy()
+            dls_ik.reset()
+            ranged_ik.reset()
+            constrained_sqp.reset()
+            block_sqp.reset()
+            clear_block_plan()
+            gripper_phase_classifier.reset()
+            teleop_accumulator = TELEOP_DT
+            gripper_phase_accumulator = TELEOP_DT
+            reset = False
         if reset:
             preset_task.cancel("cancelled by Home")
             rotational_tolerance.reset_intent()
@@ -402,6 +630,15 @@ def run(args: argparse.Namespace) -> str | None:
                 # restores the official Home *end-effector* task pose.
                 home_hold = False
                 target.position, target.rotation = home_position.copy(), home_rotation.copy()
+                instantaneous_rotation_target = target.rotation.copy()
+                evaluation_reference_start_position = (
+                    evaluation_reference_goal_position.copy()
+                )
+                evaluation_reference_start_rotation = (
+                    evaluation_reference_goal_rotation.copy()
+                )
+                evaluation_reference_goal_position = target.position.copy()
+                evaluation_reference_goal_rotation = target.rotation.copy()
                 current_q = data.qpos[handles.qpos_ids].copy()
                 joint_target = joint_command = current_q
                 interpolation_start = interpolation_goal = current_q.copy()
@@ -409,13 +646,25 @@ def run(args: argparse.Namespace) -> str | None:
             else:
                 home_hold = True
                 target.position, target.rotation = home_position.copy(), home_rotation.copy()
-                joint_target = FRANKA_HOME_Q.copy()
+                instantaneous_rotation_target = target.rotation.copy()
+                evaluation_reference_start_position = (
+                    evaluation_reference_goal_position.copy()
+                )
+                evaluation_reference_start_rotation = (
+                    evaluation_reference_goal_rotation.copy()
+                )
+                evaluation_reference_goal_position = target.position.copy()
+                evaluation_reference_goal_rotation = target.rotation.copy()
+                joint_target = robot_spec.home_q.copy()
                 interpolation_start = joint_command.copy()
-                interpolation_goal = FRANKA_HOME_Q.copy()
+                interpolation_goal = robot_spec.home_q.copy()
                 interpolation_elapsed = 0.0
                 ranged_ik.reset()
-                dls_previous_q = FRANKA_HOME_Q.copy()
-                dls_previous_q2 = FRANKA_HOME_Q.copy()
+                constrained_sqp.reset()
+                block_sqp.reset()
+                clear_block_plan()
+                dls_previous_q = robot_spec.home_q.copy()
+                dls_previous_q2 = robot_spec.home_q.copy()
                 teleop_accumulator = 0.0
         if home_hold and _has_enabled_command(pressed, active_dofs):
             home_hold = False
@@ -427,36 +676,55 @@ def run(args: argparse.Namespace) -> str | None:
             position, rotation = ee_pose(data, handles)
             target.position = position
             target.rotation = rotation
+            instantaneous_rotation_target = rotation.copy()
+            rebase_evaluation_reference(position, rotation)
             teleop_accumulator = TELEOP_DT
 
         teleop_accumulator += physics_dt
         if home_hold:
-            joint_target = FRANKA_HOME_Q.copy()
+            joint_target = robot_spec.home_q.copy()
             interpolation_goal = joint_target.copy()
             diagnostics = IKDiagnostics(None, None, 0.0)
             last_rotation_task_error[:] = 0.0
+            instantaneous_rotation_target = target.rotation.copy()
             teleop_accumulator = 0.0
         else:
             while teleop_accumulator + 1e-12 >= TELEOP_DT:
-                # The stored target already contains the previously accepted
-                # ranged-axis deviation while retaining any outstanding
-                # Specific-axis goal. Do not replace it with full FK here.
-                task_command = None
-                if preset_task.active:
-                    current_position, current_rotation = ee_pose(data, handles)
-                    command_dofs = active_dofs.copy()
-                    command_dofs[3:] = True
+                evaluation_reference_start_position = (
+                    evaluation_reference_goal_position.copy()
+                )
+                evaluation_reference_start_rotation = (
+                    evaluation_reference_goal_rotation.copy()
+                )
+                # The stored nominal target is only the integral of accepted
+                # input actions. Never replace it with an FK/optimizer pose.
+                task_action = None
+                preset_cycle = preset_task.active
+                if preset_cycle:
                     rotational_tolerance.update_intent(
                         np.zeros(3), target.rotation, rotation_in_base, TELEOP_DT,
                     )
-                    task_command = preset_task.command(
-                        current_position, current_rotation, command_dofs, rotational_tolerance.frame,
+                    # Scripted plans are sampled at 10 Hz already. Stream one
+                    # frame per controller tick; feedback-gating each frame
+                    # can repeat it for up to 0.6 s under grasp load and turn
+                    # a nominal 0.1 s step into a visible pause.
+                    task_action = preset_task.rate_scaled_trajectory_action(
+                        teleop_speed_scale,
                     )
-                replay_step = None if task_command is not None else trajectory_recorder.next_step()
-                if task_command is not None:
-                    target.position = task_command.position
-                    target.rotation = task_command.rotation
-                    task_gripper_closed = task_command.gripper_closed
+                replay_step = None if task_action is not None else trajectory_recorder.next_step()
+                if task_action is not None:
+                    # Preset plans are compiled offline into world-translation
+                    # and tool-rotation increments.  The nominal pose is a
+                    # pure action integral: neither FK nor either optimiser
+                    # may redefine its next value.
+                    target.position = (
+                        target.position + task_action.value[:3]
+                    )
+                    target.rotation = (
+                        target.rotation
+                        @ rotation_matrix(task_action.value[3:6])
+                    )
+                    task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
                     evaluation_commanded = True
                 elif replay_step is not None:
@@ -477,34 +745,142 @@ def run(args: argparse.Namespace) -> str | None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                # Rebuild ranged-axis tasks after updating intent so this
-                # planner cycle immediately sees the new dynamic preference.
+                # The preset supplies only the nominal Cartesian target.
+                # Keep the UI-selected Specific/Ranged axes in force during
+                # execution so the same script supports the strict baseline
+                # and the tolerance-release condition.
                 _, measured_rotation = ee_pose(data, handles)
                 for local_axis in range(3):
-                    ranged_ik.set_axis_task(
-                        local_axis + 3,
-                        rotational_tolerance.task(local_axis, measured_rotation),
+                    axis_task = rotational_tolerance.task(
+                        local_axis,
+                        measured_rotation,
+                        target.rotation,
                     )
+                    ranged_ik.set_axis_task(local_axis + 3, axis_task)
+                    constrained_sqp.set_axis_task(local_axis + 3, axis_task)
+                    block_sqp.set_axis_task(local_axis + 3, axis_task)
                 cycle_rotation_target = target.rotation.copy()
+                cycle_position_target = target.position.copy()
                 if controller_mode == "impedance":
                     # The 1 kHz loop below directly produces J.T @ wrench;
                     # there is intentionally no IK update at this layer.
-                    pass
+                    last_rotation_task_error[:] = 0.0
+                    instantaneous_rotation_target = (
+                        cycle_rotation_target.copy()
+                    )
                 elif controller_mode == "dls":
                     qdot, dls_diagnostics = dls_ik.solve(
-                        data, target, active_dofs, rotational_tolerance.frame,
+                        data, target, active_dofs,
+                        rotational_tolerance.frame,
                     )
                     joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
                     diagnostics = ranged_ik.evaluate_objective(
-                        joint_target, target, active_dofs, dls_previous_q, dls_previous_q2,
+                        joint_target, target, active_dofs,
+                        dls_previous_q, dls_previous_q2,
                         nullspace_speed=dls_diagnostics.nullspace_speed,
                         tolerance_rotation=rotational_tolerance.frame,
                     )
                     dls_previous_q2 = dls_previous_q.copy()
                     dls_previous_q = joint_target.copy()
+                elif controller_mode == "sqp":
+                    joint_target, diagnostics = constrained_sqp.solve(
+                        data,
+                        target,
+                        active_dofs,
+                        rotational_tolerance.frame,
+                    )
+                elif controller_mode == "block_sqp":
+                    if (
+                        task_action is not None
+                        and block_cached_plan is not None
+                        and block_cached_index < len(block_cached_plan)
+                    ):
+                        joint_target = block_cached_plan[
+                            block_cached_index
+                        ].copy()
+                        block_cached_index += 1
+                        assert block_cached_diagnostics is not None
+                        diagnostics = replace(
+                            block_cached_diagnostics,
+                            status=(
+                                "executing cached chunk plan "
+                                f"{block_cached_index}/"
+                                f"{len(block_cached_plan)}"
+                            ),
+                            execution_index=block_cached_index,
+                            plan_length=len(block_cached_plan),
+                            solved_this_cycle=False,
+                        )
+                    else:
+                        block_targets = [
+                            TargetPose(
+                                cycle_position_target.copy(),
+                                cycle_rotation_target.copy(),
+                            ),
+                        ]
+                        block_active = [active_dofs.copy()]
+                        block_frames = [
+                            rotational_tolerance.frame.copy(),
+                        ]
+                        if task_action is not None:
+                            future_position = (
+                                cycle_position_target.copy()
+                            )
+                            future_rotation = (
+                                cycle_rotation_target.copy()
+                            )
+                            for future_action in (
+                                preset_task
+                                .peek_rate_scaled_trajectory_actions(
+                                    teleop_speed_scale, 9,
+                                )
+                            ):
+                                if (
+                                    future_action.phase
+                                    != task_action.phase
+                                    or future_action.gripper_closed
+                                    != task_action.gripper_closed
+                                ):
+                                    break
+                                future_position = (
+                                    future_position
+                                    + future_action.value[:3]
+                                )
+                                future_rotation = (
+                                    future_rotation
+                                    @ rotation_matrix(
+                                        future_action.value[3:6],
+                                    )
+                                )
+                                block_targets.append(TargetPose(
+                                    future_position.copy(),
+                                    future_rotation.copy(),
+                                ))
+                                block_active.append(active_dofs.copy())
+                                block_frames.append(
+                                    rotational_tolerance.frame.copy(),
+                                )
+                        block_plan, diagnostics = block_sqp.solve_block(
+                            data,
+                            tuple(block_targets),
+                            tuple(block_active),
+                            tuple(block_frames),
+                        )
+                        joint_target = block_plan[0]
+                        if task_action is not None:
+                            block_cached_plan = block_plan.copy()
+                            block_cached_index = 1
+                            diagnostics = replace(
+                                diagnostics,
+                                execution_index=1,
+                                plan_length=len(block_plan),
+                                solved_this_cycle=True,
+                            )
+                            block_cached_diagnostics = diagnostics
                 else:
                     joint_target, diagnostics = ranged_ik.solve(
-                        data, target, active_dofs, rotational_tolerance.frame,
+                        data, target, active_dofs,
+                        rotational_tolerance.frame,
                     )
                 if controller_mode != "impedance":
                     optimized_pose = ranged_ik.kinematics.evaluate(
@@ -512,14 +888,34 @@ def run(args: argparse.Namespace) -> str | None:
                         include_manipulability=False,
                         include_link_points=False,
                     )
-                    last_rotation_task_error = rotational_tolerance.error(
-                        optimized_pose.rotation, cycle_rotation_target,
-                    )
-                    # Receding-horizon command state: the next VLA/keyboard
-                    # increment starts from the complete pose that this solve
-                    # actually produced, never from its unachieved raw input.
-                    target.position = optimized_pose.position.copy()
-                    target.rotation = optimized_pose.rotation.copy()
+                    if (
+                        controller_mode in (
+                            "dls", "sqp", "block_sqp", "ranged",
+                        )
+                        and np.any(rotational_tolerance.ranged)
+                    ):
+                        (
+                            instantaneous_rotation_target,
+                            last_rotation_task_error,
+                        ) = projected_release_target(
+                            cycle_rotation_target,
+                            optimized_pose.rotation,
+                            rotational_tolerance.frame,
+                            rotational_tolerance.ranged,
+                        )
+                    else:
+                        last_rotation_task_error[:] = 0.0
+                        instantaneous_rotation_target = (
+                            cycle_rotation_target.copy()
+                        )
+                    # Both translation and rotation are pure command
+                    # integrals. The optimizer chooses only joint motion.
+                    target.position = cycle_position_target
+                    target.rotation = cycle_rotation_target
+                evaluation_reference_goal_position = target.position.copy()
+                evaluation_reference_goal_rotation = (
+                    instantaneous_rotation_target.copy()
+                )
                 # Start each segment at the last commanded point, so a new
                 # waypoint never introduces a discontinuity at 10 Hz.
                 interpolation_start = joint_command.copy()
@@ -534,7 +930,8 @@ def run(args: argparse.Namespace) -> str | None:
             impedance.set_enabled(True)
             data.ctrl[handles.actuator_ids] = 0.0
             arm_torque, diagnostics = impedance.torque(
-                data, target, active_dofs, rotational_tolerance.frame,
+                data, target, active_dofs,
+                rotational_tolerance.frame,
             )
             data.qfrc_applied[handles.dof_ids] = arm_torque
         else:
@@ -542,11 +939,33 @@ def run(args: argparse.Namespace) -> str | None:
             data.ctrl[handles.actuator_ids] = joint_command
             data.qfrc_applied[handles.dof_ids] = 0.0
 
-        gripper_target = GRIPPER_CLOSED_CTRL if gripper_closed else GRIPPER_OPEN_CTRL
-        max_step = gripper_speed * physics_dt
+        gripper_target = robot_spec.gripper_closed_ctrl if gripper_closed else robot_spec.gripper_open_ctrl
+        max_step = scaled_gripper_control_step(
+            gripper_speed,
+            physics_dt,
+            teleop_speed_scale,
+        )
         gripper_ctrl += float(np.clip(gripper_target - gripper_ctrl, -max_step, max_step))
         data.ctrl[handles.gripper_id] = gripper_ctrl
         mujoco.mj_step(model, data)
+        reference_position, reference_rotation = interpolate_pose_reference(
+            evaluation_reference_start_position,
+            evaluation_reference_start_rotation,
+            evaluation_reference_goal_position,
+            evaluation_reference_goal_rotation,
+            alpha,
+        )
+        actual_position, actual_rotation = ee_pose(data, handles)
+        summary = evaluation_recorder.sample(
+            reference_position,
+            reference_rotation,
+            actual_position,
+            actual_rotation,
+            data.qpos[handles.qpos_ids],
+            diagnostics.manipulability,
+            physics_dt,
+            commanded=evaluation_commanded,
+        )
 
         gripper_phase_accumulator += physics_dt
         if gripper_phase_accumulator + 1e-12 >= TELEOP_DT:
@@ -564,7 +983,9 @@ def run(args: argparse.Namespace) -> str | None:
             # Rotation error is actual EE versus the commanded pose, expressed
             # along the active stage's independent tolerance-frame axes.
             tolerance_frame_error = rotation_error_in_frame(
-                rotation, target.rotation, rotational_tolerance.frame,
+                rotation,
+                instantaneous_rotation_target,
+                rotational_tolerance.frame,
             )
             rotation_goal_error = -tolerance_frame_error
             tolerance_deg = np.degrees(last_rotation_task_error)
@@ -576,10 +997,11 @@ def run(args: argparse.Namespace) -> str | None:
                 np.degrees(data.qpos[handles.qpos_ids]), position,
                 rotation, goal_error, diagnostics,
                 home_hold, tolerance_deg, active_dofs[3:], rotational_tolerance.intent_preference,
-                np.degrees(rotational_tolerance.boundary_tolerance(rotation)),
+                np.degrees(rotational_tolerance.boundary_tolerance(
+                    rotation, target.rotation,
+                )),
                 np.degrees(rotational_tolerance.postgrasp_error_bias),
             )
-            summary = evaluation_recorder.sample(target.position, target.rotation, position, rotation, data.qpos[handles.qpos_ids], diagnostics.manipulability, TELEOP_DT, commanded=evaluation_commanded)
             panel.evaluation(summary, evaluation_recorder.recording)
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             panel.preset_task_status(preset_task.status)
@@ -603,7 +1025,12 @@ def run(args: argparse.Namespace) -> str | None:
             wrist_renderer.close()
         if side_renderer is not None:
             side_renderer.close()
-        return requested_scene
+        if requested_scene is not None or requested_robot is not None:
+            return {
+                "scene": requested_scene or active_scene_name,
+                "robot": requested_robot or robot_spec.uid,
+            }
+        return None
 
     steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
     simulated_frame_dt = steps_per_frame * physics_dt
@@ -632,13 +1059,19 @@ def run(args: argparse.Namespace) -> str | None:
         wrist_renderer.close()
     if side_renderer is not None:
         side_renderer.close()
-    return requested_scene
+    if requested_scene is not None or requested_robot is not None:
+        return {
+            "scene": requested_scene or active_scene_name,
+            "robot": requested_robot or robot_spec.uid,
+        }
+    return None
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="MuJoCo Panda teleoperation with live RangedIK and DLS selection.")
+    parser = argparse.ArgumentParser(description="Multi-robot MuJoCo teleoperation with live RangedIK and DLS selection.")
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--scene", choices=SceneManager.NAMES, default="Blocks", help="Load exactly one object scene into the isolated worker.")
+    parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda", help="Robot embodiment loaded by the isolated worker.")
     parser.add_argument("--no-viewer", action="store_true")
     parser.add_argument("--no-gui", action="store_true")
     parser.add_argument("--camera-adjust", choices=("none", "main", "wrist"), default="none", help="Enable keyboard camera calibration for the selected view; default: none.")
@@ -649,4 +1082,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--object-clearance", type=float, default=0.05, help="Minimum XY surface gap between independently placed object groups, in metres.")
     parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
     parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
+    parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
+    parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
     return parser.parse_args()

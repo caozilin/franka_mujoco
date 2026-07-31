@@ -7,16 +7,92 @@ from pathlib import Path
 
 from tasktol.data import CollectionConfig, collect_batch
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+from tasktol.simulation.robots import ROBOT_CHOICES
+
+
+DEFAULT_ROBOT_RATIO = (1, 1, 1)
+TASK_DIRECTORY = "blocks_blue_block_to_plate"
+
+
+def parse_robot_ratio(value: str) -> tuple[int, int, int]:
+    """Parse Panda:xArm7:UR5e non-negative integer collection weights."""
+    try:
+        parts = tuple(int(part.strip()) for part in value.split(":"))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "robot ratio must be three integers: panda:xarm7:ur5e"
+        ) from error
+    if len(parts) != len(ROBOT_CHOICES):
+        raise argparse.ArgumentTypeError(
+            "robot ratio must contain three values: panda:xarm7:ur5e"
+        )
+    if any(part < 0 for part in parts) or not any(parts):
+        raise argparse.ArgumentTypeError(
+            "robot ratio values must be non-negative and not all zero"
+        )
+    return parts
+
+
+def collection_plan(
+    episode_count: int,
+    ratio: tuple[int, int, int] = DEFAULT_ROBOT_RATIO,
+    robot: str | None = None,
+) -> tuple[tuple[str, int], ...]:
+    """Apportion total ``--episodes`` with the largest-remainder method."""
+    if episode_count <= 0:
+        raise ValueError("episode count must be positive")
+    if robot is not None:
+        if robot not in ROBOT_CHOICES:
+            raise ValueError(f"Unknown robot: {robot}")
+        return ((robot, episode_count),)
+    active_count = sum(weight > 0 for weight in ratio)
+    if episode_count < active_count:
+        raise ValueError(
+            "episode count must be at least the number of non-zero robot ratios"
+        )
+    weight_sum = sum(ratio)
+    counts = [episode_count * weight // weight_sum for weight in ratio]
+    remainders = [episode_count * weight % weight_sum for weight in ratio]
+    unassigned = episode_count - sum(counts)
+    order = sorted(
+        range(len(ratio)),
+        key=lambda index: (-remainders[index], index),
+    )
+    for index in order[:unassigned]:
+        counts[index] += 1
+    return tuple(
+        (uid, count)
+        for uid, count in zip(ROBOT_CHOICES, counts, strict=True)
+        if count
+    )
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", default="Blocks")
-    parser.add_argument("--task", default=BLOCK_TO_PLATE_TASK)
-    parser.add_argument("--batch-size", "--bs", type=int, default=5)
     parser.add_argument(
-        "--output", type=Path,
-        default=Path("datasets/blocks_blue_block_to_plate"),
+        "--robot", choices=ROBOT_CHOICES, default=None,
+        help="collect only one robot, overriding --robot-ratio",
+    )
+    parser.add_argument(
+        "--robot-ratio", type=parse_robot_ratio,
+        default=DEFAULT_ROBOT_RATIO, metavar="PANDA:XARM7:UR5E",
+        help=(
+            "integer episode ratio (default: 1:1:1); --episodes is the total "
+            "episode count"
+        ),
+    )
+    parser.add_argument("--task", default=BLOCK_TO_PLATE_TASK)
+    parser.add_argument(
+        "--episodes", type=int, default=15,
+        help="total number of successful episodes across all selected robots",
+    )
+    parser.add_argument(
+        "--output", type=Path, default=None,
+        help=(
+            "single-robot task directory with --robot; otherwise a dataset "
+            "root containing <robot>/<task>"
+        ),
     )
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
@@ -25,7 +101,7 @@ def parse_args() -> argparse.Namespace:
         "--max-attempts", type=int, default=None,
         help=(
             "maximum total attempts; default reserves 30%% retries "
-            "(at least 10) beyond --bs"
+            "(at least 10) beyond --episodes"
         ),
     )
     parser.add_argument(
@@ -33,7 +109,7 @@ def parse_args() -> argparse.Namespace:
         help="overwrite replaces episodes but preserves instructions.json; append adds episodes",
     )
     parser.add_argument(
-        "--workers", type=int, default=10,
+        "--bs", type=int, default=10,
         help="parallel episode processes (Windows spawn; benchmarked default: 10)",
     )
     environment = parser.add_mutually_exclusive_group()
@@ -61,22 +137,35 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    manifest = collect_batch(CollectionConfig(
-        scene=args.scene,
-        task=args.task,
-        batch_size=args.batch_size,
-        output_dir=args.output,
-        width=args.width,
-        height=args.height,
-        maximum_frames=args.max_frames,
-        maximum_attempts=args.max_attempts,
-        mode=args.mode,
-        workers=args.workers,
-        environment_randomization_probability=(
-            args.environment_randomization_probability
-        ),
-    ))
-    print(f"Dataset complete: {manifest}")
+    plan = collection_plan(args.episodes, args.robot_ratio, args.robot)
+    manifests: list[Path] = []
+    for index, (robot_uid, episode_count) in enumerate(plan, start=1):
+        output = args.output
+        if output is not None and args.robot is None:
+            output = output / robot_uid / TASK_DIRECTORY
+        print(
+            f"[{index}/{len(plan)}] Collecting {episode_count} "
+            f"{robot_uid} episodes"
+        )
+        manifests.append(collect_batch(CollectionConfig(
+            robot_uid=robot_uid,
+            scene=args.scene,
+            task=args.task,
+            batch_size=episode_count,
+            output_dir=output,
+            width=args.width,
+            height=args.height,
+            maximum_frames=args.max_frames,
+            maximum_attempts=args.max_attempts,
+            mode=args.mode,
+            workers=args.bs,
+            environment_randomization_probability=(
+                args.environment_randomization_probability
+            ),
+        )))
+    print("Datasets complete:")
+    for manifest in manifests:
+        print(f"  {manifest}")
 
 
 if __name__ == "__main__":

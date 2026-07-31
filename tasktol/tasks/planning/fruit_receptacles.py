@@ -1,0 +1,341 @@
+"""Simple top-pick plans for placing one of three fruits in a YCB receptacle."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from ...geometry import axis_angle_matrix
+from .pick_place import (
+    _nearest_downward_rotation,
+    _plan_top_pick,
+    append_blended_motion,
+    append_dwell,
+    gripper_vertical_envelope,
+)
+from .types import MotionLimits, TaskFrame
+from ..catalog import (
+    BANANA_TO_BOWL_TASK,
+    BANANA_TO_PLATE_TASK,
+    PEAR_TO_BOWL_TASK,
+    PEAR_TO_PLATE_TASK,
+    STRAWBERRY_TO_BOWL_TASK,
+    STRAWBERRY_TO_PLATE_TASK,
+)
+from ...simulation.robot import RobotHandles
+
+
+_TASK_SPECS = {
+    BANANA_TO_PLATE_TASK: ("banana", "plate"),
+    BANANA_TO_BOWL_TASK: ("banana", "bowl"),
+    STRAWBERRY_TO_PLATE_TASK: ("strawberry", "plate"),
+    STRAWBERRY_TO_BOWL_TASK: ("strawberry", "bowl"),
+    PEAR_TO_PLATE_TASK: ("pear", "plate"),
+    PEAR_TO_BOWL_TASK: ("pear", "bowl"),
+}
+_FRUIT_GEOMETRY = {
+    # Geometric-centre offset in the local body frame, vertical half extent,
+    # and planar swept radius in the authored task pose.  The pear starts on
+    # its side, so its long local-Z axis contributes to the planar radius.
+    "banana": ((0.0, 0.0, 0.017), 0.017, 0.095),
+    "strawberry": ((0.0, 0.0, 0.023), 0.023, 0.022),
+    "pear": ((0.0, 0.0, 0.050), 0.0335, 0.052),
+}
+
+
+def _required_id(
+    model: mujoco.MjModel,
+    object_type: mujoco.mjtObj,
+    name: str,
+) -> int:
+    object_id = mujoco.mj_name2id(model, object_type, name)
+    if object_id < 0:
+        raise RuntimeError(f"Fruit task object is missing: {name}")
+    return int(object_id)
+
+
+def _active_body(model: mujoco.MjModel, prefix: str) -> tuple[str, int]:
+    active: list[tuple[str, int]] = []
+    for body_id in range(model.nbody):
+        name = (
+            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+            or ""
+        )
+        if not name.startswith(prefix):
+            continue
+        geom_ids = np.flatnonzero(model.geom_bodyid == body_id)
+        if np.any(model.geom_contype[geom_ids] != 0):
+            active.append((name, body_id))
+    if len(active) != 1:
+        raise RuntimeError(
+            f"Expected one active body with prefix {prefix!r}, "
+            f"found {[name for name, _ in active]}",
+        )
+    return active[0]
+
+
+def _limited(limits: MotionLimits, linear_speed_m_s: float) -> MotionLimits:
+    return MotionLimits(
+        linear_speed_m_s=min(limits.linear_speed_m_s, linear_speed_m_s),
+        angular_speed_rad_s=limits.angular_speed_rad_s,
+        command_rate_hz=limits.command_rate_hz,
+    )
+
+
+def _oriented_fruit_grasp_rotation(
+    object_rotation: np.ndarray,
+    current_rotation: np.ndarray,
+) -> np.ndarray:
+    closing_axis = object_rotation[:, 1].copy()
+    closing_axis[2] = 0.0
+    closing_axis /= max(float(np.linalg.norm(closing_axis)), 1e-12)
+    if closing_axis @ current_rotation[:, 1] < 0.0:
+        closing_axis *= -1.0
+    tool_z = np.array((0.0, 0.0, -1.0))
+    tool_x = np.cross(closing_axis, tool_z)
+    tool_x /= max(float(np.linalg.norm(tool_x)), 1e-12)
+    return np.column_stack((tool_x, closing_axis, tool_z))
+
+
+class PlaceFruit:
+    """Pick the requested fruit and release it over the requested container."""
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        task_name: str,
+    ) -> None:
+        self.model = model
+        self.handles = handles
+        try:
+            self.fruit, self.receptacle = _TASK_SPECS[task_name]
+        except KeyError as error:
+            raise ValueError(f"Unknown fruit task: {task_name}") from error
+
+    def plan(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        fruit_name = f"fruit_task_{self.fruit}"
+        fruit_body = _required_id(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, fruit_name,
+        )
+        receptacle_name, receptacle_body = _active_body(
+            self.model, f"fruit_task_{self.receptacle}_",
+        )
+        center_offset, vertical_half, horizontal_radius = _FRUIT_GEOMETRY[
+            self.fruit
+        ]
+        object_rotation = data.xmat[fruit_body].reshape(3, 3).copy()
+        if self.fruit == "banana":
+            # The banana body origin is the scan bounding-box centre, not the
+            # useful pinch point.  Read the named middle capsule so seeded yaw
+            # and position changes cannot move the grasp away from the middle.
+            grasp_geom = _required_id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_GEOM,
+                "fruit_task_banana_grasp_geom",
+            )
+            center = data.geom_xpos[grasp_geom].copy()
+        else:
+            center = data.xpos[fruit_body].copy()
+            center += object_rotation @ np.asarray(center_offset, dtype=float)
+        grasp_rotation = (
+            _oriented_fruit_grasp_rotation(
+                object_rotation,
+                current_rotation,
+            )
+            if self.fruit in ("banana", "pear")
+            else _nearest_downward_rotation(current_rotation)
+        )
+        pick = _plan_top_pick(
+            center,
+            vertical_half,
+            horizontal_radius,
+            gripper_vertical_envelope(self.model, self.handles),
+            grasp_rotation,
+            current_position,
+            current_rotation,
+            limits,
+            0.090,
+            0.085,
+            self.fruit,
+            fruit_body,
+            descent_speed_m_s=0.075,
+            lift_speed_m_s=0.090,
+            grasp_height_bias_m=0.0,
+        )
+
+        bottom_geom = _required_id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"{receptacle_name}_bottom",
+        )
+        bottom_top = float(
+            data.geom_xpos[bottom_geom, 2]
+            + self.model.geom_size[bottom_geom, 1]
+        )
+        placement_rotation = pick.grasp_rotation
+        placement_vertical_half = vertical_half
+        if self.fruit == "banana" and self.receptacle == "bowl":
+            tilt = np.deg2rad(55.0)
+            placement_rotation = (
+                pick.grasp_rotation
+                @ axis_angle_matrix(np.array((0.0, 1.0, 0.0)), tilt)
+            )
+            placement_vertical_half = (
+                horizontal_radius * np.sin(tilt)
+                + vertical_half * np.cos(tilt)
+            )
+        if self.receptacle == "bowl":
+            geom_ids = np.flatnonzero(
+                self.model.geom_bodyid == receptacle_body,
+            )
+            collision_ids = geom_ids[
+                self.model.geom_contype[geom_ids] != 0
+            ]
+            rim_top = max(
+                float(
+                    data.geom_xpos[geom_id, 2]
+                    + np.abs(
+                        data.geom_xmat[geom_id].reshape(3, 3)[2]
+                    ) @ self.model.geom_size[geom_id, :3]
+                )
+                for geom_id in collision_ids
+            )
+            release_center_z = (
+                rim_top + 0.005
+                if self.fruit == "strawberry"
+                else (
+                    bottom_top + placement_vertical_half + 0.003
+                    if self.fruit == "banana"
+                    else rim_top + vertical_half + 0.008
+                )
+            )
+        else:
+            release_center_z = bottom_top + vertical_half + 0.003
+
+        destination = data.xpos[receptacle_body].copy()
+        desired_object_center = np.array((
+            destination[0],
+            destination[1],
+            release_center_z,
+        ))
+        object_in_gripper = (
+            pick.grasp_rotation.T @ (center - pick.grasp_position)
+        )
+        place_position = (
+            desired_object_center
+            - placement_rotation @ object_in_gripper
+        )
+        table_body = _required_id(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
+        )
+        table_geom = int(self.model.body_geomadr[table_body])
+        table_top = float(
+            data.geom_xpos[table_geom, 2]
+            + self.model.geom_size[table_geom, 2]
+        )
+        # Release from above the receptacle rather than driving the fingertips
+        # down beside it.  The short drop is safe for fruit and keeps the
+        # entire Panda finger collision envelope clear of the tabletop.
+        place_position[2] = max(
+            float(place_position[2]),
+            table_top + 0.075,
+        )
+        transfer_height = max(
+            float(pick.lifted_position[2]),
+            (
+                float(pick.lifted_position[2] + 0.070)
+                if self.fruit == "banana" and self.receptacle == "bowl"
+                else float(pick.lifted_position[2])
+            ),
+            0.525,
+            float(place_position[2] + 0.080),
+        )
+        raised = pick.lifted_position.copy()
+        raised[2] = transfer_height
+        above = place_position.copy()
+        above[2] = transfer_height
+        lift_limits = _limited(limits, 0.090)
+        transfer_limits = _limited(limits, 0.130)
+        lower_limits = _limited(
+            limits,
+            0.025
+            if self.fruit == "banana" and self.receptacle == "bowl"
+            else 0.060,
+        )
+
+        frames = list(pick.frames)
+        if transfer_height > pick.lifted_position[2] + 1e-9:
+            append_blended_motion(
+                frames,
+                pick.lifted_position,
+                pick.grasp_rotation,
+                raised,
+                pick.grasp_rotation,
+                True,
+                "Raise fruit to transfer height",
+                lift_limits,
+                start_speed_m_s=lift_limits.linear_speed_m_s,
+                end_speed_m_s=lift_limits.linear_speed_m_s,
+            )
+        append_blended_motion(
+            frames,
+            raised,
+            pick.grasp_rotation,
+            above,
+            placement_rotation,
+            True,
+            f"Move {self.fruit} above {self.receptacle}",
+            transfer_limits,
+            start_speed_m_s=lift_limits.linear_speed_m_s,
+            end_speed_m_s=lower_limits.linear_speed_m_s,
+        )
+        append_blended_motion(
+            frames,
+            above,
+            placement_rotation,
+            place_position,
+            placement_rotation,
+            True,
+            f"Lower {self.fruit} into {self.receptacle}",
+            lower_limits,
+            start_speed_m_s=lower_limits.linear_speed_m_s,
+            end_speed_m_s=0.0,
+        )
+        append_dwell(
+            frames,
+            place_position,
+            placement_rotation,
+            False,
+            f"Release {self.fruit}",
+            25,
+        )
+        retreat = place_position.copy()
+        retreat[2] += 0.100
+        append_blended_motion(
+            frames,
+            place_position,
+            placement_rotation,
+            retreat,
+            placement_rotation,
+            False,
+            "Retract after release",
+            lift_limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=0.0,
+        )
+        append_dwell(
+            frames,
+            retreat,
+            placement_rotation,
+            False,
+            f"{self.fruit} placed",
+            25,
+        )
+        return tuple(frames)

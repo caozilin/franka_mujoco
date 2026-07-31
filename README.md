@@ -30,7 +30,8 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The UI selects RangedIK, DLS, or operational-space impedance control. RangedIK
+The UI selects RangedIK, single-step constrained SQP, ten-step BlockSQP, DLS,
+or operational-space impedance control. RangedIK
 combines Cartesian tracking, temporal motion, joint limits, manipulability,
 and self-collision objectives. Its rotational ranged axes are conditioned on
 the active task phase and filtered VLA intent.
@@ -76,6 +77,12 @@ but control remains fully Specific, enabling a direct release on/off ablation
 with the same checkpoint. The exact server command is documented in
 [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 
+Use `--controller block-sqp` to jointly optimize the default ten-action OpenPI
+chunk. Position and non-tolerance rotation remain hard constraints at every
+knot. Released rotation has no finite bound in this controller and is selected
+by the existing preference, motion, joint-limit, manipulability, and collision
+objective. A block is truncated before a phase/released-axis transition.
+
 For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
 placement and grasp/planning perturbations.
@@ -114,6 +121,8 @@ tasktol/
   geometry.py                SO(3), axis-angle, and Cartesian action math
   control/
     dls.py                   DLS and null-space controller
+    block_sqp/               coordinated finite-horizon full-space SQP
+    constrained_sqp/         hard-pose full-space SQP and small active-set QP
     impedance.py             operational-space impedance controller
     ranged_ik/               TaskTol/RangedIK objective and PANOC solver
   simulation/
