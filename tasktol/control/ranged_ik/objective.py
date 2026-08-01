@@ -42,6 +42,12 @@ class ObjectiveSettings:
     joint_limit_weight: float = 0.1
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
+    # RangedIK-only instantaneous-release penalty for symmetric rotational
+    # tolerance.  Activity is normalized to [0, 1] before this interpolation.
+    tolerance_min_weight: float = 0.05
+    tolerance_max_weight: float = 1.0
+    tolerance_activity_power: float = 2.0
+    tolerance_elastic_alpha: float = 0.3
 
     @classmethod
     def reference_defaults(cls) -> "ObjectiveSettings":
@@ -68,14 +74,28 @@ class MotionState:
 class RangedObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
-    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None) -> None:
+    _TOLERANCE_ABS_SMOOTHING = 1e-4
+
+    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None, *, dynamic_tolerance_penalty: bool = False) -> None:
         self.kinematics = kinematics
         self.target = target
         self.active_dofs = active_dofs
         self.motion = motion
         self.settings = settings
+        if not (
+            0.0 < settings.tolerance_min_weight
+            <= settings.tolerance_max_weight
+        ):
+            raise ValueError(
+                "Tolerance weights require 0 < min <= max."
+            )
+        if settings.tolerance_activity_power < 1.0:
+            raise ValueError("Tolerance activity power must be at least 1.")
+        if not 0.0 <= settings.tolerance_elastic_alpha <= 1.0:
+            raise ValueError("Tolerance elastic alpha must be in [0, 1].")
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
         self.tolerance_rotation = None if tolerance_rotation is None else np.asarray(tolerance_rotation, dtype=float).copy()
+        self.dynamic_tolerance_penalty = bool(dynamic_tolerance_penalty)
         if len(self.axis_tasks) != 6:
             raise ValueError("RangedIK requires exactly six Cartesian axis tasks.")
         self.groove_loss = LossParameters(c=0.1, a2=10.0)
@@ -91,6 +111,78 @@ class RangedObjective:
         self._cached_state = None
         self._expensive_gradient_anchor: np.ndarray | None = None
         self._expensive_gradient: np.ndarray | None = None
+
+    def _instantaneous_release_loss(
+        self,
+        value: float,
+        task: AxisTask,
+    ) -> tuple[float, float, float]:
+        """Return normalized release loss, derivative, and dynamic weight.
+
+        The finite interval width represents a symmetric tolerance even when
+        its per-cycle lower/upper bounds are shifted by the measured error.
+        The residual is the candidate error minus the error obtained by moving
+        the measured pose with this cycle's unfiltered VLA command. It has no
+        accumulated tolerance-use state and does not attract an idle pose to
+        the tolerance centre.
+        """
+        half_width = 0.5 * (task.upper - task.lower)
+        if not np.isfinite(half_width) or half_width <= 0.0:
+            return 0.0, 0.0, 0.0
+        activity = float(np.clip(max(
+            task.instantaneous_activity,
+            task.preference_weight,
+        ), 0.0, 1.0))
+        dynamic_weight = (
+            self.settings.tolerance_min_weight
+            + (
+                self.settings.tolerance_max_weight
+                - self.settings.tolerance_min_weight
+            ) * activity ** self.settings.tolerance_activity_power
+        )
+        release_goal = (
+            task.preference_goal
+            if task.instantaneous_release_goal is None
+            else task.instantaneous_release_goal
+        )
+        residual = value - release_goal
+        normalized = abs(residual) / half_width
+        alpha = self.settings.tolerance_elastic_alpha
+        smoothed_absolute = (
+            np.sqrt(
+                normalized * normalized
+                + self._TOLERANCE_ABS_SMOOTHING ** 2
+            )
+            - self._TOLERANCE_ABS_SMOOTHING
+        )
+        loss = dynamic_weight * (
+            alpha * smoothed_absolute
+            + 0.5 * (1.0 - alpha) * normalized * normalized
+        )
+        normalized_signed = residual / half_width
+        derivative = dynamic_weight * (
+            alpha
+            * normalized_signed
+            / np.sqrt(
+                normalized_signed * normalized_signed
+                + self._TOLERANCE_ABS_SMOOTHING ** 2
+            )
+            + (1.0 - alpha) * normalized_signed
+        ) / half_width
+        return float(loss), float(derivative), float(dynamic_weight)
+
+    def _uses_dynamic_tolerance_penalty(
+        self,
+        index: int,
+        task: AxisTask,
+    ) -> bool:
+        return (
+            self.dynamic_tolerance_penalty
+            and index >= 3
+            and task.kind is TaskKind.FLAT_RANGE
+            and np.isfinite(task.lower)
+            and np.isfinite(task.upper)
+        )
 
     def _state(
         self,
@@ -203,7 +295,17 @@ class RangedObjective:
                 raise ValueError(f"Unsupported task kind: {task.kind}")
             if value is not None:
                 parts[f"pose_{index}_{task.kind.value}"] = weight * (float(value) - self._pose_minima[index])
-            if task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
+            if self._uses_dynamic_tolerance_penalty(index, task):
+                # Penalize only the current cycle's extra release, normalized
+                # by the tolerance half-width. The reference follows the
+                # unfiltered VLA increment and never stores accumulated use.
+                release_loss, _, _ = self._instantaneous_release_loss(
+                    float(value_error), task,
+                )
+                parts[f"pose_{index}_instantaneous_release"] = (
+                    weight * release_loss
+                )
+            elif task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
                 # Dynamic VLA intent is deliberately separate from the RANGE
                 # wall. It attracts this cycle toward its commanded target,
                 # while weight=0 recovers Equally Valid Goals exactly.
@@ -326,7 +428,16 @@ class RangedObjective:
                         value - task.upper, 0.0, self.groove_loss,
                     ))
             gradient += weight * derivative * pose_jacobian[index]
-            if (
+            if self._uses_dynamic_tolerance_penalty(index, task):
+                _, tolerance_derivative, _ = self._instantaneous_release_loss(
+                    value, task,
+                )
+                gradient += (
+                    weight
+                    * tolerance_derivative
+                    * pose_jacobian[index]
+                )
+            elif (
                 task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
                 and task.preference_weight > 0.0
             ):

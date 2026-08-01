@@ -19,6 +19,7 @@ from ..catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
+    CUBE_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     FRUIT_RECEPTACLE_TASKS,
@@ -52,15 +53,26 @@ def compile_task_actions(
     frames: tuple[TaskFrame, ...] | list[TaskFrame],
     initial_position: np.ndarray,
     initial_rotation: np.ndarray,
+    rotation_in_base: bool = False,
 ) -> list[TaskAction]:
-    """Offline-convert absolute Cartesian frames into exact 6+1 actions."""
+    """Offline-convert absolute Cartesian frames into exact 6+1 actions.
+
+    The default rotational increment is tool-frame (right multiplication).
+    Tasks such as Rotate Knob can request a base-frame increment (left
+    multiplication) without changing the absolute ``TaskFrame`` contract.
+    """
     previous_position = np.asarray(initial_position, dtype=float).copy()
     previous_rotation = np.asarray(initial_rotation, dtype=float).copy()
     actions: list[TaskAction] = []
     for frame in frames:
+        rotation_delta = (
+            frame.rotation @ previous_rotation.T
+            if rotation_in_base
+            else previous_rotation.T @ frame.rotation
+        )
         cartesian = np.concatenate((
             frame.position - previous_position,
-            rotation_vector(previous_rotation.T @ frame.rotation),
+            rotation_vector(rotation_delta),
         ))
         actions.append(TaskAction(
             np.concatenate((
@@ -69,6 +81,7 @@ def compile_task_actions(
             )),
             frame.phase,
             "",
+            rotation_in_base,
         ))
         previous_position = frame.position.copy()
         previous_rotation = frame.rotation.copy()
@@ -80,6 +93,7 @@ class PresetTaskExecutor:
 
     _PICK_SPECS = {
         BLOCK_TO_PLATE_TASK: (PickBox, "teleop_tall_block", "teleop_tall_block_geom"),
+        CUBE_TO_PLATE_TASK: (PickBox, "teleop_cube", "teleop_cube_geom"),
         BALL_TO_PLATE_TASK: (PickSphere, "teleop_ball", "teleop_ball_geom"),
         CYLINDER_TO_PLATE_TASK: (PickCylinder, "teleop_cylinder", "teleop_cylinder_geom"),
     }
@@ -118,6 +132,7 @@ class PresetTaskExecutor:
         self._trajectory_credit = 0.0
         self._last_trajectory_command: TaskCommand | None = None
         self._last_gripper_closed = False
+        self.rotation_in_base = False
         self.active = False
         self.status = "Preset task: idle"
 
@@ -133,6 +148,7 @@ class PresetTaskExecutor:
         self._trajectory_credit = 0.0
         self._last_trajectory_command = None
         self._last_gripper_closed = False
+        self.rotation_in_base = False
         self.active = False
         self.status = f"Preset task: {reason}"
 
@@ -146,6 +162,7 @@ class PresetTaskExecutor:
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
+        self.rotation_in_base = task_name == ROTATE_KNOB_TASK
         mujoco.mj_forward(self.model, data)
 
         # The first standardized task is deliberately only a composition of
@@ -369,6 +386,7 @@ class PresetTaskExecutor:
             geom_name=object_geom,
             lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
             gripper_envelope=self.gripper_envelope,
+            **({"object_label": "cube"} if task_name == CUBE_TO_PLATE_TASK else {}),
         ).plan(
             data, current_position, current_rotation, motion_limits,
         )
@@ -400,6 +418,7 @@ class PresetTaskExecutor:
         """Offline-convert the absolute plan into tool-frame 6+1 actions."""
         self.actions = compile_task_actions(
             self.frames, initial_position, initial_rotation,
+            rotation_in_base=self.rotation_in_base,
         )
 
     def command(
@@ -478,7 +497,9 @@ class PresetTaskExecutor:
                 f"Preset task: running {self.index + 1}/{len(self.actions)}"
                 f" - {next_action.phase}"
             )
-        return TaskAction(action.value, action.phase, self.status)
+        return TaskAction(
+            action.value, action.phase, self.status, action.rotation_in_base,
+        )
 
     def peek_trajectory_actions(
         self, limit: int = 10,
@@ -527,6 +548,7 @@ class PresetTaskExecutor:
                     )),
                     previous.phase,
                     "Preset task: preview",
+                    self.rotation_in_base,
                 ))
                 continue
             consumed = list(
@@ -541,6 +563,7 @@ class PresetTaskExecutor:
                 self._merge_actions(consumed),
                 consumed[-1].phase,
                 "Preset task: preview",
+                self.rotation_in_base,
             ))
         return tuple(preview)
 
@@ -551,7 +574,12 @@ class PresetTaskExecutor:
         )
         rotation = np.eye(3)
         for action in actions:
-            rotation = rotation @ rotation_matrix(action.value[3:6])
+            delta = rotation_matrix(action.value[3:6])
+            rotation = (
+                delta @ rotation
+                if action.rotation_in_base
+                else rotation @ delta
+            )
         return np.concatenate((
             translation,
             rotation_vector(rotation),
@@ -582,6 +610,7 @@ class PresetTaskExecutor:
                 )),
                 self.actions[max(0, self.index - 1)].phase,
                 self.status,
+                self.rotation_in_base,
             )
 
         consumed: list[TaskAction] = []
@@ -596,6 +625,7 @@ class PresetTaskExecutor:
             self._merge_actions(consumed),
             consumed[-1].phase,
             self.status,
+            self.rotation_in_base,
         )
 
     def first_moving_trajectory_action(

@@ -9,6 +9,7 @@ import mujoco
 from .catalog import (
     ADJUST_BOTTLE_TASK,
     BLOCK_TO_PLATE_TASK,
+    CUBE_TO_PLATE_TASK,
     BANANA_TO_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
@@ -28,7 +29,7 @@ from .evaluation.adjust_bottle import AdjustBottleEvaluator
 from .evaluation.insert_charger import InsertChargerEvaluator
 from .evaluation.insert_object import InsertObjectEvaluator
 from .evaluation.fruit_receptacles import FruitReceptacleEvaluator
-from .evaluation.pick_place import BlockToPlateEvaluator
+from .evaluation.pick_place import BlockToPlateEvaluator, CubeToPlateEvaluator
 from .evaluation.paper_placement import PaperPlacementEvaluator
 from .evaluation.rotate_knob import RotateKnobEvaluator
 from .evaluation.color_block_stack import ColorBlockStackEvaluator
@@ -41,6 +42,7 @@ _EVALUATOR_FACTORIES: dict[
     Callable[[mujoco.MjModel, mujoco.MjData | None], TaskEvaluator],
 ] = {
     ("Blocks", BLOCK_TO_PLATE_TASK): BlockToPlateEvaluator,
+    ("Blocks", CUBE_TO_PLATE_TASK): CubeToPlateEvaluator,
     ("Adjust Bottle", ADJUST_BOTTLE_TASK): AdjustBottleEvaluator,
     ("Click Bell", CLICK_BELL_TASK): lambda model, data: PressDeviceEvaluator(
         model, data, root_prefix="click_bell_",

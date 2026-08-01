@@ -40,6 +40,12 @@ class BlockToPlateEvaluator:
         model: mujoco.MjModel,
         data: mujoco.MjData | None = None,
         *,
+        target_body_name: str = "teleop_tall_block",
+        target_geom_name: str = "teleop_tall_block_geom",
+        distractor_body_names: tuple[str, ...] = (
+            "teleop_cube", "teleop_ball", "teleop_cylinder",
+        ),
+        topple_body_names: tuple[str, ...] = ("teleop_cylinder",),
         stable_frames: int = 5,
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
@@ -59,10 +65,10 @@ class BlockToPlateEvaluator:
         if not 0.0 < self.target_upright_angle_rad < np.pi / 2.0:
             raise ValueError("target_upright_angle_rad must be between 0 and pi/2")
         self.target_body = _required_id(
-            model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block",
+            model, mujoco.mjtObj.mjOBJ_BODY, target_body_name,
         )
         self.target_geom = _required_id(
-            model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_tall_block_geom",
+            model, mujoco.mjtObj.mjOBJ_GEOM, target_geom_name,
         )
         self.plate_geom = _required_id(
             model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_plate_top",
@@ -80,9 +86,9 @@ class BlockToPlateEvaluator:
             raise RuntimeError("Cannot identify the robot gripper for task evaluation")
         self.contacts = PickPlaceContactMonitor(
             model,
-            target_body_name="teleop_tall_block",
+            target_body_name=target_body_name,
             receptacle_body_name="teleop_plate",
-            distractor_body_names=("teleop_cube", "teleop_ball", "teleop_cylinder"),
+            distractor_body_names=distractor_body_names,
             robot_root_name=robot_root,
             finger_body_names=fingers,
         )
@@ -90,7 +96,8 @@ class BlockToPlateEvaluator:
         # The sphere may roll and the cube is orientation-symmetric, so neither
         # should turn an otherwise valid demonstration into a failure.
         self._topple_body_ids = {
-            _required_id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_cylinder"),
+            _required_id(model, mujoco.mjtObj.mjOBJ_BODY, name)
+            for name in topple_body_names
         }
         self._initial_up_local: dict[int, np.ndarray] = {}
         self._target_up_local: np.ndarray | None = None
@@ -204,6 +211,20 @@ class BlockToPlateEvaluator:
         )
         released = bool(not gripper_closed and not finger_contacts)
 
+        plate_body = self.contacts.receptacle_body
+        support_contact = False
+        for contact_index in range(data.ncon):
+            contact = data.contact[contact_index]
+            if float(contact.dist) > 1e-6:
+                continue
+            bodies = {
+                int(self.model.geom_bodyid[int(contact.geom1)]),
+                int(self.model.geom_bodyid[int(contact.geom2)]),
+            }
+            if self.target_body in bodies and plate_body in bodies:
+                support_contact = True
+                break
+
         table_geom = int(self.model.body_geomadr[self.table_body])
         table_surface = float(
             data.geom_xpos[table_geom, 2] + self.model.geom_size[table_geom, 2]
@@ -222,6 +243,9 @@ class BlockToPlateEvaluator:
         valid_final = (
             placed
             and released
+            and support_contact
+            and self._subgoals["grasped"]
+            and self._subgoals["lifted"]
             and stable
             and target_upright
             and self.knocked_over is None
@@ -234,6 +258,7 @@ class BlockToPlateEvaluator:
             "inside_plate": inside_xy,
             "valid_height": bool(valid_height),
             "released": released,
+            "support_contact": support_contact,
             "stable_now": stable,
             "stable_frames": self._stable_count,
             "maximum_corner_radius_m": maximum_corner_radius,
@@ -284,3 +309,24 @@ class BlockToPlateEvaluator:
             "collision": None if self.collision is None else self.collision.as_dict(),
             "knocked_over": self.knocked_over,
         }
+
+
+class CubeToPlateEvaluator(BlockToPlateEvaluator):
+    """Evaluate the orange cube being placed on the Blocks scene plate."""
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            model,
+            data,
+            target_body_name="teleop_cube",
+            target_geom_name="teleop_cube_geom",
+            distractor_body_names=(
+                "teleop_tall_block", "teleop_ball", "teleop_cylinder",
+            ),
+            **kwargs,
+        )

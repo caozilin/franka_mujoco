@@ -6,12 +6,11 @@ import argparse
 from pathlib import Path
 
 from tasktol.data import CollectionConfig, collect_batch
-from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
 from tasktol.simulation.robots import ROBOT_CHOICES
 
 
 DEFAULT_ROBOT_RATIO = (1, 1, 1)
-TASK_DIRECTORY = "blocks_blue_block_to_plate"
 
 
 def parse_robot_ratio(value: str) -> tuple[int, int, int]:
@@ -142,7 +141,12 @@ def main() -> None:
     for index, (robot_uid, episode_count) in enumerate(plan, start=1):
         output = args.output
         if output is not None and args.robot is None:
-            output = output / robot_uid / TASK_DIRECTORY
+            task_directory = (
+                "blocks_cube_to_plate"
+                if args.task == CUBE_TO_PLATE_TASK
+                else "blocks_blue_block_to_plate"
+            )
+            output = output / robot_uid / task_directory
         print(
             f"[{index}/{len(plan)}] Collecting {episode_count} "
             f"{robot_uid} episodes"

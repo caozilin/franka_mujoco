@@ -42,7 +42,7 @@ from ..simulation.robot import (
 from ..simulation.robots import get_robot_spec
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator, registered_tasks
-from ..tasks.catalog import BLOCK_TO_PLATE_TASK
+from ..tasks.catalog import BLOCK_TO_PLATE_TASK, ROTATE_KNOB_TASK
 from ..tasks.evaluation.press_device import PressDeviceEvaluator
 from ..tasks.phases import PhaseClassifier
 from ..tasks.planning.presets import (
@@ -329,6 +329,7 @@ def run_counterfactual_trial(
         target = TargetPose(*ee_pose(data, handles))
         actions = compile_task_actions(
             plan.frames, target.position, target.rotation,
+            rotation_in_base=(spec.task == ROTATE_KNOB_TASK),
         )
         joint_command = data.qpos[handles.qpos_ids].copy()
         gripper_ctrl = robot.gripper_open_ctrl
@@ -377,9 +378,11 @@ def run_counterfactual_trial(
                 if frame_index < len(actions):
                     action = actions[frame_index]
                     target.position = target.position + action.value[:3]
+                    action_rotation = rotation_matrix(action.value[3:6])
                     target.rotation = (
-                        target.rotation
-                        @ rotation_matrix(action.value[3:6])
+                        action_rotation @ target.rotation
+                        if action.rotation_in_base
+                        else target.rotation @ action_rotation
                     )
                     gripper_closed = action.gripper_closed
                 has_closed = has_closed or gripper_closed

@@ -414,9 +414,15 @@ class MuJoCoVLABenchmarkEnvironment:
             "ranged_axes": state.ranged.tolist(),
             "rotation_tolerance_rad": state.limits.tolist(),
             "actual_task_error_rad": state.actual_tolerance(
-                measured_rotation, self.target.rotation,
+                measured_rotation,
             ).tolist(),
             "boundary_error_rad": state.boundary_tolerance(
+                measured_rotation,
+            ).tolist(),
+            "controller_target_error_rad": state.target_error(
+                measured_rotation, self._instantaneous_rotation_target,
+            ).tolist(),
+            "nominal_task_error_rad": state.actual_tolerance(
                 measured_rotation, self.target.rotation,
             ).tolist(),
             "counterfactual_release_rad":

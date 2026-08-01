@@ -120,6 +120,138 @@ def test_ranged_objective_uses_standard_joint_jerk_difference() -> None:
     assert np.isclose(joint_jerk_step(q, q1, q2, q3), expected)
 
 
+def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> None:
+    """EMA changes only tolerance cost and cannot delay a fresh command."""
+    from tasktol.control.ranged_ik.objective import (
+        MotionState,
+        RangedObjective,
+    )
+
+    objective = RangedObjective(
+        None,
+        TargetPose(np.zeros(3), np.eye(3)),
+        np.ones(6, dtype=bool),
+        MotionState(np.zeros(1), np.zeros(1), np.zeros(1)),
+        ObjectiveSettings(),
+        dynamic_tolerance_penalty=True,
+    )
+    idle = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.5,
+        upper=0.5,
+    )
+    remembered = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.5,
+        upper=0.5,
+        preference_weight=0.6,
+    )
+    fresh = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.5,
+        upper=0.5,
+        preference_weight=0.1,
+        instantaneous_activity=1.0,
+    )
+    idle_loss, _, idle_weight = objective._instantaneous_release_loss(0.1, idle)
+    remembered_loss, _, remembered_weight = objective._instantaneous_release_loss(
+        0.1, remembered,
+    )
+    fresh_loss, _, fresh_weight = objective._instantaneous_release_loss(0.1, fresh)
+    assert 0.0 < idle_weight < remembered_weight < fresh_weight
+    assert idle_loss < remembered_loss < fresh_loss
+    assert np.isclose(fresh_weight, objective.settings.tolerance_max_weight)
+    holding = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.5,
+        upper=0.5,
+        instantaneous_release_goal=0.2,
+    )
+    hold_loss, hold_derivative, _ = objective._instantaneous_release_loss(
+        0.2, holding,
+    )
+    centre_loss, _, _ = objective._instantaneous_release_loss(0.0, holding)
+    assert hold_loss == 0.0
+    assert hold_derivative == 0.0
+    assert centre_loss > 0.0
+
+
+def test_symmetric_tolerance_penalty_is_normalized_by_half_width() -> None:
+    from tasktol.control.ranged_ik.objective import MotionState, RangedObjective
+
+    objective = RangedObjective(
+        None,
+        TargetPose(np.zeros(3), np.eye(3)),
+        np.ones(6, dtype=bool),
+        MotionState(np.zeros(1), np.zeros(1), np.zeros(1)),
+        ObjectiveSettings(),
+        dynamic_tolerance_penalty=True,
+    )
+    narrow = AxisTask(TaskKind.FLAT_RANGE, lower=-0.2, upper=0.2)
+    wide = AxisTask(TaskKind.FLAT_RANGE, lower=-1.0, upper=1.0)
+    narrow_loss, narrow_derivative, _ = objective._instantaneous_release_loss(
+        0.1, narrow,
+    )
+    wide_loss, wide_derivative, _ = objective._instantaneous_release_loss(0.1, wide)
+    assert narrow_loss > wide_loss > 0.0
+    assert narrow_derivative > wide_derivative > 0.0
+    epsilon = 1e-7
+    loss_plus = objective._instantaneous_release_loss(0.1 + epsilon, narrow)[0]
+    loss_minus = objective._instantaneous_release_loss(0.1 - epsilon, narrow)[0]
+    assert np.isclose(
+        narrow_derivative,
+        (loss_plus - loss_minus) / (2.0 * epsilon),
+        rtol=1e-7,
+    )
+
+
+def test_rangedik_uses_absolute_bounds_without_double_subtraction() -> None:
+    controller = object.__new__(RangedIK)
+    controller._axis_tasks = [None] * 6
+    controller._axis_tasks[3] = AxisTask(
+        TaskKind.FLAT_RANGE,
+        # Legacy per-cycle interval at x=+15 deg for tau=30 deg.
+        lower=np.radians(-45.0),
+        upper=np.radians(15.0),
+        # RangedIK must instead constrain its already-absolute pose error.
+        absolute_lower=np.radians(-30.0),
+        absolute_upper=np.radians(30.0),
+    )
+    task = controller._resolve_axis_tasks(np.ones(6, dtype=bool))[3]
+    assert np.isclose(task.lower, np.radians(-30.0))
+    assert np.isclose(task.upper, np.radians(30.0))
+
+
+def test_tolerance_record_uses_fixed_stage_target() -> None:
+    from types import SimpleNamespace
+
+    from tasktol.benchmark.environment import MuJoCoVLABenchmarkEnvironment
+    from tasktol.tolerance.state import RotationalToleranceState
+
+    environment = object.__new__(MuJoCoVLABenchmarkEnvironment)
+    environment.config = SimpleNamespace(tolerance_mode="test")
+    environment._rotational_tolerance = RotationalToleranceState()
+    environment.target = TargetPose(
+        np.zeros(3),
+        rotation_matrix(np.array((0.0, 0.0, 0.20))),
+    )
+    environment._instantaneous_rotation_target = rotation_matrix(
+        np.array((0.0, 0.0, 0.10)),
+    )
+    measured = rotation_matrix(np.array((0.0, 0.0, 0.05)))
+    record = environment._tolerance_frame_record(
+        SimpleNamespace(key="pregrasp"),
+        measured,
+        np.zeros(3),
+    )
+    # Task error uses actual versus the fixed stage target (identity here),
+    # never either moving target. Those comparisons have distinct keys.
+    assert np.isclose(record["actual_task_error_rad"][2], 0.05)
+    assert np.isclose(record["boundary_error_rad"][2], 0.05)
+    assert np.isclose(record["controller_target_error_rad"][2], 0.05)
+    assert np.isclose(record["nominal_task_error_rad"][2], -0.15)
+
+
 def test_batched_self_collision_matches_scalar_geometry() -> None:
     from tasktol.control.ranged_ik.objective import RangedObjective
 

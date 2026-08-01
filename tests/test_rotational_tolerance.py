@@ -65,6 +65,9 @@ def run_checks() -> None:
     error_in_target = target.T @ frame @ target_error
     current = target @ rotation_matrix(error_in_target)
     assert np.allclose(state.error(current, target), target_error, atol=1e-10)
+    positive_target = rotation_matrix(frame @ np.array((0.0, 0.0, 0.10))) @ frame
+    positive_target_error = state.target_error(frame, positive_target)
+    assert positive_target_error[2] > 0.0
 
     # Specific/Ranged mode changes never redefine the nominal command target.
     optimized = frame @ rotation_matrix(np.array((0.20, -0.14, 0.11)))
@@ -157,10 +160,35 @@ def run_checks() -> None:
     assert np.allclose(state.actual_tolerance(measured), (0.20, 0.0, 0.0), atol=1e-10)
     assert np.isclose(state.task(0, measured).lower, -state.limits[0] - 0.20)
     assert np.isclose(state.task(0, measured).upper, state.limits[0] - 0.20)
+    assert np.isclose(state.task(0, measured).absolute_lower, -state.limits[0])
+    assert np.isclose(state.task(0, measured).absolute_upper, state.limits[0])
+    assert np.isclose(state.task(0, measured).instantaneous_release_goal, 0.20)
     measured = frame @ rotation_matrix(np.array((0.60, 0.0, 0.0)))
     assert np.allclose(state.actual_tolerance(measured), (0.60, 0.0, 0.0), atol=1e-10)
     assert np.isclose(state.task(0, measured).lower, -2.0 * state.limits[0])
     assert state.task(0, measured).upper == 0.0
+    assert np.isclose(state.task(0, measured).absolute_lower, -state.limits[0])
+    assert np.isclose(state.task(0, measured).absolute_upper, 0.60)
+
+    # Fixed-stage OUT and the RangedIK nominal-error interval must describe
+    # the same physical boundary even after the VLA nominal target has moved.
+    # An outward VLA increment is clipped to holding the current OUT pose.
+    identity_state = RotationalToleranceState(
+        target=np.eye(3), frame=np.eye(3),
+    )
+    identity_state.ranged[:] = True
+    identity_state.limits[:] = 0.30
+    moving_nominal = rotation_matrix(np.array((0.0, 0.0, -0.20)))
+    outside_actual = rotation_matrix(np.array((0.0, 0.0, -0.40)))
+    identity_state._instant_action[0, 2] = -0.10
+    outside_task = identity_state.task(
+        2, outside_actual, moving_nominal,
+    )
+    assert np.isclose(outside_task.absolute_lower, -0.20)
+    assert np.isclose(outside_task.absolute_upper, 0.50)
+    assert np.isclose(outside_task.instantaneous_release_goal, -0.20)
+    assert outside_task.instantaneous_activity == 1.0
+    assert outside_task.preference_weight == 1.0
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
     state.configure_stage(2, frame, frame, state.limits)
@@ -234,10 +262,23 @@ def run_checks() -> None:
     assert state.postgrasp_bias_active
     assert np.allclose(captured, state.actual_tolerance(postgrasp_actual), atol=1e-10)
     assert np.allclose(state.boundary_tolerance(postgrasp_actual), np.zeros(3), atol=1e-10)
+    assert np.allclose(
+        state.bias_adjusted_target_error(postgrasp_actual),
+        np.zeros(3),
+        atol=1e-10,
+    )
     assert np.allclose(state.target, post_target, atol=1e-12)
     at_capture = state.task(0, postgrasp_actual)
     assert np.isclose(at_capture.lower, -state.limits[0])
     assert np.isclose(at_capture.upper, state.limits[0])
+    assert np.isclose(
+        at_capture.absolute_lower,
+        captured[0] - state.limits[0],
+    )
+    assert np.isclose(
+        at_capture.absolute_upper,
+        captured[0] + state.limits[0],
+    )
 
     # The offset is latched for this grasp and cannot be redefined by a bounce
     # cannot redefine it every 100 ms and create reference drift.
@@ -249,6 +290,11 @@ def run_checks() -> None:
     assert np.allclose(
         state.boundary_tolerance(later_actual),
         state.actual_tolerance(later_actual) - captured,
+        atol=1e-10,
+    )
+    assert np.allclose(
+        state.bias_adjusted_target_error(later_actual),
+        captured - state.actual_tolerance(later_actual),
         atol=1e-10,
     )
 

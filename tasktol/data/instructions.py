@@ -9,6 +9,7 @@ from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
+    CUBE_TO_PLATE_TASK,
     BANANA_TO_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
@@ -29,6 +30,7 @@ from ..tasks.catalog import (
 
 TASK_LANGUAGE = {
     BLOCK_TO_PLATE_TASK: "Place the blue rectangular block on the round white plate",
+    CUBE_TO_PLATE_TASK: "Place the orange cube on the round white plate",
     BALL_TO_PLATE_TASK: "Place the ball on the plate",
     CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
     ADJUST_BOTTLE_TASK: "Stand up the fallen bottle",
@@ -60,6 +62,11 @@ TASK_INSTRUCTION_VARIANTS = {
         "Move the tall rectangular block to the white plate",
         "Pick up the upright rectangular block and set it on the round white plate",
         "Transfer the tall rectangular block onto the white plate",
+    ),
+    CUBE_TO_PLATE_TASK: (
+        "Place the orange cube on the round white plate",
+        "Pick up the orange cube and put it on the white plate",
+        "Move the cube onto the round white plate",
     ),
     CLICK_BELL_TASK: (
         "Press the bell",

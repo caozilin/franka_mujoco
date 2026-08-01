@@ -163,6 +163,8 @@ OpenPI websocket client remains independent from OpenPI model and JAX training
 code, so normal simulation and collection stay lightweight.
 
 More detail is in [docs/architecture.md](docs/architecture.md).
+新增 MuJoCo 场景、自动抓取/操作轨迹、6+1 动作、容差和成功判定的完整中文流程见
+[docs/new_scene_task_workflow_zh.md](docs/new_scene_task_workflow_zh.md)。
 
 ## Verification
 

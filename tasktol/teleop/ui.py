@@ -796,9 +796,9 @@ class KeyboardPanel:
                     outside = not active and abs(float(value)) > float(limit)
                     actual_fields.append(f"{label} {value:+.2f}°/±{limit:g}°{' OUT' if outside else ''}")
             self.rotation_tolerance_state.set(
-                f"{self.STAGE_NAMES[self.active_stage]} step error | " + "   ".join(fields)
+                f"{self.STAGE_NAMES[self.active_stage]} controller-target error | " + "   ".join(fields)
                 + ("" if actual_tolerance_deg is None else
-                   "\nBias-adjusted EE vs stage target | " + "   ".join(actual_fields))
+                   "\nBias-adjusted EE minus fixed stage target | " + "   ".join(actual_fields))
                 + ("" if postgrasp_bias_deg is None or not np.any(np.abs(postgrasp_bias_deg) > 1e-9) else
                    "\nPost-grasp error bias | " + "   ".join(
                        f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), postgrasp_bias_deg, strict=True)

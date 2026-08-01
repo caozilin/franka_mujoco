@@ -38,12 +38,14 @@ class TaskAction:
     value: np.ndarray
     phase: str
     status: str
+    rotation_in_base: bool = False
 
     def __post_init__(self) -> None:
         value = np.asarray(self.value, dtype=float)
         if value.shape != (7,) or not np.all(np.isfinite(value)):
             raise ValueError("TaskAction must contain seven finite values")
         object.__setattr__(self, "value", value.copy())
+        object.__setattr__(self, "rotation_in_base", bool(self.rotation_in_base))
 
     @property
     def gripper_closed(self) -> bool:

@@ -31,6 +31,17 @@ class AxisTask:
     # Zero preserves the paper's unmodified ranged-goal task exactly.
     preference_goal: float = 0.0
     preference_weight: float = 0.0
+    # Unfiltered activity of the current nominal command in this task axis.
+    # RangedIK combines it with ``preference_weight`` (the filtered memory)
+    # so a newly-started VLA command is never delayed by the filter.
+    instantaneous_activity: float = 0.0
+    # Candidate error produced by advancing the measured pose with only the
+    # current VLA increment. Used solely by RangedIK's residual penalty.
+    instantaneous_release_goal: float | None = None
+    # Optional absolute pose-error bounds used only by RangedIK. Other
+    # controllers retain the live per-cycle interval in ``lower``/``upper``.
+    absolute_lower: float | None = None
+    absolute_upper: float | None = None
 
 
 @dataclass(frozen=True)

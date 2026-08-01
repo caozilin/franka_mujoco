@@ -389,6 +389,7 @@ class PickBox:
         gripper_envelope: GripperVerticalEnvelope | None = None,
         grasp_height_bias_m: float = 0.0,
         preclose_hold_frames: int = 0,
+        object_label: str = "block",
     ) -> None:
         self.model = model
         self.body_id = _body_id(model, body_name)
@@ -398,6 +399,7 @@ class PickBox:
         self.lift_clearance_m = lift_clearance_m
         self.grasp_height_bias_m = float(grasp_height_bias_m)
         self.preclose_hold_frames = int(preclose_hold_frames)
+        self.object_label = str(object_label)
 
     def plan(
         self,
@@ -416,7 +418,7 @@ class PickBox:
             center, vertical_half_extent, horizontal_radius,
             self.gripper_envelope, grasp_rotation,
             current_position, current_rotation, limits,
-            self.approach_clearance_m, self.lift_clearance_m, "block", self.body_id,
+            self.approach_clearance_m, self.lift_clearance_m, self.object_label, self.body_id,
             grasp_height_bias_m=self.grasp_height_bias_m,
             preclose_hold_frames=self.preclose_hold_frames,
         )

@@ -124,6 +124,7 @@ class RotationalToleranceState:
     _intent_magnitude: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_confidence: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _instant_activity: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
+    _instant_action: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _stage_targets: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _postgrasp_error_bias: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
@@ -177,6 +178,7 @@ class RotationalToleranceState:
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
             self._instant_activity[stage] = 0.0
+            self._instant_action[stage] = 0.0
             # A recorded Post-grasp offset belongs to one exact goal/frame
             # pair. Editing either coordinate system invalidates it.
             if stage == POSTGRASP_STAGE and not preserve_postgrasp_bias:
@@ -203,6 +205,14 @@ class RotationalToleranceState:
         if goal.shape != (3, 3):
             raise ValueError("Target EE rotation must be a 3x3 matrix.")
         return rotation_error_in_frame(current_rotation, goal, self.frame)
+
+    def target_error(
+        self,
+        current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Target-minus-actual error for telemetry and recorded statistics."""
+        return -self.actual_tolerance(current_rotation, target_rotation)
 
     @property
     def postgrasp_error_bias(self) -> np.ndarray:
@@ -262,6 +272,20 @@ class RotationalToleranceState:
             actual = actual - self._postgrasp_error_bias
         return actual
 
+    def bias_adjusted_target_error(
+        self,
+        current_rotation: np.ndarray,
+        target_rotation: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Target-minus-actual telemetry after removing captured bias.
+
+        ``boundary_tolerance`` deliberately retains the controller's
+        actual-minus-target coordinate. This method exposes its exact inverse
+        for human-facing statistics, where a positive unmet target command
+        should be displayed as positive.
+        """
+        return -self.boundary_tolerance(current_rotation, target_rotation)
+
     @staticmethod
     def _smoothstep(value: np.ndarray, lower: float, upper: float) -> np.ndarray:
         scaled = np.clip((value - lower) / (upper - lower), 0.0, 1.0)
@@ -285,6 +309,7 @@ class RotationalToleranceState:
         self._intent_magnitude.fill(0.0)
         self._intent_confidence.fill(0.0)
         self._instant_activity.fill(0.0)
+        self._instant_action.fill(0.0)
 
     def update_intent(
         self,
@@ -305,6 +330,7 @@ class RotationalToleranceState:
         signal_alpha = 1.0 - np.exp(-dt / _SIGNAL_TIME_CONSTANT_S)
         for stage in range(ROTATION_STAGE_COUNT):
             sample = action_tolerance if stage == self.active_stage else np.zeros(3)
+            self._instant_action[stage] = sample
             self._intent_signed[stage] += signal_alpha * (sample - self._intent_signed[stage])
             self._intent_magnitude[stage] += signal_alpha * (np.abs(sample) - self._intent_magnitude[stage])
             activity = self._smoothstep(self._intent_magnitude[stage], _ACTIVITY_LOW, _ACTIVITY_HIGH)
@@ -339,6 +365,21 @@ class RotationalToleranceState:
                 current_rotation, target_rotation,
             )
             value = float(actual[axis])
+            nominal_value = float(self.actual_tolerance(
+                current_rotation, target_rotation,
+            )[axis])
+            # RangedIK optimizes actual-minus-moving-nominal error, whereas
+            # tolerance membership is defined against the fixed stage target.
+            # Construct the fixed-target interval first, then translate it
+            # into the optimizer's nominal-error coordinate.
+            fixed_boundary_value = float(self.boundary_tolerance(
+                current_rotation,
+            )[axis])
+            fixed_value = float(self.actual_tolerance(
+                current_rotation,
+            )[axis])
+            fixed_center = fixed_value - fixed_boundary_value
+            nominal_from_fixed = nominal_value - fixed_value
             limit = float(self.limits[axis])
             if value > limit:
                 # A numerical overshoot must not trigger an abrupt recovery
@@ -358,12 +399,53 @@ class RotationalToleranceState:
                 # [-59 deg, +1 deg], and at the upper boundary [-60 deg, 0].
                 lower = -limit - value
                 upper = limit - value
+                # RangedIK's pose error is already absolute relative to the
+                # unfiltered nominal target. It must not subtract ``value`` a
+                # second time, which formerly created an effective tau/2 wall.
+            if fixed_boundary_value > limit:
+                fixed_lower = fixed_center - limit
+                fixed_upper = fixed_value
+            elif fixed_boundary_value < -limit:
+                fixed_lower = fixed_value
+                fixed_upper = fixed_center + limit
+            else:
+                fixed_lower = fixed_center - limit
+                fixed_upper = fixed_center + limit
+            absolute_lower = fixed_lower + nominal_from_fixed
+            absolute_upper = fixed_upper + nominal_from_fixed
+            instantaneous_release_goal = float(np.clip(
+                nominal_value
+                + float(self._instant_action[self.active_stage, axis]),
+                absolute_lower,
+                absolute_upper,
+            ))
+            at_fixed_boundary = (
+                abs(fixed_boundary_value) >= limit - 1e-6
+            )
+            instantaneous_activity = float(
+                self._instant_activity[self.active_stage, axis]
+            )
+            preference_weight = float(self.intent_preference[axis])
+            if at_fixed_boundary:
+                # Hold only this rotational coordinate strongly at/outside its
+                # fixed-stage bound. Joint-space translation and null-space
+                # motion remain available to the optimizer.
+                instantaneous_activity = 1.0
+                preference_weight = 1.0
             return AxisTask(
                 TaskKind.FLAT_RANGE,
                 lower=lower,
                 upper=upper,
+                # The residual is relative to the pose obtained by applying
+                # this cycle's VLA increment to the measured pose. With zero
+                # VLA action this goal is the current error, so RangedIK holds
+                # instead of drifting toward the tolerance centre.
                 preference_goal=0.0,
-                preference_weight=float(self.intent_preference[axis]),
+                instantaneous_release_goal=instantaneous_release_goal,
+                preference_weight=preference_weight,
+                instantaneous_activity=instantaneous_activity,
+                absolute_lower=absolute_lower,
+                absolute_upper=absolute_upper,
             )
         return AxisTask(TaskKind.SPECIFIC, goal=0.0)
 

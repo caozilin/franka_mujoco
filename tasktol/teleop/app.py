@@ -720,9 +720,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     target.position = (
                         target.position + task_action.value[:3]
                     )
+                    action_rotation = rotation_matrix(task_action.value[3:6])
                     target.rotation = (
-                        target.rotation
-                        @ rotation_matrix(task_action.value[3:6])
+                        action_rotation @ target.rotation
+                        if task_action.rotation_in_base
+                        else target.rotation @ action_rotation
                     )
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
@@ -846,11 +848,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                     future_position
                                     + future_action.value[:3]
                                 )
+                                future_rotation_delta = rotation_matrix(
+                                    future_action.value[3:6],
+                                )
                                 future_rotation = (
-                                    future_rotation
-                                    @ rotation_matrix(
-                                        future_action.value[3:6],
-                                    )
+                                    future_rotation_delta @ future_rotation
+                                    if future_action.rotation_in_base
+                                    else future_rotation @ future_rotation_delta
                                 )
                                 block_targets.append(TargetPose(
                                     future_position.copy(),
@@ -988,7 +992,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 rotational_tolerance.frame,
             )
             rotation_goal_error = -tolerance_frame_error
-            tolerance_deg = np.degrees(last_rotation_task_error)
+            # Tolerance telemetry is the measured EE pose relative to the
+            # controller's released target, not release relative to the VLA
+            # nominal branch.  Keep the latter only for internal handoff.
+            tolerance_deg = np.degrees(rotation_goal_error)
             goal_error = np.concatenate((target.position - position, rotation_goal_error))
             # Only released translations are omitted.  Ranged rotations remain
             # real tasks and their bounded error must stay visible.
@@ -997,9 +1004,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 np.degrees(data.qpos[handles.qpos_ids]), position,
                 rotation, goal_error, diagnostics,
                 home_hold, tolerance_deg, active_dofs[3:], rotational_tolerance.intent_preference,
-                np.degrees(rotational_tolerance.boundary_tolerance(
-                    rotation, target.rotation,
-                )),
+                # Bias-adjusted task statistics are always measured against
+                # the fixed stage target stored by the tolerance state. The
+                # moving VLA nominal target is a different diagnostic.
+                np.degrees(rotational_tolerance.boundary_tolerance(rotation)),
                 np.degrees(rotational_tolerance.postgrasp_error_bias),
             )
             panel.evaluation(summary, evaluation_recorder.recording)

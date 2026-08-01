@@ -46,7 +46,7 @@ def _required_id(
 
 
 class RotateKnobClockwise:
-    """Pinch the upright knob and rotate it around world Z."""
+    """Pinch the upright knob and rotate it around the robot-base Z axis."""
 
     def __init__(
         self,
@@ -92,12 +92,23 @@ class RotateKnobClockwise:
         closing_axis[2] = 0.0
         closing_axis /= max(float(np.linalg.norm(closing_axis)), 1e-12)
         tool_z = np.array((0.0, 0.0, -1.0))
+        # The knob turn is a base-frame rotation.  Left multiplication keeps
+        # the axis fixed in the robot base instead of rotating around the
+        # end-effector's current local Z axis.
+        base_body_id = _required_id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_BODY,
+            self.handles.spec.base_body,
+        )
+        base_rotation = data.xmat[base_body_id].reshape(3, 3)
+        base_z = base_rotation[:, 2].copy()
+        base_z /= max(float(np.linalg.norm(base_z)), 1e-12)
         quarter_turn = axis_angle_matrix(
-            np.array((0.0, 0.0, 1.0)),
+            base_z,
             -0.5 * math.pi,
         )
         half_turn = axis_angle_matrix(
-            np.array((0.0, 0.0, 1.0)),
+            base_z,
             -0.25 * math.pi,
         )
 

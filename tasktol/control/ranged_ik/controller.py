@@ -85,10 +85,55 @@ class RangedIK:
             raise ValueError("Range task requires lower < upper.")
         if task is not None and (not np.isfinite(task.preference_weight) or task.preference_weight < 0.0):
             raise ValueError("Task preference weight must be finite and non-negative.")
+        if task is not None and (
+            not np.isfinite(task.instantaneous_activity)
+            or not 0.0 <= task.instantaneous_activity <= 1.0
+        ):
+            raise ValueError("Instantaneous task activity must be in [0, 1].")
+        if (
+            task is not None
+            and task.instantaneous_release_goal is not None
+            and not np.isfinite(task.instantaneous_release_goal)
+        ):
+            raise ValueError("Instantaneous release goal must be finite.")
+        if task is not None and (
+            (task.absolute_lower is None)
+            != (task.absolute_upper is None)
+        ):
+            raise ValueError("Absolute task bounds must be supplied together.")
+        if (
+            task is not None
+            and task.absolute_lower is not None
+            and (
+                not np.isfinite(task.absolute_lower)
+                or not np.isfinite(task.absolute_upper)
+                or task.absolute_lower >= task.absolute_upper
+            )
+        ):
+            raise ValueError("Absolute task bounds require finite lower < upper.")
         self._axis_tasks[axis] = task
 
     def _resolve_axis_tasks(self, active_dofs: np.ndarray) -> tuple[AxisTask, ...]:
-        return tuple(task if task is not None else AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for task, active in zip(self._axis_tasks, active_dofs, strict=True))
+        resolved: list[AxisTask] = []
+        for index, (task, active) in enumerate(zip(
+            self._axis_tasks, active_dofs, strict=True,
+        )):
+            task = task if task is not None else AxisTask(
+                TaskKind.SPECIFIC if active else TaskKind.FREE,
+            )
+            if (
+                index >= 3
+                and task.kind is TaskKind.FLAT_RANGE
+                and task.absolute_lower is not None
+                and task.absolute_upper is not None
+            ):
+                task = replace(
+                    task,
+                    lower=task.absolute_lower,
+                    upper=task.absolute_upper,
+                )
+            resolved.append(task)
+        return tuple(resolved)
 
     def evaluate_objective(
         self, q: np.ndarray, target: TargetPose, active_dofs: np.ndarray,
@@ -108,6 +153,7 @@ class RangedIK:
             self.kinematics, target, active_dofs,
             MotionState(q, previous_q, previous_q2), self.objective_settings,
             self._resolve_axis_tasks(active_dofs), tolerance_rotation,
+            dynamic_tolerance_penalty=True,
         )
         cost, task_costs = objective.evaluate(q, include_breakdown=True)
         state = self.kinematics.evaluate(q)
@@ -136,6 +182,7 @@ class RangedIK:
         objective = RangedObjective(
             self.kinematics, target, active_dofs, motion, self.objective_settings,
             axis_tasks, tolerance_rotation,
+            dynamic_tolerance_penalty=True,
         )
         # The reference RangedIK pipeline warm-starts each per-instant solve
         # from the previous optimisation result; it does not inject DLS.

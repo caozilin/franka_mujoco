@@ -40,7 +40,7 @@ from ..geometry import (
 )
 from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
-from ..tasks.catalog import BLOCK_TO_PLATE_TASK
+from ..tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
@@ -122,7 +122,11 @@ class CollectionConfig:
             object.__setattr__(
                 self,
                 "output_dir",
-                Path("datasets") / self.robot_uid / "blocks_blue_block_to_plate",
+                Path("datasets") / self.robot_uid / (
+                    "blocks_cube_to_plate"
+                    if self.task == CUBE_TO_PLATE_TASK
+                    else "blocks_blue_block_to_plate"
+                ),
             )
         else:
             object.__setattr__(self, "output_dir", Path(self.output_dir))
@@ -134,8 +138,12 @@ class CollectionConfig:
             raise ValueError("H.264 yuv420p requires even image dimensions")
         if self.maximum_frames <= 0:
             raise ValueError("maximum_frames must be positive")
-        if self.scene != "Blocks" or self.task != BLOCK_TO_PLATE_TASK:
-            raise ValueError("The first collector supports only Blocks / Blue block -> plate")
+        if self.scene != "Blocks" or self.task not in {
+            BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK,
+        }:
+            raise ValueError(
+                "The collector supports only Blocks / Blue block -> plate or Cube -> plate"
+            )
         if self.mode not in {"overwrite", "append"}:
             raise ValueError("mode must be 'overwrite' or 'append'")
         if self.maximum_attempts is not None and self.maximum_attempts < self.batch_size:
@@ -601,8 +609,11 @@ def _collect_episode(
             if planned_action is not None:
                 action = planned_action.value.copy()
                 target.position = target.position + action[:3]
+                action_rotation = rotation_matrix(action[3:6])
                 target.rotation = (
-                    target.rotation @ rotation_matrix(action[3:6])
+                    action_rotation @ target.rotation
+                    if planned_action.rotation_in_base
+                    else target.rotation @ action_rotation
                 )
                 gripper_closed = planned_action.gripper_closed
                 has_closed_command = has_closed_command or gripper_closed
