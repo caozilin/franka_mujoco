@@ -112,8 +112,12 @@ class BlockSQPIK:
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
-        if weights.shape != (8,):
-            raise ValueError("Expected eight objective weights.")
+        if weights.shape not in ((8,), (9,)):
+            raise ValueError("Expected eight or nine objective weights.")
+        tolerance_weight = (
+            self.objective_settings.tolerance_weight
+            if weights.size == 8 else weights[8]
+        )
         updated = replace(
             self.objective_settings,
             position_weight=weights[0],
@@ -124,6 +128,7 @@ class BlockSQPIK:
             joint_limit_weight=weights[5],
             manipulability_weight=weights[6],
             self_collision_weight=weights[7],
+            tolerance_weight=tolerance_weight,
         )
         if updated != self.objective_settings:
             self.objective_settings = updated

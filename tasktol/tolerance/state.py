@@ -65,6 +65,8 @@ def projected_release_target(
     optimized_rotation: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
+    lower: np.ndarray | None = None,
+    upper: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Project an optimized pose onto only the currently released axes.
 
@@ -86,6 +88,16 @@ def projected_release_target(
         raise ValueError("Invalid projected release state")
     release = rotation_error_in_frame(optimized, planned, frame)
     release[~ranged] = 0.0
+    if lower is not None or upper is not None:
+        if lower is None or upper is None:
+            raise ValueError("Projected release bounds must be supplied together")
+        lower_array = np.asarray(lower, dtype=float)
+        upper_array = np.asarray(upper, dtype=float)
+        if lower_array.shape != (3,) or upper_array.shape != (3,):
+            raise ValueError("Projected release bounds must contain three axes")
+        release[ranged] = np.clip(
+            release[ranged], lower_array[ranged], upper_array[ranged],
+        )
     return rotation_matrix(frame @ release) @ planned, release
 
 
@@ -318,7 +330,7 @@ class RotationalToleranceState:
         rotation_in_base: bool,
         dt: float,
     ) -> None:
-        """Update per-axis VLA persistence in the active tolerance frame."""
+        """Update VLA intent memory and its unfiltered nominal rotation step."""
         action = np.asarray(rotation_action, dtype=float)
         if action.shape != (3,) or dt <= 0.0:
             raise ValueError("Rotation intent requires a 3-vector and positive dt.")
@@ -355,12 +367,13 @@ class RotationalToleranceState:
         axis: int,
         current_rotation: np.ndarray,
         target_rotation: np.ndarray | None = None,
+        reference_rotation: np.ndarray | None = None,
     ) -> AxisTask:
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
         if self.ranged[axis]:
-            # Boundary availability is determined from the measured EE pose,
-            # never from an integral of previous optimizer deviations.
+            # Boundary availability is determined from the projected expected
+            # pose. Measured FK feedback never enters the command integrator.
             actual = self.boundary_tolerance(
                 current_rotation, target_rotation,
             )
@@ -368,8 +381,22 @@ class RotationalToleranceState:
             nominal_value = float(self.actual_tolerance(
                 current_rotation, target_rotation,
             )[axis])
-            # RangedIK optimizes actual-minus-moving-nominal error, whereas
-            # tolerance membership is defined against the fixed stage target.
+            # ``target_rotation`` is already the previous projected expected
+            # pose advanced by this cycle's unfiltered VLA increment. In the
+            # live path ``previous_reference`` is therefore the same pose and
+            # the minimum-intervention candidate error is exactly zero.
+            previous_reference = (
+                current_rotation
+                if reference_rotation is None
+                else np.asarray(reference_rotation, dtype=float)
+            )
+            if previous_reference.shape != (3, 3):
+                raise ValueError("Previous rotation reference must be 3x3.")
+            reference_value = float(self.actual_tolerance(
+                previous_reference, target_rotation,
+            )[axis])
+            # RangedIK optimizes candidate-minus-current-expected error,
+            # whereas tolerance membership uses the fixed stage target.
             # Construct the fixed-target interval first, then translate it
             # into the optimizer's nominal-error coordinate.
             fixed_boundary_value = float(self.boundary_tolerance(
@@ -399,8 +426,8 @@ class RotationalToleranceState:
                 # [-59 deg, +1 deg], and at the upper boundary [-60 deg, 0].
                 lower = -limit - value
                 upper = limit - value
-                # RangedIK's pose error is already absolute relative to the
-                # unfiltered nominal target. It must not subtract ``value`` a
+                # RangedIK's pose error is already relative to the expected
+                # target. It must not subtract ``value`` a
                 # second time, which formerly created an effective tau/2 wall.
             if fixed_boundary_value > limit:
                 fixed_lower = fixed_center - limit
@@ -414,8 +441,7 @@ class RotationalToleranceState:
             absolute_lower = fixed_lower + nominal_from_fixed
             absolute_upper = fixed_upper + nominal_from_fixed
             instantaneous_release_goal = float(np.clip(
-                nominal_value
-                + float(self._instant_action[self.active_stage, axis]),
+                reference_value,
                 absolute_lower,
                 absolute_upper,
             ))
@@ -436,10 +462,9 @@ class RotationalToleranceState:
                 TaskKind.FLAT_RANGE,
                 lower=lower,
                 upper=upper,
-                # The residual is relative to the pose obtained by applying
-                # this cycle's VLA increment to the measured pose. With zero
-                # VLA action this goal is the current error, so RangedIK holds
-                # instead of drifting toward the tolerance centre.
+                # The residual is relative to the current expected pose, which
+                # already contains both the previous legal tolerance projection
+                # and this cycle's VLA increment.
                 preference_goal=0.0,
                 instantaneous_release_goal=instantaneous_release_goal,
                 preference_weight=preference_weight,

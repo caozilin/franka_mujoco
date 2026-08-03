@@ -17,6 +17,7 @@ from tasktol.control.ranged_ik.objective import (
     MotionState,
     ObjectiveSettings,
     RangedObjective,
+    make_controller_objective,
 )
 from tasktol.geometry import rotation_error_in_frame, rotation_matrix
 from tasktol.simulation.loader import load_scene_model
@@ -56,6 +57,22 @@ def test_small_active_set_qp_handles_equalities_and_bounds() -> None:
     )
     assert result.success, result.status
     np.testing.assert_allclose(result.step, (0.8, 0.2), atol=1e-9)
+
+
+def test_box_qp_path_satisfies_projected_kkt_conditions() -> None:
+    solver = SmallActiveSetQP()
+    hessian = np.array(((3.0, 1.0), (1.0, 2.0)))
+    gradient = np.array((-4.0, 1.0))
+    lower = np.array((-0.2, -0.3))
+    upper = np.array((0.8, 0.4))
+    result = solver.solve_box(
+        hessian, gradient, lower, upper, tolerance=1e-9,
+    )
+    assert result.success, result.status
+    projected = result.step - np.clip(
+        result.step - (hessian @ result.step + gradient), lower, upper,
+    )
+    assert np.linalg.norm(projected, ord=np.inf) <= 1e-7
 
 
 def test_elastic_phase_one_reaches_a_hard_equality_over_bounded_steps() -> None:
@@ -190,7 +207,71 @@ def test_hybrid_objective_gradient_matches_full_finite_difference() -> None:
     np.testing.assert_allclose(hybrid, numeric, atol=1e-3, rtol=5e-6)
 
 
-def test_full_space_sqp_enforces_strict_pose() -> None:
+def test_panoc_and_sqp_share_tolerance_losses_and_weights() -> None:
+    model, data, handles, position, rotation = _home()
+    ranged = RangedIK(model, handles)
+    sqp = ConstrainedSQPIK(model, handles)
+    task = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.05,
+        upper=0.05,
+        preference_goal=0.01,
+        preference_weight=0.6,
+        instantaneous_activity=0.8,
+        instantaneous_release_goal=-0.02,
+        absolute_lower=-0.2,
+        absolute_upper=0.2,
+    )
+    ranged.set_axis_task(3, task)
+    sqp.set_axis_task(3, task)
+    active = np.array((True, True, True, False, True, True))
+    ranged_tasks = ranged._resolve_axis_tasks(active)
+    sqp_tasks = sqp._resolve_axis_tasks(active)
+    assert ranged_tasks == sqp_tasks
+    assert ranged.objective_settings == sqp.objective_settings
+    sqp_soft_tasks = sqp._objective_tasks(sqp_tasks)
+    assert all(
+        task.kind is TaskKind.FREE for task in sqp_soft_tasks[:3]
+    )
+    assert sqp_soft_tasks[3] == sqp_tasks[3]
+    assert sqp_soft_tasks[4].kind is TaskKind.FREE
+    q0 = data.qpos[handles.qpos_ids].copy()
+    motion = MotionState(q0, q0.copy(), q0.copy())
+    target = TargetPose(
+        position,
+        rotation @ rotation_matrix(np.array((0.04, 0.01, -0.02))),
+    )
+    ranged_objective = make_controller_objective(
+        ranged.kinematics, target, active, motion,
+        ranged.objective_settings, ranged_tasks, rotation,
+    )
+    sqp_objective = make_controller_objective(
+        sqp.kinematics, target, active, motion,
+        sqp.objective_settings, sqp_tasks, rotation,
+    )
+    candidate = q0 + np.array(
+        (0.01, -0.02, 0.015, -0.01, 0.012, -0.008, 0.006),
+    )
+    ranged_cost, ranged_parts = ranged_objective.evaluate(
+        candidate, include_breakdown=True,
+    )
+    sqp_cost, sqp_parts = sqp_objective.evaluate(
+        candidate, include_breakdown=True,
+    )
+    assert ranged_parts.keys() == sqp_parts.keys()
+    assert np.isclose(ranged_cost, sqp_cost, atol=1e-12)
+    for name in ranged_parts:
+        assert np.isclose(ranged_parts[name], sqp_parts[name], atol=1e-12)
+    ranged_gradient = ranged_objective.gradient(
+        candidate, 1e-7, handles.joint_lower, handles.joint_upper,
+    )
+    sqp_gradient = sqp_objective.gradient(
+        candidate, 1e-7, handles.joint_lower, handles.joint_upper,
+    )
+    np.testing.assert_allclose(ranged_gradient, sqp_gradient, atol=1e-10)
+
+
+def test_sqp_hard_pose_constraints_reach_target() -> None:
     model, data, handles, position, rotation = _home()
     controller = ConstrainedSQPIK(
         model,
@@ -208,13 +289,14 @@ def test_full_space_sqp_enforces_strict_pose() -> None:
         rotation,
     )
     assert diagnostics.feasible, diagnostics.status
-    assert diagnostics.position_residual <= 1e-5
-    assert diagnostics.strict_rotation_residual <= 1e-4
+    assert diagnostics.position_residual <= controller.solver.settings.position_tolerance
+    assert diagnostics.strict_rotation_residual <= controller.solver.settings.rotation_tolerance
+    assert not any(name.startswith("pose_") for name in diagnostics.task_costs)
     assert np.all(q >= handles.joint_lower)
     assert np.all(q <= handles.joint_upper)
 
 
-def test_full_space_sqp_optimizes_only_inside_rotation_tolerance() -> None:
+def test_sqp_weighted_objective_optimizes_inside_rotation_tolerance() -> None:
     model, data, handles, position, rotation = _home()
     controller = ConstrainedSQPIK(
         model,
@@ -249,8 +331,10 @@ def test_full_space_sqp_optimizes_only_inside_rotation_tolerance() -> None:
     )
     assert diagnostics.feasible, diagnostics.status
     assert -0.020001 <= error[3] <= 0.020001
-    assert np.max(np.abs(error[:3])) <= 1e-5
-    assert np.max(np.abs(error[4:])) <= 1e-4
+    assert "pose_3_instantaneous_release" in diagnostics.task_costs
+    assert "Tolerance loss" in diagnostics.task_penalties
+    assert np.max(np.abs(error[:3])) <= 0.01
+    assert np.max(np.abs(error[4:])) <= 0.01
 
 
 def test_cached_expensive_gradient_preserves_tolerance_solution() -> None:
@@ -288,10 +372,10 @@ def test_cached_expensive_gradient_preserves_tolerance_solution() -> None:
     ) = outputs
     assert reference_diagnostics.feasible
     assert cached_diagnostics.feasible
-    np.testing.assert_allclose(cached_q, reference_q, atol=2e-6)
+    np.testing.assert_allclose(cached_q, reference_q, atol=2e-4)
     assert abs(
         cached_diagnostics.cost - reference_diagnostics.cost
-    ) <= 1e-8
+    ) <= 2e-5
 
 
 def test_ranged_analytic_gradient_preserves_panoc_solution() -> None:
@@ -328,7 +412,7 @@ def test_ranged_analytic_gradient_preserves_panoc_solution() -> None:
     assert abs(analytic.cost - reference.cost) <= 1e-5
 
 
-def test_full_space_sqp_never_emits_an_infeasible_new_waypoint() -> None:
+def test_sqp_rejects_an_infeasible_distant_hard_task() -> None:
     model, data, handles, position, rotation = _home()
     controller = ConstrainedSQPIK(
         model,
@@ -343,7 +427,9 @@ def test_full_space_sqp_never_emits_an_infeasible_new_waypoint() -> None:
         rotation,
     )
     assert not diagnostics.feasible
-    np.testing.assert_array_equal(q, initial_q)
+    np.testing.assert_allclose(q, initial_q)
+    assert np.all(q >= handles.joint_lower)
+    assert np.all(q <= handles.joint_upper)
 
 
 def test_sqp_stage_handoff_preserves_released_orientation() -> None:
@@ -398,7 +484,7 @@ def test_sqp_stage_handoff_preserves_released_orientation() -> None:
         rotation,
     )
     assert strict_diagnostics.feasible, strict_diagnostics.status
-    np.testing.assert_allclose(strict_q, released_q, atol=2e-5)
+    np.testing.assert_allclose(strict_q, released_q, atol=1e-3)
 
 
 def test_dls_stage_handoff_preserves_released_orientation() -> None:

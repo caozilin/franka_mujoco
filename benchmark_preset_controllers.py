@@ -19,10 +19,11 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from tasktol.benchmark.metrics import EvaluationRecorder
+from tasktol.benchmark.metrics import MultiRateEvaluationRecorder
 from tasktol.config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
+    DEFAULT_MAX_PHYSICS_TIMESTEP,
     DEFAULT_MAX_GRIPPER_FORCE,
     GRIPPER_TRAVEL_TIME,
     PROJECT_ROOT,
@@ -48,7 +49,11 @@ from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks import ManipulationPhase, PhaseClassifier, create_task_evaluator
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
-from tasktol.tolerance.state import projected_release_target, RotationalToleranceState
+from tasktol.tolerance.state import (
+    projected_release_target,
+    RotationalToleranceState,
+    stage_handoff_target,
+)
 
 
 _SETTLE_TIME_S = 1.0
@@ -107,7 +112,7 @@ def _run(case: Case) -> dict[str, Any]:
     started = time.perf_counter()
     profiles, annotation = _annotation(case.annotation_path)
     model = load_scene_model(case.scene, "panda")
-    configure_contact_solver(model, float(model.opt.timestep))
+    configure_contact_solver(model, DEFAULT_MAX_PHYSICS_TIMESTEP)
     handles = find_handles(model)
     configure_gripper(
         model, handles, DEFAULT_GRIPPER_FORCE_SCALE,
@@ -157,8 +162,8 @@ def _run(case: Case) -> dict[str, Any]:
         handles.spec.gripper_open_ctrl - handles.spec.gripper_closed_ctrl
     ) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, round(TELEOP_DT / float(model.opt.timestep)))
-    recorder = EvaluationRecorder()
-    recorder.toggle()
+    recorder = MultiRateEvaluationRecorder(model, handles, TELEOP_DT)
+    recorder.start()
     robot_bodies = _robot_body_ids(model, handles.spec.base_body)
     collision_count = 0
     self_collision = False
@@ -169,11 +174,14 @@ def _run(case: Case) -> dict[str, Any]:
 
     total_ticks = min(case.max_frames, len(actions) + _FINAL_HOLD_TICKS)
     for tick in range(total_ticks):
+        evaluation_start_position = target.position.copy()
+        evaluation_start_rotation = instantaneous_rotation.copy()
         action = actions[tick] if tick < len(actions) else actions[-1]
         frame = frames[tick] if tick < len(frames) else frames[-1]
         commanded_closed = action.gripper_closed if tick < len(actions) else frames[-1].gripper_closed
         phase = phase_classifier.update_from_data(data, commanded_closed).phase
         measured_position, measured_rotation = ee_pose(data, handles)
+        previous_ranged_axes = tolerance.ranged.copy()
 
         if case.tolerance and phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             planned = oracle.stable_stage(phase).rotation
@@ -188,8 +196,22 @@ def _run(case: Case) -> dict[str, Any]:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
         if phase != previous_phase:
+            # Match the live UI: the sole command reference is propagated
+            # from the previous optimized reference. A phase label must not
+            # collapse a released ranged orientation back to the old nominal
+            # target when this frame's scripted/VLA increment is zero.
+            target.rotation = stage_handoff_target(
+                target.rotation,
+                instantaneous_rotation,
+                previous_ranged_axes,
+                stage_changed=True,
+            )
+            instantaneous_rotation = target.rotation.copy()
             tolerance.handle_phase_transition(
-                int(previous_phase), int(phase), measured_rotation, target.rotation,
+                int(previous_phase),
+                int(phase),
+                instantaneous_rotation,
+                target.rotation,
             )
             previous_phase = phase
 
@@ -201,7 +223,15 @@ def _run(case: Case) -> dict[str, Any]:
         active_dofs[:] = True
         active_dofs[3:] = ~tolerance.ranged
         for axis in range(3):
-            axis_task = tolerance.task(axis, measured_rotation, target.rotation)
+            axis_task = tolerance.task(
+                axis,
+                target.rotation,
+                target.rotation,
+                target.rotation,
+            )
+            if axis == 0:
+                rotation_tasks = []
+            rotation_tasks.append(axis_task)
             ranged.set_axis_task(axis + 3, axis_task)
             sqp.set_axis_task(axis + 3, axis_task)
 
@@ -236,12 +266,33 @@ def _run(case: Case) -> dict[str, Any]:
         )
         if np.any(tolerance.ranged):
             instantaneous_rotation, _ = projected_release_target(
-                target.rotation, optimized.rotation, tolerance.frame, tolerance.ranged,
+                target.rotation,
+                optimized.rotation,
+                tolerance.frame,
+                tolerance.ranged,
+                np.array([
+                    task.absolute_lower
+                    if task.absolute_lower is not None else -np.inf
+                    for task in rotation_tasks
+                ]),
+                np.array([
+                    task.absolute_upper
+                    if task.absolute_upper is not None else np.inf
+                    for task in rotation_tasks
+                ]),
             )
         else:
             instantaneous_rotation = target.rotation.copy()
+        target.rotation = instantaneous_rotation.copy()
 
         interpolation_start = joint_command.copy()
+        recorder.begin_control_interval(
+            evaluation_start_position,
+            evaluation_start_rotation,
+            target.position,
+            instantaneous_rotation,
+            joint_target,
+        )
         contact_before = getattr(evaluator, "collision", None)
         for physics_index in range(physics_steps):
             alpha = (physics_index + 1) / physics_steps
@@ -255,6 +306,11 @@ def _run(case: Case) -> dict[str, Any]:
             gripper_ctrl += float(np.clip(gripper_goal - gripper_ctrl, -maximum_step, maximum_step))
             data.ctrl[handles.gripper_id] = gripper_ctrl
             mujoco.mj_step(model, data)
+            recorder.sample_physics(
+                data,
+                alpha,
+                commanded=(tick < len(actions)),
+            )
             evaluator.observe_contacts(
                 data, tick, tick * TELEOP_DT + (physics_index + 1) * float(model.opt.timestep),
             )
@@ -262,12 +318,6 @@ def _run(case: Case) -> dict[str, Any]:
         if contact_before is None and getattr(evaluator, "collision", None) is not None:
             collision_count += 1
         evaluator.observe_frame(data, commanded_closed, tick, (tick + 1) * TELEOP_DT)
-        actual_position, actual_rotation = ee_pose(data, handles)
-        recorder.sample(
-            target.position, instantaneous_rotation, actual_position, actual_rotation,
-            data.qpos[handles.qpos_ids].copy(), diagnostics.manipulability,
-            TELEOP_DT, commanded=(tick < len(actions)),
-        )
         executed = tick + 1
         if evaluator.should_abort:
             break
@@ -278,9 +328,12 @@ def _run(case: Case) -> dict[str, Any]:
         timed_out=not finished and not evaluator.should_abort,
     )
     success = bool(evaluation["success"]) and not self_collision
-    trajectory = recorder.summary.as_dict()
+    trajectory = recorder.summary.actual_1khz.as_dict()
     trajectory["total_joint_movement_rad"] = (
-        trajectory["samples"] * trajectory["mean_joint_movement_rad"]
+        max(0, trajectory["samples"] - 1)
+        * trajectory["mean_joint_movement_rad"]
+        * float(model.opt.timestep)
+        / TELEOP_DT
     )
     return {
         "scene": case.scene,
@@ -298,6 +351,7 @@ def _run(case: Case) -> dict[str, Any]:
         "solver_p95_ms": float(np.percentile(solver_times, 95.0)),
         "solver_mean_iterations": float(np.mean(solver_iterations)),
         "trajectory": trajectory,
+        "trajectory_domains": recorder.summary.as_dict(),
         "tolerance_profiles_rad": profiles,
         "annotation_method": annotation.get("method"),
     }

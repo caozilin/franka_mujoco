@@ -38,6 +38,116 @@ class SmallActiveSetQP:
     def __init__(self, max_iterations: int = 32) -> None:
         self.max_iterations = max_iterations
 
+    def solve_box(
+        self,
+        hessian: np.ndarray,
+        gradient: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        *,
+        tolerance: float = 1e-9,
+    ) -> QPResult:
+        """Solve a small positive-definite box QP by coordinate minimization.
+
+        This is the native subproblem for the PANOC-equivalent single-step
+        SQP backend.  Avoiding a generic working set here removes needless
+        add/remove cycling on the fourteen paired joint-bound rows.
+        """
+        n = gradient.size
+        hessian = 0.5 * (hessian + hessian.T)
+        hessian = hessian + self._REGULARIZATION * np.eye(n)
+        diagonal = np.diag(hessian)
+        if np.any(diagonal <= 0.0) or not np.all(np.isfinite(diagonal)):
+            return QPResult(
+                np.zeros(n), np.empty(0), (), 0,
+                False, "non-positive box-QP diagonal",
+            )
+        step = np.clip(np.zeros(n), lower, upper)
+        maximum_sweeps = max(32, 2 * self.max_iterations)
+        projected_residual = float("inf")
+        for iteration in range(1, maximum_sweeps + 1):
+            full_gradient = hessian @ step + gradient
+            projected = step - np.clip(
+                step - full_gradient, lower, upper,
+            )
+            projected_residual = float(np.linalg.norm(projected, ord=np.inf))
+            if projected_residual <= max(tolerance, 1e-10):
+                break
+            bound_tolerance = max(tolerance, 1e-10)
+            active_lower = (
+                step <= lower + bound_tolerance
+            ) & (full_gradient > 0.0)
+            active_upper = (
+                step >= upper - bound_tolerance
+            ) & (full_gradient < 0.0)
+            active_mask = active_lower | active_upper
+            free = np.flatnonzero(~active_mask)
+            if free.size == 0:
+                break
+            active_indices = np.flatnonzero(active_mask)
+            rhs = -gradient[free]
+            if active_indices.size:
+                rhs -= (
+                    hessian[np.ix_(free, active_indices)]
+                    @ step[active_indices]
+                )
+            free_hessian = hessian[np.ix_(free, free)]
+            try:
+                free_solution = np.linalg.solve(free_hessian, rhs)
+            except np.linalg.LinAlgError:
+                free_solution, *_ = np.linalg.lstsq(
+                    free_hessian, rhs, rcond=1e-12,
+                )
+            direction = np.zeros(n)
+            direction[free] = free_solution - step[free]
+            alpha = 1.0
+            for index in free:
+                if direction[index] > 0.0:
+                    alpha = min(
+                        alpha,
+                        (upper[index] - step[index]) / direction[index],
+                    )
+                elif direction[index] < 0.0:
+                    alpha = min(
+                        alpha,
+                        (lower[index] - step[index]) / direction[index],
+                    )
+            if alpha <= 1e-14:
+                # A numerically pinned variable will be classified active on
+                # the next pass after this exact projection.
+                step = np.clip(step, lower, upper)
+                continue
+            step = np.clip(step + alpha * direction, lower, upper)
+        if not np.all(np.isfinite(step)):
+            return QPResult(
+                np.zeros(n), np.empty(0), (), iteration,
+                False, "non-finite box-QP solution",
+            )
+        active_upper = np.flatnonzero(
+            np.isclose(step, upper, atol=max(tolerance, 1e-10), rtol=0.0),
+        )
+        active_lower = np.flatnonzero(
+            np.isclose(step, lower, atol=max(tolerance, 1e-10), rtol=0.0),
+        )
+        active = tuple(int(value) for value in np.concatenate((
+            active_upper, n + active_lower,
+        )))
+        # Bound multipliers are not used in the NLP BFGS update; preserve the
+        # QPResult layout expected by the generic solver.
+        multipliers = np.zeros(len(active))
+        return QPResult(
+            step,
+            multipliers,
+            active,
+            iteration,
+            projected_residual <= max(1e-7, 10.0 * tolerance),
+            (
+                "solved"
+                if projected_residual <= max(1e-7, 10.0 * tolerance)
+                else "box-QP iteration limit"
+            ),
+        )
+
     @staticmethod
     def _solve_kkt(
         hessian: np.ndarray,

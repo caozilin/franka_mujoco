@@ -5,15 +5,15 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
+import mujoco
 import numpy as np
 
 from ..geometry import rotation_matrix, rotation_vector
+from ..simulation.robot import RobotHandles, ee_pose
 
 
 POSITION_TOLERANCE_M = 0.01
 ROTATION_TOLERANCE_RAD = 0.10
-IDLE_JOINT_MOVEMENT_THRESHOLD_RAD = 0.002
-IDLE_JOINT_SPEED_THRESHOLD_RAD_S = 0.02
 
 
 def interpolate_pose_reference(
@@ -139,9 +139,12 @@ def aggregate_episode_results(
 class EvaluationRecorder:
     """Accumulate physics-rate feedback metrics without sign cancellation."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, movement_time_scale_s: float | None = None) -> None:
+        if movement_time_scale_s is not None and movement_time_scale_s <= 0.0:
+            raise ValueError("movement_time_scale_s must be positive")
         self.recording = False
         self.summary = EvaluationSummary()
+        self._movement_time_scale_s = movement_time_scale_s
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
@@ -149,13 +152,23 @@ class EvaluationRecorder:
         self._exceeded = 0
 
     def toggle(self) -> bool:
-        self.recording = not self.recording
         if self.recording:
-            self.summary = EvaluationSummary()
-            self._previous_q = self._previous_velocity = self._previous_acceleration = None
-            self._sums.fill(0.0)
-            self._exceeded = 0
+            self.stop()
+        else:
+            self.start()
         return self.recording
+
+    def start(self) -> None:
+        """Start a fresh measurement, discarding the previous live summary."""
+        self.recording = True
+        self.summary = EvaluationSummary()
+        self._previous_q = self._previous_velocity = self._previous_acceleration = None
+        self._sums.fill(0.0)
+        self._exceeded = 0
+
+    def stop(self) -> None:
+        """Freeze the current summary without clearing it."""
+        self.recording = False
 
     def sample(
         self,
@@ -171,18 +184,23 @@ class EvaluationRecorder:
     ) -> EvaluationSummary:
         if not self.recording:
             return self.summary
+        # ``commanded`` is retained for call-site compatibility and metadata;
+        # measurement is deliberately controller-independent, so every frame
+        # inside the recording window contributes to the statistics.
         position_error = float(np.linalg.norm(target_position - actual_position))
         rotation_error = float(np.linalg.norm(rotation_vector(target_rotation.T @ actual_rotation)))
         velocity = np.zeros_like(q) if self._previous_q is None else (q - self._previous_q) / dt
         acceleration = np.zeros_like(q) if self._previous_velocity is None else (velocity - self._previous_velocity) / dt
         jerk = np.zeros_like(q) if self._previous_acceleration is None else (acceleration - self._previous_acceleration) / dt
         movement = 0.0 if self._previous_q is None else float(np.linalg.norm(q - self._previous_q))
+        normalized_movement = (
+            movement
+            if self._movement_time_scale_s is None
+            else movement * self._movement_time_scale_s / dt
+        )
         self._previous_q = q.copy()
         self._previous_velocity = velocity
         self._previous_acceleration = acceleration
-        joint_speed = movement / dt
-        if not commanded and joint_speed < IDLE_JOINT_SPEED_THRESHOLD_RAD_S:
-            return self.summary
         values = np.array((
             position_error,
             rotation_error,
@@ -190,7 +208,7 @@ class EvaluationRecorder:
             np.linalg.norm(acceleration),
             np.linalg.norm(jerk),
             manipulability or 0.0,
-            movement,
+            normalized_movement,
         ))
         self._sums += np.abs(values)
         self._exceeded += int(
@@ -199,5 +217,301 @@ class EvaluationRecorder:
         )
         count = self.summary.samples + 1
         means = self._sums / count
+        # Joint movement is defined over intervals, not state samples.  Divide
+        # by N-1 so its common 0.1 s time scale is invariant to 10/100/1000 Hz
+        # sampling instead of being biased by the initial zero-delta sample.
+        means[6] = (
+            self._sums[6] / (count - 1)
+            if count > 1 else 0.0
+        )
         self.summary = EvaluationSummary(count, *means[:6], self._exceeded, means[6])
+        return self.summary
+
+
+@dataclass(frozen=True)
+class MultiRateEvaluationSummary:
+    """Controller-independent views of one physical execution."""
+
+    optimized_10hz: EvaluationSummary = EvaluationSummary()
+    actual_10hz: EvaluationSummary = EvaluationSummary()
+    actual_100hz: EvaluationSummary = EvaluationSummary()
+    filtered_100hz: EvaluationSummary = EvaluationSummary()
+    actual_1khz: EvaluationSummary = EvaluationSummary()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "optimized_10hz": self.optimized_10hz.as_dict(),
+            "actual_10hz": self.actual_10hz.as_dict(),
+            "actual_100hz": self.actual_100hz.as_dict(),
+            "filtered_100hz": self.filtered_100hz.as_dict(),
+            "actual_1khz": self.actual_1khz.as_dict(),
+        }
+
+
+class _ButterworthLowPass4:
+    """Fourth-order Butterworth low-pass as two stable biquad sections."""
+
+    _SECTION_Q = (0.541196100146197, 1.306562964876377)
+
+    def __init__(self, cutoff_hz: float, sample_hz: float) -> None:
+        if not 0.0 < cutoff_hz < 0.5 * sample_hz:
+            raise ValueError("cutoff_hz must be between zero and Nyquist")
+        omega = 2.0 * np.pi * cutoff_hz / sample_hz
+        cosine = float(np.cos(omega))
+        sine = float(np.sin(omega))
+        self._coefficients: list[tuple[float, float, float, float, float]] = []
+        for quality in self._SECTION_Q:
+            alpha = sine / (2.0 * quality)
+            a0 = 1.0 + alpha
+            self._coefficients.append((
+                (1.0 - cosine) / (2.0 * a0),
+                (1.0 - cosine) / a0,
+                (1.0 - cosine) / (2.0 * a0),
+                -2.0 * cosine / a0,
+                (1.0 - alpha) / a0,
+            ))
+        self._history: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] | None = None
+
+    def reset(self) -> None:
+        self._history = None
+
+    def sample(self, value: np.ndarray) -> np.ndarray:
+        current = np.asarray(value, dtype=float).copy()
+        if self._history is None:
+            # Constant-state initialization removes the artificial start-up
+            # transient while preserving the Butterworth DC gain of one.
+            self._history = [
+                (current.copy(), current.copy(), current.copy(), current.copy())
+                for _ in self._coefficients
+            ]
+            return current
+        next_history = []
+        for coefficients, history in zip(
+            self._coefficients, self._history, strict=True,
+        ):
+            b0, b1, b2, a1, a2 = coefficients
+            x1, x2, y1, y2 = history
+            output = b0 * current + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            next_history.append((current.copy(), x1, output.copy(), y1))
+            current = output
+        self._history = next_history
+        return current
+
+
+class MultiRateEvaluationRecorder:
+    """Measure optimizer waypoints and physical feedback on aligned clocks.
+
+    Controllers provide only their next optimized joint waypoint.  This class
+    owns FK, measured-state sampling, reference interpolation, derivative
+    histories, and aggregation, so every controller is evaluated identically.
+    """
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        control_dt: float,
+    ) -> None:
+        if control_dt <= 0.0:
+            raise ValueError("control_dt must be positive")
+        self.model = model
+        self.handles = handles
+        self.control_dt = float(control_dt)
+        self.physics_dt = float(model.opt.timestep)
+        recorder_options = {"movement_time_scale_s": self.control_dt}
+        self._optimized = EvaluationRecorder(**recorder_options)
+        self._actual_10hz = EvaluationRecorder(**recorder_options)
+        self._actual_100hz = EvaluationRecorder(**recorder_options)
+        self._filtered_100hz = EvaluationRecorder(**recorder_options)
+        self._actual_1khz = EvaluationRecorder(**recorder_options)
+        self._downsample_factor = 10
+        self._downsample_dt = self.physics_dt * self._downsample_factor
+        self._downsample_count = 0
+        self._filter = _ButterworthLowPass4(20.0, 1.0 / self.physics_dt)
+        self._scratch = mujoco.MjData(model)
+        self._jac_pos = np.zeros((3, model.nv))
+        self._jac_rot = np.zeros((3, model.nv))
+        self._reference_start_position = np.zeros(3)
+        self._reference_goal_position = np.zeros(3)
+        self._reference_start_rotation = np.eye(3)
+        self._reference_goal_rotation = np.eye(3)
+        self._optimized_q: np.ndarray | None = None
+        self._pending_endpoint = False
+
+    @property
+    def recording(self) -> bool:
+        return self._actual_1khz.recording
+
+    @property
+    def summary(self) -> MultiRateEvaluationSummary:
+        return MultiRateEvaluationSummary(
+            self._optimized.summary,
+            self._actual_10hz.summary,
+            self._actual_100hz.summary,
+            self._filtered_100hz.summary,
+            self._actual_1khz.summary,
+        )
+
+    def start(self) -> None:
+        self._optimized.start()
+        self._actual_10hz.start()
+        self._actual_100hz.start()
+        self._filtered_100hz.start()
+        self._actual_1khz.start()
+        self._pending_endpoint = False
+        self._downsample_count = 0
+        self._filter.reset()
+
+    def stop(self) -> None:
+        self._optimized.stop()
+        self._actual_10hz.stop()
+        self._actual_100hz.stop()
+        self._filtered_100hz.stop()
+        self._actual_1khz.stop()
+        self._pending_endpoint = False
+
+    def toggle(self) -> bool:
+        if self.recording:
+            self.stop()
+        else:
+            self.start()
+        return self.recording
+
+    def begin_control_interval(
+        self,
+        reference_start_position: np.ndarray,
+        reference_start_rotation: np.ndarray,
+        reference_goal_position: np.ndarray,
+        reference_goal_rotation: np.ndarray,
+        optimized_q: np.ndarray | None,
+    ) -> None:
+        """Register one controller interval without depending on its solver."""
+        self._reference_start_position = reference_start_position.copy()
+        self._reference_start_rotation = reference_start_rotation.copy()
+        self._reference_goal_position = reference_goal_position.copy()
+        self._reference_goal_rotation = reference_goal_rotation.copy()
+        self._optimized_q = (
+            None if optimized_q is None else np.asarray(optimized_q, dtype=float).copy()
+        )
+        self._pending_endpoint = self.recording
+
+    def _state_metrics(
+        self,
+        data: mujoco.MjData,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+        position, rotation = ee_pose(data, self.handles)
+        mujoco.mj_jacSite(
+            self.model, data, self._jac_pos, self._jac_rot,
+            self.handles.ee_site_id,
+        )
+        jacobian = np.vstack((
+            self._jac_pos[:, self.handles.dof_ids],
+            self._jac_rot[:, self.handles.dof_ids],
+        ))
+        determinant = float(np.linalg.det(jacobian @ jacobian.T))
+        manipulability = float(np.sqrt(np.clip(determinant, 0.0, 1.0)))
+        q = data.qpos[self.handles.qpos_ids].copy()
+        return position, rotation, q, manipulability
+
+    def _joint_state_metrics(
+        self,
+        q: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        self._scratch.qpos[self.handles.qpos_ids] = q
+        mujoco.mj_forward(self.model, self._scratch)
+        position, rotation = ee_pose(self._scratch, self.handles)
+        mujoco.mj_jacSite(
+            self.model, self._scratch, self._jac_pos, self._jac_rot,
+            self.handles.ee_site_id,
+        )
+        jacobian = np.vstack((
+            self._jac_pos[:, self.handles.dof_ids],
+            self._jac_rot[:, self.handles.dof_ids],
+        ))
+        determinant = float(np.linalg.det(jacobian @ jacobian.T))
+        manipulability = float(np.sqrt(np.clip(determinant, 0.0, 1.0)))
+        return position, rotation, manipulability
+
+    def sample_physics(
+        self,
+        data: mujoco.MjData,
+        alpha: float,
+        *,
+        commanded: bool,
+    ) -> MultiRateEvaluationSummary:
+        """Sample immediately after one physics step."""
+        if not self.recording:
+            return self.summary
+        actual_position, actual_rotation, actual_q, actual_manipulability = (
+            self._state_metrics(data)
+        )
+        reference_position, reference_rotation = interpolate_pose_reference(
+            self._reference_start_position,
+            self._reference_start_rotation,
+            self._reference_goal_position,
+            self._reference_goal_rotation,
+            alpha,
+        )
+        self._actual_1khz.sample(
+            reference_position,
+            reference_rotation,
+            actual_position,
+            actual_rotation,
+            actual_q,
+            actual_manipulability,
+            self.physics_dt,
+            commanded=commanded,
+        )
+        filtered_q = self._filter.sample(actual_q)
+        self._downsample_count += 1
+        if self._downsample_count % self._downsample_factor == 0:
+            self._actual_100hz.sample(
+                reference_position,
+                reference_rotation,
+                actual_position,
+                actual_rotation,
+                actual_q,
+                actual_manipulability,
+                self._downsample_dt,
+                commanded=commanded,
+            )
+            filtered_position, filtered_rotation, filtered_manipulability = (
+                self._joint_state_metrics(filtered_q)
+            )
+            self._filtered_100hz.sample(
+                reference_position,
+                reference_rotation,
+                filtered_position,
+                filtered_rotation,
+                filtered_q,
+                filtered_manipulability,
+                self._downsample_dt,
+                commanded=commanded,
+            )
+        if self._pending_endpoint and alpha >= 1.0 - 1e-12:
+            self._actual_10hz.sample(
+                self._reference_goal_position,
+                self._reference_goal_rotation,
+                actual_position,
+                actual_rotation,
+                actual_q,
+                actual_manipulability,
+                self.control_dt,
+                commanded=True,
+            )
+            if self._optimized_q is not None:
+                position, rotation, manipulability = self._joint_state_metrics(
+                    self._optimized_q
+                )
+                self._optimized.sample(
+                    self._reference_goal_position,
+                    self._reference_goal_rotation,
+                    position,
+                    rotation,
+                    self._optimized_q,
+                    manipulability,
+                    self.control_dt,
+                    commanded=True,
+                )
+            self._pending_endpoint = False
         return self.summary

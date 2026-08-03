@@ -129,6 +129,23 @@ def run_checks() -> None:
         rotation_matrix(frame @ expected_release) @ planned_next,
         atol=1e-10,
     )
+    bounded, bounded_vector = projected_release_target(
+        planned_next,
+        optimized,
+        frame,
+        np.array((True, False, True)),
+        np.array((-0.02, -np.inf, -0.01)),
+        np.array((0.03, np.inf, 0.01)),
+    )
+    bounded_release = np.array((0.03, 0.0, 0.01))
+    np.testing.assert_allclose(
+        bounded_vector, bounded_release, atol=1e-10,
+    )
+    np.testing.assert_allclose(
+        bounded,
+        rotation_matrix(frame @ bounded_release) @ planned_next,
+        atol=1e-10,
+    )
 
     # A Ranged -> Specific handoff merges the last instantaneous target once
     # into the sole action target, preventing a return to the planned branch.
@@ -152,23 +169,19 @@ def run_checks() -> None:
     )
     np.testing.assert_allclose(untouched, planned_next)
 
-    # The measured EE orientation relative to the fixed stage centre determines
-    # this cycle's remaining range. Optimizer history is deliberately absent.
+    # The projected expected orientation relative to the fixed stage centre
+    # determines the next candidate interval. No measured pose is involved.
     state.ranged[:] = True
     state.limits = np.radians(np.array((30.0, 30.0, 45.0)))
-    measured = frame @ rotation_matrix(np.array((0.20, 0.0, 0.0)))
-    assert np.allclose(state.actual_tolerance(measured), (0.20, 0.0, 0.0), atol=1e-10)
-    assert np.isclose(state.task(0, measured).lower, -state.limits[0] - 0.20)
-    assert np.isclose(state.task(0, measured).upper, state.limits[0] - 0.20)
-    assert np.isclose(state.task(0, measured).absolute_lower, -state.limits[0])
-    assert np.isclose(state.task(0, measured).absolute_upper, state.limits[0])
-    assert np.isclose(state.task(0, measured).instantaneous_release_goal, 0.20)
-    measured = frame @ rotation_matrix(np.array((0.60, 0.0, 0.0)))
-    assert np.allclose(state.actual_tolerance(measured), (0.60, 0.0, 0.0), atol=1e-10)
-    assert np.isclose(state.task(0, measured).lower, -2.0 * state.limits[0])
-    assert state.task(0, measured).upper == 0.0
-    assert np.isclose(state.task(0, measured).absolute_lower, -state.limits[0])
-    assert np.isclose(state.task(0, measured).absolute_upper, 0.60)
+    expected = frame @ rotation_matrix(np.array((0.20, 0.0, 0.0)))
+    task = state.task(0, expected, expected, expected)
+    assert np.isclose(task.absolute_lower, -state.limits[0] - 0.20)
+    assert np.isclose(task.absolute_upper, state.limits[0] - 0.20)
+    assert task.instantaneous_release_goal == 0.0
+    expected = frame @ rotation_matrix(np.array((0.60, 0.0, 0.0)))
+    task = state.task(0, expected, expected, expected)
+    assert np.isclose(task.absolute_lower, -state.limits[0] - 0.60)
+    assert task.absolute_upper == 0.0
 
     # Fixed-stage OUT and the RangedIK nominal-error interval must describe
     # the same physical boundary even after the VLA nominal target has moved.
@@ -178,17 +191,43 @@ def run_checks() -> None:
     )
     identity_state.ranged[:] = True
     identity_state.limits[:] = 0.30
-    moving_nominal = rotation_matrix(np.array((0.0, 0.0, -0.20)))
-    outside_actual = rotation_matrix(np.array((0.0, 0.0, -0.40)))
+    outside_expected = rotation_matrix(np.array((0.0, 0.0, -0.40)))
     identity_state._instant_action[0, 2] = -0.10
     outside_task = identity_state.task(
-        2, outside_actual, moving_nominal,
+        2, outside_expected, outside_expected, outside_expected,
     )
-    assert np.isclose(outside_task.absolute_lower, -0.20)
-    assert np.isclose(outside_task.absolute_upper, 0.50)
-    assert np.isclose(outside_task.instantaneous_release_goal, -0.20)
+    assert outside_task.absolute_lower == 0.0
+    assert np.isclose(outside_task.absolute_upper, 0.70)
+    assert outside_task.instantaneous_release_goal == 0.0
     assert outside_task.instantaneous_activity == 1.0
     assert outside_task.preference_weight == 1.0
+
+    # OUT makes tolerance release one-sided, but it must never consume the
+    # nominal command itself. A scripted action simulates the same VLA action
+    # used as the nominal command, so it advances the strong release reference
+    # by exactly that step instead of pinning the measured Rz pose.
+    identity_state.reset_intent()
+    nominal_step = np.array((0.0, 0.0, 0.05))
+    identity_state.update_intent(
+        nominal_step,
+        outside_expected,
+        rotation_in_base=False,
+        dt=0.1,
+    )
+    advanced_expected = outside_expected @ rotation_matrix(nominal_step)
+    advancing_task = identity_state.task(
+        2,
+        advanced_expected,
+        advanced_expected,
+        advanced_expected,
+    )
+    assert advancing_task.instantaneous_release_goal == 0.0
+    assert advancing_task.instantaneous_activity == 1.0
+    assert advancing_task.preference_weight == 1.0
+    # Holding the projected expectation is admissible; only inward motion is
+    # available while it remains outside the fixed-stage tolerance.
+    assert advancing_task.absolute_lower == 0.0
+    assert advancing_task.absolute_upper > 0.0
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
     state.configure_stage(2, frame, frame, state.limits)

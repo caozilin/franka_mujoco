@@ -46,7 +46,7 @@ from ..geometry import (
 from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
 from .ui import KeyboardPanel
-from ..benchmark.metrics import EvaluationRecorder, interpolate_pose_reference
+from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from ..tolerance.state import (
@@ -60,7 +60,10 @@ from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ..control.ranged_ik import RangedIK
-from ..control.ranged_ik.objective import ObjectiveSettings
+from ..control.ranged_ik.objective import (
+    ObjectiveSettings,
+    tolerance_ema_weights_for_tasks,
+)
 from ..control.ranged_ik.types import OptimizerSettings
 
 
@@ -226,7 +229,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
-    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight))
+    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight, objective_settings.tolerance_weight))
     panel = None if args.no_gui else KeyboardPanel(
         initial_weights, camera_adjust_mode=args.camera_adjust,
         initial_scene=args.scene,
@@ -255,7 +258,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     cached_snapshot = None
     started = time.monotonic()
     diagnostics = IKDiagnostics(None, None, 0.0)
-    evaluation_recorder = EvaluationRecorder()
+    live_tolerance_ema_weights = np.full(3, np.nan)
+    evaluation_recorder = MultiRateEvaluationRecorder(
+        model, handles, TELEOP_DT,
+    )
+    preset_evaluation_active = False
+    preset_evaluation_remaining_s: float | None = None
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
     dls_previous_q = joint_target.copy()
@@ -274,7 +282,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     evaluation_reference_goal_position = target.position.copy()
     evaluation_reference_start_rotation = target.rotation.copy()
     evaluation_reference_goal_rotation = target.rotation.copy()
-    summary = evaluation_recorder.summary
+    evaluation_summary = evaluation_recorder.summary
     block_cached_plan: np.ndarray | None = None
     block_cached_index = 0
     block_cached_diagnostics = None
@@ -300,6 +308,31 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_reference_start_rotation = rotation.copy()
         evaluation_reference_goal_rotation = rotation.copy()
 
+    def stop_preset_evaluation() -> None:
+        nonlocal preset_evaluation_active
+        nonlocal preset_evaluation_remaining_s
+        if preset_evaluation_active:
+            evaluation_recorder.stop()
+        preset_evaluation_active = False
+        preset_evaluation_remaining_s = None
+
+    def start_evaluation() -> None:
+        evaluation_recorder.start()
+        evaluation_recorder.begin_control_interval(
+            evaluation_reference_start_position,
+            evaluation_reference_start_rotation,
+            evaluation_reference_goal_position,
+            evaluation_reference_goal_rotation,
+            joint_target,
+        )
+
+    def toggle_evaluation() -> None:
+        evaluation_recorder.toggle()
+
+    def cancel_preset(reason: str) -> None:
+        preset_task.cancel(reason)
+        stop_preset_evaluation()
+
     def step() -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
@@ -309,9 +342,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal last_rotation_task_error, instantaneous_rotation_target
         nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
         nonlocal evaluation_reference_start_rotation, evaluation_reference_goal_rotation
-        nonlocal summary
+        nonlocal evaluation_summary
         nonlocal block_cached_plan, block_cached_index
         nonlocal block_cached_diagnostics
+        nonlocal preset_evaluation_active, preset_evaluation_remaining_s
+        nonlocal live_tolerance_ema_weights
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -448,7 +483,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.domain_seed != previous_domain_seed
                 or reset_scene
             ):
-                preset_task.cancel(
+                cancel_preset(
                     "cancelled by scene reset"
                     if reset_scene
                     else "cancelled by domain change",
@@ -460,11 +495,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 light_randomizer.apply(model, light_randomizer.sample(snapshot.domain_seed))
                 previous_domain_seed = snapshot.domain_seed
             if snapshot.scene_name != active_scene_name:
-                preset_task.cancel("cancelled by scene change")
+                cancel_preset("cancelled by scene change")
                 requested_scene = snapshot.scene_name
                 return False
             if snapshot.robot_uid != robot_spec.uid:
-                preset_task.cancel("cancelled by robot change")
+                cancel_preset("cancelled by robot change")
                 requested_robot = snapshot.robot_uid
                 return False
             # In DLS mode these weights parameterise only the displayed
@@ -492,7 +527,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 home_hold = False
                 previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
-                evaluation_recorder.toggle()
+                if preset_task.active or preset_evaluation_active:
+                    cancel_preset("stopped early by key 8")
+                else:
+                    toggle_evaluation()
             if snapshot.toggle_trajectory:
                 trajectory_recorder.toggle_recording()
                 trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
@@ -531,10 +569,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     block_sqp.reset()
                     clear_block_plan()
                     teleop_accumulator = TELEOP_DT
+                    start_evaluation()
+                    preset_evaluation_active = True
+                    preset_evaluation_remaining_s = None
                 except (RuntimeError, ValueError) as error:
-                    preset_task.cancel(str(error))
+                    cancel_preset(str(error))
             if preset_task.active and any(key in pressed for key in "wasdikqejuol"):
-                preset_task.cancel("cancelled by manual motion")
+                cancel_preset("cancelled by manual motion")
             if preset_task.active:
                 gripper_closed = task_gripper_closed
             if ui_refreshed:
@@ -575,7 +616,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 rotational_tolerance.handle_phase_transition(
                     previous_active_stage,
                     snapshot.active_stage,
-                    transition_rotation,
+                    instantaneous_rotation_target,
                     target.rotation,
                 )
 
@@ -583,10 +624,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             # Episode-style reset: restore the current seeded scene and place
             # the robot and gripper at Home immediately, with no stale
             # controller, playback, or contact-classifier state.
-            preset_task.cancel("scene reset")
+            cancel_preset("scene reset")
             trajectory_recorder.playing = False
             trajectory_recorder.recording = False
-            evaluation_recorder.recording = False
+            evaluation_recorder.stop()
             rotational_tolerance.reset_intent()
             rotational_tolerance.clear_postgrasp_bias()
             set_home(model, data, handles)
@@ -622,7 +663,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             gripper_phase_accumulator = TELEOP_DT
             reset = False
         if reset:
-            preset_task.cancel("cancelled by Home")
+            cancel_preset("cancelled by Home")
             rotational_tolerance.reset_intent()
             rotational_tolerance.clear_postgrasp_bias()
             if controller_mode == "impedance":
@@ -696,14 +737,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 evaluation_reference_start_rotation = (
                     evaluation_reference_goal_rotation.copy()
                 )
-                # The stored nominal target is only the integral of accepted
-                # input actions. Never replace it with an FK/optimizer pose.
+                # The stored target is the sole projected expectation. This
+                # cycle first advances it by the accepted input action; after
+                # IK only legal ranged-axis FK offsets are merged back.
                 task_action = None
+                rotation_action = np.zeros(3)
                 preset_cycle = preset_task.active
                 if preset_cycle:
-                    rotational_tolerance.update_intent(
-                        np.zeros(3), target.rotation, rotation_in_base, TELEOP_DT,
-                    )
                     # Scripted plans are sampled at 10 Hz already. Stream one
                     # frame per controller tick; feedback-gating each frame
                     # can repeat it for up to 0.6 s under grasp load and turn
@@ -711,16 +751,38 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     task_action = preset_task.rate_scaled_trajectory_action(
                         teleop_speed_scale,
                     )
+                    if (
+                        preset_evaluation_active
+                        and task_action is not None
+                        and not preset_task.active
+                    ):
+                        # Keep measuring through the complete 1 kHz execution
+                        # of the last 10 Hz waypoint before freezing results.
+                        preset_evaluation_remaining_s = TELEOP_DT
+                    if task_action is not None:
+                        rotation_action = task_action.value[3:6]
+                    # Preset actions simulate VLA output: the same unfiltered
+                    # rotation increment is both the immediate expected command
+                    # and the signal whose persistence adjusts tolerance cost.
+                    rotational_tolerance.update_intent(
+                        rotation_action,
+                        target.rotation,
+                        (
+                            task_action.rotation_in_base
+                            if task_action is not None
+                            else rotation_in_base
+                        ),
+                        TELEOP_DT,
+                    )
                 replay_step = None if task_action is not None else trajectory_recorder.next_step()
                 if task_action is not None:
                     # Preset plans are compiled offline into world-translation
-                    # and tool-rotation increments.  The nominal pose is a
-                    # pure action integral: neither FK nor either optimiser
-                    # may redefine its next value.
+                    # and tool-rotation increments. They advance the previous
+                    # projected expectation before this frame's solve.
                     target.position = (
                         target.position + task_action.value[:3]
                     )
-                    action_rotation = rotation_matrix(task_action.value[3:6])
+                    action_rotation = rotation_matrix(rotation_action)
                     target.rotation = (
                         action_rotation @ target.rotation
                         if task_action.rotation_in_base
@@ -747,20 +809,26 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                # The preset supplies only the nominal Cartesian target.
+                # The preset supplies only the Cartesian increment.
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
                 # and the tolerance-release condition.
-                _, measured_rotation = ee_pose(data, handles)
+                rotation_tasks = []
                 for local_axis in range(3):
                     axis_task = rotational_tolerance.task(
                         local_axis,
-                        measured_rotation,
+                        target.rotation,
+                        target.rotation,
                         target.rotation,
                     )
+                    rotation_tasks.append(axis_task)
                     ranged_ik.set_axis_task(local_axis + 3, axis_task)
                     constrained_sqp.set_axis_task(local_axis + 3, axis_task)
                     block_sqp.set_axis_task(local_axis + 3, axis_task)
+                live_tolerance_ema_weights = tolerance_ema_weights_for_tasks(
+                    rotation_tasks,
+                    objective_settings,
+                )
                 cycle_rotation_target = target.rotation.copy()
                 cycle_position_target = target.position.copy()
                 if controller_mode == "impedance":
@@ -906,16 +974,29 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             optimized_pose.rotation,
                             rotational_tolerance.frame,
                             rotational_tolerance.ranged,
+                            np.array([
+                                task.absolute_lower
+                                if task.absolute_lower is not None
+                                else -np.inf
+                                for task in rotation_tasks
+                            ]),
+                            np.array([
+                                task.absolute_upper
+                                if task.absolute_upper is not None
+                                else np.inf
+                                for task in rotation_tasks
+                            ]),
                         )
                     else:
                         last_rotation_task_error[:] = 0.0
                         instantaneous_rotation_target = (
                             cycle_rotation_target.copy()
                         )
-                    # Both translation and rotation are pure command
-                    # integrals. The optimizer chooses only joint motion.
+                    # Position never accepts FK error. Rotation accepts only
+                    # the legal optimized offset on explicitly ranged axes;
+                    # every Specific-axis solver residual is projected out.
                     target.position = cycle_position_target
-                    target.rotation = cycle_rotation_target
+                    target.rotation = instantaneous_rotation_target.copy()
                 evaluation_reference_goal_position = target.position.copy()
                 evaluation_reference_goal_rotation = (
                     instantaneous_rotation_target.copy()
@@ -925,6 +1006,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 interpolation_start = joint_command.copy()
                 interpolation_goal = joint_target.copy()
                 interpolation_elapsed = 0.0
+                evaluation_recorder.begin_control_interval(
+                    evaluation_reference_start_position,
+                    evaluation_reference_start_rotation,
+                    evaluation_reference_goal_position,
+                    evaluation_reference_goal_rotation,
+                    None if controller_mode == "impedance" else joint_target,
+                )
                 teleop_accumulator -= TELEOP_DT
 
         interpolation_elapsed = min(TELEOP_DT, interpolation_elapsed + physics_dt)
@@ -952,24 +1040,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         gripper_ctrl += float(np.clip(gripper_target - gripper_ctrl, -max_step, max_step))
         data.ctrl[handles.gripper_id] = gripper_ctrl
         mujoco.mj_step(model, data)
-        reference_position, reference_rotation = interpolate_pose_reference(
-            evaluation_reference_start_position,
-            evaluation_reference_start_rotation,
-            evaluation_reference_goal_position,
-            evaluation_reference_goal_rotation,
+        evaluation_summary = evaluation_recorder.sample_physics(
+            data,
             alpha,
-        )
-        actual_position, actual_rotation = ee_pose(data, handles)
-        summary = evaluation_recorder.sample(
-            reference_position,
-            reference_rotation,
-            actual_position,
-            actual_rotation,
-            data.qpos[handles.qpos_ids],
-            diagnostics.manipulability,
-            physics_dt,
             commanded=evaluation_commanded,
         )
+        if preset_evaluation_remaining_s is not None:
+            preset_evaluation_remaining_s -= physics_dt
+            if preset_evaluation_remaining_s <= 1e-12:
+                stop_preset_evaluation()
 
         gripper_phase_accumulator += physics_dt
         if gripper_phase_accumulator + 1e-12 >= TELEOP_DT:
@@ -1009,8 +1088,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # moving VLA nominal target is a different diagnostic.
                 np.degrees(rotational_tolerance.boundary_tolerance(rotation)),
                 np.degrees(rotational_tolerance.postgrasp_error_bias),
+                live_tolerance_ema_weights,
             )
-            panel.evaluation(summary, evaluation_recorder.recording)
+            panel.evaluation(
+                evaluation_summary,
+                evaluation_recorder.recording,
+            )
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             panel.preset_task_status(preset_task.status)
             if wrist_renderer is not None:

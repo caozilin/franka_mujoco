@@ -278,16 +278,44 @@ class FullSpaceSQPSolver:
                 qp_gradient = gradient
                 qp_equality_jacobian = equality_jacobian
                 qp_equality_rhs = -values.equality
-            qp_result = self.qp.solve(
-                qp_hessian,
-                qp_gradient,
-                qp_equality_jacobian,
-                qp_equality_rhs,
-                inequality_matrix,
-                inequality_rhs,
-                tolerance=self.settings.inequality_tolerance,
+            box_only = (
+                qp_equality_jacobian.shape[0] == 0
+                and inequality_jacobian.shape[0] == 0
+            )
+            qp_result = (
+                self.qp.solve_box(
+                    qp_hessian,
+                    qp_gradient,
+                    step_lower,
+                    step_upper,
+                    tolerance=self.settings.inequality_tolerance,
+                )
+                if box_only
+                else self.qp.solve(
+                    qp_hessian,
+                    qp_gradient,
+                    qp_equality_jacobian,
+                    qp_equality_rhs,
+                    inequality_matrix,
+                    inequality_rhs,
+                    tolerance=self.settings.inequality_tolerance,
+                )
             )
             qp_iterations += qp_result.iterations
+            if box_only and not qp_result.success:
+                # A stale/ill-conditioned cross-frame BFGS model must not
+                # terminate an otherwise unconstrained weighted-objective
+                # solve. Match PANOC's history-reset behaviour and retry with
+                # a neutral positive-definite metric.
+                hessian = np.eye(q.size)
+                qp_result = self.qp.solve_box(
+                    hessian,
+                    qp_gradient,
+                    step_lower,
+                    step_upper,
+                    tolerance=self.settings.inequality_tolerance,
+                )
+                qp_iterations += qp_result.iterations
             if (
                 not qp_result.success
                 and elastic_phase_one

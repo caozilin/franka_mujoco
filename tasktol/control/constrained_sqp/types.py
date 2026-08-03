@@ -9,7 +9,9 @@ class SQPSettings:
 
     max_iterations: int = 20
     max_time_s: float = 0.095
-    derivative_epsilon: float = 1e-6
+    # Match RangedIK's finite-difference scale for the two expensive objective
+    # terms that do not have closed-form derivatives.
+    derivative_epsilon: float = 1e-7
     step_tolerance: float = 1e-7
     position_tolerance: float = 1e-5
     rotation_tolerance: float = 1e-4

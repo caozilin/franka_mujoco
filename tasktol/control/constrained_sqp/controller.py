@@ -7,8 +7,17 @@ import numpy as np
 
 from ..dls import TargetPose
 from ..ranged_ik.kinematics import RobotKinematics
-from ..ranged_ik.objective import MotionState, ObjectiveSettings, RangedObjective
-from ..ranged_ik.types import AxisTask, TaskKind
+from ..ranged_ik.objective import (
+    MotionState,
+    ObjectiveSettings,
+    make_controller_objective,
+)
+from ..ranged_ik.types import (
+    AxisTask,
+    TaskKind,
+    resolve_axis_tasks,
+    validate_axis_task,
+)
 from ...simulation.robot import RobotHandles
 
 from .solver import ConstraintValues, FullSpaceSQPSolver
@@ -34,14 +43,16 @@ class ConstrainedSQPDiagnostics:
     tolerance_violation: float
     status: str
     controller_mode: str = "sqp"
+    tolerance_ema_weight: float = 0.05
 
 
 class ConstrainedSQPIK:
-    """Single-step full-space SQP with hard Cartesian task constraints.
+    """SQP backend with hard Cartesian tasks and shared RangedIK losses.
 
-    Position and every Specific rotational axis are nonlinear equalities.
-    Ranged rotational axes remain in the existing RangedIK objective but also
-    receive hard interval constraints. Joint limits are QP inequalities.
+    Position and Specific rotation are hard equalities; ranged rotation and
+    joint limits are hard inequalities. Within that feasible set, SQP uses
+    the same motion, collision, manipulability, and dynamic tolerance losses
+    and weights as RangedIK.
     """
 
     _RANGED_KINDS = {
@@ -76,8 +87,12 @@ class ConstrainedSQPIK:
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
-        if weights.shape != (8,):
-            raise ValueError("Expected eight objective weights.")
+        if weights.shape not in ((8,), (9,)):
+            raise ValueError("Expected eight or nine objective weights.")
+        tolerance_weight = (
+            self.objective_settings.tolerance_weight
+            if weights.size == 8 else weights[8]
+        )
         updated = replace(
             self.objective_settings,
             position_weight=weights[0],
@@ -88,51 +103,45 @@ class ConstrainedSQPIK:
             joint_limit_weight=weights[5],
             manipulability_weight=weights[6],
             self_collision_weight=weights[7],
+            tolerance_weight=tolerance_weight,
+        )
+        if updated != self.objective_settings:
+            self.objective_settings = updated
+            self.solver.reset()
+
+    def set_tolerance_ema_weight(
+        self, offset: float, gain: float, power: float,
+    ) -> None:
+        """Set the EMA multiplier ``offset + gain*a**power``."""
+        values = np.asarray((offset, gain, power), dtype=float)
+        if not np.all(np.isfinite(values)) or np.any(values < 0.0):
+            raise ValueError("Tolerance EMA parameters must be finite and non-negative.")
+        if power <= 0.0:
+            raise ValueError("Tolerance EMA power must be positive.")
+        updated = replace(
+            self.objective_settings,
+            tolerance_ema_offset=float(offset),
+            tolerance_ema_gain=float(gain),
+            tolerance_ema_power=float(power),
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
             self.solver.reset()
 
     def set_axis_task(self, axis: int, task: AxisTask | None) -> None:
-        if not 0 <= axis < 6:
-            raise IndexError("Cartesian axis must be in [0, 5].")
-        if (
-            task is not None
-            and task.kind not in (TaskKind.FREE, TaskKind.SPECIFIC)
-            and task.lower >= task.upper
-        ):
-            raise ValueError("Range task requires lower < upper.")
-        if (
-            task is not None
-            and (
-                not np.isfinite(task.preference_weight)
-                or task.preference_weight < 0.0
-            )
-        ):
-            raise ValueError(
-                "Task preference weight must be finite and non-negative.",
-            )
+        validate_axis_task(axis, task)
         self._axis_tasks[axis] = task
 
     def _resolve_axis_tasks(
         self, active_dofs: np.ndarray,
     ) -> tuple[AxisTask, ...]:
-        return tuple(
-            task
-            if task is not None
-            else AxisTask(
-                TaskKind.SPECIFIC if active else TaskKind.FREE,
-            )
-            for task, active in zip(
-                self._axis_tasks, active_dofs, strict=True,
-            )
-        )
+        return resolve_axis_tasks(self._axis_tasks, active_dofs)
 
     @staticmethod
     def _objective_tasks(
         tasks: tuple[AxisTask, ...],
     ) -> tuple[AxisTask, ...]:
-        # Hard task rows must not also participate as weighted losses.
+        """Remove hard pose rows while retaining ranged preference losses."""
         result = [AxisTask(TaskKind.FREE) for _ in range(6)]
         for index in range(3, 6):
             if tasks[index].kind in ConstrainedSQPIK._RANGED_KINDS:
@@ -228,7 +237,7 @@ class ConstrainedSQPIK:
         previous = seed if self._previous_state is None else self._previous_state
         previous2 = previous if self._previous_state2 is None else self._previous_state2
         tasks = self._resolve_axis_tasks(np.asarray(active_dofs, dtype=bool))
-        objective = RangedObjective(
+        objective = make_controller_objective(
             self.kinematics,
             target,
             active_dofs,
@@ -270,8 +279,8 @@ class ConstrainedSQPIK:
                 self.solver.settings.expensive_gradient_refresh_rad,
             ),
         )
-        # Hard means hard: never send an infeasible new waypoint. Preserve the
-        # previous command and do not advance optimizer history on failure.
+        # Hard means hard: never publish an infeasible reference and never
+        # contaminate the motion history with a rejected SQP iterate.
         command = result.q if result.feasible else seed
         if result.feasible:
             self._previous_state2 = previous.copy()
@@ -317,5 +326,6 @@ class ConstrainedSQPIK:
             strict_rotation_residual=command_constraints.rotation_residual,
             tolerance_violation=command_constraints.inequality_violation,
             status=result.status,
+            tolerance_ema_weight=objective.tolerance_ema_weight,
         )
         return command, diagnostics

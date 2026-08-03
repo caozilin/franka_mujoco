@@ -13,7 +13,7 @@ from ..control.dls import IKDiagnostics
 from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.catalog import BLOCK_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
-from ..benchmark.metrics import EvaluationSummary
+from ..benchmark.metrics import MultiRateEvaluationSummary
 from ..tolerance.state import DEFAULT_STAGE_LIMITS_DEG, DEFAULT_STAGE_RANGED, ROTATION_STAGE_COUNT
 from ..simulation.scenes import SceneManager
 from ..simulation.robots import ROBOT_LABELS, ROBOT_UID_BY_LABEL, get_robot_spec
@@ -58,7 +58,7 @@ class KeyboardPanel:
     """Keyboard input panel with live RangedIK and DLS comparison controls."""
 
     PANEL_WIDTH = 1040
-    PANEL_HEIGHT = 880
+    PANEL_HEIGHT = 1010
     MINIMUM_PANEL_WIDTH = 1000
     MINIMUM_PANEL_HEIGHT = 820
     CHART_WIDTH = PANEL_WIDTH - 40
@@ -73,12 +73,28 @@ class KeyboardPanel:
         "semicolon": ("z", -0.002), "apostrophe": ("z", 0.002),
         "comma": ("pitch", -1.0), "period": ("pitch", 1.0),
     }
-    PENALTY_TERMS = ("Pose tracking", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
-    PENALTY_COLORS = ("#5dade2", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
-    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
+    PENALTY_TERMS = ("Pose tracking", "Tolerance loss", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
+    PENALTY_COLORS = ("#5dade2", "#48c9b0", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
+    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 8),), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
+    EVALUATION_METRICS = (
+        ("mean_position_error_m", "Pos", "m", 0.010),
+        ("mean_rotation_error_rad", "Rot", "rad", 0.100),
+        ("mean_joint_velocity_rad_s", "Vel", "rad/s", 1.000),
+        ("mean_joint_acceleration_rad_s2", "Acc", "rad/s²", 1.0),
+        ("mean_joint_jerk_rad_s3", "Jerk", "rad/s³", 100.0),
+        ("mean_manipulability", "Manip", "", 0.1),
+        ("mean_joint_movement_rad", "Joint move", "rad/0.1s", 0.100),
+    )
+    EVALUATION_SERIES = (
+        ("optimized_10hz", "Opt 10 Hz", "#5dade2"),
+        ("actual_10hz", "Actual 10 Hz", "#f5b041"),
+        ("actual_100hz", "Actual 100 Hz", "#58d68d"),
+        ("filtered_100hz", "LP20 -> 100 Hz", "#bb8fce"),
+        ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
+    )
     CONTROLLER_CHOICES = {
         "RangedIK (PANOC)": "ranged",
-        "Constrained SQP": "sqp",
+        "SQP (shared objective)": "sqp",
         "Block SQP (10-step)": "block_sqp",
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
@@ -98,6 +114,10 @@ class KeyboardPanel:
         self._execute_preset_task = False
         self._reset_scene_requested = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
+        if self._objective_weights.shape == (8,):
+            self._objective_weights = np.append(self._objective_weights, 1.0)
+        if self._objective_weights.shape != (9,):
+            raise ValueError("Expected eight legacy or nine objective weights.")
         self.active_dofs = np.ones(6, dtype=bool)
         self.active_stage = 0
         self._transition_source_stage = 0
@@ -322,13 +342,17 @@ class KeyboardPanel:
         optimisation = tk.Frame(self.root, bg="#18202a")
         optimisation.grid(row=5, column=0, sticky="ew", padx=12, pady=(5, 1))
         tk.Label(optimisation, text="Optimisation penalties", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
-        self.chart = tk.Canvas(optimisation, width=self.CHART_WIDTH, height=120, bg="#101820", highlightthickness=0)
+        self.chart = tk.Canvas(optimisation, width=self.CHART_WIDTH, height=143, bg="#101820", highlightthickness=0)
         self.chart.pack(pady=(2, 0))
         self._weight_vars = [tk.StringVar(value=f"{value:g}") for value in self._objective_weights]
         self._weight_entries = [tk.Entry(self.chart, textvariable=value, width=5, justify="right", font=("Consolas", 8)) for value in self._weight_vars]
         for entry in self._weight_entries:
             entry.bind("<KeyPress>", self._weight_entry_keypress)
             entry.bind("<Return>", lambda _event: self.root.focus_force())
+        # Read-only live value of 0.05 + 0.95*a^2.  It is redrawn with the
+        # penalty chart every telemetry cycle, but is deliberately not an
+        # Entry because it is optimizer output rather than a user setting.
+        self._tolerance_ema_weights = np.full(3, np.nan)
         self._draw_penalty_chart({})
 
         telemetry = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
@@ -361,8 +385,8 @@ class KeyboardPanel:
 
         evaluation = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
         evaluation.grid(row=8, column=0, sticky="ew", padx=12, pady=(5, 0))
-        tk.Label(evaluation, text="RangedIK evaluation (10 Hz)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
-        self.evaluation_state = tk.StringVar(value="Press 8 to start measurement")
+        tk.Label(evaluation, text="Evaluation (three aligned trajectory domains / 10 Hz display)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").pack(anchor="w")
+        self.evaluation_state = tk.StringVar(value="Execute a preset to record automatically; press 8 to stop early")
         tk.Label(
             evaluation,
             textvariable=self.evaluation_state,
@@ -372,7 +396,16 @@ class KeyboardPanel:
             wraplength=self.PANEL_WIDTH - 44,
             fg="#e8edf2",
             bg="#24313f",
-        ).pack(anchor="w", pady=(2, 0))
+        ).pack(anchor="w", pady=(2, 2))
+        self.evaluation_chart = tk.Canvas(
+            evaluation,
+            width=self.CHART_WIDTH,
+            height=154,
+            bg="#101820",
+            highlightthickness=0,
+        )
+        self.evaluation_chart.pack(anchor="w")
+        self._draw_evaluation_chart(MultiRateEvaluationSummary())
 
         self.root.bind_all("<KeyPress>", self._on_press); self.root.bind_all("<KeyRelease>", self._on_release)
         self.root.protocol("WM_DELETE_WINDOW", self.close); self._refresh_task_state(); self.root.focus_force()
@@ -427,7 +460,7 @@ class KeyboardPanel:
 
     def _draw_penalty_chart(self, penalties: dict[str, float]) -> None:
         self.chart.delete("all"); values = tuple(max(0.0, float(penalties.get(n, 0.0))) for n in self.PENALTY_TERMS); total = sum(values)
-        bar_left, bar_right = 310, self.CHART_WIDTH - 240
+        bar_left, bar_right = 365, self.CHART_WIDTH - 240
         bar_width = bar_right - bar_left
         for row, (name, value, color) in enumerate(zip(self.PENALTY_TERMS, values, self.PENALTY_COLORS, strict=True)):
             percent, y = (0.0 if total <= 1e-12 else 100.0 * value / total), 4 + row * 23
@@ -435,6 +468,20 @@ class KeyboardPanel:
             for column, (label, weight_index) in enumerate(self.WEIGHT_FIELDS[row]):
                 x = 96 + 56 * column
                 self.chart.create_text(x, y + 7, text=label, anchor="w", fill="#aab7c4", font=("Consolas", 8)); self.chart.create_window(x + 30, y + 7, window=self._weight_entries[weight_index])
+            if name == "Tolerance loss":
+                axis_weights = "  ".join(
+                    f"{axis} {value:.3f}" if np.isfinite(value) else f"{axis} --"
+                    for axis, value in zip(
+                        ("Rx", "Ry", "Rz"),
+                        self._tolerance_ema_weights,
+                        strict=True,
+                    )
+                )
+                self.chart.create_text(
+                    158, y + 7,
+                    text=f"EMA {axis_weights}", anchor="w",
+                    fill="#aab7c4", font=("Consolas", 8),
+                )
             self.chart.create_rectangle(bar_left, y, bar_right, y + 14, fill="#263746", outline="")
             self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 14, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 7, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
 
@@ -458,6 +505,60 @@ class KeyboardPanel:
             self.error_chart.create_rectangle(min(center, center + half_bar * ratio), y + 2, max(center, center + half_bar * ratio), y + 12, fill=color, outline="")
             shown, unit = (value * 1000.0, "mm") if index < 3 else (np.degrees(value), "deg")
             self.error_chart.create_text(bar_right + 10, y + 7, text=f"{shown:+8.2f} {unit}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
+
+    def _draw_evaluation_chart(
+        self,
+        summary: MultiRateEvaluationSummary,
+    ) -> None:
+        """Draw aligned optimizer, 10 Hz actual, and raw 1 kHz metrics."""
+        self.evaluation_chart.delete("all")
+        bar_left = 145
+        bar_right = self.CHART_WIDTH - 470
+        value_x = bar_right + 12
+        legend_x = bar_left
+        for _, legend, color in self.EVALUATION_SERIES:
+            self.evaluation_chart.create_rectangle(
+                legend_x, 4, legend_x + 10, 12, fill=color, outline="",
+            )
+            self.evaluation_chart.create_text(
+                legend_x + 14, 8, text=legend, anchor="w",
+                fill="#d7dee7", font=("Segoe UI", 7),
+            )
+            legend_x += 125
+        for row, (field, label, unit, scale) in enumerate(
+            self.EVALUATION_METRICS
+        ):
+            y = 18 + row * 19
+            self.evaluation_chart.create_text(
+                8, y + 6,
+                text=f"{label}{(' ' + unit) if unit else ''}", anchor="w",
+                fill="#e8edf2", font=("Segoe UI", 7),
+            )
+            for series_row, (attribute, _, color) in enumerate(
+                self.EVALUATION_SERIES
+            ):
+                series_summary = getattr(summary, attribute)
+                value = max(0.0, float(getattr(series_summary, field)))
+                ratio = float(np.clip(value / scale, 0.0, 1.0))
+                series_y = y + series_row * 4
+                self.evaluation_chart.create_rectangle(
+                    bar_left, series_y, bar_right, series_y + 3,
+                    fill="#263746", outline="",
+                )
+                self.evaluation_chart.create_rectangle(
+                    bar_left, series_y,
+                    bar_left + (bar_right - bar_left) * ratio,
+                    series_y + 3,
+                    fill=color, outline="",
+                )
+                self.evaluation_chart.create_text(
+                    value_x + series_row * 90, y + 6,
+                    text=(
+                        f"{value:.4g}"
+                        if series_summary.samples else "—"
+                    ),
+                    anchor="w", fill=color, font=("Consolas", 7),
+                )
 
     def _on_press(self, event: tk.Event[tk.Misc]) -> None:
         # Numeric entry widgets own their editing keys; their dedicated
@@ -753,14 +854,32 @@ class KeyboardPanel:
         trajectory = f"PLAY {progress[0]}/{progress[1]}" if trajectory_playing else (f"RECORDING {progress[1]} steps" if trajectory_recording else "idle")
         self.record_state.set(f"Metrics: {metrics} (8)    Trajectory: {trajectory} (9 record, 0 replay)")
 
-    def evaluation(self, summary: EvaluationSummary, recording: bool) -> None:
+    def evaluation(
+        self,
+        summary: MultiRateEvaluationSummary,
+        recording: bool,
+    ) -> None:
         state = "RECORDING" if recording else "LAST RESULT"
         self.evaluation_state.set(
-            f"{state} | 1 kHz feedback, 10 Hz display | n={summary.samples} | exceed if pos>10 mm or rot>0.10 rad | idle<0.02 rad/s\n"
-            f"Pos {summary.mean_position_error_m:.5f} m | Rot {summary.mean_rotation_error_rad:.5f} rad | Vel {summary.mean_joint_velocity_rad_s:.4f} rad/s | Acc {summary.mean_joint_acceleration_rad_s2:.4f} rad/s²\n"
-            f"Jerk {summary.mean_joint_jerk_rad_s3:.4f} rad/s³ | Manip {summary.mean_manipulability:.5f} | Exceed {summary.exceed_tolerances} | Joint move {summary.mean_joint_movement_rad:.5f} rad"
+            f"{state} | n=opt:{summary.optimized_10hz.samples} "
+            f"a10:{summary.actual_10hz.samples} "
+            f"a100:{summary.actual_100hz.samples} "
+            f"lp100:{summary.filtered_100hz.samples} "
+            f"raw1k:{summary.actual_1khz.samples} | "
+            f"raw exceed={summary.actual_1khz.exceed_tolerances} "
+            f"(pos>10 mm or rot>0.10 rad) | 8: stop/toggle"
         )
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None) -> None:
+        self._draw_evaluation_chart(summary)
+
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
+        live_ema_weights = np.asarray(
+            np.full(3, np.nan)
+            if tolerance_ema_weights is None else tolerance_ema_weights,
+            dtype=float,
+        )
+        if live_ema_weights.shape != (3,):
+            raise ValueError("Tolerance EMA display requires Rx/Ry/Rz weights.")
+        self._tolerance_ema_weights = live_ema_weights.copy()
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]

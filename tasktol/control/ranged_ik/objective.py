@@ -42,11 +42,13 @@ class ObjectiveSettings:
     joint_limit_weight: float = 0.1
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
-    # RangedIK-only instantaneous-release penalty for symmetric rotational
-    # tolerance.  Activity is normalized to [0, 1] before this interpolation.
-    tolerance_min_weight: float = 0.05
-    tolerance_max_weight: float = 1.0
-    tolerance_activity_power: float = 2.0
+    # Optimizer-independent instantaneous-release penalty for symmetric
+    # rotational tolerance. ``a`` is the current normalized EMA activity,
+    # so the default live multiplier shown in the UI is ``0.05+0.95a^2``.
+    tolerance_weight: float = 1.0
+    tolerance_ema_offset: float = 0.05
+    tolerance_ema_gain: float = 0.95
+    tolerance_ema_power: float = 2.0
     tolerance_elastic_alpha: float = 0.3
 
     @classmethod
@@ -71,6 +73,43 @@ class MotionState:
     previous_state2: np.ndarray
 
 
+def tolerance_ema_weights_for_tasks(
+    tasks: tuple[AxisTask, ...] | list[AxisTask],
+    settings: ObjectiveSettings,
+) -> np.ndarray:
+    """Return one live multiplier per task; non-ranged tasks are NaN."""
+    weights = np.full(len(tasks), np.nan, dtype=float)
+    for index, task in enumerate(tasks):
+        if not (
+            task.kind is TaskKind.FLAT_RANGE
+            and np.isfinite(task.lower)
+            and np.isfinite(task.upper)
+        ):
+            continue
+        activity = float(np.clip(max(
+            task.instantaneous_activity,
+            task.preference_weight,
+        ), 0.0, 1.0))
+        weights[index] = (
+            settings.tolerance_ema_offset
+            + settings.tolerance_ema_gain
+            * activity ** settings.tolerance_ema_power
+        )
+    return weights
+
+
+def tolerance_ema_weight_for_tasks(
+    tasks: tuple[AxisTask, ...] | list[AxisTask],
+    settings: ObjectiveSettings,
+) -> float:
+    """Return the largest live multiplier for compact diagnostics."""
+    weights = tolerance_ema_weights_for_tasks(tasks, settings)
+    finite = weights[np.isfinite(weights)]
+    return float(
+        np.max(finite) if finite.size else settings.tolerance_ema_offset
+    )
+
+
 class RangedObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
@@ -82,15 +121,14 @@ class RangedObjective:
         self.active_dofs = active_dofs
         self.motion = motion
         self.settings = settings
-        if not (
-            0.0 < settings.tolerance_min_weight
-            <= settings.tolerance_max_weight
-        ):
-            raise ValueError(
-                "Tolerance weights require 0 < min <= max."
-            )
-        if settings.tolerance_activity_power < 1.0:
-            raise ValueError("Tolerance activity power must be at least 1.")
+        if min(
+            settings.tolerance_weight,
+            settings.tolerance_ema_offset,
+            settings.tolerance_ema_gain,
+        ) < 0.0:
+            raise ValueError("Tolerance loss weights must be non-negative.")
+        if settings.tolerance_ema_power <= 0.0:
+            raise ValueError("Tolerance EMA power must be positive.")
         if not 0.0 <= settings.tolerance_elastic_alpha <= 1.0:
             raise ValueError("Tolerance elastic alpha must be in [0, 1].")
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
@@ -122,7 +160,8 @@ class RangedObjective:
         The finite interval width represents a symmetric tolerance even when
         its per-cycle lower/upper bounds are shifted by the measured error.
         The residual is the candidate error minus the error obtained by moving
-        the measured pose with this cycle's unfiltered VLA command. It has no
+        the previous controller reference with this cycle's unfiltered VLA
+        command. It has no
         accumulated tolerance-use state and does not attract an idle pose to
         the tolerance centre.
         """
@@ -134,11 +173,9 @@ class RangedObjective:
             task.preference_weight,
         ), 0.0, 1.0))
         dynamic_weight = (
-            self.settings.tolerance_min_weight
-            + (
-                self.settings.tolerance_max_weight
-                - self.settings.tolerance_min_weight
-            ) * activity ** self.settings.tolerance_activity_power
+            self.settings.tolerance_ema_offset
+            + self.settings.tolerance_ema_gain
+            * activity ** self.settings.tolerance_ema_power
         )
         release_goal = (
             task.preference_goal
@@ -182,6 +219,15 @@ class RangedObjective:
             and task.kind is TaskKind.FLAT_RANGE
             and np.isfinite(task.lower)
             and np.isfinite(task.upper)
+        )
+
+    @property
+    def tolerance_ema_weight(self) -> float:
+        """Largest live EMA multiplier among this objective's ranged axes."""
+        if not self.dynamic_tolerance_penalty:
+            return self.settings.tolerance_ema_offset
+        return tolerance_ema_weight_for_tasks(
+            self.axis_tasks[3:], self.settings,
         )
 
     def _state(
@@ -303,14 +349,19 @@ class RangedObjective:
                     float(value_error), task,
                 )
                 parts[f"pose_{index}_instantaneous_release"] = (
-                    weight * release_loss
+                    weight * self.settings.tolerance_weight * release_loss
                 )
             elif task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
                 # Dynamic VLA intent is deliberately separate from the RANGE
                 # wall. It attracts this cycle toward its commanded target,
                 # while weight=0 recovers Equally Valid Goals exactly.
                 preference = float(groove(value_error, task.preference_goal, self.groove_loss)) + 1.0
-                parts[f"pose_{index}_intent"] = weight * task.preference_weight * preference
+                parts[f"pose_{index}_intent"] = (
+                    weight
+                    * self.settings.tolerance_weight
+                    * task.preference_weight
+                    * preference
+                )
 
         if self.settings.velocity_weight != 0.0:
             parts["velocity"] = self.settings.velocity_weight * (float(groove(np.linalg.norm(q - self.motion.xopt), 0.0, self.groove_loss)) + 1.0)
@@ -434,6 +485,7 @@ class RangedObjective:
                 )
                 gradient += (
                     weight
+                    * self.settings.tolerance_weight
                     * tolerance_derivative
                     * pose_jacobian[index]
                 )
@@ -446,6 +498,7 @@ class RangedObjective:
                 ))
                 gradient += (
                     weight
+                    * self.settings.tolerance_weight
                     * task.preference_weight
                     * preference_derivative
                     * pose_jacobian[index]
@@ -641,15 +694,46 @@ class RangedObjective:
 
     def penalty_breakdown(self, parts: dict[str, float]) -> dict[str, float]:
         """Group the already zero-based task losses for the percentage chart."""
-        pose = sum(max(0.0, value) for name, value in parts.items() if name.startswith("pose_"))
+        tolerance_names = {
+            name for name in parts
+            if name.endswith("_instantaneous_release") or name.endswith("_intent")
+        }
+        pose = sum(
+            max(0.0, value) for name, value in parts.items()
+            if name.startswith("pose_") and name not in tolerance_names
+        )
+        tolerance = sum(max(0.0, parts[name]) for name in tolerance_names)
         smooth = sum(max(0.0, parts.get(name, 0.0)) for name in ("velocity", "acceleration", "jerk"))
         joint_limits = max(0.0, parts.get("joint_limits", 0.0))
         manipulability = max(0.0, parts.get("manipulability", 0.0))
         self_collision = max(0.0, parts.get("self_collision", 0.0))
         return {
             "Pose tracking": max(0.0, pose),
+            "Tolerance loss": tolerance,
             "Motion smoothness": smooth,
             "Joint limits": joint_limits,
             "Manipulability": manipulability,
             "Self collision": self_collision,
         }
+
+
+def make_controller_objective(
+    kinematics: PandaKinematics,
+    target: TargetPose,
+    active_dofs: np.ndarray,
+    motion: MotionState,
+    settings: ObjectiveSettings,
+    axis_tasks: tuple[AxisTask, ...],
+    tolerance_rotation: np.ndarray | None,
+) -> RangedObjective:
+    """Build the identical live objective used by every optimizer backend."""
+    return RangedObjective(
+        kinematics,
+        target,
+        active_dofs,
+        motion,
+        settings,
+        axis_tasks,
+        tolerance_rotation,
+        dynamic_tolerance_penalty=True,
+    )

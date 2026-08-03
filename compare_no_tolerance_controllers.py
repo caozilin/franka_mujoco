@@ -11,7 +11,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from tasktol.benchmark.metrics import EvaluationRecorder
+from tasktol.benchmark.metrics import MultiRateEvaluationRecorder
 from tasktol.config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
@@ -232,8 +232,8 @@ def _run(
     actual_joints: list[np.ndarray] = []
     waypoint_joints: list[np.ndarray] = []
     diagnostics_rows: list[dict[str, float | int | bool]] = []
-    recorder = EvaluationRecorder()
-    recorder.toggle()
+    recorder = MultiRateEvaluationRecorder(model, handles, TELEOP_DT)
+    recorder.start()
     tolerance_state = RotationalToleranceState(
         target=initial_rotation,
         frame=initial_rotation,
@@ -261,6 +261,8 @@ def _run(
     ):
         raise RuntimeError("Physics timestep must divide the controller period")
 
+    evaluation_start_position = initial_position.copy()
+    evaluation_start_rotation = initial_rotation.copy()
     for target_index, target in enumerate(targets):
         active_dofs[:] = True
         for rotation_axis in range(3):
@@ -330,6 +332,13 @@ def _run(
             if gripper_closed
             else handles.spec.gripper_open_ctrl
         )
+        recorder.begin_control_interval(
+            evaluation_start_position,
+            evaluation_start_rotation,
+            target.position,
+            target.rotation,
+            joint_target,
+        )
         for physics_index in range(physics_steps):
             alpha = (physics_index + 1) / physics_steps
             joint_command = (
@@ -347,6 +356,7 @@ def _run(
             ))
             data.ctrl[handles.gripper_id] = gripper_ctrl
             mujoco.mj_step(model, data)
+            recorder.sample_physics(data, alpha, commanded=True)
 
         position, rotation = ee_pose(data, handles)
         joints = data.qpos[handles.qpos_ids].copy()
@@ -354,16 +364,8 @@ def _run(
         actual_rotations.append(rotation)
         actual_joints.append(joints)
         waypoint_joints.append(joint_target.copy())
-        recorder.sample(
-            target.position,
-            target.rotation,
-            position,
-            rotation,
-            joints,
-            diagnostics.manipulability,
-            TELEOP_DT,
-            commanded=True,
-        )
+        evaluation_start_position = target.position.copy()
+        evaluation_start_rotation = target.rotation.copy()
 
     actual = _series_metrics(
         np.asarray(actual_positions),
@@ -395,7 +397,8 @@ def _run(
         "mode": mode,
         "actual_clean": asdict(actual),
         "waypoint_clean": asdict(waypoint),
-        "ui_evaluation": recorder.summary.as_dict(),
+        "ui_evaluation": recorder.summary.actual_1khz.as_dict(),
+        "evaluation_domains": recorder.summary.as_dict(),
         "actual_phase_diagnostics": _phase_diagnostics(
             np.asarray(actual_joints),
             np.asarray(actual_rotations),

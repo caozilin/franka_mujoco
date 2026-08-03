@@ -20,8 +20,10 @@ from tasktol.geometry import (
     update_target,
 )
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.simulation.loader import load_scene_model
 from tasktol.benchmark.metrics import (
     EvaluationRecorder,
+    MultiRateEvaluationRecorder,
     interpolate_pose_reference,
 )
 from tasktol.teleop.recording import TrajectoryRecorder
@@ -100,6 +102,22 @@ def test_task_objective_is_zero_based() -> None:
     assert all(np.isclose(value, 0.0) for value in breakdown.values()), breakdown
 
 
+def test_tolerance_loss_has_its_own_weighted_chart_term() -> None:
+    from tasktol.control.ranged_ik.objective import RangedObjective
+
+    parts = {
+        "pose_5_flat_range": 2.0,
+        "pose_5_instantaneous_release": 3.0,
+        "velocity": 4.0,
+    }
+    breakdown = RangedObjective.penalty_breakdown(
+        type("DiagnosticObjective", (), {})(), parts,
+    )
+    assert breakdown["Pose tracking"] == 2.0
+    assert breakdown["Tolerance loss"] == 3.0
+    assert breakdown["Motion smoothness"] == 4.0
+
+
 def test_ranged_objective_uses_standard_joint_jerk_difference() -> None:
     from tasktol.control.ranged_ik.objective import joint_jerk_step
 
@@ -160,7 +178,11 @@ def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> Non
     fresh_loss, _, fresh_weight = objective._instantaneous_release_loss(0.1, fresh)
     assert 0.0 < idle_weight < remembered_weight < fresh_weight
     assert idle_loss < remembered_loss < fresh_loss
-    assert np.isclose(fresh_weight, objective.settings.tolerance_max_weight)
+    assert np.isclose(
+        fresh_weight,
+        objective.settings.tolerance_ema_offset
+        + objective.settings.tolerance_ema_gain,
+    )
     holding = AxisTask(
         TaskKind.FLAT_RANGE,
         lower=-0.5,
@@ -279,12 +301,18 @@ def test_base_frame_rotation_toggle() -> None:
 
 def test_evaluation_and_trajectory_recording() -> None:
     evaluator = EvaluationRecorder()
-    assert evaluator.toggle()
+    evaluator.start()
+    assert evaluator.recording
     idle = evaluator.sample(np.zeros(3), np.eye(3), np.zeros(3), np.eye(3), np.zeros(7), 0.1, 0.1, commanded=False)
-    assert idle.samples == 0
+    assert idle.samples == 1
     summary = evaluator.sample(np.zeros(3), np.eye(3), np.array((0.02, 0.0, 0.0)), np.eye(3), np.zeros(7), 0.1, 0.1, commanded=True)
-    assert summary.samples == 1 and summary.exceed_tolerances == 1
-    assert not evaluator.toggle()
+    assert summary.samples == 2 and summary.exceed_tolerances == 1
+    evaluator.stop()
+    assert not evaluator.recording
+    assert evaluator.summary == summary
+    evaluator.start()
+    assert evaluator.recording and evaluator.summary.samples == 0
+    evaluator.stop()
 
     trajectory = TrajectoryRecorder()
     assert trajectory.toggle_recording()
@@ -337,6 +365,64 @@ def test_cartesian_reference_interpolation() -> None:
         np.array((0.0, 0.0, 0.1)),
         atol=1e-12,
     )
+
+
+def test_multirate_evaluation_is_controller_independent() -> None:
+    model = load_scene_model("Blocks")
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    mujoco.mj_forward(model, data)
+    position, rotation = ee_pose(data, handles)
+    evaluator = MultiRateEvaluationRecorder(model, handles, 0.1)
+    evaluator.start()
+    evaluator.begin_control_interval(
+        position, rotation, position, rotation,
+        data.qpos[handles.qpos_ids],
+    )
+    physics_steps = round(0.1 / float(model.opt.timestep))
+    for index in range(physics_steps):
+        evaluator.sample_physics(
+            data, (index + 1) / physics_steps, commanded=True,
+        )
+    summary = evaluator.summary
+    assert summary.optimized_10hz.samples == 1
+    assert summary.actual_10hz.samples == 1
+    assert summary.actual_100hz.samples == physics_steps // 10
+    assert summary.filtered_100hz.samples == physics_steps // 10
+    assert summary.actual_1khz.samples == physics_steps
+    assert np.isclose(summary.optimized_10hz.mean_position_error_m, 0.0)
+    assert np.isclose(summary.actual_10hz.mean_position_error_m, 0.0)
+    assert np.isclose(summary.actual_100hz.mean_position_error_m, 0.0)
+    assert np.isclose(summary.filtered_100hz.mean_position_error_m, 0.0)
+    assert np.isclose(summary.actual_1khz.mean_position_error_m, 0.0)
+
+
+def test_joint_movement_uses_common_point_one_second_scale() -> None:
+    zeros = np.zeros(3)
+    identity = np.eye(3)
+    q0 = np.zeros(7)
+    q1 = q0.copy()
+    q1[0] = 0.1
+    recorder_10hz = EvaluationRecorder(movement_time_scale_s=0.1)
+    recorder_10hz.start()
+    recorder_10hz.sample(
+        zeros, identity, zeros, identity, q0, 0.0, 0.1, commanded=True,
+    )
+    summary_10hz = recorder_10hz.sample(
+        zeros, identity, zeros, identity, q1, 0.0, 0.1, commanded=True,
+    )
+    recorder_100hz = EvaluationRecorder(movement_time_scale_s=0.1)
+    recorder_100hz.start()
+    for index in range(11):
+        q = q0.copy()
+        q[0] = 0.01 * index
+        summary_100hz = recorder_100hz.sample(
+            zeros, identity, zeros, identity, q, 0.0, 0.01,
+            commanded=True,
+        )
+    assert np.isclose(summary_10hz.mean_joint_movement_rad, 0.1)
+    assert np.isclose(summary_100hz.mean_joint_movement_rad, 0.1)
 
 
 def test_panda_solver() -> None:

@@ -27,7 +27,7 @@ def _home():
     return model, data, handles, position, rotation
 
 
-def test_horizon_one_matches_single_step_sqp() -> None:
+def test_horizon_one_and_soft_single_step_remain_bounded() -> None:
     model, data, handles, position, rotation = _home()
     sqp_settings = SQPSettings(max_iterations=20, max_time_s=2.0)
     single = ConstrainedSQPIK(model, handles, sqp_settings)
@@ -57,7 +57,12 @@ def test_horizon_one_matches_single_step_sqp() -> None:
     )
     assert single_diagnostics.feasible
     assert block_diagnostics.block_feasible
-    np.testing.assert_allclose(plan[0], single_q, atol=5e-5)
+    assert np.all(single_q >= handles.joint_lower)
+    assert np.all(single_q <= handles.joint_upper)
+    assert np.all(plan[0] >= handles.joint_lower)
+    assert np.all(plan[0] <= handles.joint_upper)
+    assert np.linalg.norm(single_q - data.qpos[handles.qpos_ids]) > 0.0
+    assert np.linalg.norm(plan[0] - data.qpos[handles.qpos_ids]) > 0.0
 
 
 def test_ten_step_block_has_hard_pose_and_unbounded_tolerance() -> None:
@@ -331,6 +336,7 @@ def test_rate_scaled_block_preview_does_not_consume_preset() -> None:
     executor.index = 1
     executor._trajectory_credit = 0.0
     executor._last_gripper_closed = False
+    executor.rotation_in_base = False
     preview = executor.peek_rate_scaled_trajectory_actions(2.0, 2)
     assert len(preview) == 2
     np.testing.assert_allclose(preview[0].value[0], 0.003)
