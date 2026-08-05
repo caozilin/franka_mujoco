@@ -76,12 +76,11 @@ class RotateKnobClockwise:
         )
         center = data.geom_xpos[geom_id].copy()
         half_height = float(self.model.geom_size[geom_id, 2])
-        deepest, shallowest = gripper_vertical_envelope(
+        gripper_offset_z = gripper_vertical_envelope(
             self.model, self.handles,
-        ).object_center_offset_range(half_height)
-        gripper_offset_z = min(
-            shallowest + 0.001,
-            0.5 * (deepest + shallowest) + 0.006,
+        ).upper_box_center_offset(
+            half_height,
+            height_bias_m=0.006,
         )
         grasp_position = center.copy()
         grasp_position[2] += gripper_offset_z
@@ -122,9 +121,9 @@ class RotateKnobClockwise:
             candidate_rotation(1.0),
             candidate_rotation(-1.0),
         )
+
         # Both signs pinch the same thin face.  Choose the one whose complete
-        # 90-degree turn is centred nearest the current wrist orientation,
-        # rather than greedily minimising only the initial alignment.
+        # 90-degree turn is centred nearest the current wrist orientation.
         grasp_rotation = min(
             candidates,
             key=lambda rotation: float(np.linalg.norm(rotation_vector(
@@ -136,22 +135,16 @@ class RotateKnobClockwise:
         )
         approach_limits = MotionLimits(
             linear_speed_m_s=min(limits.linear_speed_m_s, 0.120),
-            angular_speed_rad_s=limits.angular_speed_rad_s,
+            angular_speed_rad_s=math.inf,
             command_rate_hz=limits.command_rate_hz,
         )
         precision_limits = MotionLimits(
             linear_speed_m_s=min(limits.linear_speed_m_s, 0.045),
-            angular_speed_rad_s=min(
-                limits.angular_speed_rad_s, math.radians(12.0),
-            ),
+            angular_speed_rad_s=math.inf,
             command_rate_hz=limits.command_rate_hz,
         )
 
         frames: list[TaskFrame] = []
-        append_dwell(
-            frames, current_position, current_rotation,
-            False, "Open gripper", 8,
-        )
         append_blended_motion(
             frames,
             current_position,
@@ -178,11 +171,11 @@ class RotateKnobClockwise:
         )
         append_dwell(
             frames, grasp_position, grasp_rotation,
-            False, "Align at knob", 20,
+            False, "Align at knob", 2,
         )
         append_dwell(
             frames, grasp_position, grasp_rotation,
-            True, "Close gripper on knob", 30,
+            True, "Close gripper on knob", 10,
         )
         append_blended_motion(
             frames,
@@ -195,32 +188,11 @@ class RotateKnobClockwise:
             precision_limits,
             start_speed_m_s=0.0,
             end_speed_m_s=0.0,
+            fixed_duration_s=3.0,
         )
         append_dwell(
             frames, grasp_position, clockwise_rotation,
-            True, "Hold knob at 90 degrees", 18,
-        )
-        append_dwell(
-            frames, grasp_position, clockwise_rotation,
-            False, "Release knob", 12,
-        )
-        retreat = grasp_position.copy()
-        retreat[2] += 0.090
-        append_blended_motion(
-            frames,
-            grasp_position,
-            clockwise_rotation,
-            retreat,
-            clockwise_rotation,
-            False,
-            "Retract above knob",
-            approach_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
-        )
-        append_dwell(
-            frames, retreat, clockwise_rotation,
-            False, "Knob rotated clockwise", 15,
+            True, "Hold knob at 90 degrees", 2,
         )
         return tuple(frames)
 

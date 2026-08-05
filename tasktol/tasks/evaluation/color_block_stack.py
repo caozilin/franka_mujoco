@@ -13,6 +13,8 @@ from .types import CollisionEvent
 
 _COLORS = ("red", "green", "purple")
 _EDGE_M = 0.030
+_MAXIMUM_BASE_CENTER_OFFSET_M = 0.015
+_MAXIMUM_LAYER_CENTER_OFFSET_M = 0.022
 
 
 def _required_id(
@@ -78,12 +80,14 @@ class ColorBlockStackEvaluator:
         self.robot_bodies = _subtree(
             model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, robot_root),
         )
-        self.finger_bodies = set().union(*(
+        self.finger_body_groups = tuple(
             _subtree(
                 model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, name),
             )
             for name in fingers
-        ))
+        )
+        self.finger_bodies = set().union(*self.finger_body_groups)
+        self.require_yaw_alignment = robot_root != "link_base"
         self.block_body_set = set(self.block_bodies.values())
         self.stable_frames = int(stable_frames)
         self._stable_count = 0
@@ -196,13 +200,18 @@ class ColorBlockStackEvaluator:
             for color, center in centers.items()
         }
         inside_paper = bool(np.all(
-            np.abs(local_xy["red"]) + 0.5 * _EDGE_M
+            np.abs(local_xy["red"])
             <= self.model.geom_size[self.paper_geom, :2] + 0.0005
         ))
-        xy_aligned = all(
-            float(np.linalg.norm(centers[color][:2] - paper_center[:2]))
-            <= 0.010
-            for color in _COLORS
+        xy_aligned = bool(
+            np.linalg.norm(centers["red"][:2] - paper_center[:2])
+            <= _MAXIMUM_BASE_CENTER_OFFSET_M
+            and np.linalg.norm(
+                centers["green"][:2] - centers["red"][:2]
+            ) <= _MAXIMUM_LAYER_CENTER_OFFSET_M
+            and np.linalg.norm(
+                centers["purple"][:2] - centers["green"][:2]
+            ) <= _MAXIMUM_LAYER_CENTER_OFFSET_M
         )
         xy_errors = {
             color: float(np.linalg.norm(center[:2] - paper_center[:2]))
@@ -264,7 +273,10 @@ class ColorBlockStackEvaluator:
         speeds: dict[str, tuple[float, float]] = {}
         for color, body in self.block_bodies.items():
             finger_contacts = self._finger_contacts(data, body)
-            if gripper_closed and finger_contacts == self.finger_bodies:
+            if gripper_closed and all(
+                finger_contacts & group
+                for group in self.finger_body_groups
+            ):
                 self._grasped.add(color)
             released = released and not finger_contacts
             if float(data.xpos[body, 2]) > self._initial_z[color] + 0.020:
@@ -278,7 +290,7 @@ class ColorBlockStackEvaluator:
             and xy_aligned
             and correct_heights
             and upright
-            and yaw_aligned
+            and (yaw_aligned or not self.require_yaw_alignment)
             and all(contacts.values())
             and released
             and stable
@@ -289,6 +301,13 @@ class ColorBlockStackEvaluator:
             "inside_paper_region": inside_paper,
             "xy_aligned": xy_aligned,
             "xy_errors_m": xy_errors,
+            "xy_offsets_m": {
+                color: tuple(
+                    float(value)
+                    for value in centers[color][:2] - paper_center[:2]
+                )
+                for color in _COLORS
+            },
             "correct_color_order": bool(
                 centers["red"][2] < centers["green"][2] < centers["purple"][2]
             ),

@@ -35,6 +35,9 @@ class RobotSpec:
     wrist_camera_trim_pitch_deg: float
     gripper_base_above_ee_m: float
     gripper_contact_upper_above_ee_m: float
+    gripper_open_finger_bottom_z_offset_m: float
+    gripper_closed_finger_bottom_z_offset_m: float
+    gripper_finger_contact_height_m: float
     manipulability_display_offset: float = 0.0
     self_collision_display_offset: float = 0.0
 
@@ -69,6 +72,9 @@ PANDA = RobotSpec(
     wrist_camera_trim_pitch_deg=0.0,
     gripper_base_above_ee_m=0.03743784885673351,
     gripper_contact_upper_above_ee_m=0.009,
+    gripper_open_finger_bottom_z_offset_m=0.008858,
+    gripper_closed_finger_bottom_z_offset_m=0.008858,
+    gripper_finger_contact_height_m=0.017,
     manipulability_display_offset=0.90,
     self_collision_display_offset=1.70,
 )
@@ -106,6 +112,9 @@ XARM7 = RobotSpec(
     wrist_camera_trim_pitch_deg=1.0,
     gripper_base_above_ee_m=0.067,
     gripper_contact_upper_above_ee_m=0.0484,
+    gripper_open_finger_bottom_z_offset_m=-0.011363,
+    gripper_closed_finger_bottom_z_offset_m=0.000998,
+    gripper_finger_contact_height_m=0.037,
 )
 
 UR5E = RobotSpec(
@@ -121,7 +130,15 @@ UR5E = RobotSpec(
     ee_site="rb_pinch",
     # Rotate the stock Menagerie home about the base so the tool starts over
     # the centreline of this project's +X tabletop rather than at +Y.
-    home_q=np.array((2.875, -math.pi / 2.0, math.pi / 2.0, -math.pi / 2.0, -math.pi / 2.0, 0.0)),
+    # Centreline Home: EE Y ~= 0 and rotation vector ~= (180, 0, 0) deg.
+    home_q=np.array((
+        2.87568460,
+        -math.pi / 2.0,
+        math.pi / 2.0,
+        -math.pi / 2.0,
+        -math.pi / 2.0,
+        -0.26590805,
+    )),
     link_body_names=("base", "shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"),
     finger_joint_names=("rb_left_driver_joint", "rb_right_driver_joint"),
     gripper_open_ctrl=0.0,
@@ -141,6 +158,9 @@ UR5E = RobotSpec(
     wrist_camera_trim_pitch_deg=1.0,
     gripper_base_above_ee_m=0.055,
     gripper_contact_upper_above_ee_m=0.0331,
+    gripper_open_finger_bottom_z_offset_m=0.00442,
+    gripper_closed_finger_bottom_z_offset_m=0.017718,
+    gripper_finger_contact_height_m=0.0375,
 )
 
 

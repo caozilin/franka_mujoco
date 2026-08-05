@@ -210,9 +210,117 @@ def select_replay_cases(
             "Trial cache has no records matching the annotation scene/task/robot",
         )
     masks = annotation.get("stage_rotation_masks")
-    signed = annotation["signed_boundaries_deg"]
     cases: list[CounterfactualReplayCase] = []
     unavailable: list[dict[str, Any]] = []
+
+    signed = annotation.get("signed_boundaries_deg")
+    if signed is None:
+        symmetric = annotation.get(
+            "single_axis_symmetric_rotation_tolerance_deg", {},
+        )
+        for stage in COUNTERFACTUAL_STAGES:
+            for axis_index, axis in enumerate(ROTATION_AXES):
+                if masks is not None and not bool(masks[stage][axis_index]):
+                    continue
+                boundary = int(symmetric.get(stage, (0, 0, 0))[axis_index])
+                matching = [
+                    payload
+                    for payload in trials
+                    if not _is_joint(_spec(payload))
+                    and _spec(payload).controller_mode == "ranged"
+                    and _spec(payload).stage == stage
+                    and _spec(payload).axis == axis
+                ]
+                successes = [
+                    payload
+                    for payload in matching
+                    if bool(payload["success"])
+                    and _spec(payload).angle_deg == boundary
+                ]
+                success_payload = _pick_payload(successes, preferred_seed)
+                selected_direction = (
+                    _spec(success_payload).direction
+                    if success_payload is not None else None
+                )
+                label = (
+                    f"{stage}_{axis}_{selected_direction:+d}"
+                    if selected_direction is not None
+                    else f"{stage}_{axis}_sqp_directed"
+                )
+                if success_payload is None:
+                    unavailable.append({
+                        "category": "single_axis",
+                        "label": label,
+                        "outcome": "success",
+                        "reason": (
+                            "boundary is zero or has no successful cached trial"
+                        ),
+                    })
+                    success_seed = preferred_seed
+                else:
+                    success_spec = _spec(success_payload)
+                    success_seed = success_spec.seed
+                    cases.append(CounterfactualReplayCase(
+                        category="single_axis",
+                        label=label,
+                        expected_success=True,
+                        spec=success_spec,
+                        source="sqp_directed_boundary",
+                    ))
+                failures = [
+                    payload
+                    for payload in matching
+                    if not bool(payload["success"])
+                    and _spec(payload).angle_deg >= boundary
+                    and (
+                        selected_direction is None
+                        or _spec(payload).direction == selected_direction
+                    )
+                ]
+                failure_payload = min(
+                    failures,
+                    key=lambda payload: (
+                        _spec(payload).angle_deg - boundary,
+                        success_seed is not None
+                        and _spec(payload).seed != success_seed,
+                        _spec(payload).seed,
+                    ),
+                    default=None,
+                )
+                if failure_payload is None:
+                    unavailable.append({
+                        "category": "single_axis",
+                        "label": label,
+                        "outcome": "failure",
+                        "reason": "no failed cached trial at or above the boundary",
+                    })
+                else:
+                    cases.append(CounterfactualReplayCase(
+                        category="single_axis",
+                        label=label,
+                        expected_success=False,
+                        spec=_spec(failure_payload),
+                        source="nearest_cached_failure",
+                    ))
+
+        logs = annotation.get("joint_validation_log", [])
+        vectors_by_seed = logs[0].get("stage_vectors_deg_by_seed", {}) if logs else {}
+        if vectors_by_seed:
+            selected_seed = (
+                str(preferred_seed)
+                if preferred_seed is not None
+                and str(preferred_seed) in vectors_by_seed
+                else min(vectors_by_seed, key=int)
+            )
+            selected, missing = _joint_pair(
+                trials,
+                "cross_stage_joint",
+                vectors_by_seed[selected_seed],
+                int(selected_seed),
+            )
+            cases.extend(selected)
+            unavailable.extend(missing)
+        return cases, unavailable
 
     for stage in COUNTERFACTUAL_STAGES:
         for axis_index, axis in enumerate(ROTATION_AXES):
@@ -288,6 +396,100 @@ def select_replay_cases(
                         spec=_spec(failure_payload),
                         source="nearest_cached_failure",
                     ))
+
+    if str(annotation.get("schema_version")) in ("6.0", "7.0", "8.0"):
+        panels = [
+            panel for panel in annotation.get("evaluation_log", [])
+            if panel.get("label") in (
+                "full-task bilateral SQP release",
+                "held-out SQP bilateral release",
+            )
+        ]
+        if panels:
+            details = [
+                detail for detail in panels[-1].get("trials_detail", [])
+                if "spec" in detail
+            ]
+            for expected_success in (True, False):
+                matching = [
+                    detail for detail in details
+                    if bool(
+                        detail.get("task_success")
+                        and detail.get("target_reached")
+                        and not detail.get("hard_failure_reasons")
+                    ) == expected_success
+                ]
+                selected = min(
+                    matching,
+                    key=lambda detail: (
+                        preferred_seed is not None
+                        and int(detail["seed"]) != preferred_seed,
+                        int(detail["seed"]),
+                    ),
+                    default=None,
+                )
+                if selected is None:
+                    unavailable.append({
+                        "category": "sqp_rollout",
+                        "label": "full_task_bilateral_sqp",
+                        "outcome": "success" if expected_success else "failure",
+                        "reason": "no cached SQP rollout with this outcome",
+                    })
+                else:
+                    cases.append(CounterfactualReplayCase(
+                        category="sqp_rollout",
+                        label="full_task_bilateral_sqp",
+                        expected_success=expected_success,
+                        spec=CounterfactualTrialSpec(**selected["spec"]),
+                        source="sqp_rollout_panel",
+                    ))
+        return cases, unavailable
+
+    if str(annotation.get("schema_version")) == "5.0":
+        for panel in annotation.get("evaluation_log", []):
+            label = str(panel.get("label", ""))
+            if not label.startswith("hybrid corner="):
+                continue
+            details = [
+                detail
+                for detail in panel.get("trials_detail", [])
+                if "spec" in detail
+            ]
+            for expected_success in (True, False):
+                matching = [
+                    detail
+                    for detail in details
+                    if bool(
+                        detail.get("task_success")
+                        and detail.get("target_reached")
+                        and not detail.get("hard_failure_reasons")
+                    ) == expected_success
+                ]
+                selected = min(
+                    matching,
+                    key=lambda detail: (
+                        preferred_seed is not None
+                        and int(detail["seed"]) != preferred_seed,
+                        int(detail["seed"]),
+                    ),
+                    default=None,
+                )
+                if selected is None:
+                    unavailable.append({
+                        "category": "hybrid_joint",
+                        "label": label,
+                        "outcome": "success" if expected_success else "failure",
+                        "reason": "no cached task-level replay with this outcome",
+                    })
+                else:
+                    cases.append(CounterfactualReplayCase(
+                        category="hybrid_joint",
+                        label=label.replace(" ", "_"),
+                        expected_success=expected_success,
+                        spec=CounterfactualTrialSpec(**selected["spec"]),
+                        source="hybrid_validation_panel",
+                    ))
+        return cases, unavailable
 
     same_stage = annotation.get("same_stage_joint_rotation_tolerance_deg", {})
     for stage in COUNTERFACTUAL_STAGES:

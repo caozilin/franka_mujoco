@@ -2,8 +2,8 @@
 
 These assets are dimensioned YCB scans used by the MuJoCo tabletop scenes.
 The selection contains packaged food and container variants (002--005 and 007),
-every YCB fruit (011--018), tableware (024, 025 and 029), screwdrivers (043 and
-044), sports balls (055, 056 and 058), and three differently sized cups (065-a,
+every YCB fruit (011--018), tableware (024, 025 and 029), sports balls
+(055, 056 and 058), and three differently sized cups (065-a,
 065-d and 065-i).
 
 Each object directory contains:

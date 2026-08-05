@@ -24,6 +24,10 @@
           file="../../../objects/water_bottles/cestbon_555/bottle_shell.obj"/>
     <mesh name="adjust_bottle_cestbon_label"
           file="../../../objects/water_bottles/cestbon_555/label_sleeve.obj"/>
+    <mesh name="adjust_bottle_ganten_shell"
+          file="../../../objects/water_bottles/ganten_570/bottle_shell.obj"/>
+    <mesh name="adjust_bottle_ganten_label"
+          file="../../../objects/water_bottles/ganten_570/label_sleeve.obj"/>
     <mesh name="adjust_bottle_robotwin0_visual"
           file="../../../objects/robotwin/001_bottle/base0/visual.obj"
           scale="0.9 0.9 0.9" smoothnormal="true"/>
@@ -56,6 +60,8 @@
              file="assets/objects/water_bottles/nongfu_550/label.png"/>
     <texture name="adjust_bottle_cestbon_label_texture" type="2d"
              file="assets/objects/water_bottles/cestbon_555/label.png"/>
+    <texture name="adjust_bottle_ganten_label_texture" type="2d"
+             file="assets/objects/water_bottles/ganten_570/label.png"/>
     <material name="robotwin_bottle_base0_material" texture="robotwin_bottle_base0_texture"
               texuniform="false" specular="0.22" shininess="0.18"/>
     <material name="robotwin_bottle_base1_material" texture="robotwin_bottle_base1_texture"
@@ -69,6 +75,9 @@
               texuniform="false" specular="0.2" shininess="0.15"/>
     <material name="adjust_bottle_cestbon_label_material"
               texture="adjust_bottle_cestbon_label_texture"
+              texuniform="false" specular="0.2" shininess="0.15"/>
+    <material name="adjust_bottle_ganten_label_material"
+              texture="adjust_bottle_ganten_label_texture"
               texuniform="false" specular="0.2" shininess="0.15"/>
     <material name="adjust_bottle_red_cap" rgba="0.86 0.025 0.035 1"
               specular="0.35" shininess="0.25"/>
@@ -186,6 +195,33 @@
             size="0.0161 0.0007" rgba="0.78 0.82 0.84 1"/>
       <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.218"
             size="0.0161 0.0007" rgba="0.78 0.82 0.84 1"/>
+    </body>
+
+    <body name="adjust_bottle_ganten" pos="0.42 0 0.308"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <inertial pos="0 0 0.102" mass="0.57"
+                diaginertia="0.00240 0.00240 0.00030"/>
+      <geom class="adjust_bottle_contact" name="adjust_bottle_ganten_collision0"
+            type="cylinder" pos="0 0 0.083" size="0.033 0.083"/>
+      <geom class="adjust_bottle_contact" name="adjust_bottle_ganten_collision1"
+            type="capsule" fromto="0 0 0.158 0 0 0.202" size="0.020"/>
+      <geom class="adjust_bottle_contact" name="adjust_bottle_ganten_collision2"
+            type="cylinder" pos="0 0 0.2265" size="0.016 0.0115"/>
+      <geom class="adjust_bottle_visual" name="adjust_bottle_ganten_visual"
+            type="mesh" mesh="adjust_bottle_ganten_shell" material="adjust_bottle_pet"/>
+      <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.080"
+            size="0.0308 0.076" material="adjust_bottle_water"/>
+      <geom class="adjust_bottle_visual" type="mesh" mesh="adjust_bottle_ganten_label"
+            material="adjust_bottle_ganten_label_material"/>
+      <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.2265"
+            size="0.016 0.0115" material="adjust_bottle_white_cap"/>
+      <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.217"
+            size="0.0165 0.0009" material="adjust_bottle_white_cap"/>
+      <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.224"
+            size="0.0164 0.0007" rgba="0.78 0.82 0.84 1"/>
+      <geom class="adjust_bottle_visual" type="cylinder" pos="0 0 0.231"
+            size="0.0164 0.0007" rgba="0.78 0.82 0.84 1"/>
     </body>
 
     <!-- RoboTwin's two original bottle assets are also task variants.  They

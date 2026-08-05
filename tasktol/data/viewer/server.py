@@ -187,36 +187,45 @@ class DatasetCatalog:
         oracle = episode.get("oracle_tolerance")
         annotations: list[dict[str, Any]] = []
         if isinstance(oracle, dict):
-            stable: dict[str, dict[str, Any]] = {}
-            for name in ("pregrasp", "postgrasp"):
-                stage = oracle.get(name)
-                if not isinstance(stage, dict):
-                    continue
-                stable[name] = stage
             phase_sources = (
                 ("pregrasp", "pregrasp"),
                 ("grasp", "pregrasp"),
                 ("postgrasp", "postgrasp"),
                 ("release", "postgrasp"),
             )
-            for identifier, (name, source_name) in enumerate(phase_sources):
-                stage = stable.get(source_name)
-                if stage is None:
+            oracle_subtasks = oracle.get("subtasks")
+            sources = (
+                oracle_subtasks
+                if isinstance(oracle_subtasks, list) and oracle_subtasks
+                else [oracle]
+            )
+            for subtask_index, source in enumerate(sources):
+                if not isinstance(source, dict):
                     continue
-                annotations.append({
-                    "id": identifier,
-                    "source_phase": name,
-                    "stage_target_pose": stage.get("stage_target_pose", {}),
-                    "tolerance_frame_rotation_vector_base_rad": stage.get(
-                        "tolerance_frame_rotation_vector_base_rad", [0.0, 0.0, 0.0]
-                    ),
-                    "rotation_tolerance_rad": (
-                        [0.0, 0.0, 0.0]
-                        if name in ("grasp", "release")
-                        else stage.get("rotation_tolerance_rad", [0.0, 0.0, 0.0])
-                    ),
-                    "rotation_tolerance_profile": name,
-                })
+                stable = {
+                    name: source[name]
+                    for name in ("pregrasp", "postgrasp")
+                    if isinstance(source.get(name), dict)
+                }
+                for phase_index, (name, source_name) in enumerate(phase_sources):
+                    stage = stable.get(source_name)
+                    if stage is None:
+                        continue
+                    annotations.append({
+                        "id": 4 * subtask_index + phase_index,
+                        "subtask_index": subtask_index,
+                        "source_phase": name,
+                        "stage_target_pose": stage.get("stage_target_pose", {}),
+                        "tolerance_frame_rotation_vector_base_rad": stage.get(
+                            "tolerance_frame_rotation_vector_base_rad", [0.0, 0.0, 0.0]
+                        ),
+                        "rotation_tolerance_rad": (
+                            [0.0, 0.0, 0.0]
+                            if name in ("grasp", "release")
+                            else stage.get("rotation_tolerance_rad", [0.0, 0.0, 0.0])
+                        ),
+                        "rotation_tolerance_profile": name,
+                    })
         for frame in frames:
             frame["nominal_target_pose"] = frame.get(
                 "vla_nominal_target_pose",
@@ -228,8 +237,10 @@ class DatasetCatalog:
                     "pregrasp": 0, "grasp": 1,
                     "postgrasp": 2, "release": 3,
                 }.get(phase, 0)
+                subtask_index = max(0, int(frame.get("subtask_index", 0)))
                 frame["stage_annotation_id"] = min(
-                    phase_index, len(annotations) - 1,
+                    4 * subtask_index + phase_index,
+                    len(annotations) - 1,
                 )
         task = record.summary.get("task", {})
         configuration = record.summary.get("configuration", {})

@@ -13,28 +13,52 @@ from ...geometry import (
     rotation_matrix,
     rotation_vector,
 )
-from ...simulation.scenes import SceneManager
+from ...simulation.scenes import (
+    GEOMETRY_PLATE_BALL_SCENE,
+    GEOMETRY_PLATE_BOX_LYING_SCENE,
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+    SceneManager,
+)
 from ...simulation.robot import RobotHandles
 from ..catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     BLOCK_TO_PLATE_TASK,
     CUBE_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     FRUIT_RECEPTACLE_TASKS,
-    INSERT_CHARGER_TASK,
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     INSERT_OBJECT_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
+    CLOSE_HANDLE_POT_LID_TASK,
+    OPEN_CYLINDRICAL_POT_LID_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
+    POT_LID_TASKS,
+    pot_lid_task_spec,
 )
 from .adjust_bottle import StandFallenBottle
-from .insert_charger import InsertCharger
 from .insert_object import InsertObject
-from .fruit_receptacles import PlaceFruit
+from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
+from .ball_paper_sequence import PlaceBallThenBlockOnPaper
 from .paper_placement import PlaceBlockOnPaper
 from .rotate_knob import RotateKnobClockwise
 from .color_block_stack import StackColoredBlocks
@@ -46,6 +70,7 @@ from .pick_place import (
     gripper_vertical_envelope,
 )
 from .press_device import PressDevice
+from .pot_lid import ManipulatePotLid
 from .types import MotionLimits, TaskAction, TaskCommand, TaskFrame
 
 
@@ -103,12 +128,35 @@ class PresetTaskExecutor:
         "Click Bell": (CLICK_BELL_TASK,),
         "Press Button": (PRESS_BUTTON_TASK,),
         "Press Power Strip": (PRESS_POWER_STRIP_TASK,),
-        "Insert Charger": (INSERT_CHARGER_TASK,),
         "Insert Object": (INSERT_OBJECT_TASK,),
         "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
         "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
+        "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
         "Color Block Stack": (STACK_COLORED_BLOCKS_TASK,),
         "Rotate Knob": (ROTATE_KNOB_TASK,),
+        "Open Pot Lid": (
+            OPEN_CYLINDRICAL_POT_LID_TASK,
+            OPEN_HANDLE_POT_LID_TASK,
+        ),
+        "Close Pot Lid": (
+            CLOSE_CYLINDRICAL_POT_LID_TASK,
+            CLOSE_HANDLE_POT_LID_TASK,
+        ),
+        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: (BLOCK_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_BOX_LYING_SCENE: (BLOCK_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_CUBE_SCENE: (CUBE_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_BALL_SCENE: (BALL_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: (CYLINDER_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE: (CYLINDER_TO_PLATE_TASK,),
+        GEOMETRY_REGION_BOX_UPRIGHT_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        GEOMETRY_REGION_BOX_LYING_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        GEOMETRY_REGION_CUBE_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        GEOMETRY_REGION_CYLINDER_LYING_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        OPEN_CYLINDRICAL_POT_LID_SCENE: (OPEN_CYLINDRICAL_POT_LID_TASK,),
+        OPEN_HANDLE_POT_LID_SCENE: (OPEN_HANDLE_POT_LID_TASK,),
+        CLOSE_CYLINDRICAL_POT_LID_SCENE: (CLOSE_CYLINDRICAL_POT_LID_TASK,),
+        CLOSE_HANDLE_POT_LID_SCENE: (CLOSE_HANDLE_POT_LID_TASK,),
     }
     _PRESS_SPECS = {
         CLICK_BELL_TASK: ("click_bell_", "bell"),
@@ -222,32 +270,6 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        if task_name == INSERT_CHARGER_TASK:
-            if self.handles is None:
-                raise RuntimeError(
-                    "Insert Charger requires explicit robot handles",
-                )
-            self.frames = list(InsertCharger(
-                self.model,
-                self.handles,
-            ).plan(
-                data,
-                current_position,
-                current_rotation,
-                motion_limits,
-            ))
-            self._compile_actions(current_position, current_rotation)
-            self.index = 0
-            self._gate_ticks = 0
-            self._trajectory_credit = 0.0
-            self._last_trajectory_command = None
-            self._last_gripper_closed = False
-            self.active = True
-            self.status = (
-                f"Preset task: running 1/{len(self.frames)}"
-                f" - {self.frames[0].phase}"
-            )
-            return
         if task_name == INSERT_OBJECT_TASK:
             if self.handles is None:
                 raise RuntimeError(
@@ -279,11 +301,12 @@ class PresetTaskExecutor:
                 raise RuntimeError(
                     "Fruit Receptacles requires explicit robot handles",
                 )
-            self.frames = list(PlaceFruit(
-                self.model,
-                self.handles,
-                task_name,
-            ).plan(
+            planner = (
+                PlaceFruitSequence(self.model, self.handles)
+                if task_name == BANANA_PLATE_THEN_PEAR_BOWL_TASK
+                else PlaceFruit(self.model, self.handles, task_name)
+            )
+            self.frames = list(planner.plan(
                 data,
                 current_position,
                 current_rotation,
@@ -307,6 +330,32 @@ class PresetTaskExecutor:
                     "Paper Placement requires explicit robot handles",
                 )
             self.frames = list(PlaceBlockOnPaper(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == BALL_PLATE_THEN_BLOCK_PAPER_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Ball + Paper Placement requires explicit robot handles",
+                )
+            self.frames = list(PlaceBallThenBlockOnPaper(
                 self.model,
                 self.handles,
             ).plan(
@@ -379,17 +428,106 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        pick_type, object_body, object_geom = self._PICK_SPECS[task_name]
-        pick = pick_type(
-            self.model,
-            body_name=object_body,
-            geom_name=object_geom,
-            lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
-            gripper_envelope=self.gripper_envelope,
-            **({"object_label": "cube"} if task_name == CUBE_TO_PLATE_TASK else {}),
-        ).plan(
-            data, current_position, current_rotation, motion_limits,
-        )
+        if task_name in POT_LID_TASKS:
+            if self.handles is None:
+                raise RuntimeError(f"{scene_name} requires explicit robot handles")
+            lid_kind, close_pot = pot_lid_task_spec(task_name)
+            self.frames = list(ManipulatePotLid(
+                self.model,
+                self.handles,
+                close_pot=close_pot,
+                expected_kind=lid_kind,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        geometry_plate_scenes = {
+            GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+            GEOMETRY_PLATE_BOX_LYING_SCENE,
+            GEOMETRY_PLATE_CUBE_SCENE,
+            GEOMETRY_PLATE_BALL_SCENE,
+            GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+            GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+        }
+        if scene_name in geometry_plate_scenes:
+            active_objects = tuple(
+                name for name in SceneManager.body_names(scene_name)
+                if name.startswith("paper_object_")
+                and mujoco.mj_name2id(
+                    self.model, mujoco.mjtObj.mjOBJ_BODY, name,
+                ) >= 0
+                and np.any(self.model.geom_contype[np.flatnonzero(
+                    self.model.geom_bodyid == mujoco.mj_name2id(
+                        self.model, mujoco.mjtObj.mjOBJ_BODY, name,
+                    )
+                )] != 0)
+            )
+            if len(active_objects) != 1:
+                raise RuntimeError(
+                    f"Expected one active geometry object, found {active_objects}",
+                )
+            object_body = active_objects[0]
+            object_geom = f"{object_body}_geom"
+            if scene_name == GEOMETRY_PLATE_BALL_SCENE:
+                pick_type = PickSphere
+                pick = pick_type(
+                    self.model, body_name=object_body, geom_name=object_geom,
+                    lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                    gripper_envelope=self.gripper_envelope,
+                ).plan(data, current_position, current_rotation, motion_limits)
+            elif scene_name == GEOMETRY_PLATE_CYLINDER_LYING_SCENE:
+                if self.handles is None:
+                    raise RuntimeError("Lying cylinder task requires explicit robot handles")
+                pick = PlaceBlockOnPaper(
+                    self.model, self.handles, object_label="cylinder",
+                )._pick_cylinder(
+                    data, object_body, object_geom,
+                    current_position, current_rotation, motion_limits,
+                    upright=False,
+                )
+            else:
+                pick_type = (
+                    PickCylinder
+                    if scene_name == GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE
+                    else PickBox
+                )
+                pick = pick_type(
+                    self.model,
+                    body_name=object_body,
+                    geom_name=object_geom,
+                    lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                    gripper_envelope=self.gripper_envelope,
+                    **(
+                        {"object_label": "cube"}
+                        if scene_name == GEOMETRY_PLATE_CUBE_SCENE else {}
+                    ),
+                ).plan(data, current_position, current_rotation, motion_limits)
+        else:
+            pick_type, object_body, object_geom = self._PICK_SPECS[task_name]
+            pick = pick_type(
+                self.model,
+                body_name=object_body,
+                geom_name=object_geom,
+                lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                gripper_envelope=self.gripper_envelope,
+                **({"object_label": "cube"} if task_name == CUBE_TO_PLATE_TASK else {}),
+            ).plan(
+                data, current_position, current_rotation, motion_limits,
+            )
         place = PlaceOnPlate(
             self.model,
             body_name="teleop_plate",

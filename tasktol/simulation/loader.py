@@ -12,21 +12,27 @@ import numpy as np
 
 from ..config import PROJECT_ROOT, SCENE_PATH
 from .scenes import SceneManager
+from .scenes import GEOMETRY_TRAINING_SCENES
 from .robots import RobotSpec, get_robot_spec
 
 
 _PANDA_INCLUDE = "assets/mujoco_menagerie/franka_emika_panda/panda.xml"
+_EMPTY_SCENE = "Empty workspace"
+_EMPTY_SCENE_PATH = PROJECT_ROOT / "scene_no_table_no_screen.xml"
 _ROBOT_INCLUDES = {
     "assets/mujoco_menagerie/franka_emika_panda/panda.xml",
     "assets/mujoco_menagerie/ufactory_xarm7/xarm7.xml",
     "assets/mujoco_menagerie/universal_robots_ur5e/ur5e.xml",
 }
 _SCENE_INCLUDES = {
+    **{
+        scene_name: "assets/objects/paper_placement/model.xml"
+        for scene_name in GEOMETRY_TRAINING_SCENES
+    },
     "Water bottles": "assets/objects/water_bottles/model.xml",
     "Fruits": "assets/objects/fruits/model.xml",
     "Packaged food": "assets/objects/ycb_selected/model.xml",
     "Tableware": "assets/objects/ycb_selected/model.xml",
-    "Screwdrivers": "assets/objects/ycb_selected/model.xml",
     "Sports balls": "assets/objects/ycb_selected/model.xml",
     "Cups": "assets/objects/ycb_selected/model.xml",
     "Cylindrical containers": "assets/objects/gso_cylindrical/model.xml",
@@ -37,10 +43,10 @@ _SCENE_INCLUDES = {
     "Click Bell": "assets/objects/press_devices/model.xml",
     "Press Button": "assets/objects/press_devices/model.xml",
     "Press Power Strip": "assets/objects/press_devices/model.xml",
-    "Insert Charger": "assets/objects/charger_insert/model.xml",
     "Insert Object": "assets/objects/object_insert/model.xml",
     "Fruit Receptacles": "assets/objects/fruit_receptacles/model.xml",
     "Paper Placement": "assets/objects/paper_placement/model.xml",
+    "Ball + Paper Placement": "assets/objects/paper_placement/model.xml",
     "Color Block Stack": "assets/objects/color_block_stack/model.xml",
     "Rotate Knob": "assets/objects/rotate_knob/model.xml",
 }
@@ -183,7 +189,12 @@ def _configure_robot_pedestal(root: ET.Element, spec: RobotSpec) -> None:
 
 def _configure_robot_workspace(root: ET.Element, spec: RobotSpec) -> None:
     """Translate the table to the selected robot's 6-D workspace centre."""
-    table = _find_body(root, "work_surface")
+    table = next(
+        (body for body in root.iter("body") if body.get("name") == "work_surface"),
+        None,
+    )
+    if table is None:
+        return
     position = np.asarray(
         [float(value) for value in table.get("pos", "").split()],
         dtype=float,
@@ -331,7 +342,8 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     if scene_name not in SceneManager.NAMES:
         raise ValueError(f"Unknown scene: {scene_name}")
     spec = get_robot_spec(robot_uid)
-    root = ET.parse(SCENE_PATH).getroot()
+    source_path = _EMPTY_SCENE_PATH if scene_name == _EMPTY_SCENE else SCENE_PATH
+    root = ET.parse(source_path).getroot()
     _configure_robot_pedestal(root, spec)
     _configure_robot_workspace(root, spec)
     active_names = set(SceneManager.body_names(scene_name))
@@ -352,7 +364,7 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
             if robot_include is not None:
                 include.set("file", robot_include.name)
             continue
-        if include_file != wanted_include:
+        if wanted_include is None or include_file != wanted_include:
             root.remove(include)
             continue
 

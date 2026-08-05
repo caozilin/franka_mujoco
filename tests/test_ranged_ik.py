@@ -6,7 +6,12 @@ import numpy as np
 import mujoco
 
 from tasktol.control.ranged_ik import AxisTask, RangedIK, TaskKind
-from tasktol.control.ranged_ik.losses import groove, swamp, wall
+from tasktol.control.ranged_ik.losses import (
+    groove,
+    groove_derivative,
+    swamp,
+    wall,
+)
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.control.ranged_ik.solver import PANOCSolver
 from tasktol.control.ranged_ik.types import LossParameters, OptimizerSettings
@@ -183,6 +188,17 @@ def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> Non
         objective.settings.tolerance_ema_offset
         + objective.settings.tolerance_ema_gain,
     )
+    expected_specific_loss = float(
+        groove(0.1, 0.0, objective.groove_loss)
+    ) + 1.0
+    expected_specific_derivative = float(
+        groove_derivative(0.1, 0.0, objective.groove_loss)
+    )
+    assert np.isclose(fresh_loss, expected_specific_loss)
+    assert np.isclose(
+        objective._instantaneous_release_loss(0.1, fresh)[1],
+        expected_specific_derivative,
+    )
     holding = AxisTask(
         TaskKind.FLAT_RANGE,
         lower=-0.5,
@@ -198,7 +214,7 @@ def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> Non
     assert centre_loss > 0.0
 
 
-def test_symmetric_tolerance_penalty_is_normalized_by_half_width() -> None:
+def test_symmetric_tolerance_penalty_matches_specific_loss_at_same_error() -> None:
     from tasktol.control.ranged_ik.objective import MotionState, RangedObjective
 
     objective = RangedObjective(
@@ -215,8 +231,8 @@ def test_symmetric_tolerance_penalty_is_normalized_by_half_width() -> None:
         0.1, narrow,
     )
     wide_loss, wide_derivative, _ = objective._instantaneous_release_loss(0.1, wide)
-    assert narrow_loss > wide_loss > 0.0
-    assert narrow_derivative > wide_derivative > 0.0
+    assert np.isclose(narrow_loss, wide_loss)
+    assert np.isclose(narrow_derivative, wide_derivative)
     epsilon = 1e-7
     loss_plus = objective._instantaneous_release_loss(0.1 + epsilon, narrow)[0]
     loss_minus = objective._instantaneous_release_loss(0.1 - epsilon, narrow)[0]
@@ -590,15 +606,17 @@ def test_hierarchical_nullspace_tasks() -> None:
 
 
 def test_object_only_scene_switching() -> None:
-    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
-    data = mujoco.MjData(model)
-    scenes = SceneManager(model)
-    cube_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_cube_geom")
-    pen_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_pen_geom")
-    scenes.activate(data, "Pen + holder")
-    assert model.geom_rgba[cube_geom, 3] == 0.0 and model.geom_rgba[pen_geom, 3] > 0.0
-    scenes.activate(data, "Blocks")
-    assert model.geom_rgba[cube_geom, 3] > 0.0 and model.geom_rgba[pen_geom, 3] == 0.0
+    combined = load_scene_model("Ball + Paper Placement")
+    blocks = load_scene_model("Blocks")
+    assert mujoco.mj_name2id(
+        combined, mujoco.mjtObj.mjOBJ_GEOM, "teleop_cube_geom",
+    ) < 0
+    assert mujoco.mj_name2id(
+        combined, mujoco.mjtObj.mjOBJ_GEOM, "teleop_ball_geom",
+    ) >= 0
+    assert mujoco.mj_name2id(
+        blocks, mujoco.mjtObj.mjOBJ_GEOM, "teleop_cube_geom",
+    ) >= 0
 
 
 if __name__ == "__main__":

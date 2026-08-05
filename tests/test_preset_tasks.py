@@ -189,6 +189,19 @@ def test_round_object_plans_use_live_geometry() -> None:
         executor.start(task_name, "Blocks", data, position, rotation)
         descend = [frame for frame in executor.frames if frame.phase == f"Descend to {label}"]
         assert descend and np.allclose(descend[-1].position[:2], data.xpos[body_id, :2])
+        if label == "ball":
+            radius = float(model.geom_size[
+                mujoco.mj_name2id(
+                    model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_ball_geom",
+                ),
+                0,
+            ])
+            envelope = panda_gripper_vertical_envelope(model)
+            expected_grasp_z = float(
+                data.xpos[body_id, 2]
+                + envelope.bottom_first_center_offset(radius)
+            )
+            assert np.isclose(descend[-1].position[2], expected_grasp_z)
         assert executor.frames[-1].phase == f"Release {label}"
         close_index = next(index for index, frame in enumerate(executor.frames) if frame.phase == "Close gripper")
         for frame in executor.frames[close_index:]:

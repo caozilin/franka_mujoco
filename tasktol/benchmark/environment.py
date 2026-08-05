@@ -39,6 +39,7 @@ from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
+from ..reachability.layout import apply_blocks_difficulty
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.randomization.routing import RandomizationSeedRouting
 from ..simulation.robot import (
@@ -51,6 +52,7 @@ from ..simulation.robot import (
 )
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator
+from ..tasks.catalog import pot_lid_task_variant_index
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
 from ..tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
@@ -109,6 +111,8 @@ class BenchmarkEnvironmentConfig:
     rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]] | None = None
     environment_randomization: bool = True
     controller_mode: str = "ranged"
+    placement_difficulty: float = 0.0
+    reachability_map_dir: Path | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -122,6 +126,8 @@ class BenchmarkEnvironmentConfig:
             raise ValueError(
                 f"Unknown benchmark controller: {self.controller_mode}",
             )
+        if not 0.0 <= self.placement_difficulty <= 1.0:
+            raise ValueError("placement_difficulty must be in [0, 1]")
         if (
             self.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
             and not self.rotation_tolerance_profiles_rad
@@ -153,6 +159,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self._oracle_tolerance: PlannedTaskTolerance | None = None
         self._rotational_tolerance: RotationalToleranceState | None = None
         self._active_phase: ManipulationPhase | None = None
+        self._active_subtask_index = 0
         self._action_block: tuple[PolicyStep, ...] = ()
         self._block_joint_plan: np.ndarray | None = None
         self._block_plan_index = 0
@@ -195,7 +202,17 @@ class MuJoCoVLABenchmarkEnvironment:
         layout = ObjectLayoutRandomizer(
             model, scene_manager,
             limits=ObjectLayoutLimits(minimum_clearance_m=self.config.object_clearance_m),
-        ).apply(data, seed_routing.object_layout_seed)
+        ).apply(
+            data,
+            seed_routing.object_layout_seed,
+            variant_index=pot_lid_task_variant_index(case.task),
+        )
+        difficult_layout = apply_blocks_difficulty(
+            model, data, scene_manager, handles, case.task,
+            self.config.placement_difficulty,
+            seed_routing.object_layout_seed,
+            map_directory=self.config.reachability_map_dir,
+        )
 
         front_position = model.cam_pos[front_id].copy()
         front_quaternion = model.cam_quat[front_id].copy()
@@ -299,13 +316,16 @@ class MuJoCoVLABenchmarkEnvironment:
             "front_camera_local_angles_deg": _array(camera_pose.local_angles_deg),
             "lighting_brightness": _array(lighting.brightness),
             "object_layout": _layout_json(layout),
+            "reachability_guided_layout": difficult_layout,
         }
         return self._make_observation()
 
     def _configure_stable_tolerance(self, phase: ManipulationPhase) -> None:
         assert self._oracle_tolerance is not None
         assert self._rotational_tolerance is not None
-        planned = self._oracle_tolerance.stable_stage(phase).rotation
+        planned = self._oracle_tolerance.stable_stage(
+            phase, self._active_subtask_index,
+        ).rotation
         stage = int(phase)
         self._rotational_tolerance.configure_stage(
             stage,
@@ -375,7 +395,9 @@ class MuJoCoVLABenchmarkEnvironment:
             state.ranged[:] = False
         else:
             self._configure_stable_tolerance(phase)
-            planned = self._oracle_tolerance.stable_stage(phase).rotation
+            planned = self._oracle_tolerance.stable_stage(
+                phase, self._active_subtask_index,
+            ).rotation
             state.ranged = planned.ranged_axes.copy()
         self.target.rotation = stage_handoff_target(
             self.target.rotation,
@@ -484,9 +506,12 @@ class MuJoCoVLABenchmarkEnvironment:
         evaluation_start_position = self.target.position.copy()
         evaluation_start_rotation = self.target.rotation.copy()
         next_gripper_closed = bool(action[6] >= 0.0)
-        phase = self.phase_classifier.update_from_data(
+        phase_observation = self.phase_classifier.update_from_data(
             self.data, next_gripper_closed,
-        ).phase
+        )
+        if phase_observation.subtask_changed:
+            self._active_subtask_index = phase_observation.subtask_index
+        phase = phase_observation.phase
         measured_rotation = np.asarray(raw["rotation"], dtype=float)
         self._activate_tolerance_phase(phase, policy_step)
         self.target.position = self.target.position + action[:3]
@@ -722,6 +747,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 }
             ),
             "phase": phase.key,
+            "subtask_index": int(self._active_subtask_index),
             "vla_nominal_target_pose": {
                 "position_m": _array(nominal_target_position),
                 "rotation_vector_base_rad": _array(

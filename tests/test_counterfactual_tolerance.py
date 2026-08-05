@@ -29,7 +29,11 @@ from tasktol.counterfactual.search import (
     search_task_tolerance,
 )
 from tasktol.geometry import rotation_error_in_frame
-from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK
+from tasktol.tasks.catalog import (
+    ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
+    ROTATE_KNOB_TASK,
+)
 from tasktol.tasks.planning.types import TaskFrame
 
 
@@ -37,11 +41,22 @@ def _frame(closed: bool, phase: str) -> TaskFrame:
     return TaskFrame(np.zeros(3), np.eye(3), closed, phase)
 
 
+def test_rotate_knob_search_postgrasp_mask_is_zero() -> None:
+    config = CounterfactualSearchConfig(
+        scene="Rotate Knob",
+        task=ROTATE_KNOB_TASK,
+    )
+    assert config.stage_rotation_masks == (
+        (0, 1, 0),
+        (0, 0, 0),
+    )
+
+
 def run_checks() -> None:
     assert CounterfactualSearchConfig().axis_candidate_angles_deg == (
         (10, 20, 30),
         (15, 30, 45),
-        (20, 40, 60),
+        (15, 30, 45),
     )
     assert CounterfactualSearchConfig().workers == 10
     bottle_config = CounterfactualSearchConfig(
@@ -51,6 +66,19 @@ def run_checks() -> None:
     assert bottle_config.stage_rotation_masks == (
         (1, 1, 0),
         (0, 0, 1),
+    )
+    ball_config = CounterfactualSearchConfig(task=BALL_TO_PLATE_TASK)
+    assert ball_config.stage_rotation_masks == (
+        (1, 1, 1),
+        (1, 1, 1),
+    )
+    knob_config = CounterfactualSearchConfig(
+        scene="Rotate Knob",
+        task=ROTATE_KNOB_TASK,
+    )
+    assert knob_config.stage_rotation_masks == (
+        (0, 1, 0),
+        (0, 0, 0),
     )
     assert bottle_config.output_dir == Path(
         "datasets/panda/adjust_bottle_stand_up_the_fallen_bottle",
@@ -163,11 +191,32 @@ def run_checks() -> None:
                 *spec.pregrasp_rotation_vector_deg,
                 *spec.postgrasp_rotation_vector_deg,
             )
+            sqp_mode = spec.controller_mode != "ranged"
             success = (
                 max((abs(value) for value in vector_values), default=0.0) <= 2
                 if any(vector_values)
                 else spec.angle_deg <= 2
             )
+            evaluation = {"success": success}
+            if sqp_mode:
+                evaluation.update({
+                    "sqp_release_signs": {
+                        "pregrasp": [0, -1, 0],
+                        "postgrasp": [0, 0, 1],
+                    },
+                    "sqp_release_extrema_deg": {
+                        "pregrasp": [0.0, -0.5, 0.0],
+                        "postgrasp": [0.0, 0.0, 0.25],
+                    },
+                    "sqp_endpoint_release_deg": {
+                        "pregrasp": [0.0, -0.4, 0.0],
+                        "postgrasp": [0.0, 0.0, 0.2],
+                    },
+                    "sqp_zero_release_fallback_axes": {
+                        "pregrasp": [False, False, False],
+                        "postgrasp": [False, False, False],
+                    },
+                })
             return CounterfactualTrialResult(
                 spec=spec,
                 success=success,
@@ -179,7 +228,13 @@ def run_checks() -> None:
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
-                evaluation={"success": success},
+                evaluation=evaluation,
+                trajectory_kinematics=TrajectoryKinematicMetrics(
+                    samples=1,
+                    mean_position_error_m=(
+                        1.0 if spec.angle_deg == 0 else 100.0
+                    ),
+                ).as_dict(),
             )
 
         output = Path(temporary)
@@ -189,7 +244,9 @@ def run_checks() -> None:
         ):
             result_path = search_task_tolerance(
                 CounterfactualSearchConfig(
+                    task=BALL_TO_PLATE_TASK,
                     trials_per_value=1,
+                    sqp_evaluation_trials=1,
                     minimum_success_rate=0.5,
                     axis_candidate_angles_deg=(
                         (1, 2, 3),
@@ -202,31 +259,38 @@ def run_checks() -> None:
             )
         payload = json.loads(result_path.read_text(encoding="utf-8"))
         assert payload["symmetric_rotation_tolerance_deg"] == {
-            "pregrasp": [0, 2, 0],
-            "postgrasp": [0, 0, 2],
+            "pregrasp": [2, 2, 2],
+            "postgrasp": [2, 2, 2],
         }
         assert payload["stage_rotation_masks"] == {
-            "pregrasp": [0, 1, 0],
-            "postgrasp": [0, 0, 1],
+            "pregrasp": [1, 1, 1],
+            "postgrasp": [1, 1, 1],
         }
-        assert payload["full_task_joint_coefficient"] == 1.0
-        assert payload["same_stage_joint_validation"] == "skipped"
-        assert (output / "counterfactual_trials.jsonl").exists()
-        replay_cases, unavailable = select_replay_cases(
-            payload,
-            output / "counterfactual_trials.jsonl",
+        assert payload["schema_version"] == "8.0"
+        assert payload["search"]["seed_panels_disjoint"]
+        assert set(payload["search"]["case_seeds"]).isdisjoint(
+            payload["search"]["sqp_evaluation_seeds"],
         )
-        assert sum(case.category == "single_axis" for case in replay_cases) == 8
-        assert sum(
-            case.category == "cross_stage_joint"
-            and case.expected_success
-            for case in replay_cases
-        ) == 4
-        assert sum(
-            item["category"] == "cross_stage_joint"
-            and item["outcome"] == "failure"
-            for item in unavailable
-        ) == 4
+        assert payload["signed_boundaries_deg"] == {
+            stage: {
+                axis: {"negative": 2, "positive": 2}
+                for axis in ("x", "y", "z")
+            }
+            for stage in ("pregrasp", "postgrasp")
+        }
+        assert not payload["single_axis_kinematic_metrics_in_pass_criterion"]
+        assert payload["full_task_joint_validation"] == "removed"
+        assert payload["sqp_rollouts_per_seed"] == 1
+        assert payload["sqp_rollout_passed"]
+        assert payload["sqp_rollout_successes"] == 1
+        assert len(payload["sqp_rollout_log"]) == 1
+        assert payload["evaluation_rollouts_per_seed"] == 4
+        matrix = payload["controller_tolerance_evaluation"]
+        for controller in ("ranged_ik", "sqp"):
+            for tolerance in ("specific", "release"):
+                assert matrix[controller][tolerance]["successes"] == 1
+                assert len(matrix[controller][tolerance]["rollouts"]) == 1
+        assert (output / "counterfactual_trials.jsonl").exists()
 
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
         cache_path = Path(temporary) / "counterfactual_trials.jsonl"

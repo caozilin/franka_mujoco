@@ -1,0 +1,216 @@
+"""MuJoCo user-scene point-cloud rendering for reachability maps."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from .map import ReachabilityMap
+
+
+def reachability_color(
+    badness: float,
+    reachable: bool,
+    finite_scale: float,
+) -> np.ndarray:
+    if not reachable:
+        return np.array((0.72, 0.12, 0.90, 0.72), dtype=np.float32)
+    normalized = (
+        1.0
+        if not np.isfinite(badness)
+        else float(np.clip(badness / max(finite_scale, 1e-9), 0.0, 1.0))
+    )
+    if normalized <= 0.5:
+        alpha = 2.0 * normalized
+        return np.array((
+            0.10 + 0.85 * alpha,
+            0.78 - 0.20 * alpha,
+            0.18,
+            0.68,
+        ), dtype=np.float32)
+    alpha = 2.0 * (normalized - 0.5)
+    return np.array((
+        0.95,
+        0.58 * (1.0 - alpha) + 0.10 * alpha,
+        0.18 * (1.0 - alpha) + 0.10 * alpha,
+        0.72,
+    ), dtype=np.float32)
+
+
+def spatial_map_indices(
+    reachability_map: ReachabilityMap,
+    maximum_points: int,
+) -> np.ndarray:
+    if maximum_points <= 0:
+        raise ValueError("maximum_points must be positive")
+    if reachability_map.count <= maximum_points:
+        return np.arange(reachability_map.count)
+    # The map itself is adaptive, so sampling by score would heavily favour
+    # dense danger cells and visually erase safe parts of the requested box.
+    # Select at most one point per regular spatial bin instead.
+    bins_per_axis = max(2, int(np.floor(maximum_points ** (1.0 / 3.0))))
+    lower = np.asarray(
+        reachability_map.metadata.get(
+            "lower_m", reachability_map.positions.min(axis=0),
+        ),
+        dtype=float,
+    )
+    upper = np.asarray(
+        reachability_map.metadata.get(
+            "upper_m", reachability_map.positions.max(axis=0),
+        ),
+        dtype=float,
+    )
+    span = np.maximum(upper - lower, 1e-9)
+    normalized = np.clip(
+        (reachability_map.positions - lower) / span,
+        0.0,
+        np.nextafter(1.0, 0.0),
+    )
+    bins = np.floor(normalized * bins_per_axis).astype(int)
+    linear = np.ravel_multi_index(
+        (bins[:, 0], bins[:, 1], bins[:, 2]),
+        (bins_per_axis, bins_per_axis, bins_per_axis),
+    )
+    bin_centers = lower + (
+        bins.astype(float) + 0.5
+    ) / bins_per_axis * span
+    # Make the outer bin representatives lie on the requested faces. This
+    # keeps the displayed cloud itself, not only the wireframe, visibly at the
+    # exact +/-20 cm XY and -10/+30 cm Z limits.
+    for axis in range(3):
+        bin_centers[bins[:, axis] == 0, axis] = lower[axis]
+        bin_centers[bins[:, axis] == bins_per_axis - 1, axis] = upper[axis]
+    distance = np.linalg.norm(
+        (reachability_map.positions - bin_centers) / span,
+        axis=1,
+    )
+    ordered = np.lexsort((distance, linear))
+    first_in_bin = np.concatenate((
+        np.array((True,)),
+        linear[ordered][1:] != linear[ordered][:-1],
+    ))
+    return ordered[first_in_bin][:maximum_points]
+
+
+def _map_bounds(
+    reachability_map: ReachabilityMap,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    lower = np.asarray(
+        reachability_map.metadata.get(
+            "lower_m", reachability_map.positions.min(axis=0),
+        ),
+        dtype=float,
+    )
+    upper = np.asarray(
+        reachability_map.metadata.get(
+            "upper_m", reachability_map.positions.max(axis=0),
+        ),
+        dtype=float,
+    )
+    center = np.asarray(
+        reachability_map.metadata.get(
+            "center_m", 0.5 * (lower + upper),
+        ),
+        dtype=float,
+    )
+    return lower, upper, center
+
+
+def _add_line(
+    scene: mujoco.MjvScene,
+    index: int,
+    start: np.ndarray,
+    end: np.ndarray,
+    rgba: np.ndarray,
+    width: float = 0.002,
+) -> None:
+    mujoco.mjv_initGeom(
+        scene.geoms[index],
+        mujoco.mjtGeom.mjGEOM_LINE,
+        np.zeros(3), np.zeros(3), np.eye(3).reshape(-1), rgba,
+    )
+    mujoco.mjv_connector(
+        scene.geoms[index], mujoco.mjtGeom.mjGEOM_LINE,
+        width, start, end,
+    )
+    scene.geoms[index].category = mujoco.mjtCatBit.mjCAT_DECOR
+
+
+def populate_reachability_scene(
+    scene: mujoco.MjvScene,
+    reachability_map: ReachabilityMap,
+    *,
+    maximum_points: int = 3000,
+    point_size_m: float = 0.0035,
+) -> int:
+    """Replace user geoms with a score-coloured reachability point cloud."""
+    if point_size_m <= 0.0:
+        raise ValueError("point_size_m must be positive")
+    decoration_count = 16  # 12 box edges, centre marker, and XYZ axes.
+    if int(scene.maxgeom) <= decoration_count:
+        raise ValueError("MuJoCo user scene has no capacity for map decorations")
+    point_capacity = min(
+        maximum_points,
+        max(1, int(scene.maxgeom) - decoration_count),
+    )
+    indices = spatial_map_indices(reachability_map, point_capacity)
+    finite = reachability_map.badness[np.isfinite(reachability_map.badness)]
+    finite_scale = float(np.quantile(finite, 0.95)) if finite.size else 1.0
+    identity = np.eye(3).reshape(-1)
+    sphere_size = np.array((point_size_m, 0.0, 0.0))
+    for output_index, map_index in enumerate(indices):
+        mujoco.mjv_initGeom(
+            scene.geoms[output_index],
+            mujoco.mjtGeom.mjGEOM_SPHERE,
+            sphere_size,
+            reachability_map.positions[map_index],
+            identity,
+            reachability_color(
+                float(reachability_map.badness[map_index]),
+                bool(reachability_map.reachable[map_index]),
+                finite_scale,
+            ),
+        )
+        scene.geoms[output_index].category = mujoco.mjtCatBit.mjCAT_DECOR
+    output_index = len(indices)
+    lower, upper, center = _map_bounds(reachability_map)
+    corners = np.array([
+        (x, y, z)
+        for x in (lower[0], upper[0])
+        for y in (lower[1], upper[1])
+        for z in (lower[2], upper[2])
+    ])
+    box_color = np.array((0.15, 0.85, 1.0, 0.95), dtype=np.float32)
+    for first in range(8):
+        for axis in range(3):
+            second = first ^ (1 << (2 - axis))
+            if first >= second:
+                continue
+            _add_line(
+                scene, output_index, corners[first], corners[second], box_color,
+            )
+            output_index += 1
+    mujoco.mjv_initGeom(
+        scene.geoms[output_index], mujoco.mjtGeom.mjGEOM_SPHERE,
+        np.array((0.009, 0.0, 0.0)), center,
+        identity, np.array((1.0, 0.70, 0.05, 1.0), dtype=np.float32),
+    )
+    scene.geoms[output_index].category = mujoco.mjtCatBit.mjCAT_DECOR
+    output_index += 1
+    axis_colors = (
+        np.array((1.0, 0.18, 0.12, 1.0), dtype=np.float32),
+        np.array((0.18, 1.0, 0.20, 1.0), dtype=np.float32),
+        np.array((0.18, 0.45, 1.0, 1.0), dtype=np.float32),
+    )
+    for axis, color in enumerate(axis_colors):
+        end = center.copy()
+        end[axis] += 0.08
+        _add_line(scene, output_index, center, end, color, width=0.004)
+        output_index += 1
+    scene.ngeom = output_index
+    return len(indices)
+
+
+def clear_reachability_scene(scene: mujoco.MjvScene) -> None:
+    scene.ngeom = 0

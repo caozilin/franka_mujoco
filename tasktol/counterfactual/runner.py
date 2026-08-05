@@ -14,10 +14,12 @@ from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
     DEFAULT_MAX_GRIPPER_FORCE,
+    DEFAULT_MAX_PHYSICS_TIMESTEP,
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
 from ..control.dls import TargetPose
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -42,14 +44,25 @@ from ..simulation.robot import (
 from ..simulation.robots import get_robot_spec
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator, registered_tasks
-from ..tasks.catalog import BLOCK_TO_PLATE_TASK, ROTATE_KNOB_TASK
+from ..tasks.catalog import (
+    BLOCK_TO_PLATE_TASK,
+    ROTATE_KNOB_TASK,
+    pot_lid_task_variant_index,
+)
 from ..tasks.evaluation.press_device import PressDeviceEvaluator
-from ..tasks.phases import PhaseClassifier
+from ..tasks.phases import ManipulationPhase, PhaseClassifier
 from ..tasks.planning.presets import (
     compile_task_actions,
     PresetTaskExecutor,
 )
 from ..tolerance.annotations import box_tolerance_frame
+from ..tolerance.context import resolve_task_tolerance_context
+from ..tolerance.runtime import (
+    configure_rotation_axis_tasks,
+    handoff_rotation_phase,
+    project_rotation_cycle_target,
+)
+from ..tolerance.state import RotationalToleranceState
 from .intervention import (
     CounterfactualPlan,
     build_counterfactual_plan,
@@ -61,13 +74,21 @@ from .video import CounterfactualVideoRecorder
 
 _SETTLE_TIME_S = 1.0
 _FINAL_EVALUATION_HOLD_FRAMES = 10
-_JOINT_LIMIT_MARGIN_RAD = 1.0e-4
+_JOINT_LIMIT_VIOLATION_TOLERANCE_RAD = 1.0e-5
 _STAGNATION_WINDOW_FRAMES = 15
 _STAGNATION_JOINT_MOVEMENT_RAD = 1.0e-4
 _STAGNATION_POSITION_ERROR_M = 0.01
 _STAGNATION_ROTATION_ERROR_RAD = 0.10
 _IK_FAILURE_WINDOW_FRAMES = 20
 _IK_FAILURE_GRADIENT_NORM = 1.0e-3
+_RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N = 45.0
+_RELAXED_FINGER_COLLISION_MAX_PENETRATION_M = 0.0025
+_RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
+    "robot_receptacle_collision",
+    "robot_distractor_collision",
+    "robot_table_collision",
+})
+COUNTERFACTUAL_CACHE_VERSION = 25
 
 
 @dataclass(frozen=True)
@@ -85,6 +106,17 @@ class CounterfactualTrialSpec:
     target_rotation_tolerance_deg: float = 3.0
     pregrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     postgrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    controller_mode: str = "ranged"
+    sqp_symmetric_limits_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    sqp_stage_rotation_masks: tuple[
+        tuple[int, int, int], tuple[int, int, int]
+    ] = ((0, 0, 0), (0, 0, 0))
+    sqp_stage_negative_limits_deg: tuple[
+        tuple[float, float, float], tuple[float, float, float]
+    ] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    sqp_stage_positive_limits_deg: tuple[
+        tuple[float, float, float], tuple[float, float, float]
+    ] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
 
 
 @dataclass(frozen=True)
@@ -106,7 +138,100 @@ class CounterfactualTrialResult:
     def as_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["spec"] = asdict(self.spec)
+        payload["counterfactual_cache_version"] = COUNTERFACTUAL_CACHE_VERSION
         return payload
+
+
+class _RelaxedFingerCollisionTracker:
+    """Allow bounded finger contact while preserving serious collision failures."""
+
+    def __init__(self) -> None:
+        self._contacts: dict[tuple[int, int, str], dict[str, Any]] = {}
+
+    def inspect(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData,
+        evaluator: Any,
+    ) -> str | None:
+        monitor = getattr(evaluator, "contacts", None)
+        if (
+            monitor is None
+            or not hasattr(monitor, "collision_category")
+            or not hasattr(monitor, "finger_bodies")
+        ):
+            collision = getattr(evaluator, "collision", None)
+            return (
+                None if collision is None
+                else str(getattr(collision, "category", "environment_collision"))
+            )
+
+        for contact_index in range(data.ncon):
+            contact = data.contact[contact_index]
+            if float(contact.dist) > 1.0e-6:
+                continue
+            geom_a, geom_b = int(contact.geom1), int(contact.geom2)
+            body_a = int(model.geom_bodyid[geom_a])
+            body_b = int(model.geom_bodyid[geom_b])
+            category = monitor.collision_category(body_a, body_b)
+            if category is None:
+                continue
+
+            bodies = {body_a, body_b}
+            is_relaxable = (
+                category in _RELAXED_FINGER_COLLISION_CATEGORIES
+                and bool(bodies & set(monitor.finger_bodies))
+            )
+            if not is_relaxable:
+                return str(category)
+
+            contact_force = np.zeros(6, dtype=float)
+            mujoco.mj_contactForce(
+                model, data, contact_index, contact_force,
+            )
+            normal_force = abs(float(contact_force[0]))
+            penetration = max(0.0, -float(contact.dist))
+            key = (*tuple(sorted((body_a, body_b))), str(category))
+            record = self._contacts.setdefault(key, {
+                "category": str(category),
+                "body_a": mujoco.mj_id2name(
+                    model, mujoco.mjtObj.mjOBJ_BODY, body_a,
+                ),
+                "body_b": mujoco.mj_id2name(
+                    model, mujoco.mjtObj.mjOBJ_BODY, body_b,
+                ),
+                "contact_time_s": 0.0,
+                "max_normal_force_n": 0.0,
+                "max_penetration_m": 0.0,
+            })
+            record["contact_time_s"] += float(model.opt.timestep)
+            record["max_normal_force_n"] = max(
+                float(record["max_normal_force_n"]), normal_force,
+            )
+            record["max_penetration_m"] = max(
+                float(record["max_penetration_m"]), penetration,
+            )
+            if (
+                normal_force > _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
+                or penetration > _RELAXED_FINGER_COLLISION_MAX_PENETRATION_M
+            ):
+                record["exceeded_budget"] = True
+                return str(category)
+        return None
+
+    def result(self) -> dict[str, Any]:
+        contacts = list(self._contacts.values())
+        return {
+            "enabled": True,
+            "scope": "counterfactual_rollout_finger_environment_contacts_only",
+            "max_normal_force_n": _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N,
+            "max_penetration_m": _RELAXED_FINGER_COLLISION_MAX_PENETRATION_M,
+            "observed_contacts": contacts,
+            "accepted_contact_count": sum(
+                not bool(contact.get("exceeded_budget", False))
+                for contact in contacts
+            ),
+        }
 
 
 class _TrajectoryRecorder:
@@ -127,11 +252,16 @@ class _TrajectoryRecorder:
         actual_rotation: np.ndarray,
         q: np.ndarray,
         manipulability: float | None,
+        rotation_error_rad: float | None = None,
     ) -> None:
         position_error = float(np.linalg.norm(target.position - actual_position))
-        rotation_error = float(np.linalg.norm(
-            rotation_vector(target.rotation.T @ actual_rotation),
-        ))
+        rotation_error = (
+            float(rotation_error_rad)
+            if rotation_error_rad is not None
+            else float(np.linalg.norm(
+                rotation_vector(target.rotation.T @ actual_rotation),
+            ))
+        )
         if self._previous_q is None:
             velocity = np.zeros_like(q)
             movement = 0.0
@@ -175,8 +305,7 @@ class _TrajectoryRecorder:
         )
 
 
-def _robot_body_ids(model: mujoco.MjModel, root_name: str) -> set[int]:
-    root = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, root_name)
+def _body_subtree_ids(model: mujoco.MjModel, root: int) -> set[int]:
     if root < 0:
         return set()
     bodies: set[int] = set()
@@ -189,11 +318,18 @@ def _robot_body_ids(model: mujoco.MjModel, root_name: str) -> set[int]:
     return bodies
 
 
+def _robot_body_ids(model: mujoco.MjModel, root_name: str) -> set[int]:
+    root = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, root_name)
+    return _body_subtree_ids(model, root)
+
+
 def _has_robot_self_collision(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     robot_bodies: set[int],
+    gripper_bodies: set[int] | None = None,
 ) -> bool:
+    gripper_bodies = gripper_bodies or set()
     for contact_index in range(data.ncon):
         contact = data.contact[contact_index]
         if float(contact.dist) > 1.0e-6:
@@ -205,6 +341,11 @@ def _has_robot_self_collision(
             and body_a in robot_bodies
             and body_b in robot_bodies
         ):
+            # Contacts wholly inside the articulated gripper are expected
+            # while closing (especially for Robotiq-style coupled fingers).
+            # A finger touching an arm link is still a genuine self-collision.
+            if body_a in gripper_bodies and body_b in gripper_bodies:
+                continue
             return True
     return False
 
@@ -219,7 +360,7 @@ def _setup_trial(
 ]:
     robot = get_robot_spec(spec.robot_uid)
     model = load_scene_model(spec.scene, spec.robot_uid)
-    configure_contact_solver(model, float(model.opt.timestep))
+    configure_contact_solver(model, DEFAULT_MAX_PHYSICS_TIMESTEP)
     handles = find_handles(model, robot)
     configure_gripper(
         model,
@@ -238,7 +379,11 @@ def _setup_trial(
         limits=ObjectLayoutLimits(
             minimum_clearance_m=spec.object_clearance_m,
         ),
-    ).apply(data, spec.seed)
+    ).apply(
+        data,
+        spec.seed,
+        variant_index=pot_lid_task_variant_index(spec.task),
+    )
     set_gripper_fully_open(model, data, handles)
     for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
         mujoco.mj_step(model, data)
@@ -303,6 +448,45 @@ def run_counterfactual_trial(
             raise ValueError("Joint intervention components must be within +/-180 degrees")
     if spec.maximum_frames <= 0:
         raise ValueError("maximum_frames must be positive")
+    if spec.controller_mode not in (
+        "ranged",
+        "ranged_release",
+        "sqp_specific",
+        "sqp_release",
+        "hybrid_stage_release",
+    ):
+        raise ValueError(
+            "unsupported counterfactual controller_mode",
+        )
+    sqp_limits_deg = np.asarray(spec.sqp_symmetric_limits_deg, dtype=float)
+    sqp_masks = np.asarray(spec.sqp_stage_rotation_masks, dtype=int)
+    sqp_negative_deg = np.asarray(
+        spec.sqp_stage_negative_limits_deg, dtype=float,
+    )
+    sqp_positive_deg = np.asarray(
+        spec.sqp_stage_positive_limits_deg, dtype=float,
+    )
+    if (
+        sqp_limits_deg.shape != (3,)
+        or not np.all(np.isfinite(sqp_limits_deg))
+        or np.any(sqp_limits_deg < 0.0)
+        or sqp_masks.shape != (2, 3)
+        or np.any((sqp_masks != 0) & (sqp_masks != 1))
+        or sqp_negative_deg.shape != (2, 3)
+        or sqp_positive_deg.shape != (2, 3)
+        or not np.all(np.isfinite(sqp_negative_deg))
+        or not np.all(np.isfinite(sqp_positive_deg))
+        or np.any(sqp_negative_deg < 0.0)
+        or np.any(sqp_positive_deg < 0.0)
+    ):
+        raise ValueError("Invalid SQP limits or stage masks")
+    if (
+        spec.controller_mode in (
+            "ranged_release", "sqp_release", "hybrid_stage_release",
+        )
+        and not np.any(sqp_masks)
+    ):
+        raise ValueError("SQP release mode requires at least one released axis")
 
     try:
         model, data, handles, plan = _setup_trial(spec)
@@ -320,12 +504,22 @@ def run_counterfactual_trial(
             else None
         )
         phase_classifier = PhaseClassifier(model, handles)
-        ik = RangedIK(
+        ranged_ik = RangedIK(
             model,
             handles,
             OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
             ObjectiveSettings.reference_defaults(),
         )
+        sqp_ik = None
+        if spec.controller_mode in (
+            "sqp_specific", "sqp_release", "hybrid_stage_release",
+        ):
+            sqp_ik = ConstrainedSQPIK(
+                model,
+                handles,
+                SQPSettings(max_iterations=20, max_time_s=0.095),
+                ObjectiveSettings.reference_defaults(),
+            )
         target = TargetPose(*ee_pose(data, handles))
         actions = compile_task_actions(
             plan.frames, target.position, target.rotation,
@@ -341,8 +535,21 @@ def run_counterfactual_trial(
             1, int(round(TELEOP_DT / float(model.opt.timestep))),
         )
         trajectory_recorder = _TrajectoryRecorder()
+        optimized_trajectory_recorder = _TrajectoryRecorder()
         robot_bodies = _robot_body_ids(model, robot.base_body)
+        gripper_bodies = _body_subtree_ids(
+            model, int(model.site_bodyid[handles.ee_site_id]),
+        )
+        # Some models place the EE site on the wrist immediately above the
+        # coupled gripper.  Include every explicitly driven finger subtree as
+        # well, without broadening the exemption to upstream arm links.
+        for finger_joint_id in handles.finger_joint_ids:
+            gripper_bodies.update(_body_subtree_ids(
+                model, int(model.jnt_bodyid[int(finger_joint_id)]),
+            ))
+        relaxed_collision_tracker = _RelaxedFingerCollisionTracker()
         hard_failure_reasons: list[str] = []
+        hard_failure_details: list[dict[str, Any]] = []
         recent_q: list[np.ndarray] = []
         consecutive_ik_failures = 0
         active_dofs = np.ones(6, dtype=bool)
@@ -362,6 +569,68 @@ def run_counterfactual_trial(
             @ plan.frames[plan.postgrasp_endpoint_index].rotation
         )
         postgrasp_frame = box_tolerance_frame(postgrasp_nominal)
+        if not np.any(sqp_negative_deg) and not np.any(sqp_positive_deg):
+            sqp_negative_deg = np.tile(sqp_limits_deg, (2, 1))
+            sqp_positive_deg = np.tile(sqp_limits_deg, (2, 1))
+        sqp_negative_rad = np.radians(sqp_negative_deg)
+        sqp_positive_rad = np.radians(sqp_positive_deg)
+        sqp_masks_array = np.asarray(
+            spec.sqp_stage_rotation_masks, dtype=bool,
+        )
+        rotational_tolerance: RotationalToleranceState | None = None
+        resolved_tolerance = None
+        instantaneous_rotation_target = target.rotation.copy()
+        active_phase = ManipulationPhase.PREGRASP
+        previous_phase = active_phase
+        if spec.controller_mode != "ranged":
+            resolved_tolerance = resolve_task_tolerance_context(
+                model,
+                data,
+                handles,
+                spec.scene,
+                spec.task,
+                target.position,
+                target.rotation,
+            )
+            pre_limits = 0.5 * (
+                sqp_negative_rad[0] + sqp_positive_rad[0]
+            )
+            rotational_tolerance = RotationalToleranceState(
+                target=resolved_tolerance.pregrasp.target_rotation,
+                frame=resolved_tolerance.pregrasp.tolerance_frame,
+                limits=pre_limits,
+                negative_limits=sqp_negative_rad[0],
+                positive_limits=sqp_positive_rad[0],
+            )
+            rotational_tolerance.configure_stage(
+                int(ManipulationPhase.POSTGRASP),
+                resolved_tolerance.postgrasp.target_rotation,
+                resolved_tolerance.postgrasp.tolerance_frame,
+                0.5 * (sqp_negative_rad[1] + sqp_positive_rad[1]),
+                negative_limits=sqp_negative_rad[1],
+                positive_limits=sqp_positive_rad[1],
+            )
+            rotational_tolerance.configure_stage(
+                int(ManipulationPhase.PREGRASP),
+                resolved_tolerance.pregrasp.target_rotation,
+                resolved_tolerance.pregrasp.tolerance_frame,
+                pre_limits,
+                negative_limits=sqp_negative_rad[0],
+                positive_limits=sqp_positive_rad[0],
+            )
+            rotational_tolerance.ranged = sqp_masks_array[0].copy()
+        sqp_release_extrema = {
+            "pregrasp": np.zeros(3),
+            "postgrasp": np.zeros(3),
+        }
+        sqp_instantaneous_release_extrema = {
+            "pregrasp": np.zeros(3),
+            "postgrasp": np.zeros(3),
+        }
+        sqp_endpoint_release = {
+            "pregrasp": np.zeros(3),
+            "postgrasp": np.zeros(3),
+        }
 
         frame_count = min(
             spec.maximum_frames,
@@ -375,8 +644,69 @@ def run_counterfactual_trial(
                     if frame_index < len(plan.frames)
                     else plan.frames[-1]
                 )
+                if (
+                    rotational_tolerance is not None
+                    and active_phase is not previous_phase
+                ):
+                    previous_ranged = rotational_tolerance.ranged.copy()
+                    resolved_subtask = resolved_tolerance.subtask(
+                        phase_classifier.subtask_index,
+                    )
+                    if active_phase in (
+                        ManipulationPhase.PREGRASP,
+                        ManipulationPhase.POSTGRASP,
+                    ):
+                        stage_index = (
+                            0
+                            if active_phase is ManipulationPhase.PREGRASP
+                            else 1
+                        )
+                        resolved_stage = (
+                            resolved_subtask.pregrasp
+                            if stage_index == 0
+                            else resolved_subtask.postgrasp
+                        )
+                        rotational_tolerance.configure_stage(
+                            int(active_phase),
+                            resolved_stage.target_rotation,
+                            resolved_stage.tolerance_frame,
+                            0.5 * (
+                                sqp_negative_rad[stage_index]
+                                + sqp_positive_rad[stage_index]
+                            ),
+                            preserve_postgrasp_bias=True,
+                            negative_limits=sqp_negative_rad[stage_index],
+                            positive_limits=sqp_positive_rad[stage_index],
+                        )
+                        rotational_tolerance.ranged = (
+                            sqp_masks_array[stage_index].copy()
+                        )
+                    else:
+                        # UI semantics: Grasp and Release retain the adjacent
+                        # stable coordinate frame but force all rotations to
+                        # Specific while the fingers are moving.
+                        rotational_tolerance.active_stage = int(active_phase)
+                        rotational_tolerance.ranged[:] = False
+                    target.rotation = handoff_rotation_phase(
+                        rotational_tolerance,
+                        int(previous_phase),
+                        int(active_phase),
+                        target.rotation,
+                        instantaneous_rotation_target,
+                        previous_ranged,
+                    )
+                    previous_phase = active_phase
+
+                action = None
                 if frame_index < len(actions):
                     action = actions[frame_index]
+                    if rotational_tolerance is not None:
+                        rotational_tolerance.update_intent(
+                            action.value[3:6],
+                            target.rotation,
+                            action.rotation_in_base,
+                            TELEOP_DT,
+                        )
                     target.position = target.position + action.value[:3]
                     action_rotation = rotation_matrix(action.value[3:6])
                     target.rotation = (
@@ -386,23 +716,108 @@ def run_counterfactual_trial(
                     )
                     gripper_closed = action.gripper_closed
                 has_closed = has_closed or gripper_closed
-                joint_target, diagnostics = ik.solve(
-                    data, target, active_dofs,
+                sqp_stage = (
+                    "pregrasp"
+                    if active_phase is ManipulationPhase.PREGRASP
+                    else "postgrasp"
+                    if active_phase is ManipulationPhase.POSTGRASP
+                    else None
                 )
+                sqp_stage_index = (
+                    0 if sqp_stage == "pregrasp"
+                    else 1 if sqp_stage == "postgrasp"
+                    else None
+                )
+                use_sqp = sqp_ik is not None
+                use_rotation_runtime = rotational_tolerance is not None
+                if use_rotation_runtime:
+                    assert rotational_tolerance is not None
+                    controller = sqp_ik if use_sqp else ranged_ik
+                    assert controller is not None
+                    rotation_tasks = configure_rotation_axis_tasks(
+                        rotational_tolerance,
+                        target.rotation,
+                        (controller,),
+                    )
+                    active_dofs[3:] = ~rotational_tolerance.ranged
+                    cycle_rotation_target = target.rotation.copy()
+                    joint_target, diagnostics = controller.solve(
+                        data,
+                        target,
+                        active_dofs,
+                        rotational_tolerance.frame,
+                    )
+                    optimized_state = controller.kinematics.evaluate(
+                        joint_target,
+                        include_manipulability=True,
+                        include_link_points=False,
+                    )
+                    if sqp_stage is not None and np.any(
+                        rotational_tolerance.ranged,
+                    ):
+                        instantaneous_rotation_target, release = (
+                            project_rotation_cycle_target(
+                                rotational_tolerance,
+                                cycle_rotation_target,
+                                optimized_state.rotation,
+                                rotation_tasks,
+                            )
+                        )
+                        extrema = sqp_instantaneous_release_extrema[sqp_stage]
+                        replace_axes = np.abs(release) > np.abs(extrema)
+                        extrema[replace_axes] = release[replace_axes]
+                    else:
+                        instantaneous_rotation_target = (
+                            cycle_rotation_target.copy()
+                        )
+                    # This is the UI's sole projected expectation: the next
+                    # VLA increment advances the optimizer-selected legal
+                    # release, not the old nominal branch.
+                    target.rotation = instantaneous_rotation_target.copy()
+                else:
+                    active_dofs[3:] = True
+                    joint_target, diagnostics = ranged_ik.solve(
+                        data, target, active_dofs,
+                    )
                 if (
                     not np.all(np.isfinite(joint_target))
                     or not np.isfinite(diagnostics.cost)
-                    or not np.isfinite(diagnostics.gradient_norm)
                 ):
                     hard_failure_reasons.append("ik_non_finite")
                     break
-                if (
-                    diagnostics.converged is False
+                sqp_failed = bool(
+                    use_sqp
+                    and not diagnostics.feasible
+                )
+                ranged_failed = bool(
+                    not use_sqp
+                    and diagnostics.converged is False
                     and diagnostics.gradient_norm > _IK_FAILURE_GRADIENT_NORM
-                ):
+                )
+                if sqp_failed or ranged_failed:
                     consecutive_ik_failures += 1
                 else:
                     consecutive_ik_failures = 0
+
+                if not use_rotation_runtime:
+                    optimized_state = ranged_ik.kinematics.evaluate(
+                        joint_target,
+                        include_manipulability=True,
+                        include_link_points=False,
+                    )
+                optimized_rotation_error = float(np.linalg.norm(
+                    rotation_vector(
+                        target.rotation.T @ optimized_state.rotation,
+                    ),
+                ))
+                optimized_trajectory_recorder.sample(
+                    target,
+                    optimized_state.position,
+                    optimized_state.rotation,
+                    joint_target,
+                    optimized_state.manipulability,
+                    rotation_error_rad=optimized_rotation_error,
+                )
 
                 interpolation_start = joint_command.copy()
                 for physics_index in range(physics_steps):
@@ -432,15 +847,15 @@ def run_counterfactual_trial(
                         + (physics_index + 1) * float(model.opt.timestep),
                     )
                     if _has_robot_self_collision(
-                        model, data, robot_bodies,
+                        model, data, robot_bodies, gripper_bodies,
                     ):
                         hard_failure_reasons.append("robot_self_collision")
                         break
-                    collision = getattr(evaluator, "collision", None)
-                    if collision is not None:
-                        hard_failure_reasons.append(
-                            str(getattr(collision, "category", "environment_collision")),
-                        )
+                    collision_reason = relaxed_collision_tracker.inspect(
+                        model, data, evaluator,
+                    )
+                    if collision_reason is not None:
+                        hard_failure_reasons.append(collision_reason)
                         break
                 if hard_failure_reasons:
                     break
@@ -456,19 +871,92 @@ def run_counterfactual_trial(
                 executed_frames = frame_index + 1
                 actual_position, actual_rotation = ee_pose(data, handles)
                 q = data.qpos[handles.qpos_ids].copy()
+                actual_kinematic_state = ranged_ik.kinematics.evaluate(
+                    q,
+                    include_manipulability=True,
+                    include_link_points=False,
+                )
+                tolerance_aware_rotation_error = None
+                if use_rotation_runtime:
+                    # The projected target already contains only legal
+                    # tolerance release, exactly as in the UI.  Measure the
+                    # physical tracking residual to that target, rather than
+                    # charging the legal stage-level release as pose error.
+                    tolerance_aware_rotation_error = float(np.linalg.norm(
+                        rotation_vector(target.rotation.T @ actual_rotation),
+                    ))
+                    if sqp_stage is not None:
+                        assert rotational_tolerance is not None
+                        cumulative_release = (
+                            rotational_tolerance.boundary_tolerance(
+                                actual_rotation,
+                            )
+                        )
+                        cumulative_release[
+                            ~rotational_tolerance.ranged
+                        ] = 0.0
+                        extrema = sqp_release_extrema[sqp_stage]
+                        replace_axes = (
+                            np.abs(cumulative_release) > np.abs(extrema)
+                        )
+                        extrema[replace_axes] = cumulative_release[replace_axes]
+                        endpoint_index = (
+                            plan.pregrasp_endpoint_index
+                            if sqp_stage == "pregrasp"
+                            else plan.postgrasp_endpoint_index
+                        )
+                        if frame_index == endpoint_index:
+                            sqp_endpoint_release[sqp_stage] = (
+                                cumulative_release.copy()
+                            )
                 trajectory_recorder.sample(
                     target,
                     actual_position,
                     actual_rotation,
                     q,
-                    diagnostics.manipulability,
+                    actual_kinematic_state.manipulability,
+                    rotation_error_rad=tolerance_aware_rotation_error,
                 )
-                if np.any(
-                    q <= handles.joint_lower + _JOINT_LIMIT_MARGIN_RAD,
-                ) or np.any(
-                    q >= handles.joint_upper - _JOINT_LIMIT_MARGIN_RAD,
-                ):
-                    hard_failure_reasons.append("joint_limit_reached")
+                below_lower = (
+                    q < handles.joint_lower
+                    - _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                )
+                above_upper = (
+                    q > handles.joint_upper
+                    + _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                )
+                if np.any(below_lower) or np.any(above_upper):
+                    for joint_index in np.flatnonzero(
+                        below_lower | above_upper,
+                    ):
+                        side = "lower" if below_lower[joint_index] else "upper"
+                        bound = (
+                            handles.joint_lower[joint_index]
+                            if side == "lower"
+                            else handles.joint_upper[joint_index]
+                        )
+                        hard_failure_details.append({
+                            "reason": "joint_limit_violation",
+                            "frame_index": frame_index,
+                            "time_s": (frame_index + 1) * TELEOP_DT,
+                            "joint_index": int(joint_index),
+                            "joint_number": int(joint_index + 1),
+                            "side": side,
+                            "position_rad": float(q[joint_index]),
+                            "position_deg": float(np.degrees(q[joint_index])),
+                            "limit_rad": float(bound),
+                            "limit_deg": float(np.degrees(bound)),
+                            "distance_to_limit_rad": float(abs(
+                                q[joint_index] - bound,
+                            )),
+                            "distance_to_limit_deg": float(np.degrees(abs(
+                                q[joint_index] - bound,
+                            ))),
+                            "violation_tolerance_rad": (
+                                _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                            ),
+                        })
+                    hard_failure_reasons.append("joint_limit_violation")
                     break
 
                 recent_q.append(q)
@@ -480,8 +968,13 @@ def run_counterfactual_trial(
                 rotation_error = float(np.linalg.norm(
                     rotation_vector(target.rotation.T @ actual_rotation),
                 ))
+                commanded_motion = bool(
+                    frame_index < len(actions)
+                    and np.linalg.norm(actions[frame_index].value[:6]) > 1e-12
+                )
                 if (
-                    len(recent_q) == _STAGNATION_WINDOW_FRAMES
+                    commanded_motion
+                    and len(recent_q) == _STAGNATION_WINDOW_FRAMES
                     and np.linalg.norm(recent_q[-1] - recent_q[0])
                     <= _STAGNATION_JOINT_MOVEMENT_RAD
                     and (
@@ -495,15 +988,23 @@ def run_counterfactual_trial(
                     hard_failure_reasons.append("ik_failed_to_converge")
                     break
                 if frame_index == plan.postgrasp_start_index - 1:
-                    postgrasp_bias = rotation_error_in_frame(
-                        actual_rotation,
-                        postgrasp_nominal,
-                        postgrasp_frame,
-                    )
+                    if rotational_tolerance is not None:
+                        postgrasp_bias = (
+                            rotational_tolerance.postgrasp_error_bias
+                        )
+                    else:
+                        postgrasp_bias = rotation_error_in_frame(
+                            actual_rotation,
+                            postgrasp_nominal,
+                            postgrasp_frame,
+                        )
                 for intervention in plan.interventions:
                     if frame_index == intervention.verification_index:
+                        verification_rotation = (
+                            intervention.counterfactual_target_rotation
+                        )
                         error = rotation_vector(
-                            intervention.counterfactual_target_rotation.T
+                            verification_rotation.T
                             @ actual_rotation,
                         )
                         target_errors_deg[intervention.stage] = min(
@@ -511,6 +1012,15 @@ def run_counterfactual_trial(
                             float(np.degrees(np.linalg.norm(error))),
                         )
 
+                phase_observation = phase_classifier.update_from_data(
+                    data,
+                    gripper_closed,
+                )
+                active_phase = phase_observation.phase
+                if rotational_tolerance is not None:
+                    postgrasp_bias = (
+                        rotational_tolerance.postgrasp_error_bias
+                    )
                 fingers = phase_classifier.finger_positions(data)
                 release_complete = bool(
                     has_closed
@@ -558,11 +1068,75 @@ def run_counterfactual_trial(
             for value in finite_target_errors.values()
         )
         evaluation["stage_target_rotation_errors_deg"] = finite_target_errors
+        if spec.controller_mode != "ranged":
+            release_signs: dict[str, list[int]] = {}
+            fallback_axes: dict[str, list[bool]] = {}
+            for stage in ("pregrasp", "postgrasp"):
+                values = sqp_release_extrema[stage]
+                fallback = np.abs(values) <= 1.0e-8
+                signs = np.where(fallback, 1, np.sign(values)).astype(int)
+                mask_index = 0 if stage == "pregrasp" else 1
+                signs[~sqp_masks_array[mask_index]] = 0
+                fallback[~sqp_masks_array[mask_index]] = False
+                release_signs[stage] = signs.tolist()
+                fallback_axes[stage] = fallback.tolist()
+            evaluation["controller_mode"] = spec.controller_mode
+            evaluation["sqp_symmetric_limits_deg"] = list(
+                spec.sqp_symmetric_limits_deg,
+            )
+            evaluation["sqp_stage_negative_limits_deg"] = (
+                sqp_negative_deg.tolist()
+            )
+            evaluation["sqp_stage_positive_limits_deg"] = (
+                sqp_positive_deg.tolist()
+            )
+            evaluation["sqp_release_extrema_deg"] = {
+                stage: np.degrees(values).tolist()
+                for stage, values in sqp_release_extrema.items()
+            }
+            evaluation["sqp_instantaneous_release_extrema_deg"] = {
+                stage: np.degrees(values).tolist()
+                for stage, values in (
+                    sqp_instantaneous_release_extrema.items()
+                )
+            }
+            evaluation["sqp_endpoint_release_deg"] = {
+                stage: np.degrees(values).tolist()
+                for stage, values in sqp_endpoint_release.items()
+            }
+            evaluation["sqp_release_measurement"] = (
+                "UI-equivalent bias-adjusted actual EE rotation relative "
+                "to the fixed stable-stage target"
+            )
+            evaluation["sqp_release_signs"] = release_signs
+            evaluation["sqp_zero_release_fallback_axes"] = fallback_axes
         trajectory = trajectory_recorder.result()
+        optimized_trajectory = optimized_trajectory_recorder.result()
         evaluation["trajectory_kinematics"] = trajectory.as_dict()
+        evaluation["optimized_10hz_trajectory_kinematics"] = (
+            optimized_trajectory.as_dict()
+        )
+        evaluation["trajectory_metric_sources"] = {
+            "trajectory_kinematics": (
+                "actual MuJoCo qpos sampled at each 10 Hz control endpoint"
+            ),
+            "optimized_10hz_trajectory_kinematics": (
+                "RangedIK/SQP joint_target and its FK at 10 Hz"
+            ),
+        }
+        evaluation["rotation_error_metric"] = (
+            "actual EE tracking residual to the UI-projected legal rotation "
+            "target; legal fixed-stage tolerance release is excluded"
+        )
+        evaluation["relaxed_collision_policy"] = (
+            relaxed_collision_tracker.result()
+        )
         evaluation["hard_failure_reasons"] = list(hard_failure_reasons)
+        evaluation["hard_failure_details"] = hard_failure_details
         evaluation["hard_failure_thresholds"] = {
-            "joint_limit_margin_rad": _JOINT_LIMIT_MARGIN_RAD,
+            "joint_limit_violation_tolerance_rad": (
+                _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+            ),
             "stagnation_window_frames": _STAGNATION_WINDOW_FRAMES,
             "stagnation_joint_movement_rad": _STAGNATION_JOINT_MOVEMENT_RAD,
             "stagnation_position_error_m": _STAGNATION_POSITION_ERROR_M,
@@ -571,6 +1145,13 @@ def run_counterfactual_trial(
             "ik_failure_gradient_norm": _IK_FAILURE_GRADIENT_NORM,
         }
         task_success = bool(evaluation["success"]) and not hard_failure_reasons
+        if spec.controller_mode in (
+            "ranged_release", "sqp_specific", "sqp_release",
+        ):
+            # These are zero-intervention controller-evaluation trajectories.
+            # Their task outcome is authoritative; the counterfactual
+            # verification probe is only meaningful during axis search.
+            target_reached = True
         success = task_success and target_reached
         if hard_failure_reasons:
             reason = f"hard_failure:{hard_failure_reasons[0]}"

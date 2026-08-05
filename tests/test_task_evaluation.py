@@ -11,7 +11,11 @@ import mujoco
 import numpy as np
 
 from tasktol.data.collector import CollectionConfig, collect_batch
-from tasktol.tasks.evaluation import BlockToPlateEvaluator, CollisionEvent
+from tasktol.tasks.evaluation import (
+    BallToPlateEvaluator,
+    BlockToPlateEvaluator,
+    CollisionEvent,
+)
 from tasktol.tasks.registry import create_task_evaluator, registered_tasks
 from tasktol.simulation.loader import load_scene_model
 
@@ -97,6 +101,25 @@ def test_target_block_must_finish_upright_without_midflight_abort() -> None:
     )
 
 
+def test_ball_uses_high_friction_without_stability_requirement() -> None:
+    model = load_scene_model("Blocks")
+    evaluator = BallToPlateEvaluator(model)
+    assert evaluator.require_target_upright is False
+    assert evaluator.require_stability is False
+    assert evaluator.allow_lift_inferred_grasp is True
+
+    plate = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_plate_top",
+    )
+    ball = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_ball_geom",
+    )
+    np.testing.assert_allclose(model.geom_friction[plate], (1.6, 0.005, 0.0002))
+    np.testing.assert_allclose(model.geom_friction[ball], (1.8, 0.005, 0.0005))
+    assert int(model.geom_condim[plate]) == 6
+    assert int(model.geom_condim[ball]) == 6
+
+
 def test_failed_attempt_is_archived_and_replaced() -> None:
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
         output = Path(temporary) / "dataset"
@@ -145,5 +168,6 @@ if __name__ == "__main__":
     test_contact_policy_distinguishes_grasp_from_collision()
     test_collision_is_diagnostic_but_toppling_aborts()
     test_target_block_must_finish_upright_without_midflight_abort()
+    test_ball_uses_high_friction_without_stability_requirement()
     test_failed_attempt_is_archived_and_replaced()
     print("Task evaluation and retry checks passed")

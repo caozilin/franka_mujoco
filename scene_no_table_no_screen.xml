@@ -1,0 +1,55 @@
+<mujoco model="Franka Panda teleoperation">
+  <include file="assets/mujoco_menagerie/franka_emika_panda/panda.xml"/>
+
+  <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
+  <size memory="64M"/>
+  <statistic center="0 0 0.8" extent="2.5"/>
+
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <visual>
+    <global azimuth="135" elevation="-25" offwidth="640" offheight="480"/>
+    <map znear="0.002" zfar="5"/>
+    <headlight diffuse="0.42 0.42 0.42" ambient="0.22 0.22 0.22" specular="0.10 0.10 0.10"/>
+  </visual>
+
+  <worldbody>
+    <camera name="front_view" pos="1.35 -0.02 1.40"
+            xyaxes="0 1 0 -0.48 0 0.877268" fovy="42"/>
+    <camera name="side_view" pos="0.40 0.91 1.42"
+            quat="0 0 0.508876297 0.860839657" fovy="45"/>
+    <light name="key_light" pos="0.4 -0.5 2.1" directional="true"
+           dir="-0.2 0.3 -1" diffuse="0.14 0.14 0.14"
+           ambient="0.02 0.02 0.02" specular="0.04 0.04 0.04"/>
+
+    <!-- Empty workspace: the only static geometry is the floor. -->
+    <geom name="floor" type="plane" size="2 2 0.1"
+          rgba="0.72 0.72 0.72 1"/>
+
+    <!-- The robot stand is independent of any surrounding furniture. -->
+    <body name="robot_raised_pedestal">
+      <geom name="pedestal_post_fl" type="box" pos="-0.18 -0.18 0.25" size="0.020 0.020 0.22" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_post_fr" type="box" pos="-0.18 0.18 0.25" size="0.020 0.020 0.22" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_post_rl" type="box" pos="0.18 -0.18 0.25" size="0.020 0.020 0.22" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_post_rr" type="box" pos="0.18 0.18 0.25" size="0.020 0.020 0.22" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_bottom_x1" type="box" pos="0 -0.18 0.03" size="0.20 0.020 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_bottom_x2" type="box" pos="0 0.18 0.03" size="0.20 0.020 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_bottom_y1" type="box" pos="-0.18 0 0.03" size="0.020 0.20 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_bottom_y2" type="box" pos="0.18 0 0.03" size="0.020 0.20 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_top_x1" type="box" pos="0 -0.18 0.47" size="0.20 0.020 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_top_x2" type="box" pos="0 0.18 0.47" size="0.20 0.020 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_top_y1" type="box" pos="-0.18 0 0.47" size="0.020 0.20 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_top_y2" type="box" pos="0.18 0 0.47" size="0.020 0.20 0.020" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_mid_x" type="box" pos="0 0 0.25" size="0.20 0.018 0.018" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_mid_y" type="box" pos="0 0 0.25" size="0.018 0.20 0.018" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_brace_x_neg" type="capsule" fromto="-0.18 0 0.37  -0.08 0 0.47" size="0.014" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_brace_x_pos" type="capsule" fromto="0.18 0 0.37  0.08 0 0.47" size="0.014" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_brace_y_neg" type="capsule" fromto="0 -0.18 0.37  0 -0.08 0.47" size="0.014" rgba="0.72 0.75 0.78 1"/>
+      <geom name="pedestal_brace_y_pos" type="capsule" fromto="0 0.18 0.37  0 0.08 0.47" size="0.014" rgba="0.72 0.75 0.78 1"/>
+      <geom name="robot_mounting_plate" type="box" pos="0 0 0.488" size="0.145 0.145 0.012" rgba="0.82 0.84 0.86 1"/>
+      <geom name="pedestal_foot_fl" type="box" pos="-0.18 -0.18 0.012" size="0.035 0.035 0.012" rgba="0.055 0.060 0.065 1"/>
+      <geom name="pedestal_foot_fr" type="box" pos="-0.18 0.18 0.012" size="0.035 0.035 0.012" rgba="0.055 0.060 0.065 1"/>
+      <geom name="pedestal_foot_rl" type="box" pos="0.18 -0.18 0.012" size="0.035 0.035 0.012" rgba="0.055 0.060 0.065 1"/>
+      <geom name="pedestal_foot_rr" type="box" pos="0.18 0.18 0.012" size="0.035 0.035 0.012" rgba="0.055 0.060 0.065 1"/>
+    </body>
+  </worldbody>
+</mujoco>

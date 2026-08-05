@@ -36,6 +36,23 @@
             type="box" size="0.020 0.020 0.020" mass="0.135"/>
     </body>
 
+    <!-- Spheres used only by the isolated geometry-to-plate scene. -->
+    <body name="paper_object_ball_small" pos="0.40 -0.08 0.295">
+      <freejoint/>
+      <geom name="paper_object_ball_small_geom" class="paper_object_contact"
+            type="sphere" size="0.020" mass="0.030"/>
+    </body>
+    <body name="paper_object_ball_medium" pos="0.40 -0.08 0.300">
+      <freejoint/>
+      <geom name="paper_object_ball_medium_geom" class="paper_object_contact"
+            type="sphere" size="0.025" mass="0.059"/>
+    </body>
+    <body name="paper_object_ball_large" pos="0.40 -0.08 0.305">
+      <freejoint/>
+      <geom name="paper_object_ball_large_geom" class="paper_object_contact"
+            type="sphere" size="0.030" mass="0.101"/>
+    </body>
+
     <!-- Insert Object dimensions, laid on their side exactly as in that
          scene: medium 8x3, large 10x5 and small 9x4 cm. -->
     <body name="paper_object_box_medium" pos="0.40 -0.08 0.290"
@@ -78,6 +95,45 @@
             size="0.020 0.045" density="600"/>
     </body>
 
+    <!-- Additional standing box/cylinder cases.  Their long local-Z axes are
+         vertical, so the centre height is half the authored object length. -->
+    <body name="paper_object_box_medium_upright" pos="0.40 -0.08 0.315">
+      <freejoint/>
+      <geom name="paper_object_box_medium_upright_geom"
+            class="paper_object_contact" type="box"
+            size="0.015 0.015 0.040" density="600"/>
+    </body>
+    <body name="paper_object_box_large_upright" pos="0.40 -0.08 0.325">
+      <freejoint/>
+      <geom name="paper_object_box_large_upright_geom"
+            class="paper_object_contact" type="box"
+            size="0.025 0.025 0.050" density="600"/>
+    </body>
+    <body name="paper_object_box_small_upright" pos="0.40 -0.08 0.320">
+      <freejoint/>
+      <geom name="paper_object_box_small_upright_geom"
+            class="paper_object_contact" type="box"
+            size="0.020 0.020 0.045" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_medium_upright" pos="0.40 -0.08 0.315">
+      <freejoint/>
+      <geom name="paper_object_cylinder_medium_upright_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.015 0.040" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_large_upright" pos="0.40 -0.08 0.325">
+      <freejoint/>
+      <geom name="paper_object_cylinder_large_upright_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.025 0.050" density="600"/>
+    </body>
+    <body name="paper_object_cylinder_small_upright" pos="0.40 -0.08 0.320">
+      <freejoint/>
+      <geom name="paper_object_cylinder_small_upright_geom"
+            class="paper_object_contact" type="cylinder"
+            size="0.020 0.045" density="600"/>
+    </body>
+
     <!-- The cut paper extends 5 mm beyond the object silhouette on every
          side, forming a visible 5 mm border. -->
     <body name="paper_decal_cube_2" pos="0.60 0.08 0.27535">
@@ -115,6 +171,30 @@
     <body name="paper_decal_cylinder_small" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_small_geom" class="paper_decal_visual"
             size="0.050 0.025 0.0001"/>
+    </body>
+    <body name="paper_decal_box_medium_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_medium_upright_geom"
+            class="paper_decal_visual" size="0.020 0.020 0.0001"/>
+    </body>
+    <body name="paper_decal_box_large_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_large_upright_geom"
+            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
+    </body>
+    <body name="paper_decal_box_small_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_box_small_upright_geom"
+            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_medium_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_medium_upright_geom"
+            class="paper_decal_visual" size="0.020 0.020 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_large_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_large_upright_geom"
+            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
+    </body>
+    <body name="paper_decal_cylinder_small_upright" pos="0.60 0.08 0.27535">
+      <geom name="paper_decal_cylinder_small_upright_geom"
+            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
     </body>
   </worldbody>
 </mujoco>

@@ -106,6 +106,25 @@ def test_catalog_and_http_range() -> None:
         dataset_name, episode_name = _fixture(root)
         benchmark_root = root / "benchmark_results"
         benchmark_name, benchmark_episode = _benchmark_fixture(benchmark_root)
+        rollout_path = (
+            benchmark_root / benchmark_name / benchmark_episode / "rollout.json"
+        )
+        rollout = json.loads(rollout_path.read_text(encoding="utf-8"))
+        oracle = rollout["episode"]["oracle_tolerance"]
+        first_subtask = {
+            "index": 0,
+            "label": "Red cube",
+            "pregrasp": oracle["pregrasp"],
+            "postgrasp": oracle["postgrasp"],
+        }
+        second_subtask = json.loads(json.dumps(first_subtask))
+        second_subtask.update({"index": 1, "label": "Green cube"})
+        second_subtask["pregrasp"]["stage_target_pose"]["position_m"][0] = 0.9
+        oracle["subtasks"] = [first_subtask, second_subtask]
+        second_frame = json.loads(json.dumps(rollout["rollout"][0]))
+        second_frame.update({"index": 1, "subtask_index": 1})
+        rollout["rollout"].append(second_frame)
+        _write_json(rollout_path, rollout)
         catalog = DatasetCatalog(root, benchmark_root)
         listed = catalog.list_datasets()
         assert len(listed) == 2
@@ -121,6 +140,9 @@ def test_catalog_and_http_range() -> None:
         )
         assert rollout_payload["trajectory"][0]["nominal_target_pose"]["position_m"][0] == 0.31
         assert rollout_payload["trajectory"][0]["stage_annotation_id"] == 0
+        assert rollout_payload["trajectory"][1]["stage_annotation_id"] == 4
+        assert len(rollout_payload["stage_annotations"]) == 8
+        assert rollout_payload["stage_annotations"][4]["stage_target_pose"]["position_m"][0] == 0.9
         assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][1] == 0.52
         assert rollout_payload["dataset"]["source_type"] == "benchmark"
 

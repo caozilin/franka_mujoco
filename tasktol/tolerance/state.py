@@ -128,6 +128,8 @@ class RotationalToleranceState:
     """Independent rotational goal, coordinate frame and symmetric bounds."""
 
     limits: np.ndarray = field(default_factory=lambda: DEFAULT_ROTATION_TOLERANCE_RAD.copy())
+    negative_limits: np.ndarray | None = None
+    positive_limits: np.ndarray | None = None
     ranged: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=bool))
     target: np.ndarray = field(default_factory=lambda: np.eye(3))
     frame: np.ndarray = field(default_factory=lambda: np.eye(3))
@@ -141,14 +143,29 @@ class RotationalToleranceState:
     _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _postgrasp_error_bias: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
     _postgrasp_bias_captured: bool = field(default=False, init=False, repr=False)
+    _signed_limits_are_custom: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.limits = np.asarray(self.limits, dtype=float).copy()
+        self._signed_limits_are_custom = bool(
+            self.negative_limits is not None or self.positive_limits is not None
+        )
+        self.negative_limits = np.asarray(
+            self.limits if self.negative_limits is None else self.negative_limits,
+            dtype=float,
+        ).copy()
+        self.positive_limits = np.asarray(
+            self.limits if self.positive_limits is None else self.positive_limits,
+            dtype=float,
+        ).copy()
         self.ranged = np.asarray(self.ranged, dtype=bool).copy()
         self.target = np.asarray(self.target, dtype=float).copy()
         self.frame = np.asarray(self.frame, dtype=float).copy()
         if (
-            self.limits.shape != (3,) or self.ranged.shape != (3,)
+            self.limits.shape != (3,)
+            or self.negative_limits.shape != (3,)
+            or self.positive_limits.shape != (3,)
+            or self.ranged.shape != (3,)
             or self.target.shape != (3, 3) or self.frame.shape != (3, 3)
         ):
             raise ValueError("Invalid rotational tolerance state shape.")
@@ -165,6 +182,8 @@ class RotationalToleranceState:
         limits: np.ndarray,
         *,
         preserve_postgrasp_bias: bool = False,
+        negative_limits: np.ndarray | None = None,
+        positive_limits: np.ndarray | None = None,
     ) -> None:
         """Activate one stage and adopt its goal, axes and tolerances.
 
@@ -177,8 +196,23 @@ class RotationalToleranceState:
         target = np.asarray(target, dtype=float)
         frame = np.asarray(frame, dtype=float)
         limits = np.asarray(limits, dtype=float)
+        negative = np.asarray(
+            limits if negative_limits is None else negative_limits,
+            dtype=float,
+        )
+        positive = np.asarray(
+            limits if positive_limits is None else positive_limits,
+            dtype=float,
+        )
         if target.shape != (3, 3) or frame.shape != (3, 3) or limits.shape != (3,):
             raise ValueError("Invalid stage tolerance configuration shape.")
+        if (
+            negative.shape != (3,)
+            or positive.shape != (3,)
+            or np.any(negative < 0.0)
+            or np.any(positive < 0.0)
+        ):
+            raise ValueError("Invalid signed stage tolerance limits.")
         coordinates_changed = (
             not np.allclose(target, self._stage_targets[stage], atol=1e-10)
             or not np.allclose(frame, self._stage_frames[stage], atol=1e-10)
@@ -199,6 +233,11 @@ class RotationalToleranceState:
         self.target = target.copy()
         self.frame = frame.copy()
         self.limits = limits.copy()
+        self.negative_limits = negative.copy()
+        self.positive_limits = positive.copy()
+        self._signed_limits_are_custom = bool(
+            negative_limits is not None or positive_limits is not None
+        )
 
     def actual_tolerance(
         self,
@@ -407,37 +446,47 @@ class RotationalToleranceState:
             )[axis])
             fixed_center = fixed_value - fixed_boundary_value
             nominal_from_fixed = nominal_value - fixed_value
-            limit = float(self.limits[axis])
-            if value > limit:
+            negative_limit = float(
+                self.negative_limits[axis]
+                if self._signed_limits_are_custom
+                else self.limits[axis]
+            )
+            positive_limit = float(
+                self.positive_limits[axis]
+                if self._signed_limits_are_custom
+                else self.limits[axis]
+            )
+            span = negative_limit + positive_limit
+            if value > positive_limit:
                 # A numerical overshoot must not trigger an abrupt recovery
                 # task.  It may stay where it is or move back toward the
                 # admissible interval, but it may not worsen the overshoot.
                 # Keep a finite, practically one-sided span so the ordinary
                 # RangedIK swamp loss can represent it without a special
                 # high-gain wall or an infinity-specific objective branch.
-                lower, upper = -2.0 * limit, 0.0
-            elif value < -limit:
-                lower, upper = 0.0, 2.0 * limit
+                lower, upper = -span, 0.0
+            elif value < -negative_limit:
+                lower, upper = 0.0, span
             else:
                 # Convert the fixed task tolerance into this cycle's scalar
                 # step tolerance before invoking RangedIK.  The optimiser is
                 # deliberately unaware of the actual/task coordinates:
                 # at +29 deg in a +/-30 deg task it simply receives
                 # [-59 deg, +1 deg], and at the upper boundary [-60 deg, 0].
-                lower = -limit - value
-                upper = limit - value
+                lower = -negative_limit - value
+                upper = positive_limit - value
                 # RangedIK's pose error is already relative to the expected
                 # target. It must not subtract ``value`` a
                 # second time, which formerly created an effective tau/2 wall.
-            if fixed_boundary_value > limit:
-                fixed_lower = fixed_center - limit
+            if fixed_boundary_value > positive_limit:
+                fixed_lower = fixed_center - negative_limit
                 fixed_upper = fixed_value
-            elif fixed_boundary_value < -limit:
+            elif fixed_boundary_value < -negative_limit:
                 fixed_lower = fixed_value
-                fixed_upper = fixed_center + limit
+                fixed_upper = fixed_center + positive_limit
             else:
-                fixed_lower = fixed_center - limit
-                fixed_upper = fixed_center + limit
+                fixed_lower = fixed_center - negative_limit
+                fixed_upper = fixed_center + positive_limit
             absolute_lower = fixed_lower + nominal_from_fixed
             absolute_upper = fixed_upper + nominal_from_fixed
             instantaneous_release_goal = float(np.clip(
@@ -446,7 +495,8 @@ class RotationalToleranceState:
                 absolute_upper,
             ))
             at_fixed_boundary = (
-                abs(fixed_boundary_value) >= limit - 1e-6
+                fixed_boundary_value >= positive_limit - 1e-6
+                or fixed_boundary_value <= -negative_limit + 1e-6
             )
             instantaneous_activity = float(
                 self._instant_activity[self.active_stage, axis]

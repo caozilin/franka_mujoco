@@ -19,6 +19,19 @@ _HOVER_CLEARANCE_M = 0.018
 # supported joint-space controllers maintain contact through the full stroke.
 # The articulated joint and contact solver determine the physical endpoint.
 _PRESS_OVERTRAVEL_M = 0.008
+_NON_PANDA_POWER_STRIP_PRESS_FRACTION = 0.80
+_POWER_STRIP_TRACKING_HEIGHT_ALLOWANCE_M = {
+    "xarm7": {
+        "default": 0.016,
+        "power_strip_5225": 0.0158,
+        "power_strip_555": 0.010,
+    },
+    "ur5e": {
+        "default": 0.019,
+        "power_strip_5225": 0.0155,
+        "power_strip_555": 0.012,
+    },
+}
 _APPROACH_SPEED_M_S = 0.120
 # Press tasks use a direct descent.  Run it 50% faster than the former
 # 25 mm/s setting while retaining the same smooth start/stop profile.
@@ -202,23 +215,52 @@ class PressDevice:
         tool_z = rotation[:, 2]
 
         travel = float(self.model.jnt_range[joint_id, 1])
-        contact_offset = _press_contact_projection(
-            self.model,
-            data,
-            self.handles,
-            current_position,
-            current_rotation,
+        contact_offset = (
+            _press_contact_projection(
+                self.model,
+                data,
+                self.handles,
+                current_position,
+                current_rotation,
+            )
+            if self.handles.spec.uid == "panda"
+            # For coupled xArm/Robotiq fingers the global gripper support point
+            # is not above the button centre. Use the calibrated closed centre
+            # pad projection, which agrees with the actual contact points.
+            else self.handles.spec.gripper_closed_finger_bottom_z_offset_m
         )
+        if self.root_prefix == "power_strip_":
+            allowances = _POWER_STRIP_TRACKING_HEIGHT_ALLOWANCE_M.get(
+                self.handles.spec.uid,
+            )
+            if allowances is not None:
+                contact_offset += allowances.get(
+                    root_name, allowances["default"],
+                )
         unpressed_contact = button_surface - tool_z * contact_offset
         hover = (
             unpressed_contact
             + outward_normal * _HOVER_CLEARANCE_M
         )
         approach = hover + outward_normal * _APPROACH_CLEARANCE_M
-        press = (
-            unpressed_contact
-            - outward_normal * (0.90 * travel + _PRESS_OVERTRAVEL_M)
-        )
+        press_depth = 0.90 * travel + _PRESS_OVERTRAVEL_M
+        if (
+            self.root_prefix == "power_strip_"
+            and self.handles.spec.uid != "panda"
+        ):
+            # The power-strip surface, slide range and accepted press fraction
+            # are known before execution. Stop at the accepted stroke instead
+            # of driving the button into its mechanical lower limit.
+            button_qpos = int(self.model.jnt_qposadr[joint_id])
+            current_press = float(np.clip(
+                data.qpos[button_qpos], 0.0, travel,
+            ))
+            press_depth = max(
+                0.0,
+                _NON_PANDA_POWER_STRIP_PRESS_FRACTION * travel
+                - current_press,
+            )
+        press = unpressed_contact - outward_normal * press_depth
 
         frames: list[TaskFrame] = []
         append_dwell(

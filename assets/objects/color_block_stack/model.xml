@@ -29,8 +29,7 @@
             rgba="0.55 0.18 0.72 1"/>
     </body>
 
-    <!-- A 3.5 cm square cut from the same white paper used by Paper
-         Placement. It is visual-only and pasted directly onto the table. -->
+    <!-- A 35 mm square, visual-only white paper texture pasted onto the table. -->
     <body name="stack_paper_target" pos="0.62 0.02 0.27535">
       <geom name="stack_paper_target_geom" type="plane"
             material="stack_paper_material" size="0.0175 0.0175 0.0001"

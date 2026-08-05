@@ -1,9 +1,12 @@
 """Task success semantics shared by collection and benchmark execution."""
 
-from .pick_place import BlockToPlateEvaluator, CubeToPlateEvaluator
+from .pick_place import BallToPlateEvaluator, BlockToPlateEvaluator, CubeToPlateEvaluator
 from .types import CollisionEvent, TaskEvaluator
+from .pot_lid import PotLidEvaluator
 
 __all__ = (
-    "BlockToPlateEvaluator", "CubeToPlateEvaluator", "CollisionEvent",
+    "BallToPlateEvaluator", "BlockToPlateEvaluator", "CubeToPlateEvaluator",
+    "CollisionEvent",
+    "PotLidEvaluator",
     "TaskEvaluator",
 )

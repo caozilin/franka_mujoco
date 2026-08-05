@@ -44,6 +44,8 @@ class PhaseObservation:
     aperture_m: float
     motion_m: float
     commanded_closed: bool
+    subtask_index: int = 0
+    subtask_changed: bool = False
 
 
 class PhaseClassifier:
@@ -99,11 +101,19 @@ class PhaseClassifier:
         self._previous_positions: np.ndarray | None = None
         self._previous_commanded_closed: bool | None = None
         self._previous_phase: ManipulationPhase | None = None
+        self._subtask_index = 0
+        self._subtask_had_postgrasp = False
+
+    @property
+    def subtask_index(self) -> int:
+        return self._subtask_index
 
     def reset(self) -> None:
         self._previous_positions = None
         self._previous_commanded_closed = None
         self._previous_phase = None
+        self._subtask_index = 0
+        self._subtask_had_postgrasp = False
 
     def update(
         self,
@@ -168,11 +178,26 @@ class PhaseClassifier:
             else:
                 phase = ManipulationPhase.RELEASE
 
+        if phase is ManipulationPhase.POSTGRASP:
+            self._subtask_had_postgrasp = True
+        subtask_changed = bool(
+            self._previous_phase is ManipulationPhase.RELEASE
+            and phase is ManipulationPhase.PREGRASP
+            and self._subtask_had_postgrasp
+        )
+        if subtask_changed:
+            self._subtask_index += 1
+            self._subtask_had_postgrasp = False
         self._previous_positions = positions.copy()
         self._previous_commanded_closed = bool(commanded_closed)
         self._previous_phase = phase
         return PhaseObservation(
-            phase, aperture, motion, bool(commanded_closed),
+            phase,
+            aperture,
+            motion,
+            bool(commanded_closed),
+            self._subtask_index,
+            subtask_changed,
         )
 
     def update_from_data(

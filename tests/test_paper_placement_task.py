@@ -19,27 +19,37 @@ from tasktol.tasks.registry import registered_tasks
 
 
 SCENE = "Paper Placement"
-SHAPE_SIZES = (
-    ("cube", "2", 0.020, 0.020),
-    ("cube", "3", 0.030, 0.030),
-    ("cube", "4", 0.040, 0.040),
-    ("box", "medium", 0.080, 0.030),
-    ("box", "large", 0.100, 0.050),
-    ("box", "small", 0.090, 0.040),
-    ("cylinder", "medium", 0.080, 0.030),
-    ("cylinder", "large", 0.100, 0.050),
-    ("cylinder", "small", 0.090, 0.040),
+VARIANTS = (
+    ("cube", "2", False, 0.020, 0.020),
+    ("cube", "3", False, 0.030, 0.030),
+    ("cube", "4", False, 0.040, 0.040),
+    ("box", "medium", False, 0.080, 0.030),
+    ("box", "large", False, 0.100, 0.050),
+    ("box", "small", False, 0.090, 0.040),
+    ("cylinder", "medium", False, 0.080, 0.030),
+    ("cylinder", "large", False, 0.100, 0.050),
+    ("cylinder", "small", False, 0.090, 0.040),
+    ("box", "medium", True, 0.030, 0.030),
+    ("box", "large", True, 0.050, 0.050),
+    ("box", "small", True, 0.040, 0.040),
+    ("cylinder", "medium", True, 0.030, 0.030),
+    ("cylinder", "large", True, 0.050, 0.050),
+    ("cylinder", "small", True, 0.040, 0.040),
 )
-REPRESENTATIVE_SEEDS = (0, 24, 3, 2, 12, 4, 1, 5, 7)
+REPRESENTATIVE_SEEDS = (0, 50, 24, 3, 19, 34, 2, 27, 38, 4, 9, 1, 5, 6, 17)
 
 
-def test_scene_defines_all_nine_shape_size_variants() -> None:
+def _suffix(shape: str, size: str, upright: bool) -> str:
+    return f"{shape}_{size}{'_upright' if upright else ''}"
+
+
+def test_scene_defines_all_fifteen_shape_size_pose_variants() -> None:
     assert set(SceneManager._SEEDED_VARIANTS[SCENE]) == {
         (
-            f"paper_object_{shape}_{size}",
-            f"paper_decal_{shape}_{size}",
+            f"paper_object_{_suffix(shape, size, upright)}",
+            f"paper_decal_{_suffix(shape, size, upright)}",
         )
-        for shape, size, _, _ in SHAPE_SIZES
+        for shape, size, upright, _, _ in VARIANTS
     }
 
 
@@ -48,7 +58,7 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
     data = mujoco.MjData(model)
     manager = SceneManager(model, loaded_scene=SCENE)
     randomizer = ObjectLayoutRandomizer(model, manager)
-    observed_variants: set[tuple[str, str]] = set()
+    observed_variants: set[str] = set()
     observed_colors: set[tuple[float, float, float]] = set()
     yaw_pairs: set[tuple[float, float]] = set()
     for seed in range(256):
@@ -62,9 +72,9 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
             if name.startswith("paper_decal_")
         ]
         assert len(objects) == len(decals) == 1
-        shape, size = objects[0].split("_")[2:]
-        assert decals[0] == f"paper_decal_{shape}_{size}"
-        observed_variants.add((shape, size))
+        suffix = objects[0].removeprefix("paper_object_")
+        assert decals[0] == f"paper_decal_{suffix}"
+        observed_variants.add(suffix)
         object_geom = model.geom(f"{objects[0]}_geom").id
         observed_colors.add(tuple(
             int(round(float(value) * 100.0))
@@ -76,7 +86,8 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
             for placement in layout.placements
         ))
     assert observed_variants == {
-        (shape, size) for shape, size, _, _ in SHAPE_SIZES
+        _suffix(shape, size, upright)
+        for shape, size, upright, _, _ in VARIANTS
     }
     assert observed_colors == {
         (88, 12, 10),
@@ -89,8 +100,9 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
 
 def test_every_decal_has_a_five_millimetre_border_and_no_collision() -> None:
     model = load_scene_model(SCENE, "panda")
-    for shape, size, length, width in SHAPE_SIZES:
-        decal = model.geom(f"paper_decal_{shape}_{size}_geom")
+    for shape, size, upright, length, width in VARIANTS:
+        suffix = _suffix(shape, size, upright)
+        decal = model.geom(f"paper_decal_{suffix}_geom")
         assert int(decal.type[0]) == int(mujoco.mjtGeom.mjGEOM_PLANE)
         assert np.allclose(
             2.0 * decal.size[:2],

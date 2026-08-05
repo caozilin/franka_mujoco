@@ -10,6 +10,55 @@ import numpy as np
 from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import STACK_COLORED_BLOCKS_TASK
+from ..tasks.planning.pot_lid import active_pot_lid_variant
+from ..simulation.scenes import (
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+)
+
+
+POT_LID_STAGE_ROTATION_MASKS = {
+    # XYZ axes in the stage tolerance frame, ordered (pregrasp, postgrasp).
+    "cylindrical": ((0, 1, 1), (0, 0, 1)),
+    "handle": ((1, 1, 0), (0, 0, 1)),
+}
+
+LYING_CYLINDER_STAGE_ROTATION_MASKS = {
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE: (
+        (1, 1, 0), (1, 0, 1),
+    ),
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE: (
+        (1, 1, 0), (1, 0, 0),
+    ),
+}
+
+
+def lying_cylinder_stage_rotation_masks(
+    scene: str,
+) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Return destination-specific Pre/Post masks for a lying cylinder."""
+    try:
+        return LYING_CYLINDER_STAGE_ROTATION_MASKS[str(scene)]
+    except KeyError as error:
+        raise ValueError(f"Not a lying-cylinder training scene: {scene!r}") from error
+
+
+def pot_lid_stage_rotation_masks(
+    lid_kind: str,
+) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Return the declared Pre/Post XYZ mask for one lid geometry."""
+    try:
+        return POT_LID_STAGE_ROTATION_MASKS[str(lid_kind)]
+    except KeyError as error:
+        raise ValueError(f"Unknown pot-lid geometry: {lid_kind!r}") from error
+
+
+def active_pot_lid_stage_rotation_masks(
+    model: Any,
+) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Resolve the tolerance mask after seeded scene activation."""
+    kind, _, _ = active_pot_lid_variant(model)
+    return pot_lid_stage_rotation_masks(kind)
 
 
 BOX_ROTATION_TOLERANCE_RAD = {
@@ -117,6 +166,7 @@ def annotate_box_phases(
         previous_tolerance_rotvec = tolerance_rotvec
         annotation = {
             "id": len(episode_annotations),
+            "subtask_index": int(final.get("subtask_index", 0)),
             "source_phase": phase.key,
             "stage_target_pose": target,
             "tolerance_frame_rotation_vector_base_rad": tolerance_rotvec.tolist(),

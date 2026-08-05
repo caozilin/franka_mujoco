@@ -7,7 +7,12 @@ import math
 import mujoco
 import numpy as np
 
-from .pick_place import PickBox, append_blended_motion, append_dwell
+from .pick_place import (
+    PickBox,
+    append_blended_motion,
+    append_dwell,
+    gripper_vertical_envelope,
+)
 from .types import MotionLimits, TaskFrame
 from ...simulation.robot import RobotHandles
 
@@ -18,6 +23,11 @@ _CUBE_EDGE_M = 0.030
 # release gap makes these small cubes fall and convert tiny tilt errors into
 # lateral impact; half a millimetre leaves only contact-solver penetration.
 _RELEASE_CLEARANCE_M = 0.0005
+_XARM_STACK_LEVEL_XY_OFFSETS_M = (
+    (0.002, -0.003),
+    (-0.002, 0.000),
+    (0.000, -0.002),
+)
 
 
 def _required_id(
@@ -75,9 +85,29 @@ class StackColoredBlocks:
         frames: list[TaskFrame] = []
         start_position = np.asarray(current_position, dtype=float).copy()
         start_rotation = np.asarray(current_rotation, dtype=float).copy()
+        gripper_envelope = gripper_vertical_envelope(
+            self.model, self.handles,
+        )
+        long_fingers = gripper_envelope.finger_contact_height_m >= 0.030
         transfer_limits = _limits(limits, 0.150, 20.0)
-        lower_limits = _limits(limits, 0.080, 30.0)
-        retreat_limits = _limits(limits, 0.130, 30.0)
+        lower_limits = _limits(
+            limits,
+            0.035 if self.handles.spec.uid == "xarm7"
+            else (0.045 if long_fingers else 0.080),
+            25.0 if self.handles.spec.uid == "xarm7" else 30.0,
+        )
+        retreat_limits = _limits(
+            limits, 0.090 if long_fingers else 0.130, 30.0,
+        )
+        placement_hold_frames = (
+            28 if self.handles.spec.uid == "xarm7"
+            else (28 if long_fingers else 16)
+        )
+        release_hold_frames = (
+            1 if self.handles.spec.uid == "xarm7"
+            else (24 if long_fingers else 18)
+        )
+        release_clearance_m = _RELEASE_CLEARANCE_M
 
         for level, color in enumerate(_COLORS):
             body_name = f"stack_cube_{color}"
@@ -91,9 +121,10 @@ class StackColoredBlocks:
                 geom_name=geom_name,
                 approach_clearance_m=0.080,
                 lift_clearance_m=0.090,
-                # Pinch the upper-middle portion so the 3 cm cube never
-                # brings the Panda fingertip collision envelope to the table.
-                grasp_height_bias_m=0.006,
+                gripper_envelope=gripper_envelope,
+                # Pinch the upper-middle portion so the fingertip collision
+                # envelope remains above the supporting block or table.
+                grasp_height_bias_m=0.004,
                 preclose_hold_frames=6,
             ).plan(
                 data, start_position, start_rotation, limits,
@@ -132,8 +163,6 @@ class StackColoredBlocks:
             placement_rotation = min(
                 placement_candidates,
                 key=lambda candidate: _rotation_distance(
-                    np.diag((1.0, -1.0, -1.0)), candidate,
-                ) + 0.20 * _rotation_distance(
                     pick.grasp_rotation, candidate,
                 ),
             )
@@ -142,11 +171,15 @@ class StackColoredBlocks:
                 @ (cube_center - pick.grasp_position)
             )
             desired_center = paper_center.copy()
+            if self.handles.spec.uid == "xarm7":
+                desired_center[:2] += np.asarray(
+                    _XARM_STACK_LEVEL_XY_OFFSETS_M[level], dtype=float,
+                )
             desired_center[2] = (
                 table_top
                 + 0.5 * _CUBE_EDGE_M
                 + level * _CUBE_EDGE_M
-                + _RELEASE_CLEARANCE_M
+                + release_clearance_m
             )
             place_position = (
                 desired_center
@@ -201,11 +234,11 @@ class StackColoredBlocks:
             )
             append_dwell(
                 frames, place_position, placement_rotation, True,
-                f"Hold {color} cube on stack", 16,
+                f"Hold {color} cube on stack", placement_hold_frames,
             )
             append_dwell(
                 frames, place_position, placement_rotation, False,
-                f"Release {color} cube", 18,
+                f"Release {color} cube", release_hold_frames,
             )
             retreat = place_position.copy()
             retreat[2] += 0.090

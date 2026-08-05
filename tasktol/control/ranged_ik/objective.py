@@ -49,7 +49,6 @@ class ObjectiveSettings:
     tolerance_ema_offset: float = 0.05
     tolerance_ema_gain: float = 0.95
     tolerance_ema_power: float = 2.0
-    tolerance_elastic_alpha: float = 0.3
 
     @classmethod
     def reference_defaults(cls) -> "ObjectiveSettings":
@@ -113,8 +112,6 @@ def tolerance_ema_weight_for_tasks(
 class RangedObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
-    _TOLERANCE_ABS_SMOOTHING = 1e-4
-
     def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None, *, dynamic_tolerance_penalty: bool = False) -> None:
         self.kinematics = kinematics
         self.target = target
@@ -129,8 +126,6 @@ class RangedObjective:
             raise ValueError("Tolerance loss weights must be non-negative.")
         if settings.tolerance_ema_power <= 0.0:
             raise ValueError("Tolerance EMA power must be positive.")
-        if not 0.0 <= settings.tolerance_elastic_alpha <= 1.0:
-            raise ValueError("Tolerance elastic alpha must be in [0, 1].")
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
         self.tolerance_rotation = None if tolerance_rotation is None else np.asarray(tolerance_rotation, dtype=float).copy()
         self.dynamic_tolerance_penalty = bool(dynamic_tolerance_penalty)
@@ -155,19 +150,14 @@ class RangedObjective:
         value: float,
         task: AxisTask,
     ) -> tuple[float, float, float]:
-        """Return normalized release loss, derivative, and dynamic weight.
+        """Return Specific-equivalent release loss and its live proportion.
 
-        The finite interval width represents a symmetric tolerance even when
-        its per-cycle lower/upper bounds are shifted by the measured error.
-        The residual is the candidate error minus the error obtained by moving
-        the previous controller reference with this cycle's unfiltered VLA
-        command. It has no
-        accumulated tolerance-use state and does not attract an idle pose to
-        the tolerance centre.
+        The residual is the candidate error relative to the reference advanced
+        by this cycle's unfiltered VLA command. At activity=1 and W=1 this is
+        exactly the same groove loss and derivative as a Specific rotational
+        task. Lower activity scales that same loss down without filtering or
+        weakening the nominal VLA action itself.
         """
-        half_width = 0.5 * (task.upper - task.lower)
-        if not np.isfinite(half_width) or half_width <= 0.0:
-            return 0.0, 0.0, 0.0
         activity = float(np.clip(max(
             task.instantaneous_activity,
             task.preference_weight,
@@ -183,29 +173,12 @@ class RangedObjective:
             else task.instantaneous_release_goal
         )
         residual = value - release_goal
-        normalized = abs(residual) / half_width
-        alpha = self.settings.tolerance_elastic_alpha
-        smoothed_absolute = (
-            np.sqrt(
-                normalized * normalized
-                + self._TOLERANCE_ABS_SMOOTHING ** 2
-            )
-            - self._TOLERANCE_ABS_SMOOTHING
-        )
         loss = dynamic_weight * (
-            alpha * smoothed_absolute
-            + 0.5 * (1.0 - alpha) * normalized * normalized
+            float(groove(residual, 0.0, self.groove_loss)) + 1.0
         )
-        normalized_signed = residual / half_width
-        derivative = dynamic_weight * (
-            alpha
-            * normalized_signed
-            / np.sqrt(
-                normalized_signed * normalized_signed
-                + self._TOLERANCE_ABS_SMOOTHING ** 2
-            )
-            + (1.0 - alpha) * normalized_signed
-        ) / half_width
+        derivative = dynamic_weight * float(
+            groove_derivative(residual, 0.0, self.groove_loss)
+        )
         return float(loss), float(derivative), float(dynamic_weight)
 
     def _uses_dynamic_tolerance_penalty(
@@ -342,9 +315,9 @@ class RangedObjective:
             if value is not None:
                 parts[f"pose_{index}_{task.kind.value}"] = weight * (float(value) - self._pose_minima[index])
             if self._uses_dynamic_tolerance_penalty(index, task):
-                # Penalize only the current cycle's extra release, normalized
-                # by the tolerance half-width. The reference follows the
-                # unfiltered VLA increment and never stores accumulated use.
+                # Penalize only the current cycle's extra release. At full
+                # activity this is exactly the Specific rotation penalty; the
+                # reference follows the unfiltered VLA increment.
                 release_loss, _, _ = self._instantaneous_release_loss(
                     float(value_error), task,
                 )

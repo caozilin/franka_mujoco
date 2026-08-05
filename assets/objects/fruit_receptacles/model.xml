@@ -3,9 +3,12 @@
     <mesh name="fruit_task_banana_visual" file="../../../objects/ycb/011_banana/visual.obj" smoothnormal="true"/>
     <mesh name="fruit_task_strawberry_visual" file="../../../objects/ycb/012_strawberry/visual.obj" smoothnormal="true"/>
     <mesh name="fruit_task_pear_visual" file="../../../objects/ycb/016_pear/visual.obj" smoothnormal="true"/>
-    <mesh name="fruit_task_pear_collision_bulb" file="assets/objects/fruit_receptacles/pear_collision_bulb.obj"/>
-    <mesh name="fruit_task_pear_collision_neck" file="assets/objects/fruit_receptacles/pear_collision_neck.obj"/>
-    <mesh name="fruit_task_pear_collision_top" file="assets/objects/fruit_receptacles/pear_collision_top.obj"/>
+    <mesh name="fruit_task_pear_collision_bulb" file="assets/objects/fruit_receptacles/pear_collision_bulb.obj"
+          scale="0.96 0.96 0.96"/>
+    <mesh name="fruit_task_pear_collision_neck" file="assets/objects/fruit_receptacles/pear_collision_neck.obj"
+          scale="0.96 0.96 0.96"/>
+    <mesh name="fruit_task_pear_collision_top" file="assets/objects/fruit_receptacles/pear_collision_top.obj"
+          scale="0.96 0.96 0.96"/>
     <mesh name="fruit_task_bowl_visual" file="../../../objects/ycb/024_bowl/visual.obj"/>
     <mesh name="fruit_task_plate_visual" file="../../../objects/ycb/029_plate/visual.obj"/>
     <texture name="fruit_task_banana_tex" type="2d" file="assets/objects/ycb/011_banana/albedo.png"/>
@@ -79,15 +82,15 @@
            otherwise rolls away during settling.  In the authored side pose,
            local +X faces the table, so this supplies the pear's stable side
            without changing its visible silhouette or finger contact width. -->
-      <geom class="fruit_task_contact" type="box" pos="0.032 0 0.042"
-            size="0.0015 0.018 0.025"/>
+      <geom class="fruit_task_contact" type="box" pos="0.0315 0 0.042"
+            size="0.0012 0.0175 0.024"/>
       <!-- Inset planar pinch bands approximate the small local flattening of
            real fruit under finger pressure and prevent the smooth ellipsoid
            union from squirting out of a strong parallel-jaw grasp. -->
-      <geom class="fruit_task_contact" type="box" pos="0 0.031 0.047"
-            size="0.020 0.0015 0.018"/>
-      <geom class="fruit_task_contact" type="box" pos="0 -0.031 0.047"
-            size="0.020 0.0015 0.018"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.0305 0.047"
+            size="0.019 0.0012 0.0175"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.0305 0.047"
+            size="0.019 0.0012 0.0175"/>
       <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_pear_visual" material="fruit_task_pear_mat"/>
     </body>
 

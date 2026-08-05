@@ -67,12 +67,16 @@ def _worker_main(arguments: list[str]) -> int:
 
 def supervise(arguments: list[str]) -> int:
     scene_name = _extract_option(arguments, "--scene", "Blocks")
+    scene_group = _extract_option(arguments, "--scene-group", "现有场景")
+    scene_choice = _extract_option(arguments, "--scene-choice", scene_name)
     robot_uid = _extract_option(arguments, "--robot", "panda")
     while True:
         with tempfile.NamedTemporaryFile(prefix="franka_scene_", suffix=".json", delete=False) as file:
             handoff_path = Path(file.name)
         handoff_path.unlink(missing_ok=True)
         worker_arguments = _replace_option(arguments, "--scene", scene_name)
+        worker_arguments = _replace_option(worker_arguments, "--scene-group", scene_group)
+        worker_arguments = _replace_option(worker_arguments, "--scene-choice", scene_choice)
         worker_arguments = _replace_option(worker_arguments, "--robot", robot_uid)
         command = [
             sys.executable, str(Path(__file__).resolve()),
@@ -102,6 +106,8 @@ def supervise(arguments: list[str]) -> int:
             scene_name = handoff
         else:
             scene_name = str(handoff["scene"])
+            scene_group = str(handoff.get("scene_group", scene_group))
+            scene_choice = str(handoff.get("scene_choice", scene_choice))
             robot_uid = str(handoff["robot"])
 
 

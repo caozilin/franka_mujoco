@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from tasktol.data.task_sets import (
+    TRAINING_DATASET_SCENES,
+    TRAINING_SCENES,
+    UNSEEN_DATASET_SCENES,
+    UNSEEN_OBJECT_SCENES,
+    runtime_scene_from_choice,
+    scene_choices_for_group,
+    seeded_task_selection,
+    task_instruction_record,
+    training_tasks,
+    weighted_training_plan,
+)
+from tasktol.simulation.scenes import (
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_TRAINING_SCENES,
+    INDEPENDENT_POT_LID_SCENES,
+    SceneManager,
+)
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.registry import create_task_evaluator
+import mujoco
+
+
+def test_training_catalog_has_requested_tasks_and_weights() -> None:
+    registrations = training_tasks()
+    assert len(TRAINING_DATASET_SCENES) == 21
+    assert len(registrations) == 25
+    assert sum(count for _, _, count in weighted_training_plan()) == 33
+
+    geometry = [
+        task for _, task in registrations
+        if task.task_id.startswith("geometry_")
+    ]
+    assert len(geometry) == 11
+    assert all(task.weight == 1 for task in geometry)
+    assert sum("ball" in task.task_id for task in geometry) == 1
+
+    weights = {task.task_id: task.weight for _, task in registrations}
+    assert weights["click_bell"] == 2
+    assert weights["press_power_strip"] == 2
+    assert weights["adjust_cylindrical_bottle"] == 4
+    assert weights["adjust_rectangular_bottle"] == 2
+    assert weights["rotate_knob"] == 3
+
+
+def test_seeded_variant_and_instruction_record_are_reproducible() -> None:
+    task = next(
+        task for _, task in training_tasks()
+        if task.task_id == "geometry_plate_box_upright"
+    )
+    first = seeded_task_selection(task, 1234)
+    assert first == seeded_task_selection(task, 1234)
+    assert first["size"] in {"small", "medium", "large"}
+    assert first["color"] in {"red", "green", "blue"}
+    assert first["orientation"] == "upright"
+    record = task_instruction_record(task, seed=1234, episode_index=7)
+    assert record["selection"] == first
+    assert record["task_id"] == task.task_id
+    assert record["runtime_task_id"] == task.runtime_task
+
+
+def test_two_level_scene_choices_include_logical_and_unseen_scenes() -> None:
+    training_choices = scene_choices_for_group(TRAINING_SCENES)
+    assert "长方体（竖直）到盘子" in training_choices
+    assert "水果到容器" in training_choices
+    assert runtime_scene_from_choice(
+        TRAINING_SCENES, "长方体（竖直）到盘子",
+    ) == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
+
+    unseen_choices = scene_choices_for_group(UNSEEN_OBJECT_SCENES)
+    assert len(unseen_choices) == len(UNSEEN_DATASET_SCENES)
+    assert all(not scene.tasks for scene in UNSEEN_DATASET_SCENES)
+
+
+def test_each_geometry_scene_activates_only_one_object_and_one_target() -> None:
+    for scene_name in GEOMETRY_TRAINING_SCENES:
+        model = load_scene_model(scene_name)
+        data = mujoco.MjData(model)
+        manager = SceneManager(model, loaded_scene=scene_name)
+        for seed in (-1, 7, 19):
+            manager.select_seeded_variant(seed)
+            manager.activate(data, scene_name)
+            active = manager.active_body_names
+            assert len(active) == 2, (scene_name, seed, active)
+            assert sum(name.startswith("paper_object_") for name in active) == 1
+            if "Plate" in scene_name:
+                assert sum(name == "teleop_plate" for name in active) == 1
+            else:
+                assert sum(name.startswith("paper_decal_") for name in active) == 1
+
+
+def test_each_geometry_scene_has_one_working_planner_and_evaluator() -> None:
+    for scene_name in GEOMETRY_TRAINING_SCENES:
+        model = load_scene_model(scene_name)
+        data = mujoco.MjData(model)
+        handles = find_handles(model)
+        set_home(model, data, handles)
+        manager = SceneManager(model, loaded_scene=scene_name)
+        manager.select_seeded_variant(7)
+        manager.activate(data, scene_name)
+        task_names = PresetTaskExecutor.task_names(scene_name)
+        assert len(task_names) == 1
+        task_name = task_names[0]
+        position, rotation = ee_pose(data, handles)
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(task_name, scene_name, data, position, rotation)
+        assert executor.frames
+        assert create_task_evaluator(
+            scene_name, task_name, model, data,
+        ) is not None
+
+
+def test_each_pot_lid_task_has_an_independent_two_body_scene() -> None:
+    for scene_name in INDEPENDENT_POT_LID_SCENES:
+        model = load_scene_model(scene_name)
+        data = mujoco.MjData(model)
+        manager = SceneManager(model, loaded_scene=scene_name)
+        task_names = PresetTaskExecutor.task_names(scene_name)
+        assert len(task_names) == 1
+        manager.activate(data, scene_name)
+        active = manager.active_body_names
+        assert len(active) == 2
+        assert sum("lid" in name for name in active) == 1

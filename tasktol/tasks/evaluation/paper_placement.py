@@ -81,13 +81,16 @@ class PaperPlacementEvaluator:
         data: mujoco.MjData | None,
         *,
         stable_frames: int = 5,
+        extra_distractor_body_names: tuple[str, ...] = (),
     ) -> None:
         self.model = model
         self.cube_name = _active_object(model)
-        self.object_kind, self.size_name = self.cube_name.split("_")[2:]
-        self.decal_name = (
-            f"paper_decal_{self.object_kind}_{self.size_name}"
-        )
+        variant_name = self.cube_name.removeprefix("paper_object_")
+        self.object_kind, self.size_name, *pose_parts = variant_name.split("_")
+        self.upright = pose_parts == ["upright"]
+        if pose_parts not in ([], ["upright"]):
+            raise RuntimeError(f"Unknown paper-placement pose: {variant_name}")
+        self.decal_name = f"paper_decal_{variant_name}"
         self.cube_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, self.cube_name,
         )
@@ -123,7 +126,7 @@ class PaperPlacementEvaluator:
             )
             if name and name.startswith("paper_object_")
             and name != self.cube_name
-        )
+        ) + tuple(extra_distractor_body_names)
         self.contacts = PickPlaceContactMonitor(
             model,
             target_body_name=self.cube_name,

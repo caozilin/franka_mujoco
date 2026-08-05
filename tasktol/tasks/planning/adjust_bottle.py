@@ -28,13 +28,9 @@ _PLACEMENT_OFFSETS_M = (
     (0.050, 0.0),
     (0.0, -0.060),
     (0.0, 0.060),
-    (-0.045, -0.045),
-    (-0.045, 0.045),
-    (0.045, -0.045),
-    (0.045, 0.045),
 )
 _PLACEMENT_YAWS_RAD = tuple(
-    index * 0.25 * math.pi for index in range(8)
+    index * 0.25 * math.pi for index in range(4)
 )
 _PREGRASP_CLEARANCE_M = 0.095
 _LIFT_CLEARANCE_M = 0.115
@@ -44,7 +40,7 @@ _IK_MAX_ITERATIONS = 100
 _IK_POSITION_TOLERANCE_M = 0.004
 _IK_ROTATION_TOLERANCE_RAD = math.radians(3.0)
 _IK_MIN_JOINT_MARGIN_RAD = math.radians(3.0)
-_RRT_TOP_K = 32
+_RRT_TOP_K = 16
 _RRT_STEP_RAD = 0.12
 _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320

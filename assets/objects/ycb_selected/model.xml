@@ -6,8 +6,6 @@
     <mesh name="ycb_bowl_mesh" file="../../../objects/ycb/024_bowl/visual.obj"/>
     <mesh name="ycb_mug_mesh" file="../../../objects/ycb/025_mug/visual.obj"/>
     <mesh name="ycb_plate_mesh" file="../../../objects/ycb/029_plate/visual.obj"/>
-    <mesh name="ycb_phillips_mesh" file="../../../objects/ycb/043_phillips_screwdriver/visual.obj"/>
-    <mesh name="ycb_flat_mesh" file="../../../objects/ycb/044_flat_screwdriver/visual.obj"/>
     <mesh name="ycb_baseball_mesh" file="../../../objects/ycb/055_baseball/visual.obj"/>
     <mesh name="ycb_tennis_mesh" file="../../../objects/ycb/056_tennis_ball/visual.obj"/>
     <mesh name="ycb_golf_mesh" file="../../../objects/ycb/058_golf_ball/visual.obj"/>
@@ -26,8 +24,6 @@
     <texture name="ycb_mug_red_tex" type="2d" file="assets/objects/ycb/025_mug/albedo_red.png"/>
     <texture name="ycb_plate_white_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_white.png"/>
     <texture name="ycb_plate_red_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_red.png"/>
-    <texture name="ycb_phillips_tex" type="2d" file="assets/objects/ycb/043_phillips_screwdriver/albedo.png"/>
-    <texture name="ycb_flat_tex" type="2d" file="assets/objects/ycb/044_flat_screwdriver/albedo.png"/>
     <texture name="ycb_baseball_tex" type="2d" file="assets/objects/ycb/055_baseball/albedo.png"/>
     <texture name="ycb_tennis_tex" type="2d" file="assets/objects/ycb/056_tennis_ball/albedo.png"/>
     <texture name="ycb_golf_tex" type="2d" file="assets/objects/ycb/058_golf_ball/albedo.png"/>
@@ -44,8 +40,6 @@
     <material name="ycb_mug_red_mat" texture="ycb_mug_red_tex" specular="0.30" shininess="0.22"/>
     <material name="ycb_plate_white_mat" texture="ycb_plate_white_tex" specular="0.30" shininess="0.22"/>
     <material name="ycb_plate_red_mat" texture="ycb_plate_red_tex" specular="0.30" shininess="0.22"/>
-    <material name="ycb_phillips_mat" texture="ycb_phillips_tex" specular="0.22" shininess="0.15"/>
-    <material name="ycb_flat_mat" texture="ycb_flat_tex" specular="0.22" shininess="0.15"/>
     <material name="ycb_baseball_mat" texture="ycb_baseball_tex" specular="0.14" shininess="0.09"/>
     <material name="ycb_tennis_mat" texture="ycb_tennis_tex" specular="0.08" shininess="0.05"/>
     <material name="ycb_golf_mat" texture="ycb_golf_tex" specular="0.18" shininess="0.12"/>
@@ -130,20 +124,6 @@
       <freejoint/><inertial pos="0 0 0.012" mass="0.279" diaginertia="0.00118 0.00118 0.00236"/>
       <geom class="ycb_contact" type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_plate_mesh" material="ycb_plate_red_mat"/>
-    </body>
-
-    <!-- Screwdrivers lie flat, aligned to local X by the conversion script. -->
-    <body name="ycb_phillips_screwdriver" pos="0.47 -0.10 0.275">
-      <freejoint/><inertial pos="-0.025 0 0.017" mass="0.097" diaginertia="0.000010 0.000377 0.000377"/>
-      <geom class="ycb_contact" type="capsule" fromto="-0.104 0 0.017 -0.020 0 0.017" size="0.016"/>
-      <geom class="ycb_contact" type="capsule" fromto="-0.020 0 0.006 0.106 0 0.006" size="0.004"/>
-      <geom class="ycb_visual" type="mesh" mesh="ycb_phillips_mesh" material="ycb_phillips_mat"/>
-    </body>
-    <body name="ycb_flat_screwdriver" pos="0.56 0.11 0.275">
-      <freejoint/><inertial pos="-0.025 0 0.017" mass="0.0984" diaginertia="0.000010 0.000382 0.000382"/>
-      <geom class="ycb_contact" type="capsule" fromto="-0.104 0 0.017 -0.020 0 0.017" size="0.016"/>
-      <geom class="ycb_contact" type="capsule" fromto="-0.020 0 0.006 0.106 0 0.006" size="0.004"/>
-      <geom class="ycb_visual" type="mesh" mesh="ycb_flat_mesh" material="ycb_flat_mat"/>
     </body>
 
     <!-- Sports balls include a small flat stabilizer to prevent idle rolling. -->

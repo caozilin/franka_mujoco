@@ -32,6 +32,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--api-key")
+    parser.add_argument(
+        "--placement-difficulty", type=float, default=0.0,
+        help="Home-orientation tabletop reachability difficulty in [0, 1]",
+    )
+    parser.add_argument("--reachability-map-dir", type=Path, default=None)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
     parser.add_argument(
@@ -78,6 +83,8 @@ def main() -> None:
         tolerance_mode=TOLERANCE_CLI_MODES[args.tolerance],
         environment_randomization=args.environment_randomization,
         controller_mode=args.controller.replace("-", "_"),
+        placement_difficulty=args.placement_difficulty,
+        reachability_map_dir=args.reachability_map_dir,
     ))
     print(f"Benchmark complete: {result}")
 

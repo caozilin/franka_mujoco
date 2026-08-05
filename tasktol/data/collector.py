@@ -20,7 +20,7 @@ import imageio_ffmpeg
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
-from ..tasks import create_task_evaluator
+from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..config import (
@@ -40,7 +40,18 @@ from ..geometry import (
 )
 from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
-from ..tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
+from ..tasks.catalog import (
+    BLOCK_TO_PLATE_TASK,
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
+    CLOSE_HANDLE_POT_LID_TASK,
+    CUBE_TO_PLATE_TASK,
+    FRUIT_RECEPTACLE_TASKS,
+    OPEN_CYLINDRICAL_POT_LID_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
+    STACK_COLORED_BLOCKS_TASK,
+    pot_lid_task_variant_index,
+)
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
@@ -48,10 +59,21 @@ from ..simulation.robots import (
     dataset_joint_state,
     get_robot_spec,
 )
-from ..simulation.scenes import SceneManager
+from ..simulation.scenes import (
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    SceneManager,
+)
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.randomization.routing import RandomizationSeedRouting
+from ..reachability.layout import apply_blocks_difficulty
 from ..tolerance.annotations import annotate_box_phases, task_rotation_tolerance_profiles
+from ..tolerance.annotations import (
+    POT_LID_STAGE_ROTATION_MASKS,
+    active_pot_lid_stage_rotation_masks,
+)
 from .instructions import TASK_LANGUAGE, load_or_create_instructions
 from .seeding import sample_batch_seeds
 
@@ -60,6 +82,17 @@ DATASET_SCHEMA_VERSION = "5.0"
 DATASET_RELEASE_VERSION = "2.0"
 GENERATOR_VERSION = "1.0.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
+_OPEN_POT_LID_SCENES = {
+    "Open Pot Lid",
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+}
+_CLOSE_POT_LID_SCENES = {
+    "Close Pot Lid",
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+}
+_POT_LID_SCENES = _OPEN_POT_LID_SCENES | _CLOSE_POT_LID_SCENES
 
 
 def _progress_bar(current: int, total: int, width: int = 22) -> str:
@@ -115,18 +148,27 @@ class CollectionConfig:
     maximum_attempts: int | None = None
     workers: int = 1
     environment_randomization_probability: float = 0.0
+    placement_difficulty: float = 0.0
+    reachability_map_dir: Path | None = None
+    variant_indices: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
         if self.output_dir is None:
+            default_directory = {
+                BLOCK_TO_PLATE_TASK: "blocks_blue_block_to_plate",
+                CUBE_TO_PLATE_TASK: "blocks_cube_to_plate",
+            }.get(
+                self.task,
+                "".join(
+                    character.lower() if character.isalnum() else "_"
+                    for character in self.task
+                ).strip("_"),
+            )
             object.__setattr__(
                 self,
                 "output_dir",
-                Path("datasets") / self.robot_uid / (
-                    "blocks_cube_to_plate"
-                    if self.task == CUBE_TO_PLATE_TASK
-                    else "blocks_blue_block_to_plate"
-                ),
+                Path("datasets") / self.robot_uid / default_directory,
             )
         else:
             object.__setattr__(self, "output_dir", Path(self.output_dir))
@@ -138,11 +180,13 @@ class CollectionConfig:
             raise ValueError("H.264 yuv420p requires even image dimensions")
         if self.maximum_frames <= 0:
             raise ValueError("maximum_frames must be positive")
-        if self.scene != "Blocks" or self.task not in {
-            BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK,
-        }:
+        if (
+            (self.scene, self.task) not in registered_tasks()
+            or self.task not in PresetTaskExecutor.task_names(self.scene)
+        ):
             raise ValueError(
-                "The collector supports only Blocks / Blue block -> plate or Cube -> plate"
+                f"The collector requires a registered task, got "
+                f"scene={self.scene!r}, task={self.task!r}"
             )
         if self.mode not in {"overwrite", "append"}:
             raise ValueError("mode must be 'overwrite' or 'append'")
@@ -152,6 +196,15 @@ class CollectionConfig:
             raise ValueError("workers must be positive")
         if not 0.0 <= self.environment_randomization_probability <= 1.0:
             raise ValueError("environment_randomization_probability must be in [0, 1]")
+        if not 0.0 <= self.placement_difficulty <= 1.0:
+            raise ValueError("placement_difficulty must be in [0, 1]")
+        if self.reachability_map_dir is not None:
+            object.__setattr__(self, "reachability_map_dir", Path(self.reachability_map_dir))
+        if self.variant_indices is not None:
+            indices = tuple(int(index) for index in self.variant_indices)
+            if not indices or any(index < 0 for index in indices):
+                raise ValueError("variant_indices must contain non-negative indices")
+            object.__setattr__(self, "variant_indices", indices)
 
 
 def _json_array(value: np.ndarray) -> list[Any]:
@@ -397,6 +450,16 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "environment_randomization_probability": (
                 config.environment_randomization_probability
             ),
+            "placement_difficulty": config.placement_difficulty,
+            "allowed_scene_variant_indices": (
+                None if config.variant_indices is None
+                else list(config.variant_indices)
+            ),
+            "reachability_map_dir": (
+                None
+                if config.reachability_map_dir is None
+                else str(config.reachability_map_dir)
+            ),
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
                 "task": ["object_layout"],
@@ -412,21 +475,52 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 for name, value in tolerance_profiles.items()
             },
             "transition_assignment": "first half uses preceding stable annotation; second half uses following stable annotation",
+            **(
+                {
+                    "seeded_variant_stage_rotation_masks": {
+                        kind: {
+                            "pregrasp": list(masks[0]),
+                            "postgrasp": list(masks[1]),
+                        }
+                        for kind, masks in POT_LID_STAGE_ROTATION_MASKS.items()
+                    },
+                }
+                if config.scene in _POT_LID_SCENES
+                else {}
+            ),
         },
         "success_evaluation": {
             "source": "MuJoCo privileged state and physics contacts",
             "required_stable_frames": 5,
             "linear_speed_limit_m_s": 0.03,
             "angular_speed_limit_rad_s": 0.30,
-            "plate_edge_margin_m": 0.003,
             "target_upright_angle_limit_rad": float(np.deg2rad(15.0)),
-            "contact_policy": (
-                "contacts are recorded for diagnostics but do not invalidate success"
+            **(
+                {
+                    "placement": (
+                        "released upright lid centred on and contacting the pot"
+                        if config.scene in _CLOSE_POT_LID_SCENES
+                        else "released upright lid on the table beside the pot"
+                    ),
+                    "maximum_closed_lid_center_error_m": (
+                        0.045 if config.scene in _CLOSE_POT_LID_SCENES else None
+                    ),
+                    "minimum_open_lid_separation_m": (
+                        0.19 if config.scene in _OPEN_POT_LID_SCENES else None
+                    ),
+                }
+                if config.scene in _POT_LID_SCENES
+                else {
+                    "plate_edge_margin_m": 0.003,
+                    "contact_policy": (
+                        "contacts are recorded for diagnostics but do not invalidate success"
+                    ),
+                    "failure_disturbance": {
+                        "type": "upright distractor knocked over",
+                        "tilt_threshold_rad": float(np.deg2rad(60.0)),
+                    },
+                }
             ),
-            "failure_disturbance": {
-                "type": "upright distractor knocked over",
-                "tilt_threshold_rad": float(np.deg2rad(60.0)),
-            },
         },
     }
 
@@ -508,7 +602,21 @@ def _collect_episode(
         model, scene_manager,
         limits=ObjectLayoutLimits(minimum_clearance_m=config.object_clearance_m),
     )
-    layout = object_randomizer.apply(data, seed_routing.object_layout_seed)
+    layout = object_randomizer.apply(
+        data,
+        seed_routing.object_layout_seed,
+        variant_index=pot_lid_task_variant_index(config.task),
+        variant_indices=(
+            None
+            if pot_lid_task_variant_index(config.task) is not None
+            else config.variant_indices
+        ),
+    )
+    difficult_layout = apply_blocks_difficulty(
+        model, data, scene_manager, handles, config.task,
+        config.placement_difficulty, seed_routing.object_layout_seed,
+        map_directory=config.reachability_map_dir,
+    )
 
     front_base_position = model.cam_pos[front_camera_id].copy()
     front_base_quaternion = model.cam_quat[front_camera_id].copy()
@@ -562,6 +670,13 @@ def _collect_episode(
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
     executor.start(config.task, config.scene, data, position, rotation)
+    # A long task may legitimately contain several complete pick-place cycles.
+    # Never truncate a generated expert plan merely because the legacy
+    # single-cycle default frame budget is shorter than that plan.
+    episode_frame_limit = max(
+        config.maximum_frames,
+        len(executor.frames) + int(np.ceil(GRIPPER_TRAVEL_TIME / TELEOP_DT)) + 2,
+    )
     target = TargetPose(position.copy(), rotation.copy())
     previous_nominal_rotvec = home_rotation_vector.copy()
     previous_actual_rotvec = home_rotation_vector.copy()
@@ -591,7 +706,7 @@ def _collect_episode(
         raise RuntimeError("The preset trajectory contains no Cartesian motion")
 
     try:
-        for frame_index in range(config.maximum_frames):
+        for frame_index in range(episode_frame_limit):
             # Pair the current observation with the action that will be applied
             # over [time_s, time_s + TELEOP_DT). This is the causal convention
             # expected by behavior cloning and LeRobot-style datasets.
@@ -662,6 +777,7 @@ def _collect_episode(
                 },
                 "action": _json_array(action),
                 "phase": phase,
+                "subtask_index": int(phase_observation.subtask_index),
                 "nominal_target_pose": _pose_json(target.position, nominal_rotvec),
                 "optimizer": {
                     "iterations": int(diagnostics.iterations),
@@ -708,7 +824,7 @@ def _collect_episode(
 
             if evaluator.should_abort:
                 break
-            if release_complete:
+            if release_complete and not executor.active:
                 break
         else:
             timed_out = True
@@ -723,7 +839,11 @@ def _collect_episode(
     )
     block_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block")
     plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
-    horizontal_error = float(np.linalg.norm(data.xpos[block_id, :2] - data.xpos[plate_id, :2]))
+    horizontal_error = (
+        float(np.linalg.norm(data.xpos[block_id, :2] - data.xpos[plate_id, :2]))
+        if block_id >= 0 and plate_id >= 0
+        else None
+    )
     evaluation = evaluator.result(release_complete or not executor.active, timed_out)
 
     payload = {
@@ -733,6 +853,11 @@ def _collect_episode(
             "seed": seed,
             "episode_index": episode_index,
             "frame_count": len(frames),
+            "subtask_count": (
+                max((int(frame["subtask_index"]) for frame in frames), default=0)
+                + 1
+            ),
+            "effective_maximum_frames": episode_frame_limit,
             "domain_randomization": {
                 "seed_routing": seed_routing.as_dict(),
                 "table_offset_m": _json_array(table_pose.offset),
@@ -740,10 +865,30 @@ def _collect_episode(
                 "front_camera_local_angles_deg": _json_array(camera_pose.local_angles_deg),
                 "lighting_brightness": _json_array(lighting.brightness),
                 "object_layout": _layout_json(layout),
+                "active_scene_bodies": list(scene_manager.active_body_names),
+                **(
+                    {
+                        "stage_rotation_masks": {
+                            stage: list(mask)
+                            for stage, mask in zip(
+                                ("pregrasp", "postgrasp"),
+                                active_pot_lid_stage_rotation_masks(model),
+                                strict=True,
+                            )
+                        },
+                    }
+                    if config.scene in _POT_LID_SCENES
+                    else {}
+                ),
+                "reachability_guided_layout": difficult_layout,
             },
             "result": {
                 **evaluation,
-                "final_block_plate_xy_error_m": horizontal_error,
+                **(
+                    {"final_block_plate_xy_error_m": horizontal_error}
+                    if horizontal_error is not None
+                    else {}
+                ),
             },
         },
         "stage_annotations": stage_annotations,

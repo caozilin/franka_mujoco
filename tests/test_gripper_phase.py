@@ -7,8 +7,38 @@ import numpy as np
 
 from tasktol.config import SCENE_PATH
 from tasktol.config import GRIPPER_OPEN_CTRL
+from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import find_handles, set_gripper_fully_open, set_home
 from tasktol.tasks.phases import ManipulationPhase, PhaseClassifier
+
+
+def test_release_to_pregrasp_advances_subtask() -> None:
+    model = load_scene_model("Blocks")
+    classifier = PhaseClassifier(model)
+    assert classifier.update(np.array((0.040, 0.040)), False).subtask_index == 0
+    classifier.update(np.array((0.040, 0.040)), True)
+    classifier.update(np.array((0.030, 0.030)), True)
+    classifier.update(np.array((0.030, 0.030)), True)
+    classifier.update(np.array((0.030, 0.030)), False)
+    classifier.update(np.array((0.040, 0.040)), False)
+    observation = classifier.update(np.array((0.040, 0.040)), False)
+    assert observation.phase is ManipulationPhase.PREGRASP
+    assert observation.subtask_changed is True
+    assert observation.subtask_index == 1
+
+
+def test_failed_grasp_release_does_not_advance_subtask() -> None:
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    classifier.update(np.array((0.040, 0.040)), False)
+    classifier.update(np.array((0.040, 0.040)), True)
+    classifier.update(np.array((0.000, 0.000)), True)
+    classifier.update(np.array((0.000, 0.000)), True)
+    classifier.update(np.array((0.000, 0.000)), False)
+    classifier.update(np.array((0.040, 0.040)), False)
+    observation = classifier.update(np.array((0.040, 0.040)), False)
+    assert observation.phase is ManipulationPhase.PREGRASP
+    assert observation.subtask_changed is False
+    assert observation.subtask_index == 0
 
 
 def run_checks() -> None:

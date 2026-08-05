@@ -10,6 +10,11 @@ from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
     run_counterfactual_trial,
 )
+from tasktol.data.collector import CollectionConfig
+from tasktol.data.instructions import (
+    TASK_INSTRUCTION_VARIANTS,
+    TASK_LANGUAGE,
+)
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import (
     ObjectLayoutRandomizer,
@@ -17,7 +22,11 @@ from tasktol.simulation.randomization.objects import (
 )
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import SceneManager
-from tasktol.tasks.catalog import BANANA_TO_PLATE_TASK, FRUIT_RECEPTACLE_TASKS
+from tasktol.tasks.catalog import (
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    BANANA_TO_PLATE_TASK,
+    FRUIT_RECEPTACLE_TASKS,
+)
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.registry import registered_tasks
 
@@ -134,9 +143,25 @@ def test_seeded_banana_grasp_uses_live_middle_segment_center() -> None:
 
 
 def test_scene_registers_exactly_six_fruit_destination_tasks() -> None:
+    removed_task = "Banana" + " -> " + "bowl"
     assert PresetTaskExecutor.task_names(SCENE) == FRUIT_RECEPTACLE_TASKS
+    assert removed_task not in FRUIT_RECEPTACLE_TASKS
+    assert BANANA_PLATE_THEN_PEAR_BOWL_TASK in FRUIT_RECEPTACLE_TASKS
     registered = set(registered_tasks())
     assert all((SCENE, task) in registered for task in FRUIT_RECEPTACLE_TASKS)
+    assert (SCENE, removed_task) not in registered
+
+
+def test_long_fruit_task_is_collectable_and_has_english_instructions() -> None:
+    config = CollectionConfig(
+        scene=SCENE,
+        task=BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    )
+    assert config.task == BANANA_PLATE_THEN_PEAR_BOWL_TASK
+    assert TASK_LANGUAGE[config.task] == (
+        "Place the banana on the plate, then place the pear in the bowl"
+    )
+    assert len(TASK_INSTRUCTION_VARIANTS[config.task]) >= 3
 
 
 def test_bowls_have_closed_bottom_and_eight_wall_segments() -> None:
@@ -174,8 +199,20 @@ def test_fruit_task_representative_panda_execution(task: str) -> None:
         maximum_frames=1300,
     ))
     assert result.success, result.as_dict()
-    assert result.evaluation["subgoals"]["grasped"] is True
-    assert result.evaluation["subgoals"]["lifted"] is True
-    assert result.evaluation["subgoals"]["placed"] is True
-    assert result.evaluation["subgoals"]["stable"] is True
+    subgoals = result.evaluation["subgoals"]
+    if task == BANANA_PLATE_THEN_PEAR_BOWL_TASK:
+        assert subgoals["completed_subtasks"] == [True, True]
+        assert set(subgoals["subtasks"]) == {
+            "banana_to_plate", "pear_to_bowl",
+        }
+        for subtask in subgoals["subtasks"].values():
+            assert subtask["grasped"] is True
+            assert subtask["lifted"] is True
+            assert subtask["placed"] is True
+            assert subtask["stable"] is True
+    else:
+        assert subgoals["grasped"] is True
+        assert subgoals["lifted"] is True
+        assert subgoals["placed"] is True
+        assert subgoals["stable"] is True
     assert result.evaluation["collision"] is None

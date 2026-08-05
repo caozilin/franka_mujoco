@@ -272,3 +272,115 @@ class FruitReceptacleEvaluator:
             ),
             "knocked_over": None,
         }
+
+
+class FruitSequenceEvaluator:
+    """Evaluate banana-to-plate and pear-to-bowl as ordered subtasks."""
+
+    _LABELS = ("banana_to_plate", "pear_to_bowl")
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData | None,
+    ) -> None:
+        self.evaluators = (
+            FruitReceptacleEvaluator(
+                model, data, fruit="banana", receptacle="plate",
+            ),
+            FruitReceptacleEvaluator(
+                model, data, fruit="pear", receptacle="bowl",
+            ),
+        )
+        self.active_subtask = 0
+        self.completed = [False, False]
+
+    @property
+    def collision(self):
+        return next(
+            (evaluator.collision for evaluator in self.evaluators
+             if evaluator.collision is not None),
+            None,
+        )
+
+    @property
+    def success(self) -> bool:
+        return all(evaluator.success for evaluator in self.evaluators)
+
+    @property
+    def should_abort(self) -> bool:
+        return self.collision is not None
+
+    def observe_contacts(
+        self,
+        data: mujoco.MjData,
+        frame_index: int,
+        time_s: float,
+    ) -> None:
+        self.evaluators[self.active_subtask].observe_contacts(
+            data, frame_index, time_s,
+        )
+
+    def observe_frame(
+        self,
+        data: mujoco.MjData,
+        gripper_closed: bool,
+        frame_index: int = 0,
+        time_s: float = 0.0,
+    ) -> None:
+        evaluator = self.evaluators[self.active_subtask]
+        evaluator.observe_frame(
+            data, gripper_closed, frame_index, time_s,
+        )
+        if evaluator.success and not gripper_closed:
+            self.completed[self.active_subtask] = True
+            if self.active_subtask + 1 < len(self.evaluators):
+                self.active_subtask += 1
+
+    def result(
+        self,
+        executor_finished: bool,
+        timed_out: bool = False,
+    ) -> dict[str, Any]:
+        task_success = self.success and executor_finished
+        collision = self.collision
+        if collision is not None:
+            reason = collision.category
+        elif task_success:
+            reason = "success"
+        elif timed_out:
+            reason = "timeout"
+        elif not executor_finished:
+            reason = "planner_incomplete"
+        else:
+            reason = "subtask_failed"
+        subtask_results = {
+            label: evaluator.result(
+                self.completed[index] or executor_finished,
+                timed_out,
+            )
+            for index, (label, evaluator) in enumerate(zip(
+                self._LABELS, self.evaluators, strict=True,
+            ))
+        }
+        return {
+            "success": task_success,
+            "termination_reason": reason,
+            "subgoals": {
+                "completed_subtasks": list(self.completed),
+                "active_subtask": self.active_subtask,
+                "subtasks": {
+                    label: result["subgoals"]
+                    for label, result in subtask_results.items()
+                },
+            },
+            "final_conditions": {
+                label: result["final_conditions"]
+                for label, result in subtask_results.items()
+            },
+            "collision": None if collision is None else collision.as_dict(),
+            "knocked_over": None,
+        }
+
+
+__all__ = ("FruitReceptacleEvaluator", "FruitSequenceEvaluator")

@@ -39,6 +39,8 @@ class OpenPIBenchmarkConfig:
     tolerance_mode: str = TOLERANCE_MODE_OFF
     environment_randomization: bool = True
     controller_mode: str = "ranged"
+    placement_difficulty: float = 0.0
+    reachability_map_dir: Path | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -52,6 +54,8 @@ class OpenPIBenchmarkConfig:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.controller_mode not in {"ranged", "block_sqp"}:
             raise ValueError(f"Unknown controller: {self.controller_mode}")
+        if not 0.0 <= self.placement_difficulty <= 1.0:
+            raise ValueError("placement_difficulty must be in [0, 1]")
 
 
 def _jsonable(value: Any) -> Any:
@@ -119,6 +123,12 @@ def _write_summary(
                 )
             ),
             "environment_randomization": config.environment_randomization,
+            "placement_difficulty": config.placement_difficulty,
+            "reachability_map_dir": (
+                None
+                if config.reachability_map_dir is None
+                else str(config.reachability_map_dir)
+            ),
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
                 "task": ["object_layout"],
@@ -182,6 +192,8 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
                 ),
                 environment_randomization=config.environment_randomization,
                 controller_mode=config.controller_mode,
+                placement_difficulty=config.placement_difficulty,
+                reachability_map_dir=config.reachability_map_dir,
             ))
             try:
                 result = BenchmarkRunner(environment).run_case(

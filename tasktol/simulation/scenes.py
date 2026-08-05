@@ -26,6 +26,121 @@ _INSERT_CONTAINER_MODES = ("up", "front_left", "front_right")
 # currently not used by the task and are therefore omitted from seeded
 # variants; retaining the definitions makes a future re-enable trivial.
 _ACTIVE_INSERT_CONTAINER_MODES = ("up",)
+_RETIRED_SCENE = "_retired"
+
+GEOMETRY_PLATE_BOX_UPRIGHT_SCENE = "Geometry Plate - Upright Box"
+GEOMETRY_PLATE_BOX_LYING_SCENE = "Geometry Plate - Lying Box"
+GEOMETRY_PLATE_CUBE_SCENE = "Geometry Plate - Cube"
+GEOMETRY_PLATE_BALL_SCENE = "Geometry Plate - Ball"
+GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE = "Geometry Plate - Upright Cylinder"
+GEOMETRY_PLATE_CYLINDER_LYING_SCENE = "Geometry Plate - Lying Cylinder"
+GEOMETRY_REGION_BOX_UPRIGHT_SCENE = "Geometry Region - Upright Box"
+GEOMETRY_REGION_BOX_LYING_SCENE = "Geometry Region - Lying Box"
+GEOMETRY_REGION_CUBE_SCENE = "Geometry Region - Cube"
+GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE = "Geometry Region - Upright Cylinder"
+GEOMETRY_REGION_CYLINDER_LYING_SCENE = "Geometry Region - Lying Cylinder"
+
+GEOMETRY_TRAINING_SCENES = (
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_BOX_LYING_SCENE,
+    GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_PLATE_BALL_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+)
+
+OPEN_CYLINDRICAL_POT_LID_SCENE = "Open Cylindrical Pot Lid"
+OPEN_HANDLE_POT_LID_SCENE = "Open Handle Pot Lid"
+CLOSE_CYLINDRICAL_POT_LID_SCENE = "Close Cylindrical Pot Lid"
+CLOSE_HANDLE_POT_LID_SCENE = "Close Handle Pot Lid"
+INDEPENDENT_POT_LID_SCENES = (
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+)
+
+_POT_LID_SCENE_SPECS = {
+    OPEN_CYLINDRICAL_POT_LID_SCENE: (
+        "Open Pot Lid", ("teleop_pot", "teleop_pot_lid"), 0,
+    ),
+    OPEN_HANDLE_POT_LID_SCENE: (
+        "Open Pot Lid", ("teleop_pot_lift", "teleop_pot_lift_lid"), 1,
+    ),
+    CLOSE_CYLINDRICAL_POT_LID_SCENE: (
+        "Close Pot Lid", ("teleop_pot", "teleop_pot_lid"), 0,
+    ),
+    CLOSE_HANDLE_POT_LID_SCENE: (
+        "Close Pot Lid", ("teleop_pot_lift", "teleop_pot_lift_lid"), 1,
+    ),
+}
+
+
+def _paper_variant(kind: str, size: str, *, upright: bool, target: str) -> tuple[str, ...]:
+    suffix = f"{kind}_{size}{'_upright' if upright else ''}"
+    object_name = f"paper_object_{suffix}"
+    if target == "plate":
+        return object_name, "teleop_plate"
+    return object_name, f"paper_decal_{suffix}"
+
+
+_GEOMETRY_SCENE_VARIANTS = {
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: tuple(
+        _paper_variant("box", size, upright=True, target="plate") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_PLATE_BOX_LYING_SCENE: tuple(
+        _paper_variant("box", size, upright=False, target="plate") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_PLATE_CUBE_SCENE: tuple(
+        (f"paper_object_cube_{size}", "teleop_plate") for size in (2, 3, 4)
+    ),
+    GEOMETRY_PLATE_BALL_SCENE: tuple(
+        (f"paper_object_ball_{size}", "teleop_plate") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: tuple(
+        _paper_variant("cylinder", size, upright=True, target="plate") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE: tuple(
+        _paper_variant("cylinder", size, upright=False, target="plate") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE: tuple(
+        _paper_variant("box", size, upright=True, target="region") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_REGION_BOX_LYING_SCENE: tuple(
+        _paper_variant("box", size, upright=False, target="region") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_REGION_CUBE_SCENE: tuple(
+        (f"paper_object_cube_{size}", f"paper_decal_cube_{size}") for size in (2, 3, 4)
+    ),
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE: tuple(
+        _paper_variant("cylinder", size, upright=True, target="region") for size in ("small", "medium", "large")
+    ),
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE: tuple(
+        _paper_variant("cylinder", size, upright=False, target="region") for size in ("small", "medium", "large")
+    ),
+}
+_POT_LID_SCENE_VARIANTS = {
+    scene_name: tuple(
+        bodies for _ in range(task_variant_index + 1)
+    )
+    for scene_name, (
+        _source_scene, bodies, task_variant_index,
+    ) in _POT_LID_SCENE_SPECS.items()
+}
+_COMPOSED_SCENE_VARIANTS = {
+    **_GEOMETRY_SCENE_VARIANTS,
+    **_POT_LID_SCENE_VARIANTS,
+}
+_GEOMETRY_COLORS = np.array((
+    (0.88, 0.12, 0.10, 1.0),
+    (0.10, 0.56, 0.92, 1.0),
+    (0.12, 0.72, 0.28, 1.0),
+))
 
 
 @dataclass(frozen=True)
@@ -48,26 +163,36 @@ class LayoutObject:
 class SceneManager:
     """Toggle object groups without rebuilding the common workcell XML."""
 
+    EMPTY_SCENE = "Empty workspace"
+
     NAMES = (
-        "Blocks", "Pen + holder", "Pot + lid", "Water bottles", "Fruits",
-        "Packaged food", "Tableware", "Screwdrivers", "Sports balls", "Cups",
+        "Blocks", "Pot + lid", "Water bottles", "Fruits",
+        "Packaged food", "Tableware", "Sports balls", "Cups",
         "Cylindrical containers", "Rectangular objects", "RoboCasa saucepans",
         "RoboTwin bottles",
         "Adjust Bottle",
         "Click Bell",
         "Press Button",
         "Press Power Strip",
-        "Insert Charger",
         "Insert Object",
         "Fruit Receptacles",
         "Paper Placement",
+        "Ball + Paper Placement",
         "Color Block Stack",
         "Rotate Knob",
+        "Open Pot Lid",
+        "Close Pot Lid",
+        *GEOMETRY_TRAINING_SCENES,
+        *INDEPENDENT_POT_LID_SCENES,
+        EMPTY_SCENE,
     )
+    UI_NAMES = tuple(name for name in NAMES if name != "Insert Object")
     _SEEDED_VARIANTS = {
+        **_COMPOSED_SCENE_VARIANTS,
         "Adjust Bottle": (
             ("adjust_bottle_base0",),
             ("adjust_bottle_base1",),
+            ("adjust_bottle_ganten",),
             ("adjust_bottle_robotwin0",),
             ("adjust_bottle_robotwin1",),
         ),
@@ -84,12 +209,6 @@ class SceneManager:
             ("power_strip_525",),
             ("power_strip_555",),
             ("power_strip_5225",),
-        ),
-        "Insert Charger": tuple(
-            (f"insert_strip_{count}_{shape}", f"charger_{pins}pin")
-            for count in (2, 3, 4)
-            for shape in ("round", "rocker")
-            for pins in (2, 3)
         ),
         "Insert Object": tuple(
             (
@@ -128,6 +247,23 @@ class SceneManager:
                 for shape in ("box", "cylinder")
                 for size_name in ("medium", "large", "small")
             ),
+            *(
+                (
+                    f"paper_object_{shape}_{size_name}_upright",
+                    f"paper_decal_{shape}_{size_name}_upright",
+                )
+                for shape in ("box", "cylinder")
+                for size_name in ("medium", "large", "small")
+            ),
+        ),
+        "Ball + Paper Placement": tuple(
+            (
+                "teleop_ball",
+                "teleop_plate",
+                f"paper_object_box_{size_name}",
+                f"paper_decal_box_{size_name}",
+            )
+            for size_name in ("medium", "large", "small")
         ),
         "Color Block Stack": ((
             "stack_cube_red",
@@ -139,6 +275,14 @@ class SceneManager:
             (f"rotate_knob_{size}",)
             for size in ("small", "medium", "large")
         ),
+        "Open Pot Lid": (
+            ("teleop_pot", "teleop_pot_lid"),
+            ("teleop_pot_lift", "teleop_pot_lift_lid"),
+        ),
+        "Close Pot Lid": (
+            ("teleop_pot", "teleop_pot_lid"),
+            ("teleop_pot_lift", "teleop_pot_lift_lid"),
+        ),
     }
     _VARIANT_STREAM_ID = 0x424F54544C455641  # "BOTTLEVA"
     _OBJECTS = (
@@ -146,13 +290,28 @@ class SceneManager:
         _ObjectState("teleop_tall_block", "Blocks", (0.59, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_plate", "Blocks"),
         _ObjectState("teleop_ball", "Blocks", (0.48, -0.14, 0.295, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState(
+            "teleop_ball", "Ball + Paper Placement",
+            (0.48, -0.14, 0.295, 1.0, 0.0, 0.0, 0.0),
+        ),
+        _ObjectState("teleop_plate", "Ball + Paper Placement"),
         _ObjectState("teleop_cylinder", "Blocks", (0.45, 0.17, 0.315, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("teleop_pen", "Pen + holder", (0.45, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
-        _ObjectState("teleop_pen_holder", "Pen + holder"),
+        _ObjectState("teleop_pen", _RETIRED_SCENE, (0.45, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
+        _ObjectState("teleop_pen_holder", _RETIRED_SCENE),
         _ObjectState("teleop_pot", "Pot + lid"),
         _ObjectState("teleop_pot_lid", "Pot + lid", (0.53, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Pot + lid"),
         _ObjectState("teleop_pot_lift_lid", "Pot + lid", (0.53, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        # Task scenes contain exactly one seeded pot/lid pair.  Open starts
+        # with the lid seated; Close starts with it resting beside the pot.
+        _ObjectState("teleop_pot", "Open Pot Lid"),
+        _ObjectState("teleop_pot_lid", "Open Pot Lid", (0.53, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift", "Open Pot Lid"),
+        _ObjectState("teleop_pot_lift_lid", "Open Pot Lid", (0.53, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot", "Close Pot Lid"),
+        _ObjectState("teleop_pot_lid", "Close Pot Lid", (0.53, 0.18, 0.279, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift", "Close Pot Lid"),
+        _ObjectState("teleop_pot_lift_lid", "Close Pot Lid", (0.53, -0.05, 0.279, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_nongfu_550", "Water bottles", (0.56, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_cestbon_555", "Water bottles", (0.56, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_ganten_570", "Water bottles", (0.56, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
@@ -176,8 +335,6 @@ class SceneManager:
         _ObjectState("ycb_mug_red", "Tableware", (0.61, 0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_plate_white", "Tableware", (0.42, -0.23, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_plate_red", "Tableware", (0.42, 0.23, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("ycb_phillips_screwdriver", "Screwdrivers", (0.47, -0.10, 0.275, 1.0, 0.0, 0.0, 0.0)),
-        _ObjectState("ycb_flat_screwdriver", "Screwdrivers", (0.56, 0.11, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_baseball", "Sports balls", (0.43, -0.12, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_tennis_ball", "Sports balls", (0.52, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_golf_ball", "Sports balls", (0.61, 0.12, 0.275, 1.0, 0.0, 0.0, 0.0)),
@@ -223,6 +380,10 @@ class SceneManager:
             (0.42, 0.0, 0.3075, 0.707106781, 0.0, 0.707106781, 0.0),
         ),
         _ObjectState(
+            "adjust_bottle_ganten", "Adjust Bottle",
+            (0.42, 0.0, 0.308, 0.707106781, 0.0, 0.707106781, 0.0),
+        ),
+        _ObjectState(
             "adjust_bottle_robotwin0", "Adjust Bottle",
             (0.42, 0.0, 0.3074, 0.707106781, 0.0, 0.707106781, 0.0),
         ),
@@ -238,21 +399,21 @@ class SceneManager:
         _ObjectState("power_strip_525", "Press Power Strip"),
         _ObjectState("power_strip_555", "Press Power Strip"),
         _ObjectState("power_strip_5225", "Press Power Strip"),
-        _ObjectState("insert_strip_2_round", "Insert Charger"),
-        _ObjectState("insert_strip_2_rocker", "Insert Charger"),
-        _ObjectState("insert_strip_3_round", "Insert Charger"),
-        _ObjectState("insert_strip_3_rocker", "Insert Charger"),
-        _ObjectState("insert_strip_4_round", "Insert Charger"),
-        _ObjectState("insert_strip_4_rocker", "Insert Charger"),
+        _ObjectState("insert_strip_2_round", _RETIRED_SCENE),
+        _ObjectState("insert_strip_2_rocker", _RETIRED_SCENE),
+        _ObjectState("insert_strip_3_round", _RETIRED_SCENE),
+        _ObjectState("insert_strip_3_rocker", _RETIRED_SCENE),
+        _ObjectState("insert_strip_4_round", _RETIRED_SCENE),
+        _ObjectState("insert_strip_4_rocker", _RETIRED_SCENE),
         _ObjectState(
-            "charger_2pin", "Insert Charger",
+            "charger_2pin", _RETIRED_SCENE,
             (
                 0.40, -0.12, 0.300,
                 0.707106781, 0.0, 0.707106781, 0.0,
             ),
         ),
         _ObjectState(
-            "charger_3pin", "Insert Charger",
+            "charger_3pin", _RETIRED_SCENE,
             (
                 0.40, -0.12, 0.300,
                 0.707106781, 0.0, 0.707106781, 0.0,
@@ -320,6 +481,19 @@ class SceneManager:
         ),
         *(
             _ObjectState(
+                f"paper_object_ball_{size_name}",
+                "Paper Placement",
+                (
+                    0.40, -0.08, 0.275 + radius,
+                    1.0, 0.0, 0.0, 0.0,
+                ),
+            )
+            for size_name, radius in (
+                ("small", 0.020), ("medium", 0.025), ("large", 0.030),
+            )
+        ),
+        *(
+            _ObjectState(
                 f"paper_object_{shape}_{size_name}",
                 "Paper Placement",
                 (
@@ -331,6 +505,29 @@ class SceneManager:
             for size_name, _, width in _INSERT_OBJECT_SIZES
         ),
         *(
+            _ObjectState(
+                f"paper_object_{shape}_{size_name}_upright",
+                "Paper Placement",
+                (
+                    0.40, -0.08, 0.275 + 0.5 * length,
+                    1.0, 0.0, 0.0, 0.0,
+                ),
+            )
+            for shape in ("box", "cylinder")
+            for size_name, length, _ in _INSERT_OBJECT_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"paper_object_box_{size_name}",
+                "Ball + Paper Placement",
+                (
+                    0.40, -0.08, 0.275 + 0.5 * width,
+                    0.707106781, 0.0, 0.707106781, 0.0,
+                ),
+            )
+            for size_name, _, width in _INSERT_OBJECT_SIZES
+        ),
+        *(
             _ObjectState(f"paper_decal_cube_{size}", "Paper Placement")
             for size in (2, 3, 4)
         ),
@@ -339,6 +536,21 @@ class SceneManager:
                 f"paper_decal_{shape}_{size_name}", "Paper Placement",
             )
             for shape in ("box", "cylinder")
+            for size_name, _, _ in _INSERT_OBJECT_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"paper_decal_{shape}_{size_name}_upright",
+                "Paper Placement",
+            )
+            for shape in ("box", "cylinder")
+            for size_name, _, _ in _INSERT_OBJECT_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"paper_decal_box_{size_name}",
+                "Ball + Paper Placement",
+            )
             for size_name, _, _ in _INSERT_OBJECT_SIZES
         ),
         *(
@@ -362,10 +574,42 @@ class SceneManager:
 
     @classmethod
     def body_names(cls, scene_name: str | None = None) -> tuple[str, ...]:
+        if scene_name in _COMPOSED_SCENE_VARIANTS:
+            return tuple(dict.fromkeys(
+                body_name
+                for variant in _COMPOSED_SCENE_VARIANTS[scene_name]
+                for body_name in variant
+            ))
         return tuple(
             item.body_name for item in cls._OBJECTS
             if scene_name is None or item.scene_name == scene_name
         )
+
+    @classmethod
+    def _states_for_scene(cls, scene_name: str) -> tuple[_ObjectState, ...]:
+        if scene_name not in _COMPOSED_SCENE_VARIANTS:
+            return tuple(state for state in cls._OBJECTS if state.scene_name == scene_name)
+        required = set(cls.body_names(scene_name))
+        source_scene = (
+            _POT_LID_SCENE_SPECS[scene_name][0]
+            if scene_name in _POT_LID_SCENE_SPECS else None
+        )
+        result: list[_ObjectState] = []
+        seen: set[str] = set()
+        for state in cls._OBJECTS:
+            if (
+                state.body_name in required
+                and state.body_name not in seen
+                and (source_scene is None or state.scene_name == source_scene)
+            ):
+                result.append(state)
+                seen.add(state.body_name)
+        missing = required - seen
+        if missing:
+            raise RuntimeError(
+                f"Composed scene {scene_name!r} has unregistered bodies: {sorted(missing)}"
+            )
+        return tuple(result)
 
     def __init__(self, model: mujoco.MjModel, loaded_scene: str | None = None) -> None:
         self.model = model
@@ -374,6 +618,7 @@ class SceneManager:
         self.loaded_scene = loaded_scene
         self.current_name = loaded_scene or self.NAMES[0]
         self._selected_variant = 0
+        self._selected_color = 0
         self._active_body_names: set[str] = set()
         self._geoms: dict[str, np.ndarray] = {}
         self._body_ids: dict[str, int] = {}
@@ -387,24 +632,28 @@ class SceneManager:
         table_id = mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
         )
-        if table_id < 0:
+        if table_id < 0 and loaded_scene != self.EMPTY_SCENE:
             raise RuntimeError("Scene model is missing work_surface")
-        nominal_table_delta = (
-            model.body_pos[table_id] - _CANONICAL_TABLE_CENTER_M
-        )
-        self._base_workspace_offset = (
-            np.array((0.0, 0.0, WORKCELL_ELEVATION_M))
-            + nominal_table_delta
-        )
+        if table_id < 0:
+            self._base_workspace_offset = np.zeros(3)
+        else:
+            nominal_table_delta = (
+                model.body_pos[table_id] - _CANONICAL_TABLE_CENTER_M
+            )
+            self._base_workspace_offset = (
+                np.array((0.0, 0.0, WORKCELL_ELEVATION_M))
+                + nominal_table_delta
+            )
         self._workspace_offset = self._base_workspace_offset.copy()
         self._geom_contype = model.geom_contype.copy()
         self._geom_conaffinity = model.geom_conaffinity.copy()
         self._geom_rgba = model.geom_rgba.copy()
         self._geom_friction = model.geom_friction.copy()
         self._geom_priority = model.geom_priority.copy()
-        object_states = tuple(
-            state for state in self._OBJECTS
-            if loaded_scene is None or state.scene_name == loaded_scene
+        object_states = (
+            self._OBJECTS
+            if loaded_scene is None
+            else self._states_for_scene(loaded_scene)
         )
         self._object_states = object_states
         for object_state in object_states:
@@ -462,11 +711,12 @@ class SceneManager:
             else None
         )
         self._active_body_names = set()
+        composed_scene = scene_name in _COMPOSED_SCENE_VARIANTS
         for object_state in self._object_states:
             body_id = self._body_ids[object_state.body_name]
             geom_ids = self._geoms[object_state.body_name]
             active = (
-                object_state.scene_name == scene_name
+                (composed_scene or object_state.scene_name == scene_name)
                 and (
                     selected_names is None
                     or object_state.body_name in selected_names
@@ -513,18 +763,29 @@ class SceneManager:
                 # gravity cannot reintroduce an invisible collision.
                 data.qpos[qpos_address:qpos_address + 7] = (-10.0, -10.0, -10.0, 1.0, 0.0, 0.0, 0.0)
             data.qvel[dof_address:dof_address + 6] = 0.0
+        if scene_name in _GEOMETRY_SCENE_VARIANTS:
+            for body_name in self._active_body_names:
+                if not body_name.startswith("paper_object_"):
+                    continue
+                geom_ids = self._geoms[body_name]
+                collision_ids = geom_ids[self._geom_contype[geom_ids] != 0]
+                self.model.geom_rgba[collision_ids] = _GEOMETRY_COLORS[
+                    self._selected_color % len(_GEOMETRY_COLORS)
+                ]
         self.current_name = scene_name
         mujoco.mj_forward(self.model, data)
 
     def layout_objects(self, data: mujoco.MjData) -> tuple[LayoutObject, ...]:
         """Return active top-level objects in deterministic registry order."""
         result: list[LayoutObject] = []
+        seen: set[str] = set()
         for state in self._object_states:
             if (
-                state.scene_name != self.current_name
-                or state.body_name not in self._active_body_names
+                state.body_name not in self._active_body_names
+                or state.body_name in seen
             ):
                 continue
+            seen.add(state.body_name)
             body_id = self._body_ids[state.body_name]
             if state.qpos is None:
                 position = self.model.body_pos[body_id].copy()
@@ -539,21 +800,78 @@ class SceneManager:
             ))
         return tuple(result)
 
-    def select_seeded_variant(self, seed: int) -> None:
+    @classmethod
+    def variant_indices_for_bodies(
+        cls,
+        scene_name: str,
+        body_names: tuple[str, ...],
+    ) -> tuple[int, ...]:
+        """Return scene variants containing any requested registered body."""
+        requested = set(body_names)
+        variants = cls._SEEDED_VARIANTS.get(scene_name, ())
+        if not requested:
+            return tuple(range(len(variants)))
+        indices = tuple(
+            index for index, variant in enumerate(variants)
+            if requested.intersection(variant)
+        )
+        if not indices:
+            raise ValueError(
+                f"Scene {scene_name!r} has no variants for bodies {sorted(requested)}"
+            )
+        return indices
+
+    def select_seeded_variant(
+        self,
+        seed: int,
+        allowed_indices: tuple[int, ...] | None = None,
+    ) -> None:
         """Choose one registered scene variant without activating it yet."""
         variants = self._SEEDED_VARIANTS.get(self.current_name)
         if not variants:
             self._selected_variant = 0
+            self._selected_color = 0
             return
         if seed < -1:
             raise ValueError("Variant seed must be -1 or non-negative")
         if seed == -1:
-            self._selected_variant = 0
+            self._selected_variant = (
+                0 if allowed_indices is None else int(allowed_indices[0])
+            )
+            self._selected_color = 0
             return
+        choices = (
+            tuple(range(len(variants)))
+            if allowed_indices is None else tuple(int(index) for index in allowed_indices)
+        )
+        if not choices or any(not 0 <= index < len(variants) for index in choices):
+            raise ValueError(
+                f"Invalid allowed variant indices for {self.current_name!r}: {choices}"
+            )
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
             int(seed), self._VARIANT_STREAM_ID,
         ))))
-        self._selected_variant = int(rng.integers(0, len(variants)))
+        self._selected_variant = choices[int(rng.integers(0, len(choices)))]
+        self._selected_color = int(rng.integers(0, len(_GEOMETRY_COLORS)))
+
+    def select_variant_index(self, variant_index: int) -> None:
+        """Select one scene variant explicitly for a fixed-variant task."""
+        variants = self._SEEDED_VARIANTS.get(self.current_name)
+        if not variants:
+            if int(variant_index) != 0:
+                raise ValueError(
+                    f"Scene {self.current_name!r} has no selectable variants",
+                )
+            self._selected_variant = 0
+            self._selected_color = 0
+            return
+        index = int(variant_index)
+        if not 0 <= index < len(variants):
+            raise ValueError(
+                f"Variant index {index} is invalid for scene {self.current_name!r}",
+            )
+        self._selected_variant = index
+        self._selected_color = 0
 
     @property
     def active_body_names(self) -> tuple[str, ...]:

@@ -129,9 +129,9 @@ def apply_action(
     position = position.copy()
     action = np.asarray(action, dtype=float)
     position += action[:3] * active_dofs[:3]
-    # World-Z bounds include the fixed 0.50 m workcell elevation. X/Y remain
-    # base-relative because the Panda is raised without horizontal movement.
-    position = np.clip(position, [0.15, -0.60, 0.68], [0.90, 0.60, 1.45])
+    # Do not impose an artificial Cartesian workspace box here. The robot's
+    # joint limits, collision model, and IK feasibility determine the actual
+    # reachable region.
 
     delta = np.eye(3)
     axes = (

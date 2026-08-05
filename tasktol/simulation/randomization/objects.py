@@ -10,7 +10,14 @@ import mujoco
 import numpy as np
 
 from ...config import WORKCELL_ELEVATION_M
-from ..scenes import LayoutObject, SceneManager
+from ..scenes import (
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    LayoutObject,
+    SceneManager,
+)
 
 
 @dataclass(frozen=True)
@@ -80,26 +87,30 @@ _BOUND_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("teleop_pot", "teleop_pot_lid"),
         ("teleop_pot_lift", "teleop_pot_lift_lid"),
     ),
+    "Open Pot Lid": (
+        ("teleop_pot", "teleop_pot_lid"),
+        ("teleop_pot_lift", "teleop_pot_lift_lid"),
+    ),
+    "Close Pot Lid": (
+        ("teleop_pot", "teleop_pot_lid"),
+        ("teleop_pot_lift", "teleop_pot_lift_lid"),
+    ),
+    OPEN_CYLINDRICAL_POT_LID_SCENE: (("teleop_pot", "teleop_pot_lid"),),
+    OPEN_HANDLE_POT_LID_SCENE: (("teleop_pot_lift", "teleop_pot_lift_lid"),),
+    CLOSE_CYLINDRICAL_POT_LID_SCENE: (("teleop_pot", "teleop_pot_lid"),),
+    CLOSE_HANDLE_POT_LID_SCENE: (("teleop_pot_lift", "teleop_pot_lift_lid"),),
     "RoboCasa saucepans": tuple(
         (f"robocasa_saucepan_{suffix}", f"robocasa_lid_{suffix}")
         for suffix in ("002", "003", "004", "006", "008", "013")
-    ),
-    "Insert Charger": tuple(
-        (f"insert_strip_{count}_{shape}", f"charger_{pins}pin")
-        for count in (2, 3, 4)
-        for shape in ("round", "rocker")
-        for pins in (2, 3)
     ),
 }
 
 _SCENE_POSITION_STD_SCALE = {
     # Keep the precision task near its reachable pickup-to-socket placement;
     # a small shared translation still varies the complete task case.
-    "Insert Charger": 0.01,
 }
 
 _SCENE_YAW_LIMIT_RAD = {
-    "Insert Charger": 0.0,
 }
 
 
@@ -540,8 +551,20 @@ class ObjectLayoutRandomizer:
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
             int(seed), self._RNG_STREAM_ID, scene_stream,
         ))))
-        object_yaw = float(rng.uniform(-np.pi, np.pi))
-        decal_yaw = float(rng.uniform(-np.pi, np.pi))
+        object_yaw_limit = (
+            np.deg2rad(15.0)
+            if self.scene_manager.current_name == "Ball + Paper Placement"
+            else np.pi
+        )
+        object_yaw = float(rng.uniform(-object_yaw_limit, object_yaw_limit))
+        decal_yaw = (
+            object_yaw
+            if (
+                self.scene_manager.current_name == "Ball + Paper Placement"
+                or object_name.endswith("_upright")
+            )
+            else float(rng.uniform(-np.pi, np.pi))
+        )
 
         def yaw_quaternion(yaw: float) -> np.ndarray:
             return np.array((
@@ -770,12 +793,13 @@ class ObjectLayoutRandomizer:
             )
         qpos_id = int(self.model.jnt_qposadr[joint_id])
         dof_id = int(self.model.jnt_dofadr[joint_id])
-        world_knob_yaw = float(rng.uniform(-np.pi, np.pi))
-        base_yaw = float(rng.uniform(-np.pi, np.pi))
-        initial_angle = float(np.arctan2(
-            np.sin(world_knob_yaw - base_yaw),
-            np.cos(world_knob_yaw - base_yaw),
+        initial_angle = float(rng.uniform(
+            -np.deg2rad(15.0),
+            np.deg2rad(15.0),
         ))
+        # Keep the device frame neutral so the visible paddle direction and
+        # the articulated joint angle share the requested [-15, +15] range.
+        base_yaw = 0.0
         self.model.body_quat[root_body_id] = (
             np.cos(0.5 * base_yaw),
             0.0,
@@ -935,13 +959,25 @@ class ObjectLayoutRandomizer:
             minimum,
         )
 
-    def apply(self, data: mujoco.MjData, seed: int) -> RandomizedObjectLayout:
+    def apply(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        *,
+        variant_index: int | None = None,
+        variant_indices: tuple[int, ...] | None = None,
+    ) -> RandomizedObjectLayout:
         if seed < -1:
             raise ValueError("Domain seed must be -1 (disabled) or a non-negative integer")
         # Always start from the scene's nominal pose at the current table offset.
         # Scenes with interchangeable object models select exactly one variant
         # through a separate deterministic stream before layout randomization.
-        self.scene_manager.select_seeded_variant(seed)
+        if variant_index is not None and variant_indices is not None:
+            raise ValueError("variant_index and variant_indices are mutually exclusive")
+        if variant_index is None:
+            self.scene_manager.select_seeded_variant(seed, variant_indices)
+        else:
+            self.scene_manager.select_variant_index(variant_index)
         self.scene_manager.activate(data, self.scene_manager.current_name)
         table_bounds, table_height = self._table_bounds(data)
         outer_reach = self.workspace.planar_outer_radius(table_height)
@@ -971,7 +1007,9 @@ class ObjectLayoutRandomizer:
                 preferred_center,
                 position_std,
             )
-        if self.scene_manager.current_name == "Paper Placement":
+        if self.scene_manager.current_name in (
+            "Paper Placement", "Ball + Paper Placement",
+        ) or self.scene_manager.current_name.startswith("Geometry Region -"):
             return self._apply_paper_placement_layout(
                 data,
                 seed,

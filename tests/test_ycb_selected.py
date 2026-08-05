@@ -26,10 +26,6 @@ SCENES = {
         "ycb_plate_white": 0.279,
         "ycb_plate_red": 0.279,
     },
-    "Screwdrivers": {
-        "ycb_phillips_screwdriver": 0.097,
-        "ycb_flat_screwdriver": 0.0984,
-    },
     "Sports balls": {
         "ycb_baseball": 0.148,
         "ycb_tennis_ball": 0.058,

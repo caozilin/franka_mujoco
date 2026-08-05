@@ -1,0 +1,419 @@
+"""Curated training and unseen-object registrations for dataset collection.
+
+This module is intentionally declarative.  A registered scene points at an
+existing runtime scene and a registered task points at an existing planner;
+the optional variant contract records which seeded object choices belong to
+the curated dataset without duplicating trajectories or MuJoCo assets.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+from typing import Any
+
+from ..simulation.scenes import (
+    GEOMETRY_PLATE_BALL_SCENE,
+    GEOMETRY_PLATE_BOX_LYING_SCENE,
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_TRAINING_SCENES,
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+    SceneManager,
+)
+from ..tasks.catalog import (
+    ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
+    BANANA_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_TASK,
+    CLICK_BELL_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
+    CLOSE_HANDLE_POT_LID_TASK,
+    CUBE_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_TASK,
+    OPEN_CYLINDRICAL_POT_LID_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
+    PEAR_TO_BOWL_TASK,
+    PEAR_TO_PLATE_TASK,
+    PLACE_OBJECT_ON_PAPER_TASK,
+    PRESS_POWER_STRIP_TASK,
+    ROTATE_KNOB_TASK,
+    STRAWBERRY_TO_BOWL_TASK,
+    STRAWBERRY_TO_PLATE_TASK,
+)
+
+
+EXISTING_SCENES = "现有场景"
+TRAINING_SCENES = "训练场景"
+UNSEEN_OBJECT_SCENES = "未见物体场景"
+
+
+@dataclass(frozen=True)
+class VariantContract:
+    """Seeded choices permitted for a curated task."""
+
+    object_names: tuple[str, ...] = ()
+    sizes: tuple[str, ...] = ()
+    colors: tuple[str, ...] = ()
+    orientation: str | None = None
+
+
+@dataclass(frozen=True)
+class DatasetTask:
+    """One dataset task backed by an already implemented runtime task."""
+
+    task_id: str
+    label: str
+    runtime_task: str
+    weight: int
+    instructions: tuple[str, ...]
+    variants: VariantContract = VariantContract()
+
+    def __post_init__(self) -> None:
+        if self.weight <= 0:
+            raise ValueError(f"Task weight must be positive: {self.task_id}")
+        if not self.instructions or any(not value.strip() for value in self.instructions):
+            raise ValueError(f"Task requires non-empty instructions: {self.task_id}")
+
+
+@dataclass(frozen=True)
+class DatasetScene:
+    """A logical dataset scene composed from one existing runtime scene."""
+
+    scene_id: str
+    label: str
+    group: str
+    runtime_scene: str
+    tasks: tuple[DatasetTask, ...] = ()
+    object_names: tuple[str, ...] = ()
+
+
+_SIZES = ("small", "medium", "large")
+_COLORS = ("red", "green", "blue")
+
+
+def _geometry_task(
+    task_id: str,
+    label: str,
+    runtime_task: str,
+    instruction: str,
+    *,
+    orientation: str | None = None,
+) -> DatasetTask:
+    return DatasetTask(
+        task_id,
+        label,
+        runtime_task,
+        1,
+        (instruction,),
+        VariantContract(sizes=_SIZES, colors=_COLORS, orientation=orientation),
+    )
+
+
+TRAINING_DATASET_SCENES = (
+    DatasetScene("geometry_plate_box_upright", "长方体（竖直）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, (
+        _geometry_task("geometry_plate_box_upright", "长方体（竖直）放入盘子", BLOCK_TO_PLATE_TASK,
+                       "Place the upright rectangular block on the plate", orientation="upright"),
+    )),
+    DatasetScene("geometry_plate_box_lying", "长方体（躺下）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BOX_LYING_SCENE, (
+        _geometry_task("geometry_plate_box_lying", "长方体（躺下）放入盘子", BLOCK_TO_PLATE_TASK,
+                       "Place the lying rectangular block on the plate", orientation="lying"),
+    )),
+    DatasetScene("geometry_plate_cube", "立方体到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CUBE_SCENE, (
+        _geometry_task("geometry_plate_cube", "立方体放入盘子", CUBE_TO_PLATE_TASK,
+                       "Place the cube on the plate"),
+    )),
+    DatasetScene("geometry_plate_ball", "球到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BALL_SCENE, (
+        _geometry_task("geometry_plate_ball", "球放入盘子", BALL_TO_PLATE_TASK,
+                       "Place the ball on the plate"),
+    )),
+    DatasetScene("geometry_plate_cylinder_upright", "圆柱体（竖直）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, (
+        _geometry_task("geometry_plate_cylinder_upright", "圆柱体（竖直）放入盘子", CYLINDER_TO_PLATE_TASK,
+                       "Place the upright cylinder on the plate", orientation="upright"),
+    )),
+    DatasetScene("geometry_plate_cylinder_lying", "圆柱体（躺下）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CYLINDER_LYING_SCENE, (
+        _geometry_task("geometry_plate_cylinder_lying", "圆柱体（躺下）放入盘子", CYLINDER_TO_PLATE_TASK,
+                       "Place the lying cylinder on the plate", orientation="lying"),
+    )),
+    DatasetScene("geometry_region_box_upright", "长方体（竖直）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_BOX_UPRIGHT_SCENE, (
+        _geometry_task("geometry_region_box_upright", "长方体（竖直）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+                       "Align the upright rectangular block with the white region", orientation="upright"),
+    )),
+    DatasetScene("geometry_region_box_lying", "长方体（躺下）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_BOX_LYING_SCENE, (
+        _geometry_task("geometry_region_box_lying", "长方体（躺下）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+                       "Align the lying rectangular block with the white region", orientation="lying"),
+    )),
+    DatasetScene("geometry_region_cube", "立方体到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CUBE_SCENE, (
+        _geometry_task("geometry_region_cube", "立方体对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+                       "Align the cube with the white region"),
+    )),
+    DatasetScene("geometry_region_cylinder_upright", "圆柱体（竖直）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE, (
+        _geometry_task("geometry_region_cylinder_upright", "圆柱体（竖直）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+                       "Align the upright cylinder with the white region", orientation="upright"),
+    )),
+    DatasetScene("geometry_region_cylinder_lying", "圆柱体（躺下）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CYLINDER_LYING_SCENE, (
+        _geometry_task("geometry_region_cylinder_lying", "圆柱体（躺下）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+                       "Align the lying cylinder with the white region", orientation="lying"),
+    )),
+    DatasetScene("bell", "按铃", TRAINING_SCENES, "Click Bell", (
+        DatasetTask("click_bell", "按铃（白/蓝）", CLICK_BELL_TASK, 2, ("Press the bell",),
+                    VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
+    )),
+    DatasetScene("power_strip", "插排按钮", TRAINING_SCENES, "Press Power Strip", (
+        DatasetTask("press_power_strip", "按三槽插排开关", PRESS_POWER_STRIP_TASK, 2,
+                    ("Press the power strip switch",),
+                    VariantContract(object_names=("power_strip_525", "power_strip_555"))),
+    )),
+    DatasetScene("open_cylindrical_pot_lid", "打开圆钮锅盖并放下", TRAINING_SCENES, OPEN_CYLINDRICAL_POT_LID_SCENE, (
+        DatasetTask("open_cylindrical_pot_lid", "打开圆钮锅盖并放下", OPEN_CYLINDRICAL_POT_LID_TASK, 1,
+                    ("Remove the cylindrical lid and place it beside the pot",)),
+    )),
+    DatasetScene("open_handle_pot_lid", "打开提手锅盖并放下", TRAINING_SCENES, OPEN_HANDLE_POT_LID_SCENE, (
+        DatasetTask("open_handle_pot_lid", "打开提手锅盖并放下", OPEN_HANDLE_POT_LID_TASK, 1,
+                    ("Remove the handle lid and place it beside the pot",)),
+    )),
+    DatasetScene("close_cylindrical_pot_lid", "盖上圆钮锅盖", TRAINING_SCENES, CLOSE_CYLINDRICAL_POT_LID_SCENE, (
+        DatasetTask("close_cylindrical_pot_lid", "盖上圆钮锅盖", CLOSE_CYLINDRICAL_POT_LID_TASK, 1,
+                    ("Place the cylindrical lid on the pot",)),
+    )),
+    DatasetScene("close_handle_pot_lid", "盖上提手锅盖", TRAINING_SCENES, CLOSE_HANDLE_POT_LID_SCENE, (
+        DatasetTask("close_handle_pot_lid", "盖上提手锅盖", CLOSE_HANDLE_POT_LID_TASK, 1,
+                    ("Place the handle lid on the pot",)),
+    )),
+    DatasetScene("adjust_cylindrical_bottle", "扶起圆柱瓶", TRAINING_SCENES, "Adjust Bottle", (
+        DatasetTask("adjust_cylindrical_bottle", "随机扶起农夫或怡宝", ADJUST_BOTTLE_TASK, 4,
+                    ("Stand up the fallen water bottle",),
+                    VariantContract(object_names=("adjust_bottle_base0", "adjust_bottle_base1"))),
+    )),
+    DatasetScene("adjust_rectangular_bottle", "扶起景田方瓶", TRAINING_SCENES, "Adjust Bottle", (
+        DatasetTask("adjust_rectangular_bottle", "扶起景田方形瓶", ADJUST_BOTTLE_TASK, 2,
+                    ("Stand up the fallen rectangular Ganten bottle",),
+                    VariantContract(object_names=("adjust_bottle_ganten",))),
+    )),
+    DatasetScene("rotate_knob", "旋钮90°", TRAINING_SCENES, "Rotate Knob", (
+        DatasetTask("rotate_knob", "旋钮顺时针90°", ROTATE_KNOB_TASK, 3,
+                    ("Rotate the knob clockwise by 90 degrees",),
+                    VariantContract(sizes=_SIZES, colors=_COLORS)),
+    )),
+    DatasetScene("fruit_receptacles", "水果到容器", TRAINING_SCENES, "Fruit Receptacles", (
+        DatasetTask("banana_to_plate", "香蕉到盘子", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
+        DatasetTask("strawberry_to_plate", "草莓到盘子", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
+        DatasetTask("strawberry_to_bowl", "草莓到碗", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
+        DatasetTask("pear_to_plate", "梨子到盘子", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
+        DatasetTask("pear_to_bowl", "梨子到碗", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
+    )),
+)
+
+
+def _unseen_scenes() -> tuple[DatasetScene, ...]:
+    """Expose existing held-out assets without registering expert tasks."""
+    sources = (
+        "Cylindrical containers",
+        "Rectangular objects",
+        "RoboCasa saucepans",
+        "RoboTwin bottles",
+    )
+    return tuple(
+        DatasetScene(
+            f"unseen_{source.lower().replace(' ', '_')}",
+            source,
+            UNSEEN_OBJECT_SCENES,
+            source,
+            object_names=SceneManager.body_names(source),
+        )
+        for source in sources
+    )
+
+
+UNSEEN_DATASET_SCENES = _unseen_scenes()
+DATASET_SCENES = (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES)
+
+
+def scene_groups() -> tuple[str, ...]:
+    return (EXISTING_SCENES, TRAINING_SCENES, UNSEEN_OBJECT_SCENES)
+
+
+def runtime_scenes_for_group(group: str) -> tuple[str, ...]:
+    """Return the second-level UI scene list for a scene collection."""
+    if group == EXISTING_SCENES:
+        return tuple(
+            name for name in SceneManager.UI_NAMES
+            if name not in GEOMETRY_TRAINING_SCENES
+        )
+    if group not in (TRAINING_SCENES, UNSEEN_OBJECT_SCENES):
+        raise ValueError(f"Unknown scene group: {group!r}")
+    result: list[str] = []
+    for registration in DATASET_SCENES:
+        if registration.group == group and registration.runtime_scene not in result:
+            result.append(registration.runtime_scene)
+    return tuple(result)
+
+
+def scene_choices_for_group(group: str) -> tuple[str, ...]:
+    """Return user-facing second-level entries, including logical scenes."""
+    if group == EXISTING_SCENES:
+        return runtime_scenes_for_group(group)
+    if group not in (TRAINING_SCENES, UNSEEN_OBJECT_SCENES):
+        raise ValueError(f"Unknown scene group: {group!r}")
+    return tuple(scene.label for scene in DATASET_SCENES if scene.group == group)
+
+
+def scene_registration(group: str, choice: str) -> DatasetScene | None:
+    if group == EXISTING_SCENES:
+        return None
+    for scene in DATASET_SCENES:
+        if scene.group == group and scene.label == choice:
+            return scene
+    raise ValueError(f"Unknown scene choice {choice!r} in group {group!r}")
+
+
+def runtime_scene_from_choice(group: str, choice: str) -> str:
+    registration = scene_registration(group, choice)
+    return choice if registration is None else registration.runtime_scene
+
+
+def tasks_for_scene_choice(group: str, choice: str) -> tuple[DatasetTask, ...]:
+    registration = scene_registration(group, choice)
+    return () if registration is None else registration.tasks
+
+
+def runtime_task_from_choice(group: str, choice: str, task_label: str) -> str:
+    for task in tasks_for_scene_choice(group, choice):
+        if task.label == task_label:
+            return task.runtime_task
+    raise ValueError(
+        f"Unknown task label {task_label!r} for scene choice {choice!r}"
+    )
+
+
+def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    return tuple(
+        (scene, task)
+        for scene in TRAINING_DATASET_SCENES
+        for task in scene.tasks
+    )
+
+
+def tasks_for_runtime_scene(runtime_scene: str) -> tuple[DatasetTask, ...]:
+    """Return curated training tasks shown under one runtime scene."""
+    return tuple(
+        task
+        for scene, task in training_tasks()
+        if scene.runtime_scene == runtime_scene
+    )
+
+
+def runtime_task_from_label(runtime_scene: str, label: str) -> str:
+    """Resolve a training UI label to the existing planner task identifier."""
+    for task in tasks_for_runtime_scene(runtime_scene):
+        if task.label == label:
+            return task.runtime_task
+    raise ValueError(
+        f"Unknown curated task label {label!r} for scene {runtime_scene!r}"
+    )
+
+
+def weighted_training_plan(multiplier: int = 1) -> tuple[tuple[DatasetScene, DatasetTask, int], ...]:
+    """Return per-task collection counts for one or more weight units."""
+    if multiplier <= 0:
+        raise ValueError("multiplier must be positive")
+    return tuple(
+        (scene, task, task.weight * multiplier)
+        for scene, task in training_tasks()
+    )
+
+
+def task_instruction_record(
+    task: DatasetTask,
+    *,
+    seed: int,
+    episode_index: int,
+    instruction_index: int | None = None,
+    selection: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build the instruction fields embedded in one trajectory episode.
+
+    Callers may pass the variant selected from the episode seed (for example
+    ``{"size": "small", "color": "red"}``).  Selection remains explicit in
+    the dataset instead of being inferred later from the rendered image.
+    """
+    index = episode_index % len(task.instructions) if instruction_index is None else instruction_index
+    if not 0 <= index < len(task.instructions):
+        raise IndexError("instruction_index is outside the task instruction set")
+    resolved_selection = (
+        seeded_task_selection(task, seed)
+        if selection is None else dict(selection)
+    )
+    return {
+        "task_id": task.task_id,
+        "runtime_task_id": task.runtime_task,
+        "instruction_index": int(index),
+        "instruction": task.instructions[index],
+        "seed": int(seed),
+        "selection": resolved_selection,
+    }
+
+
+def seeded_task_selection(task: DatasetTask, seed: int) -> dict[str, str]:
+    """Resolve object, size and color choices reproducibly from one seed."""
+    if seed < -1:
+        raise ValueError("seed must be -1 or non-negative")
+
+    def choose(field: str, values: tuple[str, ...]) -> str | None:
+        if not values:
+            return None
+        if seed == -1:
+            return values[0]
+        digest = hashlib.sha256(
+            f"tasktol-dataset-variant:{task.task_id}:{field}:{seed}".encode("utf-8")
+        ).digest()
+        return values[int.from_bytes(digest[:8], "little") % len(values)]
+
+    result: dict[str, str] = {}
+    for field, values in (
+        ("object_name", task.variants.object_names),
+        ("size", task.variants.sizes),
+        ("color", task.variants.colors),
+    ):
+        value = choose(field, values)
+        if value is not None:
+            result[field] = value
+    if task.variants.orientation is not None:
+        result["orientation"] = task.variants.orientation
+    return result
+
+
+__all__ = (
+    "DATASET_SCENES",
+    "DatasetScene",
+    "DatasetTask",
+    "EXISTING_SCENES",
+    "TRAINING_DATASET_SCENES",
+    "TRAINING_SCENES",
+    "UNSEEN_DATASET_SCENES",
+    "UNSEEN_OBJECT_SCENES",
+    "VariantContract",
+    "runtime_scenes_for_group",
+    "runtime_scene_from_choice",
+    "runtime_task_from_label",
+    "runtime_task_from_choice",
+    "scene_choices_for_group",
+    "scene_groups",
+    "scene_registration",
+    "seeded_task_selection",
+    "task_instruction_record",
+    "training_tasks",
+    "tasks_for_runtime_scene",
+    "tasks_for_scene_choice",
+    "weighted_training_plan",
+)

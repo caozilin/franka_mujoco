@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
-from itertools import product
 import json
 import math
 import multiprocessing
@@ -18,8 +17,17 @@ from ..simulation.robots import get_robot_spec
 from ..tasks import registered_tasks
 from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
+    POT_LID_TASKS,
+    ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    pot_lid_task_spec,
+)
+from ..tolerance.annotations import (
+    LYING_CYLINDER_STAGE_ROTATION_MASKS,
+    lying_cylinder_stage_rotation_masks,
+    pot_lid_stage_rotation_masks,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
 from .intervention import COUNTERFACTUAL_STAGES, ROTATION_AXES
@@ -29,6 +37,7 @@ from .kinematic import (
     compare_trajectory_kinematics,
 )
 from .runner import (
+    COUNTERFACTUAL_CACHE_VERSION,
     CounterfactualTrialResult,
     CounterfactualTrialSpec,
     run_counterfactual_trial,
@@ -38,7 +47,7 @@ from .runner import (
 DEFAULT_DISCRETE_ANGLES_DEG = (
     (10, 20, 30),
     (15, 30, 45),
-    (20, 40, 60),
+    (15, 30, 45),
 )
 
 
@@ -47,8 +56,9 @@ class CounterfactualSearchConfig:
     scene: str = "Blocks"
     task: str = BLOCK_TO_PLATE_TASK
     robot_uid: str = "panda"
-    trials_per_value: int = 5
-    minimum_success_rate: float = 0.80
+    trials_per_value: int = 20
+    sqp_evaluation_trials: int = 20
+    minimum_success_rate: float = 0.90
     axis_candidate_angles_deg: tuple[
         tuple[int, ...], tuple[int, ...], tuple[int, ...]
     ] = DEFAULT_DISCRETE_ANGLES_DEG
@@ -65,7 +75,6 @@ class CounterfactualSearchConfig:
     kinematic_weights: tuple[float, float, float, float, float, float, float] = (
         50.0, 10.0, 0.7, 0.5, 0.3, 1.0, 0.1,
     )
-    overall_coefficient_precision: float = 0.1
     output_dir: Path | None = None
 
     def __post_init__(self) -> None:
@@ -79,7 +88,17 @@ class CounterfactualSearchConfig:
                 f"scene={self.scene!r}, task={self.task!r}",
             )
         if self.stage_rotation_masks is None:
-            if self.task == STACK_COLORED_BLOCKS_TASK:
+            if self.scene in LYING_CYLINDER_STAGE_ROTATION_MASKS:
+                masks = lying_cylinder_stage_rotation_masks(self.scene)
+            elif self.task == BALL_TO_PLATE_TASK:
+                masks = ((1, 1, 1), (1, 1, 1))
+            elif self.task in POT_LID_TASKS:
+                masks = pot_lid_stage_rotation_masks(
+                    pot_lid_task_spec(self.task)[0],
+                )
+            elif self.task == STACK_COLORED_BLOCKS_TASK:
+                masks = ((0, 1, 0), (0, 0, 0))
+            elif self.task == ROTATE_KNOB_TASK:
                 masks = ((0, 1, 0), (0, 0, 0))
             else:
                 masks = (
@@ -93,11 +112,13 @@ class CounterfactualSearchConfig:
             object.__setattr__(self, "stage_rotation_masks", masks)
         if self.trials_per_value <= 0:
             raise ValueError("trials_per_value must be positive")
+        if self.sqp_evaluation_trials <= 0:
+            raise ValueError("sqp_evaluation_trials must be positive")
         if not 0.0 <= self.minimum_success_rate <= 1.0:
             raise ValueError("minimum_success_rate must be in [0, 1]")
         if (
             len(self.axis_candidate_angles_deg) != 3
-            or any(not values for values in self.axis_candidate_angles_deg)
+            or any(len(values) != 3 for values in self.axis_candidate_angles_deg)
             or any(
                 angle <= 0 or angle > 180
                 for values in self.axis_candidate_angles_deg
@@ -105,8 +126,8 @@ class CounterfactualSearchConfig:
             )
         ):
             raise ValueError(
-                "axis_candidate_angles_deg requires three non-empty positive "
-                "angle lists within 180 degrees",
+                "axis_candidate_angles_deg requires exactly three positive "
+                "angles per axis within 180 degrees",
             )
         if any(
             tuple(sorted(set(values))) != tuple(values)
@@ -144,8 +165,6 @@ class CounterfactualSearchConfig:
             or sum(self.kinematic_weights) <= 0.0
         ):
             raise ValueError("kinematic_weights requires seven non-negative values")
-        if not math.isclose(self.overall_coefficient_precision, 0.1):
-            raise ValueError("overall_coefficient_precision is fixed at 0.1")
         if self.output_dir is None:
             object.__setattr__(
                 self,
@@ -197,9 +216,27 @@ def _task_output_name(scene: str, task: str) -> str:
 def _case_seeds(config: CounterfactualSearchConfig) -> tuple[int, ...]:
     rng = np.random.default_rng(config.search_seed)
     seeds: list[int] = []
-    while len(seeds) < config.trials_per_value:
+    while len(seeds) < config.sqp_evaluation_trials:
         value = int(rng.integers(0, 2**32, dtype=np.uint32))
         if value not in seeds:
+            seeds.append(value)
+    return tuple(seeds)
+
+
+def _sqp_evaluation_seeds(
+    config: CounterfactualSearchConfig,
+    excluded: tuple[int, ...],
+) -> tuple[int, ...]:
+    """Draw a reproducible held-out seed panel for post-search SQP rollouts."""
+    rng = np.random.default_rng(np.random.SeedSequence((
+        int(config.search_seed),
+        0x535150,  # "SQP"
+    )))
+    blocked = set(excluded)
+    seeds: list[int] = []
+    while len(seeds) < config.trials_per_value:
+        value = int(rng.integers(0, 2**32, dtype=np.uint32))
+        if value not in blocked and value not in seeds:
             seeds.append(value)
     return tuple(seeds)
 
@@ -253,6 +290,10 @@ def _load_trial_cache(path: Path) -> dict[str, CounterfactualTrialResult]:
         if not line.strip():
             continue
         payload = json.loads(line)
+        if payload.get("counterfactual_cache_version") != (
+            COUNTERFACTUAL_CACHE_VERSION
+        ):
+            continue
         # Pre-v3 records contain only task success and cannot support D_kin or
         # the new hard-failure policy. They must be recomputed, not accepted
         # as a neutral soft-degradation comparison.
@@ -293,13 +334,14 @@ def _higher_quantile(values: list[float], quantile: float) -> float:
 
 
 def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
-    """Annotate discrete signed bounds, then one full-task joint coefficient."""
+    """Search bilateral axes, then run the held-out 2x2 controller ablation."""
     assert config.output_dir is not None
     output = config.output_dir
     trials_path = output / "counterfactual_trials.jsonl"
     result_path = output / "tolerance_annotation.json"
     cache = _load_trial_cache(trials_path)
     seeds = _case_seeds(config)
+    sqp_evaluation_seeds = _sqp_evaluation_seeds(config, seeds)
     required_successes = math.ceil(
         config.minimum_success_rate * config.trials_per_value,
     )
@@ -311,17 +353,35 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             strict=True,
         )
     }
-    signed_bounds: dict[str, dict[str, dict[str, int]]] = {
-        stage: {axis: {} for axis in ROTATION_AXES}
-        for stage in COUNTERFACTUAL_STAGES
-    }
     evaluation_log: list[dict[str, object]] = []
     baseline_by_seed: dict[int, CounterfactualTrialResult] = {}
+
+    def evaluation_metrics(
+        result: CounterfactualTrialResult,
+    ) -> TrajectoryKinematicMetrics:
+        """Use optimizer-waypoint kinematics for every reported soft metric."""
+        optimized = result.evaluation.get(
+            "optimized_10hz_trajectory_kinematics",
+        )
+        return TrajectoryKinematicMetrics.from_mapping(
+            optimized
+            if isinstance(optimized, dict)
+            else result.trajectory_kinematics
+        )
 
     def run_missing(specs: list[CounterfactualTrialSpec]) -> None:
         missing = [spec for spec in specs if _trial_key(spec) not in cache]
         if not missing:
+            print(
+                f"  rollout cache hit: {len(specs)}/{len(specs)}",
+                flush=True,
+            )
             return
+        print(
+            f"  launching {len(missing)} rollout(s) "
+            f"with up to {min(config.workers, len(missing))} worker(s)",
+            flush=True,
+        )
         if config.workers == 1:
             results = map(run_counterfactual_trial, missing)
         else:
@@ -330,31 +390,60 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 max_workers=min(config.workers, len(missing)),
                 mp_context=context,
             ) as executor:
-                results = executor.map(run_counterfactual_trial, missing)
-        for result in results:
+                futures = {
+                    executor.submit(run_counterfactual_trial, spec): spec
+                    for spec in missing
+                }
+                for completed, future in enumerate(
+                    as_completed(futures), start=1,
+                ):
+                    result = future.result()
+                    cache[_trial_key(result.spec)] = result
+                    _append_trial(trials_path, result)
+                    print(
+                        f"  rollout {completed}/{len(missing)} complete: "
+                        f"seed={result.spec.seed} success={result.success}",
+                        flush=True,
+                    )
+            return
+        for completed, result in enumerate(results, start=1):
             cache[_trial_key(result.spec)] = result
             _append_trial(trials_path, result)
+            print(
+                f"  rollout {completed}/{len(missing)} complete: "
+                f"seed={result.spec.seed} success={result.success}",
+                flush=True,
+            )
 
     def execute_specs(
         specs: list[CounterfactualTrialSpec],
         label: str,
         *,
         nominal_panel: bool = False,
+        success_only: bool = False,
+        comparison_baseline_by_seed: (
+            dict[int, CounterfactualTrialResult] | None
+        ) = None,
     ) -> tuple[bool, int, float]:
+        panel_trials = len(specs)
+        panel_required_successes = math.ceil(
+            config.minimum_success_rate * panel_trials,
+        )
         run_missing(specs)
         selected = [cache[_trial_key(spec)] for spec in specs]
         details: list[dict[str, object]] = []
         ratios: list[float] = []
         executable_successes = 0
         for result in selected:
-            nominal = result if nominal_panel else baseline_by_seed[result.spec.seed]
+            comparison = (
+                baseline_by_seed
+                if comparison_baseline_by_seed is None
+                else comparison_baseline_by_seed
+            )
+            nominal = result if nominal_panel else comparison[result.spec.seed]
             degradation = compare_trajectory_kinematics(
-                TrajectoryKinematicMetrics.from_mapping(
-                    nominal.trajectory_kinematics,
-                ),
-                TrajectoryKinematicMetrics.from_mapping(
-                    result.trajectory_kinematics,
-                ),
+                evaluation_metrics(nominal),
+                evaluation_metrics(result),
                 config.weight_mapping,
             )
             ratio = degradation.weighted_loss_ratio
@@ -363,24 +452,47 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             executable = bool(
                 nominal_ok
                 and result.success
-                and ratio <= config.maximum_soft_loss_ratio
+                and (
+                    success_only
+                    or ratio <= config.maximum_soft_loss_ratio
+                )
             )
             executable_successes += int(executable)
             detail = {
                 "seed": result.spec.seed,
+                "spec": asdict(result.spec),
+                "selected_direction": result.spec.direction,
+                "stage": result.spec.stage,
+                "axis": result.spec.axis,
                 "nominal_success": nominal_ok,
                 "task_success": result.task_success,
                 "target_reached": result.target_reached,
                 "hard_failure_reasons": list(result.hard_failure_reasons),
                 "termination_reason": result.termination_reason,
                 "trajectory_kinematics": result.trajectory_kinematics,
+                "optimized_10hz_trajectory_kinematics": (
+                    result.evaluation.get(
+                        "optimized_10hz_trajectory_kinematics",
+                    )
+                ),
+                "kinematic_evaluation_source": "optimized_10hz",
                 "soft_degradation": degradation.as_dict(),
                 "executable": executable,
             }
+            if "sqp_release_extrema_deg" in result.evaluation:
+                detail["sqp_release_extrema_deg"] = result.evaluation[
+                    "sqp_release_extrema_deg"
+                ]
+                detail["sqp_endpoint_release_deg"] = result.evaluation.get(
+                    "sqp_endpoint_release_deg",
+                )
+                detail["sqp_instantaneous_release_extrema_deg"] = (
+                    result.evaluation.get(
+                        "sqp_instantaneous_release_extrema_deg",
+                    )
+                )
             details.append(detail)
-            metrics = TrajectoryKinematicMetrics.from_mapping(
-                result.trajectory_kinematics,
-            )
+            metrics = evaluation_metrics(result)
             print(
                 "  "
                 f"seed={result.spec.seed} executable={executable} "
@@ -407,21 +519,27 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             )
         quantile_loss = _higher_quantile(ratios, config.kinematic_quantile)
         passed = bool(
-            executable_successes >= required_successes
-            and quantile_loss <= config.maximum_soft_loss_ratio
+            executable_successes >= panel_required_successes
+            and (
+                success_only
+                or quantile_loss <= config.maximum_soft_loss_ratio
+            )
         )
         print(
             f"{label}: executable={executable_successes}/"
-            f"{config.trials_per_value}, "
-            f"Q{config.kinematic_quantile:.2f}(D_kin)={quantile_loss:.4f}, "
+            f"{panel_trials}, "
+            f"Q{config.kinematic_quantile:.2f}(D_kin)={quantile_loss:.4f}"
+            f"{' (diagnostic only)' if success_only else ''}, "
             f"passed={passed}",
             flush=True,
         )
         evaluation_log.append({
             "label": label,
             "nominal_panel": nominal_panel,
+            "success_only": success_only,
             "executable_successes": executable_successes,
-            "trials": config.trials_per_value,
+            "trials": panel_trials,
+            "required_successes": panel_required_successes,
             "kinematic_quantile": config.kinematic_quantile,
             "quantile_soft_loss_ratio": quantile_loss,
             "maximum_soft_loss_ratio": config.maximum_soft_loss_ratio,
@@ -454,6 +572,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         baseline_specs,
         f"nominal {config.robot_uid}",
         nominal_panel=True,
+        success_only=True,
     )
     if not baseline_passed:
         raise RuntimeError(
@@ -492,173 +611,308 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         for enabled in mask
     ) * 2
     completed = 0
+    search_entries: list[tuple[str, int, str, int, tuple[int, int, int]]] = []
     for stage in COUNTERFACTUAL_STAGES:
         for axis_index, axis in enumerate(ROTATION_AXES):
             if not stage_masks[stage][axis_index]:
-                signed_bounds[stage][axis] = {
-                    "negative": 0,
-                    "positive": 0,
-                }
                 continue
-            candidates = config.axis_candidate_angles_deg[axis_index]
             for direction in (-1, 1):
-                passing: list[int] = []
-                for angle in candidates:
-                    passed, _, _ = execute_specs(
-                        single_specs(stage, axis, direction, angle),
-                        f"single {stage} {axis} {direction:+d} {angle}deg",
-                    )
-                    if passed:
-                        passing.append(angle)
-                boundary = max(passing, default=0)
-                signed_bounds[stage][axis][
-                    "negative" if direction < 0 else "positive"
-                ] = boundary
-                completed += 1
-                print(
-                    f"Discrete direction {completed}/{total_searches}: "
-                    f"{stage} {axis} {direction:+d} -> {boundary}deg",
-                    flush=True,
+                candidates = tuple(
+                    int(value)
+                    for value in config.axis_candidate_angles_deg[axis_index]
                 )
+                search_entries.append((
+                    stage, axis_index, axis, direction, candidates,
+                ))
 
-    single_axis_symmetric = {
-        stage: [
-            min(
-                signed_bounds[stage][axis]["negative"],
-                signed_bounds[stage][axis]["positive"],
-            )
-            for axis in ROTATION_AXES
-        ]
-        for stage in COUNTERFACTUAL_STAGES
+    # With exactly three ordered candidates, starting at the middle requires
+    # only one additional panel: upper if the middle passes, lower otherwise.
+    run_missing([
+        spec
+        for stage, _, axis, direction, candidates in search_entries
+        for spec in single_specs(stage, axis, direction, candidates[1])
+    ])
+    middle_passed: dict[tuple[str, str, int], bool] = {}
+    for stage, _, axis, direction, candidates in search_entries:
+        passed, _, _ = execute_specs(
+            single_specs(stage, axis, direction, candidates[1]),
+            f"single {stage} {axis} {direction:+d} {candidates[1]}deg",
+            success_only=True,
+        )
+        middle_passed[(stage, axis, direction)] = passed
+
+    second_angles = {
+        (stage, axis, direction): (
+            candidates[2]
+            if middle_passed[(stage, axis, direction)] else candidates[0]
+        )
+        for stage, _, axis, direction, candidates in search_entries
     }
+    run_missing([
+        spec
+        for stage, _, axis, direction, _ in search_entries
+        for spec in single_specs(
+            stage, axis, direction,
+            second_angles[(stage, axis, direction)],
+        )
+    ])
 
-    def signed_corners() -> list[dict[str, list[float]]]:
-        active: list[tuple[str, int, tuple[float, ...]]] = []
-        for stage in COUNTERFACTUAL_STAGES:
-            for axis_index, axis in enumerate(ROTATION_AXES):
-                negative = signed_bounds[stage][axis]["negative"]
-                positive = signed_bounds[stage][axis]["positive"]
-                if negative or positive:
-                    active.append((
-                        stage,
-                        axis_index,
-                        tuple(dict.fromkeys((-float(negative), float(positive)))),
-                    ))
-        if not active:
-            return []
-        corners: list[dict[str, list[float]]] = []
-        for values in product(*(entry[2] for entry in active)):
-            corner = {
-                stage: [0.0, 0.0, 0.0]
-                for stage in COUNTERFACTUAL_STAGES
-            }
-            for (stage, axis_index, _), value in zip(
-                active, values, strict=True,
-            ):
-                corner[stage][axis_index] = value
-            corners.append(corner)
-        return corners
-
-    base_corners = signed_corners()
-    joint_validation_log: list[dict[str, object]] = []
-
-    def scaled_corner(
-        corner: dict[str, list[float]],
-        coefficient: float,
-    ) -> dict[str, list[float]]:
-        return {
-            stage: [
-                round(value * coefficient, 6)
-                for value in corner[stage]
-            ]
-            for stage in COUNTERFACTUAL_STAGES
-        }
-
-    def validate_coefficient(coefficient: float) -> bool:
-        if not base_corners:
-            return True
-        all_passed = True
-        for corner_index, base_corner in enumerate(base_corners, start=1):
-            corner = scaled_corner(base_corner, coefficient)
-            specs = [
-                CounterfactualTrialSpec(
-                    scene=config.scene,
-                    task=config.task,
-                    robot_uid=config.robot_uid,
-                    seed=seed,
-                    stage="joint",
-                    axis="vector",
-                    direction=1,
-                    angle_deg=0,
-                    maximum_frames=config.maximum_frames,
-                    target_rotation_tolerance_deg=(
-                        config.target_rotation_tolerance_deg
-                    ),
-                    pregrasp_rotation_vector_deg=tuple(corner["pregrasp"]),
-                    postgrasp_rotation_vector_deg=tuple(corner["postgrasp"]),
-                )
-                for seed in seeds
-            ]
-            passed, successes, quantile_loss = execute_specs(
-                specs,
-                f"full-task k={coefficient:.1f} "
-                f"corner={corner_index:02d}/{len(base_corners):02d}",
-            )
-            joint_validation_log.append({
-                "coefficient": coefficient,
-                "corner_index": corner_index,
-                "corner_count": len(base_corners),
-                "stage_vectors_deg": corner,
-                "executable_successes": successes,
-                "trials": config.trials_per_value,
-                "quantile_soft_loss_ratio": quantile_loss,
-                "passed": passed,
-            })
-            all_passed = all_passed and passed
-        return all_passed
-
-    if not base_corners or validate_coefficient(1.0):
-        overall_coefficient = 1.0
-    else:
-        lower_tick = 0
-        upper_tick = 10
-        while upper_tick - lower_tick > 1:
-            middle_tick = (lower_tick + upper_tick) // 2
-            coefficient = middle_tick / 10.0
-            if validate_coefficient(coefficient):
-                lower_tick = middle_tick
-            else:
-                upper_tick = middle_tick
-        overall_coefficient = lower_tick / 10.0
-
-    executable_signed_bounds = {
+    signed_bounds: dict[str, dict[str, dict[str, int]]] = {
         stage: {
-            axis: {
-                side: round(value * overall_coefficient, 6)
-                for side, value in signed_bounds[stage][axis].items()
-            }
+            axis: {"negative": 0, "positive": 0}
             for axis in ROTATION_AXES
         }
         for stage in COUNTERFACTUAL_STAGES
     }
+    for stage, _, axis, direction, candidates in search_entries:
+        second_angle = second_angles[(stage, axis, direction)]
+        second_passed, _, _ = execute_specs(
+            single_specs(stage, axis, direction, second_angle),
+            f"single {stage} {axis} {direction:+d} {second_angle}deg",
+            success_only=True,
+        )
+        if middle_passed[(stage, axis, direction)]:
+            boundary = candidates[2] if second_passed else candidates[1]
+        else:
+            boundary = candidates[0] if second_passed else 0
+        side = "negative" if direction < 0 else "positive"
+        signed_bounds[stage][axis][side] = boundary
+        completed += 1
+        print(
+            f"Discrete signed axis {completed}/{total_searches}: "
+            f"{stage} {axis} {direction:+d} -> {boundary}deg",
+            flush=True,
+        )
+
     symmetric = {
         stage: [
-            round(value * overall_coefficient, 6)
-            for value in single_axis_symmetric[stage]
+            float(min(
+                signed_bounds[stage][axis]["negative"],
+                signed_bounds[stage][axis]["positive"],
+            ))
+            for axis in ROTATION_AXES
         ]
         for stage in COUNTERFACTUAL_STAGES
     }
+    negative_limits = tuple(
+        tuple(float(signed_bounds[stage][axis]["negative"])
+              for axis in ROTATION_AXES)
+        for stage in COUNTERFACTUAL_STAGES
+    )
+    positive_limits = tuple(
+        tuple(float(signed_bounds[stage][axis]["positive"])
+              for axis in ROTATION_AXES)
+        for stage in COUNTERFACTUAL_STAGES
+    )
+    ranged_specific_specs = [
+        CounterfactualTrialSpec(
+            scene=config.scene,
+            task=config.task,
+            robot_uid=config.robot_uid,
+            seed=seed,
+            stage="pregrasp",
+            axis="x",
+            direction=1,
+            angle_deg=0,
+            maximum_frames=config.maximum_frames,
+            target_rotation_tolerance_deg=config.target_rotation_tolerance_deg,
+        )
+        for seed in sqp_evaluation_seeds
+    ]
+    ranged_release_specs = [
+        CounterfactualTrialSpec(
+            scene=config.scene,
+            task=config.task,
+            robot_uid=config.robot_uid,
+            seed=seed,
+            stage="pregrasp",
+            axis="x",
+            direction=1,
+            angle_deg=0,
+            maximum_frames=config.maximum_frames,
+            target_rotation_tolerance_deg=config.target_rotation_tolerance_deg,
+            controller_mode="ranged_release",
+            sqp_stage_rotation_masks=config.stage_rotation_masks,
+            sqp_stage_negative_limits_deg=negative_limits,
+            sqp_stage_positive_limits_deg=positive_limits,
+        )
+        for seed in sqp_evaluation_seeds
+    ]
+    sqp_specific_specs = [
+        CounterfactualTrialSpec(
+            scene=config.scene,
+            task=config.task,
+            robot_uid=config.robot_uid,
+            seed=seed,
+            stage="pregrasp",
+            axis="x",
+            direction=1,
+            angle_deg=0,
+            maximum_frames=config.maximum_frames,
+            target_rotation_tolerance_deg=config.target_rotation_tolerance_deg,
+            controller_mode="sqp_specific",
+        )
+        for seed in sqp_evaluation_seeds
+    ]
+    sqp_release_specs = [
+        CounterfactualTrialSpec(
+            scene=config.scene,
+            task=config.task,
+            robot_uid=config.robot_uid,
+            seed=seed,
+            stage="pregrasp",
+            axis="x",
+            direction=1,
+            angle_deg=0,
+            maximum_frames=config.maximum_frames,
+            target_rotation_tolerance_deg=config.target_rotation_tolerance_deg,
+            controller_mode="sqp_release",
+            sqp_stage_rotation_masks=config.stage_rotation_masks,
+            sqp_stage_negative_limits_deg=negative_limits,
+            sqp_stage_positive_limits_deg=positive_limits,
+        )
+        for seed in sqp_evaluation_seeds
+    ]
+    run_missing(
+        ranged_specific_specs
+        + ranged_release_specs
+        + sqp_specific_specs
+        + sqp_release_specs
+    )
+    ranged_baseline_by_seed = {
+        spec.seed: cache[_trial_key(spec)]
+        for spec in ranged_specific_specs
+    }
+    baseline_by_seed.update(ranged_baseline_by_seed)
+    ranged_specific_passed, ranged_specific_successes, _ = execute_specs(
+        ranged_specific_specs,
+        "held-out RangedIK specific",
+        nominal_panel=True,
+        success_only=True,
+    )
+    if not ranged_specific_passed:
+        raise RuntimeError(
+            "Held-out RangedIK Specific panel is below the requested success "
+            "rate; paired tolerance evaluation is invalid.",
+        )
+    ranged_release_passed, ranged_release_successes, ranged_release_q = (
+        execute_specs(
+            ranged_release_specs,
+            "held-out RangedIK bilateral release",
+            success_only=True,
+            comparison_baseline_by_seed=ranged_baseline_by_seed,
+        )
+    )
+    sqp_baseline_by_seed = {
+        spec.seed: cache[_trial_key(spec)]
+        for spec in sqp_specific_specs
+    }
+    sqp_specific_passed, sqp_specific_successes, _ = execute_specs(
+        sqp_specific_specs,
+        "held-out SQP specific",
+        nominal_panel=True,
+        success_only=True,
+    )
+    if not sqp_specific_passed:
+        raise RuntimeError(
+            "Held-out SQP Specific panel is below the requested success rate; "
+            "paired tolerance evaluation is invalid.",
+        )
+    sqp_release_passed, sqp_release_successes, sqp_release_q = execute_specs(
+        sqp_release_specs,
+        "held-out SQP bilateral release",
+        success_only=True,
+        comparison_baseline_by_seed=sqp_baseline_by_seed,
+    )
+
+    def rollout_log(
+        specs: list[CounterfactualTrialSpec],
+    ) -> list[dict[str, object]]:
+        return [
+            {
+                "seed": spec.seed,
+                "spec": asdict(spec),
+                "success": cache[_trial_key(spec)].success,
+                "task_success": cache[_trial_key(spec)].task_success,
+                "termination_reason": (
+                    cache[_trial_key(spec)].termination_reason
+                ),
+                "hard_failure_reasons": list(
+                    cache[_trial_key(spec)].hard_failure_reasons
+                ),
+                "release_extrema_deg": cache[_trial_key(spec)].evaluation.get(
+                    "sqp_release_extrema_deg",
+                ),
+                "instantaneous_release_extrema_deg": (
+                    cache[_trial_key(spec)].evaluation.get(
+                        "sqp_instantaneous_release_extrema_deg",
+                    )
+                ),
+                "endpoint_release_deg": cache[_trial_key(spec)].evaluation.get(
+                    "sqp_endpoint_release_deg",
+                ),
+                "trajectory_kinematics": (
+                    cache[_trial_key(spec)].trajectory_kinematics
+                ),
+                "optimized_10hz_trajectory_kinematics": (
+                    cache[_trial_key(spec)].evaluation.get(
+                        "optimized_10hz_trajectory_kinematics",
+                    )
+                ),
+                "kinematic_evaluation_source": "optimized_10hz",
+            }
+            for spec in specs
+        ]
+
+    evaluation_matrix = {
+        "ranged_ik": {
+            "specific": {
+                "passed": ranged_specific_passed,
+                "successes": ranged_specific_successes,
+                "trials": len(ranged_specific_specs),
+                "rollouts": rollout_log(ranged_specific_specs),
+            },
+            "release": {
+                "passed": ranged_release_passed,
+                "successes": ranged_release_successes,
+                "trials": len(ranged_release_specs),
+                "paired_quantile_D_kin": ranged_release_q,
+                "rollouts": rollout_log(ranged_release_specs),
+            },
+        },
+        "sqp": {
+            "specific": {
+                "passed": sqp_specific_passed,
+                "successes": sqp_specific_successes,
+                "trials": len(sqp_specific_specs),
+                "rollouts": rollout_log(sqp_specific_specs),
+            },
+            "release": {
+                "passed": sqp_release_passed,
+                "successes": sqp_release_successes,
+                "trials": len(sqp_release_specs),
+                "paired_quantile_D_kin": sqp_release_q,
+                "rollouts": rollout_log(sqp_release_specs),
+            },
+        },
+    }
+    sqp_rollout_log = evaluation_matrix["sqp"]["release"]["rollouts"]
 
     payload: dict[str, object] = {
-        "schema_version": "3.0",
-        "method": "full_task_executable_kinematic_tolerance",
+        "schema_version": "8.0",
+        "method": (
+            "bilateral_axis_search_then_held_out_controller_release_ablation"
+        ),
         "definition": (
-            "P(S(delta)=1 and no hard kinematic failure)>=rho_s, and "
-            "Q_beta(D_kin(tau_delta,tau_0))<=epsilon"
+            "single-axis boundaries require the configured success rate on "
+            "the search seed panel; the resulting bilateral bounds are then "
+            "evaluated on independent held-out seeds in a 2x2 matrix: "
+            "RangedIK/SQP by Specific/released tolerance"
         ),
         "rotation_intervention": (
-            "joint rotation vector is expressed in each fixed tolerance frame "
-            "and applied once through the SO(3) exponential map"
+            "gripper end-effector target rotation vector is expressed in each "
+            "fixed tolerance frame and applied once through the SO(3) "
+            "exponential map; object pose is not directly rotated"
         ),
         "scene": config.scene,
         "task": config.task,
@@ -668,8 +922,14 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             **asdict(config),
             "output_dir": str(output),
             "case_seeds": list(seeds),
+            "sqp_evaluation_seeds": list(sqp_evaluation_seeds),
+            "seed_panels_disjoint": True,
             "required_successes_per_value": required_successes,
             "kinematic_weight_mapping": config.weight_mapping,
+            "kinematic_metric_source": (
+                "optimized_10hz RangedIK/SQP joint_target trajectory; actual "
+                "10 Hz execution metrics are retained for diagnostics only"
+            ),
             "nominal_baseline": (
                 "zero perturbation, paired by robot_uid and case seed"
             ),
@@ -678,7 +938,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "IK non-finite or persistent non-convergence",
             "robot self-collision",
             "prohibited robot/environment collision from the task evaluator",
-            "joint limit reached",
+            "joint limit violation beyond the physical range",
             "robot stagnation while Cartesian error remains",
         ],
         "discrete_axis_candidates_deg": {
@@ -689,14 +949,33 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 strict=True,
             )
         },
-        "signed_boundaries_deg": signed_bounds,
         "stage_rotation_masks": stage_masks,
-        "single_axis_symmetric_rotation_tolerance_deg": single_axis_symmetric,
-        "same_stage_joint_validation": "skipped",
-        "full_task_joint_coefficient": overall_coefficient,
-        "full_task_joint_coefficient_precision": 0.1,
-        "executable_signed_boundaries_deg": executable_signed_bounds,
-        "joint_validation_log": joint_validation_log,
+        "signed_boundaries_deg": signed_bounds,
+        "single_axis_symmetric_rotation_tolerance_deg": symmetric,
+        "single_axis_search_direction": "both negative and positive",
+        "single_axis_search_strategy": (
+            "test the middle candidate first, then test only the upper "
+            "candidate on pass or the lower candidate on failure"
+        ),
+        "maximum_panels_per_stage_axis_direction": 2,
+        "single_axis_kinematic_metrics_in_pass_criterion": False,
+        "full_task_joint_validation": "removed",
+        "sqp_release_interval": (
+            "full bilateral signed boundary interval on each released axis"
+        ),
+        "sqp_stage_negative_limits_deg": negative_limits,
+        "sqp_stage_positive_limits_deg": positive_limits,
+        "evaluation_rollouts_per_seed": 4,
+        "controller_tolerance_evaluation": evaluation_matrix,
+        "sqp_rollouts_per_seed": 1,
+        "sqp_rollout_passed": sqp_release_passed,
+        "sqp_rollout_successes": sqp_release_successes,
+        "sqp_rollout_trials": config.sqp_evaluation_trials,
+        "sqp_rollout_required_successes": math.ceil(
+            config.minimum_success_rate * config.sqp_evaluation_trials,
+        ),
+        "sqp_rollout_quantile_soft_loss_ratio_diagnostic": sqp_release_q,
+        "sqp_rollout_log": sqp_rollout_log,
         "evaluation_log": evaluation_log,
         "symmetric_rotation_tolerance_deg": symmetric,
         "symmetric_rotation_tolerance_rad": {
@@ -707,7 +986,15 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     }
     _atomic_json(result_path, payload)
     print(
-        f"Full-task executable coefficient={overall_coefficient:.1f}; "
+        f"Held-out 2x2 controller/tolerance evaluation complete: "
+        f"RangedIK specific={ranged_specific_successes}/"
+        f"{config.sqp_evaluation_trials}, "
+        f"RangedIK release={ranged_release_successes}/"
+        f"{config.sqp_evaluation_trials}, "
+        f"SQP specific={sqp_specific_successes}/"
+        f"{config.sqp_evaluation_trials}, "
+        f"SQP release={sqp_release_successes}/"
+        f"{config.sqp_evaluation_trials}; "
         f"annotation={result_path}",
         flush=True,
     )

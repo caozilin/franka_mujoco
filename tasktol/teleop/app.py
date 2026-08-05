@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import replace
 import math
+from pathlib import Path
 import time
 
 import mujoco
@@ -35,6 +36,16 @@ from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_wo
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
+from ..reachability.layout import (
+    apply_blocks_difficulty,
+    apply_task_boundary_placement,
+    default_map_path,
+)
+from ..reachability.map import ReachabilityMap
+from ..reachability.visualization import (
+    clear_reachability_scene,
+    populate_reachability_scene,
+)
 from ..geometry import (
     action_from_pressed,
     apply_action,
@@ -50,13 +61,18 @@ from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from ..tolerance.state import (
-    projected_release_target,
     RotationalToleranceState,
-    stage_handoff_target,
 )
+from ..tolerance.runtime import (
+    configure_rotation_axis_tasks,
+    handoff_rotation_phase,
+    project_rotation_cycle_target,
+)
+from ..tolerance.context import resolve_task_tolerance_context
 from ..simulation.scenes import SceneManager
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
+from ..data.task_sets import EXISTING_SCENES, scene_groups
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ..control.ranged_ik import RangedIK
@@ -144,20 +160,33 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         raise RuntimeError(f"The {robot_spec.label} model is missing wrist_camera.")
     if front_camera_id < 0:
         raise RuntimeError("The scene is missing front_view.")
+    side_camera_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_CAMERA, "table_side_view",
+    )
+    side_camera_name = "table_side_view"
+    if side_camera_id < 0:
+        side_camera_id = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_CAMERA, "side_view",
+        )
+        side_camera_name = "side_view"
+    if side_camera_id < 0:
+        raise RuntimeError("The scene is missing a side camera.")
     front_camera_base_pos = model.cam_pos[front_camera_id].copy()
     front_camera_base_quat = model.cam_quat[front_camera_id].copy()
     work_surface_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
-    if work_surface_id < 0:
-        raise RuntimeError("The scene is missing work_surface for camera focus calibration.")
+    has_workspace = work_surface_id >= 0
     front_camera_focus = focus_on_world_x(
         front_camera_base_pos,
         front_camera_base_quat,
-        float(model.body_pos[work_surface_id, 0]),
+        float(model.body_pos[work_surface_id, 0]) if has_workspace else 0.0,
     )
     front_camera_randomizer = FrontCameraRandomizer(
         front_camera_base_pos, front_camera_base_quat, front_camera_focus,
     )
-    table_randomizer = TableRandomizer(model.body_pos[work_surface_id])
+    table_randomizer = (
+        TableRandomizer(model.body_pos[work_surface_id])
+        if has_workspace else None
+    )
     light_randomizer = LightRandomizer(model)
     wrist_camera_base_pos = model.cam_pos[wrist_camera_id].copy()
     wrist_camera_base_quat = model.cam_quat[wrist_camera_id].copy()
@@ -169,9 +198,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     set_gripper_fully_open(model, data, handles)
     scene_manager = SceneManager(model, loaded_scene=args.scene)
     scene_manager.activate(data, args.scene)
-    object_layout_randomizer = ObjectLayoutRandomizer(
-        model, scene_manager,
-        limits=ObjectLayoutLimits(minimum_clearance_m=args.object_clearance),
+    object_layout_randomizer = (
+        ObjectLayoutRandomizer(
+            model, scene_manager,
+            limits=ObjectLayoutLimits(minimum_clearance_m=args.object_clearance),
+        )
+        if has_workspace else None
     )
     preset_task = PresetTaskExecutor(model, handles)
     gripper_phase_classifier = PhaseClassifier(model, handles)
@@ -233,6 +265,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     panel = None if args.no_gui else KeyboardPanel(
         initial_weights, camera_adjust_mode=args.camera_adjust,
         initial_scene=args.scene,
+        initial_scene_group=args.scene_group,
+        initial_scene_choice=args.scene_choice,
         initial_robot=robot_spec.uid,
         initial_tolerance_frame_rotvec_deg=np.degrees(continuous_rotation_vector(
             home_rotation, home_rotation_vector,
@@ -240,6 +274,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_target_rotvec_deg=np.degrees(continuous_rotation_vector(
             home_rotation, home_rotation_vector,
         )),
+        initial_target_position=home_position,
     )
     # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
@@ -270,11 +305,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     dls_previous_q2 = joint_target.copy()
     previous_controller_mode = "ranged"
     active_scene_name = scene_manager.current_name
+    active_scene_choice = args.scene_choice or active_scene_name
     evaluation_commanded = False
     task_gripper_closed = False
     previous_front_camera_config: tuple[int, float, float, float] | None = None
-    previous_domain_seed: int | None = None
+    previous_domain_config: tuple[object, ...] | None = None
+    previous_tolerance_context_key: tuple[object, ...] | None = None
     requested_scene: str | None = None
+    requested_scene_group: str | None = None
+    requested_scene_choice: str | None = None
     requested_robot: str | None = None
     last_rotation_task_error = np.zeros(3)
     instantaneous_rotation_target = target.rotation.copy()
@@ -337,8 +376,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, ui_poll_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
-        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, task_gripper_closed
-        nonlocal previous_front_camera_config, previous_domain_seed, requested_scene, requested_robot
+        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, active_scene_choice, task_gripper_closed
+        nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
+        nonlocal previous_tolerance_context_key
         nonlocal last_rotation_task_error, instantaneous_rotation_target
         nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
         nonlocal evaluation_reference_start_rotation, evaluation_reference_goal_rotation
@@ -390,7 +430,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             active_dofs = snapshot.active_dofs
             previous_active_stage = rotational_tolerance.active_stage
             previous_ranged_axes = rotational_tolerance.ranged.copy()
-            if snapshot.active_stage in (1, 3):
+            if (
+                not snapshot.tolerance_enabled
+                or snapshot.active_stage in (1, 3)
+            ):
                 # Grasp and Release retain the preceding stable coordinate
                 # system but force every rotational axis to Specific.
                 rotational_tolerance.active_stage = snapshot.active_stage
@@ -404,8 +447,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 rotational_tolerance.ranged = ~active_dofs[3:]
             if snapshot.capture_tolerance_target_stage is not None:
-                _, captured_rotation = ee_pose(data, handles)
-                panel.set_stage_target(snapshot.capture_tolerance_target_stage, captured_rotation)
+                captured_position, captured_rotation = ee_pose(data, handles)
+                panel.set_stage_target(
+                    snapshot.capture_tolerance_target_stage,
+                    captured_rotation,
+                    captured_position,
+                )
                 if snapshot.capture_tolerance_target_stage == snapshot.active_stage:
                     rotational_tolerance.configure_stage(
                         snapshot.active_stage, captured_rotation,
@@ -459,8 +506,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     wrist_camera_base_pos,
                     wrist_camera_base_quat,
                 )
+            effective_domain_seed = (
+                snapshot.domain_seed
+                if snapshot.domain_randomization_enabled else -1
+            )
             front_camera_config = (
-                snapshot.domain_seed,
+                effective_domain_seed,
                 snapshot.main_camera_x_offset,
                 snapshot.main_camera_z_offset,
                 snapshot.main_camera_pitch_offset_deg,
@@ -474,34 +525,157 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     snapshot.main_camera_pitch_offset_deg,
                 )
                 randomized_pose = front_camera_randomizer.sample(
-                    snapshot.domain_seed, center_position, center_quaternion,
+                    effective_domain_seed, center_position, center_quaternion,
                 )
                 model.cam_pos[front_camera_id] = randomized_pose.position
                 model.cam_quat[front_camera_id] = randomized_pose.quaternion
                 previous_front_camera_config = front_camera_config
-            if (
-                snapshot.domain_seed != previous_domain_seed
-                or reset_scene
-            ):
+            domain_config = (
+                snapshot.domain_seed,
+                snapshot.domain_randomization_enabled,
+                snapshot.boundary_unreachable_placement,
+                snapshot.preset_task_name,
+            )
+            if domain_config != previous_domain_config or reset_scene:
                 cancel_preset(
                     "cancelled by scene reset"
                     if reset_scene
                     else "cancelled by domain change",
                 )
-                randomized_table = table_randomizer.sample(snapshot.domain_seed)
-                model.body_pos[work_surface_id] = randomized_table.position
-                scene_manager.set_workspace_offset(data, randomized_table.offset)
-                object_layout_randomizer.apply(data, snapshot.domain_seed)
-                light_randomizer.apply(model, light_randomizer.sample(snapshot.domain_seed))
-                previous_domain_seed = snapshot.domain_seed
-            if snapshot.scene_name != active_scene_name:
+                if table_randomizer is not None and object_layout_randomizer is not None:
+                    table_seed = (
+                        -1
+                        if snapshot.boundary_unreachable_placement
+                        else effective_domain_seed
+                    )
+                    randomized_table = table_randomizer.sample(table_seed)
+                    model.body_pos[work_surface_id] = randomized_table.position
+                    scene_manager.set_workspace_offset(data, randomized_table.offset)
+                    object_layout_randomizer.apply(data, snapshot.domain_seed)
+                    if snapshot.boundary_unreachable_placement:
+                        try:
+                            boundary_result = apply_task_boundary_placement(
+                                model, data, scene_manager, handles,
+                                snapshot.preset_task_name,
+                                snapshot.domain_seed,
+                                map_directory=args.reachability_map_dir,
+                            )
+                        except (FileNotFoundError, RuntimeError, ValueError) as error:
+                            object_layout_randomizer.apply(
+                                data, snapshot.domain_seed,
+                            )
+                            if panel is not None:
+                                panel.preset_task_status(
+                                    f"boundary placement unavailable: {error}"
+                                )
+                        else:
+                            if panel is not None:
+                                panel.preset_task_status(
+                                    "boundary placement active"
+                                    if boundary_result is not None
+                                    else "boundary placement unsupported for task"
+                                )
+                    else:
+                        apply_blocks_difficulty(
+                            model, data, scene_manager, handles,
+                            snapshot.preset_task_name,
+                            args.placement_difficulty,
+                            snapshot.domain_seed,
+                            map_directory=args.reachability_map_dir,
+                        )
+                light_randomizer.apply(
+                    model, light_randomizer.sample(effective_domain_seed),
+                )
+                previous_domain_config = domain_config
+            if (
+                snapshot.scene_name != active_scene_name
+                or snapshot.scene_choice != active_scene_choice
+            ):
                 cancel_preset("cancelled by scene change")
                 requested_scene = snapshot.scene_name
+                requested_scene_group = snapshot.scene_group
+                requested_scene_choice = snapshot.scene_choice
                 return False
             if snapshot.robot_uid != robot_spec.uid:
                 cancel_preset("cancelled by robot change")
                 requested_robot = snapshot.robot_uid
                 return False
+            tolerance_context_key = (
+                active_scene_name,
+                snapshot.preset_task_name,
+                snapshot.domain_seed,
+                scene_manager.active_body_names,
+                snapshot.tolerance_enabled,
+                snapshot.boundary_unreachable_placement,
+            )
+            if (
+                reset_scene
+                or tolerance_context_key != previous_tolerance_context_key
+            ):
+                if (
+                    previous_tolerance_context_key is not None
+                    and snapshot.preset_task_name
+                    != previous_tolerance_context_key[1]
+                ):
+                    cancel_preset("cancelled by task change")
+                try:
+                    current_position, current_rotation = ee_pose(data, handles)
+                    resolved_context = resolve_task_tolerance_context(
+                        model,
+                        data,
+                        handles,
+                        active_scene_name,
+                        snapshot.preset_task_name,
+                        current_position,
+                        current_rotation,
+                    )
+                except (RuntimeError, ValueError, KeyError) as error:
+                    panel.preset_task_status(
+                        f"tolerance auto-config unavailable: {error}"
+                    )
+                    previous_tolerance_context_key = tolerance_context_key
+                else:
+                    panel.apply_task_tolerance_context(resolved_context)
+                    for stage_index, resolved_stage in (
+                        (0, resolved_context.pregrasp),
+                        (2, resolved_context.postgrasp),
+                    ):
+                        rotational_tolerance.configure_stage(
+                            stage_index,
+                            resolved_stage.target_rotation,
+                            resolved_stage.tolerance_frame,
+                            snapshot.rotation_tolerance_rad,
+                        )
+                    active_stage = snapshot.active_stage
+                    source_stage = (
+                        0 if active_stage == 1
+                        else 2 if active_stage == 3
+                        else active_stage
+                    )
+                    active_resolved = (
+                        resolved_context.pregrasp
+                        if source_stage == 0
+                        else resolved_context.postgrasp
+                    )
+                    rotational_tolerance.configure_stage(
+                        source_stage,
+                        active_resolved.target_rotation,
+                        active_resolved.tolerance_frame,
+                        snapshot.rotation_tolerance_rad,
+                    )
+                    rotational_tolerance.active_stage = active_stage
+                    if (
+                        not snapshot.tolerance_enabled
+                        or active_stage in (1, 3)
+                    ):
+                        rotational_tolerance.ranged[:] = False
+                        active_dofs[3:] = True
+                    else:
+                        rotational_tolerance.ranged = (
+                            active_resolved.ranged_axes.copy()
+                        )
+                        active_dofs[3:] = ~active_resolved.ranged_axes
+                    previous_tolerance_context_key = tolerance_context_key
             # In DLS mode these weights parameterise only the displayed
             # objective; they never enter the DLS velocity computation.
             if ui_refreshed:
@@ -548,6 +722,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         snapshot.preset_task_name, active_scene_name, data,
                         current_position, current_rotation,
                     )
+                    gripper_phase_classifier.reset()
+                    gripper_phase_accumulator = TELEOP_DT
+                    panel.reset_tolerance_subtask()
                     target.position = current_position.copy()
                     target.rotation = current_rotation.copy()
                     instantaneous_rotation_target = current_rotation.copy()
@@ -606,19 +783,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             transition_rotation, target.rotation,
                         )
                     )
-                target.rotation = stage_handoff_target(
+                target.rotation = handoff_rotation_phase(
+                    rotational_tolerance,
+                    previous_active_stage,
+                    snapshot.active_stage,
                     target.rotation,
                     instantaneous_rotation_target,
                     previous_ranged_axes,
-                    stage_changed=True,
                 )
                 instantaneous_rotation_target = target.rotation.copy()
-                rotational_tolerance.handle_phase_transition(
-                    previous_active_stage,
-                    snapshot.active_stage,
-                    instantaneous_rotation_target,
-                    target.rotation,
-                )
 
         if reset_scene:
             # Episode-style reset: restore the current seeded scene and place
@@ -790,6 +963,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
+                    # Keep the persistent UI command aligned with the last
+                    # scripted state. Otherwise the first cycle after a preset
+                    # finishes falls back to the stale pre-task UI value and
+                    # can reopen a gripper even though no release action exists.
+                    if (
+                        panel is not None
+                        and panel.closed != task_gripper_closed
+                    ):
+                        panel.set_gripper(task_gripper_closed)
                     evaluation_commanded = True
                 elif replay_step is not None:
                     _apply_target_action(
@@ -813,18 +995,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
                 # and the tolerance-release condition.
-                rotation_tasks = []
-                for local_axis in range(3):
-                    axis_task = rotational_tolerance.task(
-                        local_axis,
-                        target.rotation,
-                        target.rotation,
-                        target.rotation,
-                    )
-                    rotation_tasks.append(axis_task)
-                    ranged_ik.set_axis_task(local_axis + 3, axis_task)
-                    constrained_sqp.set_axis_task(local_axis + 3, axis_task)
-                    block_sqp.set_axis_task(local_axis + 3, axis_task)
+                rotation_tasks = configure_rotation_axis_tasks(
+                    rotational_tolerance,
+                    target.rotation,
+                    (ranged_ik, constrained_sqp, block_sqp),
+                )
                 live_tolerance_ema_weights = tolerance_ema_weights_for_tasks(
                     rotation_tasks,
                     objective_settings,
@@ -969,23 +1144,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         (
                             instantaneous_rotation_target,
                             last_rotation_task_error,
-                        ) = projected_release_target(
+                        ) = project_rotation_cycle_target(
+                            rotational_tolerance,
                             cycle_rotation_target,
                             optimized_pose.rotation,
-                            rotational_tolerance.frame,
-                            rotational_tolerance.ranged,
-                            np.array([
-                                task.absolute_lower
-                                if task.absolute_lower is not None
-                                else -np.inf
-                                for task in rotation_tasks
-                            ]),
-                            np.array([
-                                task.absolute_upper
-                                if task.absolute_upper is not None
-                                else np.inf
-                                for task in rotation_tasks
-                            ]),
+                            rotation_tasks,
                         )
                     else:
                         last_rotation_task_error[:] = 0.0
@@ -1099,7 +1262,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             if wrist_renderer is not None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None
-                side_renderer.update_scene(data, camera="table_side_view")
+                side_renderer.update_scene(data, camera=side_camera_name)
                 # The fixed side camera is mounted from the opposite side of
                 # the workcell; mirror only its horizontal image axis so the
                 # UI retains the requested left/right convention.
@@ -1119,6 +1282,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         if requested_scene is not None or requested_robot is not None:
             return {
                 "scene": requested_scene or active_scene_name,
+                "scene_group": requested_scene_group or args.scene_group,
+                "scene_choice": requested_scene_choice or args.scene_choice,
                 "robot": requested_robot or robot_spec.uid,
             }
         return None
@@ -1129,6 +1294,73 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         schedule_mujoco_viewer_placement()
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
         viewer.cam.fixedcamid = front_camera_id
+        reachability_map: ReachabilityMap | None = None
+        reachability_view_key: bool | None = None
+
+        def update_reachability_view() -> None:
+            nonlocal reachability_view_key
+            nonlocal reachability_map
+            snapshot = cached_snapshot
+            show = bool(
+                snapshot is not None
+                and snapshot.show_reachability_map
+            )
+            if show == reachability_view_key:
+                return
+            reachability_view_key = show
+            if viewer.user_scn is None:
+                return
+            if not show:
+                with viewer.lock():
+                    clear_reachability_scene(viewer.user_scn)
+                viewer.clear_texts()
+                if panel is not None:
+                    panel.reachability_status("map hidden")
+                return
+            try:
+                if reachability_map is None:
+                    path = (
+                        Path(args.reachability_map_dir)
+                        / f"{robot_spec.uid}_table_home_v1.npz"
+                        if args.reachability_map_dir is not None
+                        else default_map_path(robot_spec.uid)
+                    )
+                    reachability_map = ReachabilityMap.load(path)
+                with viewer.lock():
+                    point_count = populate_reachability_scene(
+                        viewer.user_scn,
+                        reachability_map,
+                        maximum_points=3000,
+                    )
+                map_metadata = reachability_map.metadata
+                center = np.asarray(map_metadata["center_m"], dtype=float)
+                lower = np.asarray(map_metadata["lower_m"], dtype=float)
+                upper = np.asarray(map_metadata["upper_m"], dtype=float)
+                viewer.set_texts((
+                    None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+                    f"Tabletop Home reachability ({point_count} points)",
+                    (
+                        "cyan box = complete map bounds\n"
+                        f"X {lower[0]:.2f}..{upper[0]:.2f}  "
+                        f"Y {lower[1]:.2f}..{upper[1]:.2f}  "
+                        f"table center ({center[0]:.2f}, {center[1]:.2f})\n"
+                        "green reachable | yellow/red poor | purple unreachable"
+                    ),
+                ))
+                if panel is not None:
+                    panel.reachability_status(
+                        f"table +20 cm each side | {point_count} points"
+                    )
+            except (FileNotFoundError, ValueError) as error:
+                with viewer.lock():
+                    clear_reachability_scene(viewer.user_scn)
+                viewer.set_texts((
+                    None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+                    "Reachability map unavailable", str(error),
+                ))
+                if panel is not None:
+                    panel.reachability_status("map unavailable")
+
         stop_requested = False
         while viewer.is_running():
             if args.duration is not None and time.monotonic() - started >= args.duration:
@@ -1140,6 +1372,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     break
             if stop_requested:
                 break
+            update_reachability_view()
             viewer.sync()
             remaining = simulated_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:
@@ -1153,6 +1386,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     if requested_scene is not None or requested_robot is not None:
         return {
             "scene": requested_scene or active_scene_name,
+            "scene_group": requested_scene_group or args.scene_group,
+            "scene_choice": requested_scene_choice or args.scene_choice,
             "robot": requested_robot or robot_spec.uid,
         }
     return None
@@ -1161,7 +1396,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Multi-robot MuJoCo teleoperation with live RangedIK and DLS selection.")
     parser.add_argument("--duration", type=float, default=None)
-    parser.add_argument("--scene", choices=SceneManager.NAMES, default="Blocks", help="Load exactly one object scene into the isolated worker.")
+    parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default="Blocks", help="Load exactly one UI-visible object scene into the isolated worker.")
+    parser.add_argument("--scene-group", choices=scene_groups(), default=EXISTING_SCENES, help="Initial first-level scene collection shown in the UI.")
+    parser.add_argument("--scene-choice", default=None, help="Initial second-level logical scene selection.")
     parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda", help="Robot embodiment loaded by the isolated worker.")
     parser.add_argument("--no-viewer", action="store_true")
     parser.add_argument("--no-gui", action="store_true")
@@ -1171,6 +1408,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--finger-friction", type=float, default=DEFAULT_FINGER_SLIDE_FRICTION)
     parser.add_argument("--physics-timestep", type=float, default=DEFAULT_MAX_PHYSICS_TIMESTEP)
     parser.add_argument("--object-clearance", type=float, default=0.05, help="Minimum XY surface gap between independently placed object groups, in metres.")
+    parser.add_argument("--placement-difficulty", type=float, default=0.0, help="Home-orientation tabletop reachability difficulty in [0, 1].")
+    parser.add_argument("--reachability-map-dir", type=Path, default=None, help="Directory containing <robot>_table_home_v1.npz.")
     parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
     parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")

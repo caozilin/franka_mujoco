@@ -1,5 +1,36 @@
 # Offline dataset collection
 
+## Curated scene sets
+
+`tasktol.data.task_sets` is the shared registry for the UI and dataset
+orchestration. It exposes the two-level `训练场景` / `未见物体场景` lists,
+per-task collection weights, seeded object/size/color selection, and
+`task_instruction_record(...)` for the instruction fields stored with an
+episode. One complete training weight unit contains 33 episodes; call
+`weighted_training_plan(multiplier)` to expand it.
+
+Unseen-object registrations intentionally contain no expert task or trajectory.
+
+The collection CLI uses this weighted registry by default. It collects five
+complete weight units with the Franka/Panda robot (165 successful episodes):
+
+```powershell
+uv run python collect_dataset.py
+```
+
+Inspect or resize the plan without starting MuJoCo workers:
+
+```powershell
+uv run python collect_dataset.py --dry-run
+uv run python collect_dataset.py --copies 2 --output datasets/training_v2
+```
+
+The previous direct scene/task workflow remains available explicitly:
+
+```powershell
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
+```
+
 完整的 schema 5.0 中文字段、坐标系、时序对齐和训练读取说明见
 [DATASET_FORMAT_ZH.md](DATASET_FORMAT_ZH.md)。
 
@@ -127,6 +158,9 @@ base-frame translation deltas, tool-frame rotation-vector deltas, and a gripper
 command (`-1` open, `+1` close). Dataset phases are stored as the unhyphenated
 tokens `pregrasp`, `grasp`, `postgrasp`, and `release`; UI labels use
 Pre-grasp, Grasp, Post-grasp, and Release.
+Every frame also stores a zero-based `subtask_index`. It advances after a
+completed Release-to-Pre-grasp transition, so repeated pick-place cycles in a
+long task keep independent stage endpoints and tolerance annotations.
 
 This MP4 layout is schema version `5.0`; the collector only supports this
 two-video representation.
@@ -165,8 +199,11 @@ Before recording, the simulator settles for one second with the gripper fully
 open. Leading stationary planner dwell is discarded, so trajectory frame zero
 contains the first nonzero Cartesian expert action. Each video/state frame is
 captured before applying its paired action over the following 100 ms interval;
-timestamps start at zero. Collection ends as soon as the release command has
-physically opened both fingers to their maximum positions.
+timestamps start at zero. Collection ends when the final release command has
+physically opened both fingers to their maximum positions. An intermediate
+release advances to the next planned subtask instead of ending a long episode.
+If the generated long-task plan exceeds the legacy frame budget, collection
+automatically extends the episode to cover the complete scripted plan.
 
 For the blue box task, Pre-grasp uses rotational tolerance `(0, pi/6, 0)` and
 Post-grasp uses `(0, 0, pi/4)`. The tolerance frame has world-vertical Z and a

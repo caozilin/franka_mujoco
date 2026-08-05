@@ -5,7 +5,6 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from ...geometry import axis_angle_matrix
 from .pick_place import (
     _nearest_downward_rotation,
     _plan_top_pick,
@@ -15,7 +14,6 @@ from .pick_place import (
 )
 from .types import MotionLimits, TaskFrame
 from ..catalog import (
-    BANANA_TO_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
@@ -27,7 +25,6 @@ from ...simulation.robot import RobotHandles
 
 _TASK_SPECS = {
     BANANA_TO_PLATE_TASK: ("banana", "plate"),
-    BANANA_TO_BOWL_TASK: ("banana", "bowl"),
     STRAWBERRY_TO_PLATE_TASK: ("strawberry", "plate"),
     STRAWBERRY_TO_BOWL_TASK: ("strawberry", "bowl"),
     PEAR_TO_PLATE_TASK: ("pear", "plate"),
@@ -152,11 +149,14 @@ class PlaceFruit:
             if self.fruit in ("banana", "pear")
             else _nearest_downward_rotation(current_rotation)
         )
+        gripper_envelope = gripper_vertical_envelope(
+            self.model, self.handles,
+        )
         pick = _plan_top_pick(
             center,
             vertical_half,
             horizontal_radius,
-            gripper_vertical_envelope(self.model, self.handles),
+            gripper_envelope,
             grasp_rotation,
             current_position,
             current_rotation,
@@ -167,7 +167,9 @@ class PlaceFruit:
             fruit_body,
             descent_speed_m_s=0.075,
             lift_speed_m_s=0.090,
-            grasp_height_bias_m=0.0,
+            gripper_offset_z_m=gripper_envelope.safe_tabletop_center_offset(
+                vertical_half,
+            ),
         )
 
         bottom_geom = _required_id(
@@ -180,17 +182,6 @@ class PlaceFruit:
             + self.model.geom_size[bottom_geom, 1]
         )
         placement_rotation = pick.grasp_rotation
-        placement_vertical_half = vertical_half
-        if self.fruit == "banana" and self.receptacle == "bowl":
-            tilt = np.deg2rad(55.0)
-            placement_rotation = (
-                pick.grasp_rotation
-                @ axis_angle_matrix(np.array((0.0, 1.0, 0.0)), tilt)
-            )
-            placement_vertical_half = (
-                horizontal_radius * np.sin(tilt)
-                + vertical_half * np.cos(tilt)
-            )
         if self.receptacle == "bowl":
             geom_ids = np.flatnonzero(
                 self.model.geom_bodyid == receptacle_body,
@@ -210,11 +201,7 @@ class PlaceFruit:
             release_center_z = (
                 rim_top + 0.005
                 if self.fruit == "strawberry"
-                else (
-                    bottom_top + placement_vertical_half + 0.003
-                    if self.fruit == "banana"
-                    else rim_top + vertical_half + 0.008
-                )
+                else rim_top + vertical_half + 0.008
             )
         else:
             release_center_z = bottom_top + vertical_half + 0.003
@@ -249,11 +236,7 @@ class PlaceFruit:
         )
         transfer_height = max(
             float(pick.lifted_position[2]),
-            (
-                float(pick.lifted_position[2] + 0.070)
-                if self.fruit == "banana" and self.receptacle == "bowl"
-                else float(pick.lifted_position[2])
-            ),
+            float(pick.lifted_position[2]),
             0.525,
             float(place_position[2] + 0.080),
         )
@@ -265,9 +248,7 @@ class PlaceFruit:
         transfer_limits = _limited(limits, 0.130)
         lower_limits = _limited(
             limits,
-            0.025
-            if self.fruit == "banana" and self.receptacle == "bowl"
-            else 0.060,
+            0.060,
         )
 
         frames = list(pick.frames)
@@ -339,3 +320,33 @@ class PlaceFruit:
             25,
         )
         return tuple(frames)
+
+
+class PlaceFruitSequence:
+    """Plan banana-to-plate followed by pear-to-bowl as two grasp cycles."""
+
+    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+        self.model = model
+        self.handles = handles
+
+    def plan(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        frames: list[TaskFrame] = []
+        position = np.asarray(current_position, dtype=float).copy()
+        rotation = np.asarray(current_rotation, dtype=float).copy()
+        for task_name in (BANANA_TO_PLATE_TASK, PEAR_TO_BOWL_TASK):
+            subtask_frames = PlaceFruit(
+                self.model, self.handles, task_name,
+            ).plan(data, position, rotation, limits)
+            frames.extend(subtask_frames)
+            position = subtask_frames[-1].position.copy()
+            rotation = subtask_frames[-1].rotation.copy()
+        return tuple(frames)
+
+
+__all__ = ("PlaceFruit", "PlaceFruitSequence")

@@ -9,6 +9,7 @@ import numpy as np
 
 from .pick_place import (
     PickBox,
+    _nearest_downward_rotation,
     _plan_top_pick,
     append_blended_motion,
     append_dwell,
@@ -37,6 +38,19 @@ def _limited(limits: MotionLimits, speed: float) -> MotionLimits:
     )
 
 
+def _upright_box_forward_bias_m(
+    handles: RobotHandles,
+    horizontal_half_extent_m: float,
+) -> float:
+    """Compensate tall-box slip toward the xArm base after closing."""
+    if handles.spec.uid == "xarm7":
+        narrow_extra = 1.1 * max(
+            0.0, 0.020 - float(horizontal_half_extent_m),
+        )
+        return 0.0065 + narrow_extra
+    return 0.0
+
+
 class PlaceBlockOnPaper:
     """Use one direct, axis-aligned pick-transfer-place trajectory."""
 
@@ -44,9 +58,12 @@ class PlaceBlockOnPaper:
         self,
         model: mujoco.MjModel,
         handles: RobotHandles,
+        *,
+        object_label: str = "block",
     ) -> None:
         self.model = model
         self.handles = handles
+        self.object_label = str(object_label)
 
     def _active_object(self) -> str:
         active: list[str] = []
@@ -76,6 +93,8 @@ class PlaceBlockOnPaper:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        upright: bool,
     ):
         body_id = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, body_name,
@@ -84,22 +103,26 @@ class PlaceBlockOnPaper:
             self.model, mujoco.mjtObj.mjOBJ_GEOM, geom_name,
         )
         object_rotation = data.xmat[body_id].reshape(3, 3)
-        closing_axis = object_rotation[:, 1].copy()
-        closing_axis[2] = 0.0
-        closing_axis /= max(float(np.linalg.norm(closing_axis)), 1e-12)
-        if closing_axis @ current_rotation[:, 1] < 0.0:
-            closing_axis *= -1.0
-        tool_z = np.array((0.0, 0.0, -1.0))
-        tool_x = np.cross(closing_axis, tool_z)
-        tool_x /= max(float(np.linalg.norm(tool_x)), 1e-12)
-        grasp_rotation = np.column_stack((tool_x, closing_axis, tool_z))
+        if upright:
+            grasp_rotation = _nearest_downward_rotation(current_rotation)
+        else:
+            closing_axis = object_rotation[:, 1].copy()
+            closing_axis[2] = 0.0
+            closing_axis /= max(float(np.linalg.norm(closing_axis)), 1e-12)
+            if closing_axis @ current_rotation[:, 1] < 0.0:
+                closing_axis *= -1.0
+            tool_z = np.array((0.0, 0.0, -1.0))
+            tool_x = np.cross(closing_axis, tool_z)
+            tool_x /= max(float(np.linalg.norm(tool_x)), 1e-12)
+            grasp_rotation = np.column_stack((tool_x, closing_axis, tool_z))
         radius = float(self.model.geom_size[geom_id, 0])
         half_length = float(self.model.geom_size[geom_id, 1])
+        envelope = gripper_vertical_envelope(self.model, self.handles)
         return _plan_top_pick(
             data.geom_xpos[geom_id].copy(),
-            radius,
-            float(np.hypot(radius, half_length)),
-            gripper_vertical_envelope(self.model, self.handles),
+            half_length if upright else radius,
+            radius if upright else float(np.hypot(radius, half_length)),
+            envelope,
             grasp_rotation,
             current_position,
             current_rotation,
@@ -109,9 +132,13 @@ class PlaceBlockOnPaper:
             "cylinder",
             body_id,
             grasp_height_bias_m=(
-                0.006 if radius <= 0.0151 else 0.0
+                0.0 if upright else 0.006 if radius <= 0.0151 else 0.0
             ),
             preclose_hold_frames=12,
+            gripper_offset_z_m=(
+                envelope.upper_box_center_offset(half_length)
+                if upright else None
+            ),
         )
 
     @staticmethod
@@ -136,9 +163,13 @@ class PlaceBlockOnPaper:
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
         block_name = self._active_object()
-        object_kind, size_name = block_name.split("_")[2:]
+        variant_name = block_name.removeprefix("paper_object_")
+        object_kind, size_name, *pose_parts = variant_name.split("_")
+        upright = pose_parts == ["upright"]
+        if pose_parts not in ([], ["upright"]):
+            raise RuntimeError(f"Unknown paper-placement pose: {variant_name}")
         block_geom_name = f"{block_name}_geom"
-        region_name = f"paper_decal_{object_kind}_{size_name}"
+        region_name = f"paper_decal_{variant_name}"
         block_body = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, block_name,
         )
@@ -157,12 +188,16 @@ class PlaceBlockOnPaper:
                 current_position,
                 current_rotation,
                 limits,
+                upright=upright,
             )
         else:
             pick = PickBox(
                 self.model,
                 body_name=block_name,
                 geom_name=block_geom_name,
+                gripper_envelope=gripper_vertical_envelope(
+                    self.model, self.handles,
+                ),
                 approach_clearance_m=0.085,
                 lift_clearance_m=0.095,
                 # A 2 cm cube is shorter than the Panda fingertip collision
@@ -173,6 +208,7 @@ class PlaceBlockOnPaper:
                     else 0.0
                 ),
                 preclose_hold_frames=12,
+                object_label=self.object_label,
             ).plan(
                 data,
                 current_position,
@@ -188,14 +224,22 @@ class PlaceBlockOnPaper:
         decal_rotation = data.xmat[region_body].reshape(3, 3)
         reference_axis = (
             object_rotation[:, 0]
-            if object_kind == "cube"
+            if object_kind == "cube" or upright
             else object_rotation[:, 2]
         )
-        symmetry = 0.5 * np.pi if object_kind == "cube" else np.pi
-        yaw_delta = self._alignment_delta(
-            reference_axis,
-            decal_rotation[:, 0],
-            symmetry,
+        symmetry = (
+            0.5 * np.pi
+            if object_kind == "cube" or (upright and object_kind == "box")
+            else np.pi
+        )
+        yaw_delta = (
+            0.0
+            if upright and object_kind == "cylinder"
+            else self._alignment_delta(
+                reference_axis,
+                decal_rotation[:, 0],
+                symmetry,
+            )
         )
         cosine = np.cos(yaw_delta)
         sine = np.sin(yaw_delta)
@@ -214,6 +258,11 @@ class PlaceBlockOnPaper:
             + self.model.geom_size[table_geom, 2]
         )
         desired_center = data.xpos[region_body].copy()
+        if upright and object_kind == "box":
+            desired_center[0] += _upright_box_forward_bias_m(
+                self.handles,
+                float(self.model.geom_size[block_geom, 0]),
+            )
         object_height = 2.0 * pick.object_vertical_half_extent
         release_clearance = (
             0.012

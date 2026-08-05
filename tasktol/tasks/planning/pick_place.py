@@ -26,6 +26,19 @@ _MINIMUM_GRIPPER_BASE_CLEARANCE_M = 0.005
 # Reserve 10 mm in the nominal geometry so the physical clearance remains at
 # least 5 mm instead of merely satisfying it in the planned pose.
 _GRASP_TRACKING_RESERVE_M = 0.010
+# Keep the lowest finger collision point this far above the object's support
+# plane.  This common reference absorbs multi-robot Cartesian tracking error
+# without relying on robot-specific task offsets.
+_DEFAULT_FINGER_SUPPORT_CLEARANCE_M = (
+    _MINIMUM_GRIPPER_BASE_CLEARANCE_M + _GRASP_TRACKING_RESERVE_M
+)
+_MINIMUM_CONTACT_OVERLAP_M = 0.002
+_REFERENCE_FINGER_CONTACT_HEIGHT_M = 0.027
+_REFERENCE_FINGER_BOTTOM_SUPPORT_CLEARANCE_M = 0.027
+_FINGER_HEIGHT_COMPENSATION_GAIN = 0.5
+# xArm/Robotiq fingers taper to a small lower end.  They can safely centre on
+# round objects without the extra lift needed by Panda's broad fingertip pads.
+_NARROW_FINGERTIP_CONTACT_HEIGHT_THRESHOLD_M = 0.030
 
 
 def _quintic_ramp_integral(fraction: float) -> float:
@@ -90,6 +103,29 @@ class GripperVerticalEnvelope:
 
     base_above_ee_m: float
     contact_upper_above_ee_m: float
+    open_finger_bottom_z_offset_m: float = 0.0
+    closed_finger_bottom_z_offset_m: float = 0.0
+    finger_contact_height_m: float = 0.0
+
+    def closure_fingertip_drop_m(self) -> float:
+        """Return how far the lowest fingertip descends when closing."""
+        return max(
+            0.0,
+            float(
+                self.closed_finger_bottom_z_offset_m
+                - self.open_finger_bottom_z_offset_m
+            ),
+        )
+
+    def _bottom_support_clearance(self) -> float:
+        return float(
+            _REFERENCE_FINGER_BOTTOM_SUPPORT_CLEARANCE_M
+            + _FINGER_HEIGHT_COMPENSATION_GAIN
+            * (
+                self.finger_contact_height_m
+                - _REFERENCE_FINGER_CONTACT_HEIGHT_M
+            )
+        )
 
     def object_center_offset_range(self, vertical_half_extent: float) -> tuple[float, float]:
         """Return deepest-to-shallowest legal EE heights from object centre."""
@@ -106,6 +142,154 @@ class GripperVerticalEnvelope:
                 f"({deepest=:.4f}, {shallowest=:.4f})"
             )
         return deepest, shallowest
+
+    def bottom_first_center_offset(self, vertical_half_extent: float) -> float:
+        """Place the finger bottom using one height-aware multi-gripper rule."""
+        half_extent = float(vertical_half_extent)
+        if half_extent <= 0.0 or self.finger_contact_height_m <= 0.0:
+            raise ValueError("Bottom-first grasp requires positive object and finger heights")
+        # A fixed bottom height made the short Panda pads sit too high while the
+        # taller xArm/Robotiq pads sat too low.  Compensate symmetrically around
+        # a common reference height: short pads descend and tall pads rise.
+        bottom_support_clearance = self._bottom_support_clearance()
+        bottom_relative_to_center = (
+            bottom_support_clearance - half_extent
+        )
+        contact_top_relative_to_center = (
+            bottom_relative_to_center + self.finger_contact_height_m
+        )
+        if (
+            bottom_relative_to_center >= half_extent
+            or contact_top_relative_to_center <= -half_extent
+        ):
+            raise RuntimeError("The finger contact band does not overlap the object")
+        return float(
+            self.closed_finger_bottom_z_offset_m
+            - half_extent
+            + bottom_support_clearance
+        )
+
+    def upper_box_center_offset(
+        self,
+        vertical_half_extent: float,
+        height_bias_m: float = 0.0,
+    ) -> float:
+        """Pinch a box's upper portion without sending long fingers to its base."""
+        half_extent = float(vertical_half_extent)
+        if half_extent <= 0.0 or self.finger_contact_height_m <= 0.0:
+            raise ValueError("Upper-box grasp requires positive object and finger heights")
+        deepest, shallowest = self.object_center_offset_range(half_extent)
+        geometric_offset = 0.5 * (deepest + shallowest) + float(height_bias_m)
+        finger_table_floor = (
+            self.closed_finger_bottom_z_offset_m
+            - half_extent
+            + _MINIMUM_GRIPPER_BASE_CLEARANCE_M
+            + _GRASP_TRACKING_RESERVE_M
+        )
+        chosen = max(geometric_offset, deepest, finger_table_floor)
+        # Long tapered fingers already provide ample contact length.  On an
+        # object at least as tall as their contact band, stop the closed finger
+        # bottom in the object's upper half instead of descending through its
+        # lower half.  Panda's short, broad pads retain their tuned upper pinch.
+        if (
+            self.finger_contact_height_m
+            >= _NARROW_FINGERTIP_CONTACT_HEIGHT_THRESHOLD_M
+            and 2.0 * half_extent >= 0.75 * self.finger_contact_height_m
+        ):
+            chosen = max(
+                chosen,
+                self.closed_finger_bottom_z_offset_m
+                + 0.5 * half_extent
+                + max(0.0, float(height_bias_m)),
+            )
+        contact_ceiling = (
+            half_extent
+            + self.closed_finger_bottom_z_offset_m
+            + _GRASP_TRACKING_RESERVE_M
+        )
+        if chosen >= contact_ceiling:
+            raise RuntimeError(
+                "No collision-free box grasp keeps the finger band on the object"
+            )
+        return float(chosen)
+
+    def safe_tabletop_center_offset(
+        self,
+        vertical_half_extent: float,
+        *,
+        support_plane_from_center_m: float | None = None,
+        finger_support_clearance_m: float = _DEFAULT_FINGER_SUPPORT_CLEARANCE_M,
+        height_bias_m: float = 0.0,
+        minimum_contact_overlap_m: float = _MINIMUM_CONTACT_OVERLAP_M,
+        preferred_center_offset_m: float | None = None,
+    ) -> float:
+        """Solve a collision-safe tabletop grasp without changing tuned skills.
+
+        All values are expressed along world Z for a downward-facing tool.  The
+        solution simultaneously keeps the worst of the open/closed fingertip
+        bottoms above the support plane, keeps the object below the palm, and
+        retains a non-zero closed-finger contact overlap with the object.
+        """
+        half_extent = float(vertical_half_extent)
+        if half_extent <= 0.0 or self.finger_contact_height_m <= 0.0:
+            raise ValueError("Safe grasp requires positive object and finger heights")
+        support_plane = (
+            -half_extent
+            if support_plane_from_center_m is None
+            else float(support_plane_from_center_m)
+        )
+        finger_clearance = float(finger_support_clearance_m)
+        overlap = float(minimum_contact_overlap_m)
+        if finger_clearance < 0.0 or overlap <= 0.0:
+            raise ValueError("Grasp clearances must be non-negative and overlap positive")
+
+        deepest, shallowest = self.object_center_offset_range(half_extent)
+        preferred = (
+            0.5 * (deepest + shallowest) + float(height_bias_m)
+            if preferred_center_offset_m is None
+            else float(preferred_center_offset_m) + float(height_bias_m)
+        )
+        worst_bottom_offset = max(
+            self.open_finger_bottom_z_offset_m,
+            self.closed_finger_bottom_z_offset_m,
+        )
+        # world fingertip bottom = EE_z - bottom_offset
+        finger_floor = support_plane + worst_bottom_offset + finger_clearance
+        # world palm bottom = EE_z + base_above_ee
+        palm_floor = (
+            half_extent - self.base_above_ee_m
+            + _MINIMUM_GRIPPER_BASE_CLEARANCE_M
+            + _GRASP_TRACKING_RESERVE_M
+        )
+        # Closed contact band in world Z is
+        # [EE_z - closed_bottom, EE_z + contact_upper].
+        contact_lower_bound = (
+            -half_extent - self.contact_upper_above_ee_m + overlap
+        )
+        contact_upper_bound = (
+            half_extent + self.closed_finger_bottom_z_offset_m - overlap
+        )
+        lower = max(finger_floor, palm_floor, contact_lower_bound)
+        upper = contact_upper_bound
+        if lower > upper:
+            raise RuntimeError(
+                "No safe grasp satisfies support, palm, and contact constraints "
+                f"({lower=:.4f}, {upper=:.4f})"
+            )
+        return float(np.clip(preferred, lower, upper))
+
+    def sphere_center_offset(self, radius_m: float) -> float:
+        """Choose a sphere grasp from fingertip morphology, not robot name."""
+        radius = float(radius_m)
+        if (
+            self.finger_contact_height_m
+            < _NARROW_FINGERTIP_CONTACT_HEIGHT_THRESHOLD_M
+        ):
+            return self.bottom_first_center_offset(radius)
+        return self.safe_tabletop_center_offset(
+            radius,
+            preferred_center_offset_m=0.0,
+        )
 
 
 def panda_gripper_vertical_envelope(model: mujoco.MjModel) -> GripperVerticalEnvelope:
@@ -131,6 +315,7 @@ def panda_gripper_vertical_envelope(model: mujoco.MjModel) -> GripperVerticalEnv
     base_above_ee = ee_z - base_lowest_z
 
     pad_upper_z: list[float] = []
+    pad_lower_z: list[float] = []
     for finger_name in ("left_finger", "right_finger"):
         finger_id = _body_id(model, finger_name)
         if int(model.body_parentid[finger_id]) != hand_id:
@@ -151,10 +336,21 @@ def panda_gripper_vertical_envelope(model: mujoco.MjModel) -> GripperVerticalEnv
                 pad_upper_z.append(
                     float(model.body_pos[finger_id, 2] + model.geom_pos[geom_id, 2] - vertical_half)
                 )
+                pad_lower_z.append(
+                    float(model.body_pos[finger_id, 2] + model.geom_pos[geom_id, 2] + vertical_half)
+                )
     if not pad_upper_z:
         raise RuntimeError("Panda fingers have no fingertip pad collision boxes")
     contact_upper_above_ee = ee_z - min(pad_upper_z)
-    return GripperVerticalEnvelope(base_above_ee, contact_upper_above_ee)
+    finger_bottom_z_offset = max(pad_lower_z) - ee_z
+    finger_contact_height = max(pad_lower_z) - min(pad_upper_z)
+    return GripperVerticalEnvelope(
+        base_above_ee,
+        contact_upper_above_ee,
+        finger_bottom_z_offset,
+        finger_bottom_z_offset,
+        finger_contact_height,
+    )
 
 
 def gripper_vertical_envelope(
@@ -167,6 +363,9 @@ def gripper_vertical_envelope(
     return GripperVerticalEnvelope(
         handles.spec.gripper_base_above_ee_m,
         handles.spec.gripper_contact_upper_above_ee_m,
+        handles.spec.gripper_open_finger_bottom_z_offset_m,
+        handles.spec.gripper_closed_finger_bottom_z_offset_m,
+        handles.spec.gripper_finger_contact_height_m,
     )
 
 
@@ -195,6 +394,7 @@ def append_blended_motion(
     limits: MotionLimits,
     start_speed_m_s: float,
     end_speed_m_s: float,
+    fixed_duration_s: float | None = None,
 ) -> None:
     """Append a segment with nonzero, continuous scalar boundary speeds.
 
@@ -202,6 +402,11 @@ def append_blended_motion(
     geometric segment remains straight, preserving obstacle clearances; only
     its scalar speed is blended with adjacent segments.
     """
+    if fixed_duration_s is not None:
+        fixed_duration_s = float(fixed_duration_s)
+        if not np.isfinite(fixed_duration_s) or fixed_duration_s <= 0.0:
+            raise ValueError("Fixed motion duration must be finite and positive")
+
     delta = goal_position - start_position
     distance = float(np.linalg.norm(delta))
     start_speed = float(np.clip(start_speed_m_s, 0.0, limits.linear_speed_m_s))
@@ -212,7 +417,9 @@ def append_blended_motion(
         if angle <= 1e-12:
             return
         duration = max(
-            _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s,
+            fixed_duration_s
+            if fixed_duration_s is not None
+            else _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s,
             1.0 / limits.command_rate_hz,
         )
         steps = max(1, int(math.ceil(duration * limits.command_rate_hz)))
@@ -226,8 +433,12 @@ def append_blended_motion(
             ))
         return
     duration = max(
-        distance / limits.linear_speed_m_s,
-        _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s,
+        fixed_duration_s
+        if fixed_duration_s is not None
+        else max(
+            distance / limits.linear_speed_m_s,
+            _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s,
+        ),
         1.0 / limits.command_rate_hz,
     )
 
@@ -320,12 +531,15 @@ def _plan_top_pick(
     lift_speed_m_s: float = _LIFT_LINEAR_SPEED_M_S,
     grasp_height_bias_m: float = 0.0,
     preclose_hold_frames: int = 0,
+    gripper_offset_z_m: float | None = None,
 ) -> PickResult:
     deepest, shallowest = gripper_envelope.object_center_offset_range(
         vertical_half_extent,
     )
-    gripper_offset_z = float(
-        0.5 * (deepest + shallowest) + grasp_height_bias_m
+    gripper_offset_z = (
+        float(0.5 * (deepest + shallowest) + grasp_height_bias_m)
+        if gripper_offset_z_m is None
+        else float(gripper_offset_z_m)
     )
     grasp_position = center.copy()
     grasp_position[2] += gripper_offset_z
@@ -419,7 +633,10 @@ class PickBox:
             self.gripper_envelope, grasp_rotation,
             current_position, current_rotation, limits,
             self.approach_clearance_m, self.lift_clearance_m, self.object_label, self.body_id,
-            grasp_height_bias_m=self.grasp_height_bias_m,
+            gripper_offset_z_m=self.gripper_envelope.upper_box_center_offset(
+                vertical_half_extent,
+                self.grasp_height_bias_m,
+            ),
             preclose_hold_frames=self.preclose_hold_frames,
         )
 
@@ -479,6 +696,9 @@ class PickSphere:
             self.gripper_envelope, _nearest_downward_rotation(current_rotation),
             current_position, current_rotation, limits,
             self.approach_clearance_m, self.lift_clearance_m, "ball", self.body_id,
+            gripper_offset_z_m=(
+                self.gripper_envelope.sphere_center_offset(radius)
+            ),
         )
 
 

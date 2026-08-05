@@ -3,14 +3,108 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+import json
 from pathlib import Path
 
 from tasktol.data import CollectionConfig, collect_batch
+from tasktol.data.instructions import validate_instructions
+from tasktol.data.task_sets import DatasetScene, DatasetTask, weighted_training_plan
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
 from tasktol.simulation.robots import ROBOT_CHOICES
+from tasktol.simulation.scenes import SceneManager
 
 
 DEFAULT_ROBOT_RATIO = (1, 1, 1)
+DEFAULT_TRAINING_COPIES = 5
+DEFAULT_TRAINING_ROBOT = "panda"
+
+
+@dataclass(frozen=True)
+class CuratedCollectionJob:
+    scene: DatasetScene
+    task: DatasetTask
+    robot_uid: str
+    episode_count: int
+    output_dir: Path
+    variant_indices: tuple[int, ...] | None = None
+
+
+def curated_collection_plan(
+    copies: int = DEFAULT_TRAINING_COPIES,
+    *,
+    robot_uid: str = DEFAULT_TRAINING_ROBOT,
+    output_root: Path = Path("datasets"),
+) -> tuple[CuratedCollectionJob, ...]:
+    """Expand registered task weights into per-task Franka collection jobs."""
+    if copies <= 0:
+        raise ValueError("copies must be positive")
+    if robot_uid not in ROBOT_CHOICES:
+        raise ValueError(f"Unknown robot: {robot_uid}")
+    root = Path(output_root)
+    return tuple(
+        CuratedCollectionJob(
+            scene=scene,
+            task=task,
+            robot_uid=robot_uid,
+            episode_count=episode_count,
+            output_dir=root / robot_uid / scene.scene_id / task.task_id,
+            variant_indices=(
+                SceneManager.variant_indices_for_bodies(
+                    scene.runtime_scene, task.variants.object_names,
+                )
+                if task.variants.object_names else None
+            ),
+        )
+        for scene, task, episode_count in weighted_training_plan(copies)
+    )
+
+
+def _prepare_curated_instructions(job: CuratedCollectionJob) -> None:
+    """Install task-specific language before the collector creates episodes."""
+    job.output_dir.mkdir(parents=True, exist_ok=True)
+    instructions = validate_instructions(
+        job.task.task_id, job.task.instructions,
+    )
+    path = job.output_dir / "instructions.json"
+    payload = {
+        # The collector/planner uses the stable runtime task identifier. The
+        # logical dataset identifier is retained alongside it for training.
+        "task_id": job.task.runtime_task,
+        "dataset_task_id": job.task.task_id,
+        "instructions": instructions,
+    }
+    if path.exists():
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        if existing.get("task_id") != job.task.runtime_task:
+            raise ValueError(f"Instruction file belongs to another task: {path}")
+        return
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def _write_collection_registration(
+    job: CuratedCollectionJob,
+    copies: int,
+) -> None:
+    path = job.output_dir / "collection_registration.json"
+    path.write_text(json.dumps({
+        "dataset_scene_id": job.scene.scene_id,
+        "dataset_scene_label": job.scene.label,
+        "runtime_scene": job.scene.runtime_scene,
+        "dataset_task_id": job.task.task_id,
+        "dataset_task_label": job.task.label,
+        "runtime_task_id": job.task.runtime_task,
+        "collection_weight": job.task.weight,
+        "weight_copies": copies,
+        "requested_episode_count": job.episode_count,
+        "robot_uid": job.robot_uid,
+        "allowed_scene_variant_indices": (
+            None if job.variant_indices is None else list(job.variant_indices)
+        ),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def parse_robot_ratio(value: str) -> tuple[int, int, int]:
@@ -68,10 +162,28 @@ def collection_plan(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--single-task", action="store_true",
+        help="use the legacy --scene/--task/--episodes collection mode",
+    )
+    parser.add_argument(
+        "--copies", type=int, default=DEFAULT_TRAINING_COPIES,
+        help=(
+            "number of complete preset-weight units in weighted mode "
+            f"(default: {DEFAULT_TRAINING_COPIES})"
+        ),
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print the resolved collection plan without collecting episodes",
+    )
     parser.add_argument("--scene", default="Blocks")
     parser.add_argument(
         "--robot", choices=ROBOT_CHOICES, default=None,
-        help="collect only one robot, overriding --robot-ratio",
+        help=(
+            "robot to collect; weighted mode defaults to panda (Franka), "
+            "single-task mode uses --robot-ratio when omitted"
+        ),
     )
     parser.add_argument(
         "--robot-ratio", type=parse_robot_ratio,
@@ -89,13 +201,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output", type=Path, default=None,
         help=(
-            "single-robot task directory with --robot; otherwise a dataset "
-            "root containing <robot>/<task>"
+            "weighted-mode dataset root, or single-task output directory; "
+            "weighted default: datasets"
         ),
     )
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--max-frames", type=int, default=600)
+    parser.add_argument(
+        "--placement-difficulty", type=float, default=0.0,
+        help="Home-orientation tabletop reachability difficulty in [0, 1]",
+    )
+    parser.add_argument(
+        "--reachability-map-dir", type=Path, default=None,
+        help="directory containing <robot>_table_home_v1.npz",
+    )
     parser.add_argument(
         "--max-attempts", type=int, default=None,
         help=(
@@ -134,8 +254,77 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    args = parse_args()
+def _config(
+    args: argparse.Namespace,
+    *,
+    robot_uid: str,
+    scene: str,
+    task: str,
+    episode_count: int,
+    output_dir: Path | None,
+    variant_indices: tuple[int, ...] | None = None,
+) -> CollectionConfig:
+    return CollectionConfig(
+        robot_uid=robot_uid,
+        scene=scene,
+        task=task,
+        batch_size=episode_count,
+        output_dir=output_dir,
+        width=args.width,
+        height=args.height,
+        maximum_frames=args.max_frames,
+        maximum_attempts=args.max_attempts,
+        mode=args.mode,
+        workers=args.bs,
+        environment_randomization_probability=(
+            args.environment_randomization_probability
+        ),
+        placement_difficulty=args.placement_difficulty,
+        reachability_map_dir=args.reachability_map_dir,
+        variant_indices=variant_indices,
+    )
+
+
+def _run_weighted(args: argparse.Namespace) -> list[Path]:
+    robot_uid = args.robot or DEFAULT_TRAINING_ROBOT
+    output_root = args.output or Path("datasets")
+    jobs = curated_collection_plan(
+        args.copies, robot_uid=robot_uid, output_root=output_root,
+    )
+    total_episodes = sum(job.episode_count for job in jobs)
+    print(
+        f"Weighted training plan: {len(jobs)} tasks, "
+        f"{args.copies} copies, {total_episodes} episodes, robot={robot_uid}"
+    )
+    for index, job in enumerate(jobs, start=1):
+        print(
+            f"  [{index:02d}/{len(jobs)}] weight={job.task.weight} "
+            f"episodes={job.episode_count}  {job.scene.label} / {job.task.label}"
+        )
+    if args.dry_run:
+        return []
+
+    manifests: list[Path] = []
+    for index, job in enumerate(jobs, start=1):
+        print(
+            f"[{index}/{len(jobs)}] Collecting {job.episode_count} "
+            f"{job.robot_uid} episodes: {job.scene.label} / {job.task.label}"
+        )
+        _prepare_curated_instructions(job)
+        manifests.append(collect_batch(_config(
+            args,
+            robot_uid=job.robot_uid,
+            scene=job.scene.runtime_scene,
+            task=job.task.runtime_task,
+            episode_count=job.episode_count,
+            output_dir=job.output_dir,
+            variant_indices=job.variant_indices,
+        )))
+        _write_collection_registration(job, args.copies)
+    return manifests
+
+
+def _run_single_task(args: argparse.Namespace) -> list[Path]:
     plan = collection_plan(args.episodes, args.robot_ratio, args.robot)
     manifests: list[Path] = []
     for index, (robot_uid, episode_count) in enumerate(plan, start=1):
@@ -151,22 +340,25 @@ def main() -> None:
             f"[{index}/{len(plan)}] Collecting {episode_count} "
             f"{robot_uid} episodes"
         )
-        manifests.append(collect_batch(CollectionConfig(
-            robot_uid=robot_uid,
-            scene=args.scene,
-            task=args.task,
-            batch_size=episode_count,
-            output_dir=output,
-            width=args.width,
-            height=args.height,
-            maximum_frames=args.max_frames,
-            maximum_attempts=args.max_attempts,
-            mode=args.mode,
-            workers=args.bs,
-            environment_randomization_probability=(
-                args.environment_randomization_probability
-            ),
-        )))
+        if not args.dry_run:
+            manifests.append(collect_batch(_config(
+                args,
+                robot_uid=robot_uid,
+                scene=args.scene,
+                task=args.task,
+                episode_count=episode_count,
+                output_dir=output,
+            )))
+    return manifests
+
+
+def main() -> None:
+    args = parse_args()
+    manifests = (
+        _run_single_task(args) if args.single_task else _run_weighted(args)
+    )
+    if args.dry_run:
+        return
     print("Datasets complete:")
     for manifest in manifests:
         print(f"  {manifest}")

@@ -46,6 +46,8 @@
               specular="0.28" shininess="0.25"/>
     <material name="device_yellow" rgba="0.98 0.58 0.025 1"
               specular="0.24" shininess="0.22"/>
+    <material name="power_strip_light_yellow" rgba="0.98 0.84 0.38 1"
+              specular="0.24" shininess="0.22"/>
     <material name="device_black" rgba="0.035 0.040 0.045 1"
               specular="0.20" shininess="0.18"/>
     <material name="button_red" rgba="0.90 0.025 0.035 1"
@@ -375,7 +377,7 @@
     <body name="power_strip_5225" pos="0.50 0 0.275">
       <geom class="press_device_base" name="power_strip_5225_base"
             type="mesh" mesh="power_strip_4_body"
-            pos="0 0 0.014" material="power_strip_white"/>
+            pos="0 0 0.014" material="power_strip_light_yellow"/>
       <replicate count="2" offset="0.165 0 0">
         <body pos="-0.105 0 0.028">
           <geom class="press_device_visual" type="mesh"
@@ -383,7 +385,7 @@
                 material="device_seam"/>
           <geom class="press_device_visual" type="mesh"
                 mesh="power_strip_socket_plate" pos="0 0 0.0005"
-                material="socket_plate_blue"/>
+                material="power_strip_white"/>
           <geom class="press_device_visual" type="box"
                 pos="-0.011 -0.010 0.0013" size="0.0022 0.0055 0.0005"
                 material="socket_recess"/>
@@ -408,7 +410,7 @@
                 material="device_seam"/>
           <geom class="press_device_visual" type="mesh"
                 mesh="power_strip_socket_plate" pos="0 0 0.0005"
-                material="socket_plate_blue"/>
+                material="power_strip_white"/>
           <geom class="press_device_visual" type="box"
                 pos="-0.009 0 0.0013" size="0.0022 0.006 0.0005"
                 material="socket_recess"/>
@@ -417,16 +419,13 @@
                 material="socket_recess"/>
         </body>
       </replicate>
-      <geom class="press_device_visual" type="cylinder"
-            pos="0.125 0 0.030" size="0.016 0.0015"
-            material="device_seam"/>
       <body name="power_strip_5225_button" pos="0.125 0 0.033">
         <joint class="press_button_joint"
                name="power_strip_5225_button_joint" range="0 0.006"/>
         <geom class="press_button_contact"
               name="power_strip_5225_button_geom"
-              type="cylinder" size="0.014 0.004"
-              material="socket_plate_blue" mass="0.012"/>
+              type="box" size="0.009333333 0.014 0.004"
+              material="power_strip_white" mass="0.012"/>
         <geom class="press_device_visual" type="capsule"
               fromto="0 -0.004 0.0042 0 0.004 0.0042" size="0.0009"
               material="socket_recess"/>

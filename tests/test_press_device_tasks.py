@@ -57,9 +57,10 @@ def test_bell_uses_robotwin_shell_and_top_button_collisions() -> None:
         )
 
 
-def test_power_strip_reference_layouts_and_round_buttons() -> None:
+def test_power_strip_reference_layouts_and_switch_shapes() -> None:
     model = load_scene_model("Press Power Strip", "panda")
     blue_material_id = model.mat("socket_plate_blue").id
+    white_material_id = model.mat("power_strip_white").id
     expected_layouts = {
         "power_strip_525": (5, 2, 5),
         "power_strip_555": (5, 5, 5),
@@ -88,8 +89,13 @@ def test_power_strip_reference_layouts_and_round_buttons() -> None:
                 geom_id for geom_id in range(model.ngeom)
                 if int(model.geom_bodyid[geom_id]) == outlet_body_id
             ]
+            expected_socket_material = (
+                white_material_id
+                if root_name == "power_strip_5225"
+                else blue_material_id
+            )
             assert any(
-                int(model.geom_matid[geom_id]) == blue_material_id
+                int(model.geom_matid[geom_id]) == expected_socket_material
                 for geom_id in outlet_geoms
             )
             slot_geoms = [
@@ -144,9 +150,14 @@ def test_power_strip_reference_layouts_and_round_buttons() -> None:
         assert tuple(actual_layout) == expected_layout
 
         button = model.geom(f"{root_name}_button_geom")
-        assert int(model.geom_type[button.id]) == int(
-            mujoco.mjtGeom.mjGEOM_CYLINDER,
+        expected_button_type = (
+            mujoco.mjtGeom.mjGEOM_BOX
+            if root_name == "power_strip_5225"
+            else mujoco.mjtGeom.mjGEOM_CYLINDER
         )
+        assert int(model.geom_type[button.id]) == int(expected_button_type)
+        if root_name == "power_strip_5225":
+            assert int(model.geom_matid[button.id]) == white_material_id
         marker_id = next(
             geom_id for geom_id in range(model.ngeom)
             if (
@@ -185,6 +196,49 @@ def test_press_plan_ends_on_press_and_uses_faster_descent(
     assert not any(phase.startswith("Hold ") for phase in phases)
     assert not any(phase.startswith("Retract ") for phase in phases)
     assert "Release gripper" not in phases
+    assert executor.frames[-1].gripper_closed
+    assert executor.actions[-1].gripper_closed
+
+
+@pytest.mark.parametrize("robot_uid", ("panda", "xarm7", "ur5e"))
+def test_power_strip_press_depth_respects_large_gripper_clearance(
+    robot_uid: str,
+) -> None:
+    scene = "Press Power Strip"
+    model = load_scene_model(scene, robot_uid)
+    data = mujoco.MjData(model)
+    handles = find_handles(model, get_robot_spec(robot_uid))
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=scene)
+    manager.activate(data, scene)
+    ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(
+        PRESS_POWER_STRIP_TASK, scene, data, position, rotation,
+    )
+    hover = [
+        frame for frame in executor.frames
+        if frame.phase == "Descend above power strip button"
+    ][-1]
+    press = executor.frames[-1]
+    # Hover is 18 mm above unpressed contact. Panda retains the original
+    # overtravel while the larger grippers stop at the accepted 80% stroke.
+    commanded_depth = hover.position[2] - 0.018 - press.position[2]
+    expected = 0.0134 if robot_uid == "panda" else 0.0048
+    assert commanded_depth == pytest.approx(expected)
+
+    streamed_translation = np.zeros(3)
+    while executor.active:
+        action = executor.rate_scaled_trajectory_action(5.0)
+        assert action is not None
+        streamed_translation += action.value[:3]
+    np.testing.assert_allclose(
+        position + streamed_translation,
+        press.position,
+        atol=1e-10,
+    )
+    assert executor.rate_scaled_trajectory_action(5.0) is None
 
 
 @pytest.mark.parametrize("scene,task,prefix,seeds", CASES)
@@ -228,8 +282,17 @@ def test_press_device_nominal_execution(
         robot_uid=robot_uid,
         seed=-1,
         angle_deg=0,
-        maximum_frames=550,
+        maximum_frames=(
+            1200
+            if scene == "Press Power Strip" and robot_uid != "panda"
+            else 550
+        ),
     ))
     assert result.success, result.as_dict()
     assert result.evaluation["subgoals"]["pressed"] is True
     assert result.evaluation["collision"] is None
+    if task == PRESS_POWER_STRIP_TASK and robot_uid != "panda":
+        maximum_press = result.evaluation["final_conditions"][
+            "maximum_press_m"
+        ]
+        assert 0.0048 <= maximum_press < 0.0055

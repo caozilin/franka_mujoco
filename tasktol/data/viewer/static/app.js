@@ -425,7 +425,8 @@ function renderInspector() {
   const phase = String(frame.phase || "pregrasp").toLowerCase();
   const badge = $("#phaseBadge");
   const stageText = frame.stage_annotation_id == null ? "" : ` · STAGE ${frame.stage_annotation_id}`;
-  badge.textContent = `${PHASE_NAME[phase] || phase}${stageText}`;
+  const subtaskText = frame.subtask_index == null ? "" : `SUBTASK ${Number(frame.subtask_index) + 1} · `;
+  badge.textContent = `${subtaskText}${PHASE_NAME[phase] || phase}${stageText}`;
   badge.className = `phase-badge ${PHASE_CLASS[phase] || ""}`;
   renderPose($("#actualPose"), frame.ee_state);
   renderPose($("#nominalPose"), frame.nominal_target_pose);

@@ -8,12 +8,14 @@ import mujoco
 
 from .catalog import (
     ADJUST_BOTTLE_TASK,
+    BALL_TO_PLATE_TASK,
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     BLOCK_TO_PLATE_TASK,
     CUBE_TO_PLATE_TASK,
-    BANANA_TO_BOWL_TASK,
+    CYLINDER_TO_PLATE_TASK,
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
-    INSERT_CHARGER_TASK,
     INSERT_OBJECT_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
@@ -22,18 +24,48 @@ from .catalog import (
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
+    CLOSE_HANDLE_POT_LID_TASK,
+    OPEN_CYLINDRICAL_POT_LID_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
     STRAWBERRY_TO_BOWL_TASK,
     STRAWBERRY_TO_PLATE_TASK,
 )
 from .evaluation.adjust_bottle import AdjustBottleEvaluator
-from .evaluation.insert_charger import InsertChargerEvaluator
+from .evaluation.ball_paper_sequence import BallPaperSequenceEvaluator
 from .evaluation.insert_object import InsertObjectEvaluator
-from .evaluation.fruit_receptacles import FruitReceptacleEvaluator
-from .evaluation.pick_place import BlockToPlateEvaluator, CubeToPlateEvaluator
+from .evaluation.fruit_receptacles import (
+    FruitReceptacleEvaluator,
+    FruitSequenceEvaluator,
+)
+from .evaluation.pick_place import (
+    BallToPlateEvaluator,
+    BlockToPlateEvaluator,
+    CubeToPlateEvaluator,
+    GeometryToPlateEvaluator,
+)
+from ..simulation.scenes import (
+    GEOMETRY_PLATE_BALL_SCENE,
+    GEOMETRY_PLATE_BOX_LYING_SCENE,
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    OPEN_HANDLE_POT_LID_SCENE,
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    CLOSE_HANDLE_POT_LID_SCENE,
+)
 from .evaluation.paper_placement import PaperPlacementEvaluator
 from .evaluation.rotate_knob import RotateKnobEvaluator
 from .evaluation.color_block_stack import ColorBlockStackEvaluator
 from .evaluation.press_device import PressDeviceEvaluator
+from .evaluation.pot_lid import PotLidEvaluator
 from .evaluation.types import TaskEvaluator
 
 
@@ -43,6 +75,11 @@ _EVALUATOR_FACTORIES: dict[
 ] = {
     ("Blocks", BLOCK_TO_PLATE_TASK): BlockToPlateEvaluator,
     ("Blocks", CUBE_TO_PLATE_TASK): CubeToPlateEvaluator,
+    ("Blocks", BALL_TO_PLATE_TASK): BallToPlateEvaluator,
+    (
+        "Ball + Paper Placement",
+        BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    ): BallPaperSequenceEvaluator,
     ("Adjust Bottle", ADJUST_BOTTLE_TASK): AdjustBottleEvaluator,
     ("Click Bell", CLICK_BELL_TASK): lambda model, data: PressDeviceEvaluator(
         model, data, root_prefix="click_bell_",
@@ -57,10 +94,6 @@ _EVALUATOR_FACTORIES: dict[
         model, data, root_prefix="power_strip_",
     ),
     (
-        "Insert Charger",
-        INSERT_CHARGER_TASK,
-    ): InsertChargerEvaluator,
-    (
         "Insert Object",
         INSERT_OBJECT_TASK,
     ): InsertObjectEvaluator,
@@ -72,10 +105,8 @@ _EVALUATOR_FACTORIES: dict[
     ),
     (
         "Fruit Receptacles",
-        BANANA_TO_BOWL_TASK,
-    ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="banana", receptacle="bowl",
-    ),
+        BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    ): FruitSequenceEvaluator,
     (
         "Fruit Receptacles",
         STRAWBERRY_TO_PLATE_TASK,
@@ -112,7 +143,79 @@ _EVALUATOR_FACTORIES: dict[
         "Rotate Knob",
         ROTATE_KNOB_TASK,
     ): RotateKnobEvaluator,
+    (
+        "Open Pot Lid",
+        OPEN_CYLINDRICAL_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=False, expected_kind="cylindrical",
+    ),
+    (
+        "Open Pot Lid",
+        OPEN_HANDLE_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=False, expected_kind="handle",
+    ),
+    (
+        "Close Pot Lid",
+        CLOSE_CYLINDRICAL_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=True, expected_kind="cylindrical",
+    ),
+    (
+        "Close Pot Lid",
+        CLOSE_HANDLE_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=True, expected_kind="handle",
+    ),
 }
+
+for _scene_name, _task_name in (
+    (GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, BLOCK_TO_PLATE_TASK),
+    (GEOMETRY_PLATE_BOX_LYING_SCENE, BLOCK_TO_PLATE_TASK),
+    (GEOMETRY_PLATE_CUBE_SCENE, CUBE_TO_PLATE_TASK),
+    (GEOMETRY_PLATE_BALL_SCENE, BALL_TO_PLATE_TASK),
+    (GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, CYLINDER_TO_PLATE_TASK),
+    (GEOMETRY_PLATE_CYLINDER_LYING_SCENE, CYLINDER_TO_PLATE_TASK),
+):
+    _EVALUATOR_FACTORIES[(_scene_name, _task_name)] = GeometryToPlateEvaluator
+
+for _scene_name in (
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+):
+    _EVALUATOR_FACTORIES[
+        (_scene_name, PLACE_OBJECT_ON_PAPER_TASK)
+    ] = PaperPlacementEvaluator
+
+_EVALUATOR_FACTORIES.update({
+    (
+        OPEN_CYLINDRICAL_POT_LID_SCENE,
+        OPEN_CYLINDRICAL_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=False, expected_kind="cylindrical",
+    ),
+    (
+        OPEN_HANDLE_POT_LID_SCENE,
+        OPEN_HANDLE_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=False, expected_kind="handle",
+    ),
+    (
+        CLOSE_CYLINDRICAL_POT_LID_SCENE,
+        CLOSE_CYLINDRICAL_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=True, expected_kind="cylindrical",
+    ),
+    (
+        CLOSE_HANDLE_POT_LID_SCENE,
+        CLOSE_HANDLE_POT_LID_TASK,
+    ): lambda model, data: PotLidEvaluator(
+        model, data, close_pot=True, expected_kind="handle",
+    ),
+})
 
 
 def create_task_evaluator(

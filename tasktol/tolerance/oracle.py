@@ -19,6 +19,7 @@ from ..simulation.robot import RobotHandles, ee_pose
 from ..tasks.phases import ManipulationPhase
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.planning.types import TaskFrame
+from ..tasks.subtasks import identify_pick_place_subtasks
 from .annotations import box_tolerance_frame
 from .specification import StageTolerance, TaskTolerance
 
@@ -67,17 +68,38 @@ class PlannedStageTolerance:
 
 
 @dataclass(frozen=True)
+class PlannedSubtaskTolerance:
+    index: int
+    label: str
+    pregrasp: PlannedStageTolerance
+    postgrasp: PlannedStageTolerance
+
+
+@dataclass(frozen=True)
 class PlannedTaskTolerance:
     """Precomputed Pre-grasp/Post-grasp parameters for one rollout."""
 
     pregrasp: PlannedStageTolerance
     postgrasp: PlannedStageTolerance
+    subtasks: tuple[PlannedSubtaskTolerance, ...] = ()
 
     @property
     def task_tolerance(self) -> TaskTolerance:
         return TaskTolerance(self.pregrasp.rotation, self.postgrasp.rotation)
 
-    def stable_stage(self, phase: ManipulationPhase) -> PlannedStageTolerance:
+    def stable_stage(
+        self,
+        phase: ManipulationPhase,
+        subtask_index: int = 0,
+    ) -> PlannedStageTolerance:
+        if self.subtasks:
+            subtask = self.subtasks[
+                min(max(int(subtask_index), 0), len(self.subtasks) - 1)
+            ]
+            if phase is ManipulationPhase.PREGRASP:
+                return subtask.pregrasp
+            if phase is ManipulationPhase.POSTGRASP:
+                return subtask.postgrasp
         if phase is ManipulationPhase.PREGRASP:
             return self.pregrasp
         if phase is ManipulationPhase.POSTGRASP:
@@ -87,6 +109,15 @@ class PlannedTaskTolerance:
     def as_dict(self) -> dict[str, object]:
         return {
             "source": "dataset scripted-plan oracle",
+            "subtasks": [
+                {
+                    "index": subtask.index,
+                    "label": subtask.label,
+                    "pregrasp": subtask.pregrasp.as_dict(),
+                    "postgrasp": subtask.postgrasp.as_dict(),
+                }
+                for subtask in self.subtasks
+            ],
             "pregrasp": self.pregrasp.as_dict(),
             "grasp": {
                 "phase": ManipulationPhase.GRASP.key,
@@ -155,25 +186,31 @@ def precompute_dataset_oracle_tolerance(
     planner = PresetTaskExecutor(model, handles)
     planner.start(task, scene, data, position, rotation)
     frames = planner.frames
-    closed_indices = [index for index, frame in enumerate(frames) if frame.gripper_closed]
-    if not closed_indices or closed_indices[0] == 0:
+    spans = identify_pick_place_subtasks(frames)
+    if not spans or spans[0].pregrasp_index == spans[0].postgrasp_index:
         raise RuntimeError("Scripted task has no valid Pre-grasp/Post-grasp transition")
-    first_closed = closed_indices[0]
-    pregrasp_frame = frames[first_closed - 1]
-    postgrasp_frame = frames[closed_indices[-1]]
-
-    pregrasp, target_reference, tolerance_reference = _stage(
-        ManipulationPhase.PREGRASP,
-        pregrasp_frame,
-        profiles_rad["pregrasp"],
-        home_rotation_vector,
-        home_rotation_vector,
+    target_reference = home_rotation_vector
+    tolerance_reference = home_rotation_vector
+    resolved_subtasks: list[PlannedSubtaskTolerance] = []
+    for span in spans:
+        pregrasp, target_reference, tolerance_reference = _stage(
+            ManipulationPhase.PREGRASP,
+            frames[span.pregrasp_index],
+            profiles_rad["pregrasp"],
+            target_reference,
+            tolerance_reference,
+        )
+        postgrasp, target_reference, tolerance_reference = _stage(
+            ManipulationPhase.POSTGRASP,
+            frames[span.postgrasp_index],
+            profiles_rad["postgrasp"],
+            target_reference,
+            tolerance_reference,
+        )
+        resolved_subtasks.append(PlannedSubtaskTolerance(
+            span.index, span.label, pregrasp, postgrasp,
+        ))
+    first = resolved_subtasks[0]
+    return PlannedTaskTolerance(
+        first.pregrasp, first.postgrasp, tuple(resolved_subtasks),
     )
-    postgrasp, _, _ = _stage(
-        ManipulationPhase.POSTGRASP,
-        postgrasp_frame,
-        profiles_rad["postgrasp"],
-        target_reference,
-        tolerance_reference,
-    )
-    return PlannedTaskTolerance(pregrasp, postgrasp)

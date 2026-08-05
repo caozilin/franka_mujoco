@@ -18,8 +18,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--scene", default="Blocks")
     parser.add_argument("--task", default=BLOCK_TO_PLATE_TASK)
     parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda")
-    parser.add_argument("--trials", type=int, default=5)
-    parser.add_argument("--success-rate", type=float, default=0.80)
+    parser.add_argument(
+        "--trials", type=int, default=20,
+        help="number of random seeds per single-axis search panel",
+    )
+    parser.add_argument(
+        "--sqp-episodes", "--evaluation-episodes",
+        dest="sqp_episodes", type=int, default=20,
+        help=(
+            "number of independent held-out seeds; each seed runs the four "
+            "RangedIK/SQP x Specific/release evaluation conditions"
+        ),
+    )
+    parser.add_argument("--success-rate", type=float, default=0.90)
     parser.add_argument(
         "--kinematic-quantile",
         type=float,
@@ -68,6 +79,7 @@ def main() -> None:
         task=args.task,
         robot_uid=args.robot,
         trials_per_value=args.trials,
+        sqp_evaluation_trials=args.sqp_episodes,
         minimum_success_rate=args.success_rate,
         search_seed=args.seed,
         workers=args.bs,

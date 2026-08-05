@@ -49,6 +49,8 @@ def check_seeded_bottle_variants() -> None:
     randomizer.apply(data, 1)
     assert manager.active_body_names == ("adjust_bottle_robotwin0",)
     randomizer.apply(data, 2)
+    assert manager.active_body_names == ("adjust_bottle_ganten",)
+    randomizer.apply(data, 3)
     assert manager.active_body_names == ("adjust_bottle_base1",)
     randomizer.apply(data, 5)
     assert manager.active_body_names == ("adjust_bottle_robotwin1",)
@@ -61,6 +63,7 @@ def check_task_bottle_geometry() -> None:
     expected_radii = {
         "adjust_bottle_base0": 0.031,
         "adjust_bottle_base1": 0.0315,
+        "adjust_bottle_ganten": 0.033,
         "adjust_bottle_robotwin0": 0.03238,
         "adjust_bottle_robotwin1": 0.03251,
     }
@@ -320,10 +323,10 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     stats = planner.last_planning_stats
     assert stats["fixed_grasp_templates"] == 4
     assert 2 <= stats["reachable_grasp_branches"] <= 4
-    assert stats["sampled_candidates"] > 32
+    assert 32 <= stats["sampled_candidates"] <= 80
     assert stats["filtered_candidates"] > 0
     assert stats["rrt_candidates_attempted"] == min(
-        32,
+        16,
         stats["filtered_candidates"],
     )
     assert np.isfinite(stats["selected_cost"])
@@ -358,7 +361,7 @@ def main() -> None:
         ), result
         assert result["self_collision"] is None, result
         assert result["minimum_joint_margin_rad"] >= np.deg2rad(5.0), result
-    print("Adjust Bottle Panda task passed for all four bottle variants")
+    print("Adjust Bottle Panda task passed for all five bottle variants")
 
 
 if __name__ == "__main__":
