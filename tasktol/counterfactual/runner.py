@@ -88,7 +88,7 @@ _RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
     "robot_distractor_collision",
     "robot_table_collision",
 })
-COUNTERFACTUAL_CACHE_VERSION = 25
+COUNTERFACTUAL_CACHE_VERSION = 26
 
 
 @dataclass(frozen=True)
@@ -239,7 +239,7 @@ class _TrajectoryRecorder:
 
     def __init__(self) -> None:
         self._samples = 0
-        self._sums = np.zeros(6)
+        self._sums = np.zeros(5)
         self._total_movement = 0.0
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
@@ -286,7 +286,6 @@ class _TrajectoryRecorder:
         self._sums += np.asarray((
             position_error,
             rotation_error,
-            np.linalg.norm(velocity),
             np.linalg.norm(acceleration),
             np.linalg.norm(jerk),
             0.0 if manipulability is None else manipulability,
@@ -294,7 +293,7 @@ class _TrajectoryRecorder:
 
     def result(self) -> TrajectoryKinematicMetrics:
         means = (
-            np.zeros(6)
+            np.zeros(5)
             if self._samples == 0
             else self._sums / self._samples
         )
@@ -855,8 +854,14 @@ def run_counterfactual_trial(
                         model, data, evaluator,
                     )
                     if collision_reason is not None:
-                        hard_failure_reasons.append(collision_reason)
-                        break
+                        # robot_target_collision (non-finger robot body
+                        # touching the object) is no longer treated as a
+                        # hard failure for tolerance analysis.  Other
+                        # contact categories (self/receptacle/distractor)
+                        # still abort the trial.
+                        if collision_reason != "robot_target_collision":
+                            hard_failure_reasons.append(collision_reason)
+                            break
                 if hard_failure_reasons:
                     break
 

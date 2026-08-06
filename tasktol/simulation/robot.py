@@ -79,11 +79,23 @@ def configure_contact_solver(model: mujoco.MjModel, max_timestep: float) -> None
 def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale: float, max_force: float, finger_friction: float) -> None:
     if force_scale <= 0.0 or max_force <= 0.0 or finger_friction <= 0.0:
         raise ValueError("Gripper force scale, force cap and friction must be positive.")
-    scale = min(force_scale, MAX_SAFE_GRIPPER_FORCE_SCALE)
+    force_multiplier = float(handles.spec.gripper_force_multiplier)
+    friction_multiplier = float(handles.spec.finger_friction_multiplier)
+    scale = (
+        min(force_scale, MAX_SAFE_GRIPPER_FORCE_SCALE)
+        * force_multiplier
+    )
+    effective_max_force = float(max_force) * force_multiplier
+    effective_finger_friction = (
+        float(finger_friction) * friction_multiplier
+    )
     model.actuator_gainprm[handles.gripper_id] *= scale
     model.actuator_biasprm[handles.gripper_id] *= scale
     model.actuator_forcelimited[handles.gripper_id] = 1
-    model.actuator_forcerange[handles.gripper_id] = [-max_force, max_force]
+    model.actuator_forcerange[handles.gripper_id] = [
+        -effective_max_force,
+        effective_max_force,
+    ]
 
     for geom_id in range(model.ngeom):
         body_id = int(model.geom_bodyid[geom_id])
@@ -92,7 +104,10 @@ def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale:
             continue
         if not (model.geom_contype[geom_id] or model.geom_conaffinity[geom_id]):
             continue
-        model.geom_friction[geom_id, 0] = max(float(model.geom_friction[geom_id, 0]), finger_friction)
+        model.geom_friction[geom_id, 0] = max(
+            float(model.geom_friction[geom_id, 0]),
+            effective_finger_friction,
+        )
         model.geom_friction[geom_id, 1] = max(float(model.geom_friction[geom_id, 1]), DEFAULT_FINGER_TORSIONAL_FRICTION)
         model.geom_friction[geom_id, 2] = max(float(model.geom_friction[geom_id, 2]), DEFAULT_FINGER_ROLLING_FRICTION)
 

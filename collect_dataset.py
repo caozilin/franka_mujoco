@@ -177,6 +177,10 @@ def parse_args() -> argparse.Namespace:
         "--dry-run", action="store_true",
         help="print the resolved collection plan without collecting episodes",
     )
+    parser.add_argument(
+        "--restart", action="store_true",
+        help="discard existing weighted-task episodes instead of resuming to target counts",
+    )
     parser.add_argument("--scene", default="Blocks")
     parser.add_argument(
         "--robot", choices=ROBOT_CHOICES, default=None,
@@ -263,6 +267,7 @@ def _config(
     episode_count: int,
     output_dir: Path | None,
     variant_indices: tuple[int, ...] | None = None,
+    mode: str | None = None,
 ) -> CollectionConfig:
     return CollectionConfig(
         robot_uid=robot_uid,
@@ -274,7 +279,7 @@ def _config(
         height=args.height,
         maximum_frames=args.max_frames,
         maximum_attempts=args.max_attempts,
-        mode=args.mode,
+        mode=args.mode if mode is None else mode,
         workers=args.bs,
         environment_randomization_probability=(
             args.environment_randomization_probability
@@ -283,6 +288,22 @@ def _config(
         reachability_map_dir=args.reachability_map_dir,
         variant_indices=variant_indices,
     )
+
+
+def _weighted_job_progress(
+    job: CuratedCollectionJob,
+    *,
+    restart: bool,
+) -> tuple[int, str]:
+    """Return the remaining successes and collector mode for one job."""
+    manifest_path = job.output_dir / "manifest.json"
+    if restart or not manifest_path.exists():
+        return job.episode_count, "overwrite"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    completed = int(payload.get(
+        "episode_count", len(payload.get("episodes", ())),
+    ))
+    return max(0, job.episode_count - completed), "append"
 
 
 def _run_weighted(args: argparse.Namespace) -> list[Path]:
@@ -306,8 +327,21 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
 
     manifests: list[Path] = []
     for index, job in enumerate(jobs, start=1):
+        episode_count, collection_mode = _weighted_job_progress(
+            job, restart=args.restart,
+        )
+        manifest_path = job.output_dir / "manifest.json"
+        if episode_count == 0:
+            _prepare_curated_instructions(job)
+            _write_collection_registration(job, args.copies)
+            print(
+                f"[{index}/{len(jobs)}] Already complete, skipping: "
+                f"{job.scene.label} / {job.task.label}"
+            )
+            manifests.append(manifest_path)
+            continue
         print(
-            f"[{index}/{len(jobs)}] Collecting {job.episode_count} "
+            f"[{index}/{len(jobs)}] Collecting {episode_count} "
             f"{job.robot_uid} episodes: {job.scene.label} / {job.task.label}"
         )
         _prepare_curated_instructions(job)
@@ -316,9 +350,10 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
             robot_uid=job.robot_uid,
             scene=job.scene.runtime_scene,
             task=job.task.runtime_task,
-            episode_count=job.episode_count,
+            episode_count=episode_count,
             output_dir=job.output_dir,
             variant_indices=job.variant_indices,
+            mode=collection_mode,
         )))
         _write_collection_registration(job, args.copies)
     return manifests

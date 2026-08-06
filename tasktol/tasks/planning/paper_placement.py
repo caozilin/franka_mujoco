@@ -118,6 +118,24 @@ class PlaceBlockOnPaper:
         radius = float(self.model.geom_size[geom_id, 0])
         half_length = float(self.model.geom_size[geom_id, 1])
         envelope = gripper_vertical_envelope(self.model, self.handles)
+        grasp_height_bias = (
+            0.0 if upright else 0.006 if radius <= 0.0151 else 0.0
+        )
+        # The xArm7 and UR5e finger envelopes extend substantially farther
+        # below the EE site than Panda's.  A midpoint grasp on a lying
+        # cylinder can therefore put the open/closing pad through the table.
+        # Solve the supported-object clearance/contact constraints explicitly
+        # while retaining Panda's existing tuned midpoint.
+        if (
+            not upright
+            and self.handles.spec.uid in ("xarm7", "ur5e")
+        ):
+            gripper_offset_z = envelope.safe_tabletop_center_offset(
+                radius,
+                height_bias_m=grasp_height_bias,
+            )
+        else:
+            gripper_offset_z = None
         return _plan_top_pick(
             data.geom_xpos[geom_id].copy(),
             half_length if upright else radius,
@@ -131,13 +149,11 @@ class PlaceBlockOnPaper:
             0.095,
             "cylinder",
             body_id,
-            grasp_height_bias_m=(
-                0.0 if upright else 0.006 if radius <= 0.0151 else 0.0
-            ),
+            grasp_height_bias_m=grasp_height_bias,
             preclose_hold_frames=12,
             gripper_offset_z_m=(
                 envelope.upper_box_center_offset(half_length)
-                if upright else None
+                if upright else gripper_offset_z
             ),
         )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -87,8 +88,11 @@ def _render(renderer: mujoco.Renderer, data: mujoco.MjData, camera: str) -> np.n
 
 
 def _layout_json(layout: Any) -> dict[str, Any]:
+    minimum_clearance = float(layout.minimum_clearance_m)
     return {
-        "minimum_clearance_m": float(layout.minimum_clearance_m),
+        "minimum_clearance_m": (
+            minimum_clearance if math.isfinite(minimum_clearance) else None
+        ),
         "placements": [
             {
                 "bodies": list(item.names),

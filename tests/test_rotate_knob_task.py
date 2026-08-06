@@ -142,6 +142,9 @@ def test_knob_uses_robot_morphology_for_shallow_grasp(
     close_frame = next(
         frame for frame in frames if frame.phase == "Close gripper on knob"
     )
+    assert sum(
+        frame.phase == "Close gripper on knob" for frame in frames
+    ) == 12
     root_name = manager.active_body_names[0]
     geom = model.geom(f"{root_name}_geom")
     half_height = float(geom.size[2])
@@ -179,7 +182,7 @@ def test_each_knob_size_executes_clockwise_on_panda(seed: int) -> None:
     ))
     assert result.success, result.as_dict()
     assert result.evaluation["subgoals"]["rotated_clockwise"] is True
-    assert result.evaluation["subgoals"]["stable"] is True
     final = result.evaluation["final_conditions"]
+    assert final["within_target"] is True
     assert 70.0 <= final["clockwise_rotation_deg"] <= 110.0
     assert result.evaluation["collision"] is None

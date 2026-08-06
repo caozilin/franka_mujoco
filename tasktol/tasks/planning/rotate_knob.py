@@ -12,6 +12,7 @@ from ...simulation.robot import RobotHandles
 from .pick_place import (
     append_blended_motion,
     append_dwell,
+    gripper_close_dwell_ticks,
     gripper_vertical_envelope,
 )
 from .types import MotionLimits, TaskFrame
@@ -175,7 +176,7 @@ class RotateKnobClockwise:
         )
         append_dwell(
             frames, grasp_position, grasp_rotation,
-            True, "Close gripper on knob", 10,
+            True, "Close gripper on knob", gripper_close_dwell_ticks(limits),
         )
         append_blended_motion(
             frames,

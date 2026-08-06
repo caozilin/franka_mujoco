@@ -6,6 +6,7 @@ import argparse
 from dataclasses import dataclass
 from functools import lru_cache
 import json
+import math
 import mimetypes
 from pathlib import Path
 from http import HTTPStatus
@@ -22,6 +23,17 @@ MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _json_safe(value: Any) -> Any:
+    """Replace Python's non-standard non-finite JSON numbers recursively."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 @lru_cache(maxsize=None)
@@ -423,7 +435,12 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
         return default if not values else values[0]
 
     def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
-        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        data = json.dumps(
+            _json_safe(payload),
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))

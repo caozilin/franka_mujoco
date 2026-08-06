@@ -19,6 +19,7 @@ from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_TASK,
     POT_LID_TASKS,
     ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
@@ -26,6 +27,8 @@ from ..tasks.catalog import (
 )
 from ..tolerance.annotations import (
     LYING_CYLINDER_STAGE_ROTATION_MASKS,
+    UPRIGHT_CYLINDER_SCENES,
+    UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
     lying_cylinder_stage_rotation_masks,
     pot_lid_stage_rotation_masks,
 )
@@ -72,8 +75,8 @@ class CounterfactualSearchConfig:
     target_rotation_tolerance_deg: float = 3.0
     kinematic_quantile: float = 0.95
     maximum_soft_loss_ratio: float = 1.25
-    kinematic_weights: tuple[float, float, float, float, float, float, float] = (
-        50.0, 10.0, 0.7, 0.5, 0.3, 1.0, 0.1,
+    kinematic_weights: tuple[float, float, float, float, float, float] = (
+        50.0, 10.0, 0.5, 0.3, 1.0, 0.1,
     )
     output_dir: Path | None = None
 
@@ -164,7 +167,7 @@ class CounterfactualSearchConfig:
             )
             or sum(self.kinematic_weights) <= 0.0
         ):
-            raise ValueError("kinematic_weights requires seven non-negative values")
+            raise ValueError("kinematic_weights requires six non-negative values")
         if self.output_dir is None:
             object.__setattr__(
                 self,
@@ -501,7 +504,6 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 f"loss_ratio={ratio:.4f}/{config.maximum_soft_loss_ratio:.4f} "
                 f"pos={metrics.mean_position_error_m:.6f}m "
                 f"rot={metrics.mean_rotation_error_rad:.6f}rad "
-                f"vel={metrics.mean_joint_velocity_rad_s:.4f} "
                 f"acc={metrics.mean_joint_acceleration_rad_s2:.4f} "
                 f"jerk={metrics.mean_joint_jerk_rad_s3:.4f} "
                 f"manip={metrics.mean_manipulability:.6f} "
@@ -673,8 +675,20 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         )
         if middle_passed[(stage, axis, direction)]:
             boundary = candidates[2] if second_passed else candidates[1]
+        elif second_passed:
+            boundary = candidates[0]
         else:
-            boundary = candidates[0] if second_passed else 0
+            # The middle failed and the lowest discrete candidate also
+            # failed.  Try a 5 deg fallback before declaring the bound
+            # unsuppressible.  This keeps sub-zero reported boundaries
+            # from silently collapsing the ranged task to a SPECIFIC
+            # task at the cost of one extra eval per failing axis.
+            fallback_passed, _, _ = execute_specs(
+                single_specs(stage, axis, direction, 5),
+                f"single {stage} {axis} {direction:+d} 5deg fallback",
+                success_only=True,
+            )
+            boundary = 5 if fallback_passed else 0
         side = "negative" if direction < 0 else "positive"
         signed_bounds[stage][axis][side] = boundary
         completed += 1
@@ -899,7 +913,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     sqp_rollout_log = evaluation_matrix["sqp"]["release"]["rollouts"]
 
     payload: dict[str, object] = {
-        "schema_version": "8.0",
+        "schema_version": "9.0",
         "method": (
             "bilateral_axis_search_then_held_out_controller_release_ablation"
         ),

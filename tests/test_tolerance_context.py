@@ -10,7 +10,9 @@ from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import (
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
     SceneManager,
 )
 from tasktol.tasks.catalog import (
@@ -88,6 +90,21 @@ def test_lying_cylinder_masks_depend_on_destination() -> None:
     np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (1, 0, 1))
     np.testing.assert_array_equal(region.pregrasp.ranged_axes, (1, 1, 0))
     np.testing.assert_array_equal(region.postgrasp.ranged_axes, (1, 0, 0))
+
+
+def test_upright_cylinder_pregrasp_has_yaw_symmetry() -> None:
+    plate = _resolve(
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+        CYLINDER_TO_PLATE_TASK,
+    )
+    region = _resolve(
+        GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+        PLACE_OBJECT_ON_PAPER_TASK,
+    )
+    np.testing.assert_array_equal(plate.pregrasp.ranged_axes, (0, 1, 1))
+    np.testing.assert_array_equal(region.pregrasp.ranged_axes, (0, 1, 1))
+    np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (0, 0, 1))
+    np.testing.assert_array_equal(region.postgrasp.ranged_axes, (0, 0, 1))
 
 
 def test_ganten_adjust_bottle_uses_rectangular_pregrasp_mask() -> None:

@@ -45,13 +45,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--kinematic-weights",
-        nargs=7,
+        nargs=6,
         type=float,
-        metavar=("POS", "ROT", "VEL", "ACC", "JERK", "MANIP", "MOVE"),
-        default=(50.0, 10.0, 0.7, 0.5, 0.3, 1.0, 0.1),
+        metavar=("POS", "ROT", "ACC", "JERK", "MANIP", "MOVE"),
+        default=(50.0, 10.0, 0.5, 0.3, 1.0, 0.1),
         help=(
-            "weights for position, rotation, velocity, acceleration, jerk, "
-            "inverse manipulability and total joint movement"
+            "weights for position, rotation, acceleration, jerk, "
+            "manipulability and total joint movement"
         ),
     )
     parser.add_argument(
@@ -69,11 +69,38 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-frames", type=int, default=600)
     parser.add_argument("--target-error-deg", type=float, default=3.0)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument(
+        "--restart", action="store_true",
+        help=(
+            "discard the existing counterfactual trial cache and final "
+            "tolerance annotation in --output before running, forcing a "
+            "full re-rollout from scratch"
+        ),
+    )
     return parser.parse_args()
+
+
+def _discard_cached_outputs(output_dir: Path | None) -> None:
+    """Remove the trial cache and final annotation so the run restarts fresh."""
+    if output_dir is None:
+        print(
+            "[restart] no --output provided; cache invalidation is a no-op. "
+            "Specify --output to target an on-disk directory.",
+        )
+        return
+    for filename in ("counterfactual_trials.jsonl", "tolerance_annotation.json"):
+        path = output_dir / filename
+        if path.exists():
+            path.unlink()
+            print(f"[restart] removed {path}")
+        else:
+            print(f"[restart] {path} not present, nothing to remove")
 
 
 def main() -> None:
     args = parse_args()
+    if args.restart:
+        _discard_cached_outputs(args.output)
     result = search_task_tolerance(CounterfactualSearchConfig(
         scene=args.scene,
         task=args.task,

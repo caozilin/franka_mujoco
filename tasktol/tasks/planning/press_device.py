@@ -9,6 +9,8 @@ from ...simulation.robot import RobotHandles
 from .pick_place import (
     append_blended_motion,
     append_dwell,
+    append_rest_to_rest_motion,
+    gripper_close_dwell_ticks,
 )
 from .types import MotionLimits, TaskFrame
 
@@ -284,11 +286,28 @@ class PressDevice:
             f"Move above {self.label}",
             approach_limits,
             start_speed_m_s=0.0,
-            end_speed_m_s=precision_speed,
+            end_speed_m_s=(
+                0.0
+                if self.root_prefix in ("click_bell_", "power_strip_")
+                else precision_speed
+            ),
         )
         append_dwell(
-            frames, approach, rotation, True, "Close gripper", 10,
+            frames, approach, rotation, True, "Close gripper",
+            gripper_close_dwell_ticks(limits),
         )
+        if self.root_prefix in ("click_bell_", "power_strip_"):
+            append_rest_to_rest_motion(
+                frames,
+                approach,
+                rotation,
+                press,
+                rotation,
+                True,
+                f"Press {self.label}",
+                precision_limits,
+            )
+            return tuple(frames)
         append_blended_motion(
             frames,
             approach,

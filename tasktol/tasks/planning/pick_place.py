@@ -19,6 +19,7 @@ _GRASP_DESCENT_LINEAR_SPEED_M_S = 0.0525
 _PRECISION_LINEAR_SPEED_M_S = 0.0525
 _LIFT_LINEAR_SPEED_M_S = 0.0525
 _TRANSFER_LINEAR_SPEED_M_S = 0.120
+GRIPPER_CLOSE_DWELL_SECONDS = 1.2
 _SCURVE_RAMP_FRACTION = 0.20
 _SCURVE_DURATION_FACTOR = 1.0 / (1.0 - _SCURVE_RAMP_FRACTION)
 _MINIMUM_GRIPPER_BASE_CLEARANCE_M = 0.005
@@ -68,6 +69,16 @@ def _limited_linear_speed(limits: MotionLimits, speed_m_s: float) -> MotionLimit
         linear_speed_m_s=min(limits.linear_speed_m_s, speed_m_s * episode_scale),
         angular_speed_rad_s=limits.angular_speed_rad_s,
         command_rate_hz=limits.command_rate_hz,
+    )
+
+
+def gripper_close_dwell_ticks(limits: MotionLimits) -> int:
+    """Convert the shared post-close 1.2 second wait to command frames."""
+    return max(
+        1,
+        int(math.ceil(
+            GRIPPER_CLOSE_DWELL_SECONDS * limits.command_rate_hz,
+        )),
     )
 
 
@@ -488,6 +499,49 @@ def append_blended_motion(
         frames.append(TaskFrame(position.copy(), rotation.copy(), gripper_closed, phase))
 
 
+def append_rest_to_rest_motion(
+    frames: list[TaskFrame],
+    start_position: np.ndarray,
+    start_rotation: np.ndarray,
+    goal_position: np.ndarray,
+    goal_rotation: np.ndarray,
+    gripper_closed: bool,
+    phase: str,
+    limits: MotionLimits,
+) -> None:
+    """Append one 20% acceleration, 60% cruise, 20% deceleration move."""
+    delta = goal_position - start_position
+    distance = float(np.linalg.norm(delta))
+    relative_vector = rotation_vector(start_rotation.T @ goal_rotation)
+    angle = float(np.linalg.norm(relative_vector))
+    if distance <= 1e-12 and angle <= 1e-12:
+        return
+    duration = max(
+        (
+            _SCURVE_DURATION_FACTOR * distance / limits.linear_speed_m_s
+            if distance > 1e-12 else 0.0
+        ),
+        (
+            _SCURVE_DURATION_FACTOR * angle / limits.angular_speed_rad_s
+            if angle > 1e-12 else 0.0
+        ),
+        1.0 / limits.command_rate_hz,
+    )
+    steps = max(1, int(math.ceil(duration * limits.command_rate_hz)))
+    for step in range(1, steps + 1):
+        fraction = _s_curve_progress(step / steps)
+        position = start_position + fraction * delta
+        rotation = (
+            start_rotation @ axis_angle_matrix(
+                relative_vector / angle, fraction * angle,
+            )
+            if angle > 1e-12 else start_rotation.copy()
+        )
+        frames.append(TaskFrame(
+            position.copy(), rotation.copy(), gripper_closed, phase,
+        ))
+
+
 @dataclass(frozen=True)
 class PickResult:
     frames: tuple[TaskFrame, ...]
@@ -577,7 +631,10 @@ def _plan_top_pick(
             f"Align at {object_label}",
             int(preclose_hold_frames),
         )
-    append_dwell(frames, grasp_position, grasp_rotation, True, "Close gripper", 12)
+    append_dwell(
+        frames, grasp_position, grasp_rotation, True, "Close gripper",
+        gripper_close_dwell_ticks(limits),
+    )
     append_blended_motion(
         frames, grasp_position, grasp_rotation,
         lifted_position, grasp_rotation, True, f"Lift {object_label}", lift_limits,

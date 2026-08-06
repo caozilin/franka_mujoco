@@ -18,6 +18,11 @@ complete weight units with the Franka/Panda robot (165 successful episodes):
 uv run python collect_dataset.py
 ```
 
+Weighted collection resumes each task from its existing `manifest.json` and
+only collects the successful episodes still needed to reach the registered
+weight. Completed tasks are skipped. Use `--restart` when a full replacement
+of all weighted-task outputs is intentional.
+
 Inspect or resize the plan without starting MuJoCo workers:
 
 ```powershell

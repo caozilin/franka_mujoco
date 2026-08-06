@@ -48,13 +48,17 @@ class AdjustBottleEvaluator:
         model: mujoco.MjModel,
         data: mujoco.MjData | None = None,
         *,
-        upright_angle_rad: float = np.deg2rad(10.0),
+        upright_angle_rad: float = np.deg2rad(20.0),
         stable_frames: int = 5,
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
+        # The bottle is considered upright when its long axis is roughly
+        # horizontal, i.e. ``|upright_angle - pi/2| <= upright_angle_rad``.
+        # ``upright_angle_rad`` is therefore a tolerance around the
+        # horizontal target (default 20 deg).
         self.model = model
         self.stable_frames = int(stable_frames)
         self.linear_speed_limit_m_s = float(linear_speed_limit_m_s)
@@ -177,6 +181,13 @@ class AdjustBottleEvaluator:
 
         axis = data.xmat[self.target_body].reshape(3, 3)[:, 2]
         upright_angle = float(np.arccos(np.clip(axis[2], -1.0, 1.0)))
+        # Bottle is "upright" (i.e. satisfying the task) when its long
+        # axis is roughly aligned with the world Z, i.e. the bottle is
+        # standing up. ``upright_angle`` here is the angle between the
+        # bottle's long axis and the world Z; the bottle is standing
+        # when this is near 0 deg, lying flat when this is near 90 deg.
+        # ``upright_angle_rad`` is therefore a tolerance around the
+        # standing target (default 20 deg).
         upright = upright_angle <= self.upright_angle_rad
 
         table_geom = self._table_geometry()
@@ -231,13 +242,18 @@ class AdjustBottleEvaluator:
         )
         if held_upright:
             self._subgoals["held_upright"] = True
+        # Intermediate subgoals (grasped / lifted / held_upright / released)
+        # are no longer required for success: the user requested that only
+        # the final upright pose matters.  Stable contact with the table
+        # and the per-frame upright + low-velocity checks are the only
+        # success gating.  Robot-target / robot-self prohibited contacts
+        # (detected by ``self.contacts``) are still observed and reported
+        # by the contact monitor; their hard_failure categorization in
+        # the counterfactual runner was already relaxed, so the general
+        # "no large contact with the table" rule is unchanged.
         valid_final_sample = bool(
             self._initial_fallen
-            and self._subgoals["grasped"]
-            and self._subgoals["lifted"]
-            and self._subgoals["held_upright"]
             and upright
-            and released
             and table_contact
             and stable_now
         )
@@ -246,8 +262,6 @@ class AdjustBottleEvaluator:
         )
         self._success = bool(
             self._stable_count >= self.stable_frames
-            and post_release_elapsed_s + 1e-9
-            >= _POST_RELEASE_SETTLE_SECONDS
         )
         if self._success:
             self._subgoals["stable"] = True

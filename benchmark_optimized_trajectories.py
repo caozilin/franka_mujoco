@@ -112,7 +112,6 @@ def _trajectory_metrics(
     acceleration = np.diff(velocity, axis=0) / TELEOP_DT
     jerk = np.diff(acceleration, axis=0) / TELEOP_DT
     movement = _safe_norm_rows(joint_delta)
-    velocity_norm = _safe_norm_rows(velocity)
     acceleration_norm = _safe_norm_rows(acceleration)
     jerk_norm = _safe_norm_rows(jerk)
     return {
@@ -121,7 +120,6 @@ def _trajectory_metrics(
         "p95_position_error_m": _percentile(position_error, 95.0),
         "mean_rotation_error_rad": _mean(rotation_error),
         "p95_rotation_error_rad": _percentile(rotation_error, 95.0),
-        "mean_joint_velocity_rad_s": _mean(velocity_norm),
         "mean_joint_acceleration_rad_s2": _mean(acceleration_norm),
         "mean_joint_jerk_rad_s3": _mean(jerk_norm),
         "p95_joint_jerk_rad_s3": _percentile(jerk_norm, 95.0),
@@ -379,7 +377,6 @@ def _aggregate(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "p95_position_error_m",
         "mean_rotation_error_rad",
         "p95_rotation_error_rad",
-        "mean_joint_velocity_rad_s",
         "mean_joint_acceleration_rad_s2",
         "mean_joint_jerk_rad_s3",
         "p95_joint_jerk_rad_s3",

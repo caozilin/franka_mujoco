@@ -52,6 +52,131 @@ def test_rotate_knob_search_postgrasp_mask_is_zero() -> None:
     )
 
 
+def test_lowest_failure_triggers_five_degree_fallback() -> None:
+    """When the middle and lowest discrete candidates both fail, the search
+    must probe a 5 deg fallback before collapsing the bound to zero.
+    """
+
+    seen_angles: list[int] = []
+
+    def fake_trial(spec: CounterfactualTrialSpec) -> CounterfactualTrialResult:
+        seen_angles.append(spec.angle_deg)
+        # Baseline (0 deg, no perturbation) must succeed; only the 5 deg
+        # fallback passes; every other angle fails.
+        success = spec.angle_deg == 0 or spec.angle_deg == 5
+        return CounterfactualTrialResult(
+            spec=spec,
+            success=success,
+            task_success=success,
+            target_reached=success,
+            termination_reason="success" if success else "placement_failed",
+            target_rotation_error_deg=0.5,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+            evaluation={"success": success},
+            trajectory_kinematics=TrajectoryKinematicMetrics(
+                samples=1,
+                mean_position_error_m=1.0 if success else 100.0,
+            ).as_dict(),
+        )
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(
+                CounterfactualSearchConfig(
+                    task=BALL_TO_PLATE_TASK,
+                    trials_per_value=1,
+                    sqp_evaluation_trials=1,
+                    minimum_success_rate=0.5,
+                    axis_candidate_angles_deg=(
+                        (10, 20, 30),
+                        (10, 20, 30),
+                        (10, 20, 30),
+                    ),
+                    stage_rotation_masks=((1, 1, 1), (1, 1, 1)),
+                    workers=1,
+                    output_dir=Path(temporary),
+                ),
+            )
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        # 5 deg was probed at least once (per axis x direction = 6 times).
+        assert 5 in seen_angles, seen_angles
+        # The 10/20 probes were also run, in addition to 5.
+        assert 20 in seen_angles
+        assert 10 in seen_angles
+        # The fallback kept the bound at 5 instead of collapsing to 0.
+        for stage in ("pregrasp", "postgrasp"):
+            for axis in ("x", "y", "z"):
+                neg = payload["signed_boundaries_deg"][stage][axis]["negative"]
+                pos = payload["signed_boundaries_deg"][stage][axis]["positive"]
+                assert neg == 5, (stage, axis, neg)
+                assert pos == 5, (stage, axis, pos)
+
+
+def test_five_degree_fallback_failure_collapses_to_zero() -> None:
+    """When middle, lowest, and 5 deg fallback all fail, the bound must
+    collapse to zero so the tolerance state can fold the task to SPECIFIC.
+    """
+
+    def fake_trial(spec: CounterfactualTrialSpec) -> CounterfactualTrialResult:
+        # Baseline (0 deg) must succeed; everything else fails so the
+        # boundary search is forced all the way through the 5 deg
+        # fallback before declaring the bound unsuppressible.
+        success = spec.angle_deg == 0
+        return CounterfactualTrialResult(
+            spec=spec,
+            success=success,
+            task_success=success,
+            target_reached=success,
+            termination_reason="success" if success else "placement_failed",
+            target_rotation_error_deg=0.5,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+            evaluation={"success": success},
+            trajectory_kinematics=TrajectoryKinematicMetrics(
+                samples=1,
+                mean_position_error_m=1.0 if success else 100.0,
+            ).as_dict(),
+        )
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(
+                CounterfactualSearchConfig(
+                    task=BALL_TO_PLATE_TASK,
+                    trials_per_value=1,
+                    sqp_evaluation_trials=1,
+                    minimum_success_rate=0.5,
+                    axis_candidate_angles_deg=(
+                        (10, 20, 30),
+                        (10, 20, 30),
+                        (10, 20, 30),
+                    ),
+                    stage_rotation_masks=((1, 1, 1), (1, 1, 1)),
+                    workers=1,
+                    output_dir=Path(temporary),
+                ),
+            )
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        for stage in ("pregrasp", "postgrasp"):
+            for axis in ("x", "y", "z"):
+                assert payload["signed_boundaries_deg"][stage][axis]["negative"] == 0
+                assert payload["signed_boundaries_deg"][stage][axis]["positive"] == 0
+                assert payload["symmetric_rotation_tolerance_deg"][stage][
+                    {"x": 0, "y": 1, "z": 2}[axis]
+                ] == 0
+
+
 def run_checks() -> None:
     assert CounterfactualSearchConfig().axis_candidate_angles_deg == (
         (10, 20, 30),
@@ -178,9 +303,8 @@ def run_checks() -> None:
             mean_rotation_error_rad=0.04,
             mean_joint_velocity_rad_s=2.0,
             mean_joint_acceleration_rad_s2=4.0,
-            mean_joint_jerk_rad_s3=6.0,
             mean_manipulability=0.25,
-            total_joint_movement_rad=8.0,
+            mean_joint_movement_rad=8.0,
         ),
     )
     assert math.isclose(degraded.weighted_loss_ratio, 2.0)
@@ -266,7 +390,7 @@ def run_checks() -> None:
             "pregrasp": [1, 1, 1],
             "postgrasp": [1, 1, 1],
         }
-        assert payload["schema_version"] == "8.0"
+        assert payload["schema_version"] == "9.0"
         assert payload["search"]["seed_panels_disjoint"]
         assert set(payload["search"]["case_seeds"]).isdisjoint(
             payload["search"]["sqp_evaluation_seeds"],

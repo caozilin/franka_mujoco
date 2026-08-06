@@ -33,6 +33,7 @@ from tasktol.tasks import create_task_evaluator
 from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK
 from tasktol.tasks.planning.adjust_bottle import (
     StandFallenBottle,
+    _PLACEMENT_YAWS_RAD,
     _bottle_local_geometry,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
@@ -182,6 +183,15 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
         if int(model.body_rootid[body_id]) == int(model.body_rootid[robot_root])
     }
     first_self_collision: dict | None = None
+    first_robot_bottle_collision: dict | None = None
+    finger_bodies = {
+        int(model.jnt_bodyid[mujoco.mj_name2id(
+            model,
+            mujoco.mjtObj.mjOBJ_JOINT,
+            name,
+        )])
+        for name in handles.spec.finger_joint_names
+    }
     minimum_joint_margin_rad = float("inf")
     maximum_self_collision_penalty = 0.0
     trace: list[dict] = []
@@ -257,6 +267,30 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
                             ),
                         }
                         break
+            if first_robot_bottle_collision is None:
+                for contact_index in range(data.ncon):
+                    contact = data.contact[contact_index]
+                    body_a = int(model.geom_bodyid[int(contact.geom1)])
+                    body_b = int(model.geom_bodyid[int(contact.geom2)])
+                    if (
+                        float(contact.dist) <= 1e-6
+                        and bottle_id in (body_a, body_b)
+                    ):
+                        robot_body = body_b if body_a == bottle_id else body_a
+                        if (
+                            robot_body in robot_bodies
+                            and robot_body not in finger_bodies
+                        ):
+                            first_robot_bottle_collision = {
+                                "frame": frame_index,
+                                "phase": frame.phase,
+                                "robot_body": mujoco.mj_id2name(
+                                    model,
+                                    mujoco.mjtObj.mjOBJ_BODY,
+                                    robot_body,
+                                ),
+                            }
+                            break
             evaluator.observe_contacts(
                 data,
                 frame_index,
@@ -296,6 +330,7 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
     result = evaluator.result(executor_finished=True)
     result["trace"] = trace
     result["self_collision"] = first_self_collision
+    result["robot_bottle_collision"] = first_robot_bottle_collision
     result["minimum_joint_margin_rad"] = minimum_joint_margin_rad
     result["maximum_self_collision_penalty"] = (
         maximum_self_collision_penalty
@@ -304,6 +339,10 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
 
 
 def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
+    assert len(_PLACEMENT_YAWS_RAD) == 12
+    np.testing.assert_allclose(
+        np.degrees(_PLACEMENT_YAWS_RAD), np.arange(0.0, 180.0, 15.0),
+    )
     spec = get_robot_spec("panda")
     model = load_scene_model("Adjust Bottle", "panda")
     handles = find_handles(model, spec)
@@ -323,15 +362,20 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     stats = planner.last_planning_stats
     assert stats["fixed_grasp_templates"] == 4
     assert 2 <= stats["reachable_grasp_branches"] <= 4
-    assert 32 <= stats["sampled_candidates"] <= 80
+    assert 96 <= stats["sampled_candidates"] <= 240
     assert stats["filtered_candidates"] > 0
     assert stats["rrt_candidates_attempted"] == min(
-        16,
+        24,
         stats["filtered_candidates"],
     )
     assert np.isfinite(stats["selected_cost"])
+    assert 0.0 <= stats["selected_placement_yaw_deg"] < 180.0
+    assert stats["selected_ee_rotation_deg"] >= 90.0 - 1e-6
     assert any(frame.phase == "CPU RRTConnect approach" for frame in frames)
     assert any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
+    assert sum(
+        frame.phase == "Close gripper on bottle" for frame in frames
+    ) == 12
     grasp = next(
         frame for frame in frames
         if frame.phase == "Descend to fixed bottle grasp"
@@ -343,6 +387,13 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     ) == 5
     assert frames[-1].phase == "Post-release stability check"
     assert not frames[-1].gripper_closed
+
+
+def test_execution_avoids_robot_bottle_collision() -> None:
+    result = run_episode("panda", -1)
+    assert result["success"], result
+    assert result["self_collision"] is None, result
+    assert result["robot_bottle_collision"] is None, result
 
 
 def main() -> None:
@@ -360,6 +411,7 @@ def main() -> None:
             >= 0.5
         ), result
         assert result["self_collision"] is None, result
+        assert result["robot_bottle_collision"] is None, result
         assert result["minimum_joint_margin_rad"] >= np.deg2rad(5.0), result
     print("Adjust Bottle Panda task passed for all five bottle variants")
 

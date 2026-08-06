@@ -138,7 +138,7 @@ def test_seeded_banana_grasp_uses_live_middle_segment_center() -> None:
         frame.position for frame in executor.frames
         if frame.phase == "Close gripper"
     ]
-    assert close_positions
+    assert len(close_positions) == 12
     assert np.allclose(close_positions[0][:2], middle[:2], atol=1e-10)
 
 

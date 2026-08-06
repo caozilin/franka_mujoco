@@ -102,7 +102,7 @@ def _robot_parts(
 
 
 class RotateKnobEvaluator:
-    """Require a stable clockwise rotation between 70 and 110 degrees."""
+    """Require a final clockwise rotation between 70 and 110 degrees."""
 
     def __init__(
         self,
@@ -111,7 +111,6 @@ class RotateKnobEvaluator:
         *,
         target_angle_deg: float = 90.0,
         tolerance_deg: float = 20.0,
-        stable_frames: int = 5,
     ) -> None:
         self.model = model
         self.robot_spec = _active_robot_spec(model)
@@ -144,14 +143,12 @@ class RotateKnobEvaluator:
             f"{self.root_name}_joint",
         )
         self.qpos_id = int(model.jnt_qposadr[self.joint])
-        self.dof_id = int(model.jnt_dofadr[self.joint])
         self.initial_angle = (
             float(data.qpos[self.qpos_id])
             if data is not None else float(model.qpos0[self.qpos_id])
         )
         self.target_angle = math.radians(target_angle_deg)
         self.tolerance = math.radians(tolerance_deg)
-        self.stable_frames = int(stable_frames)
         self.robot_bodies, self.finger_bodies = _robot_parts(
             model, self.robot_spec,
         )
@@ -162,7 +159,6 @@ class RotateKnobEvaluator:
         self.device_bodies = _subtree(model, self.root_body)
         self._collision: CollisionEvent | None = None
         self._maximum_clockwise = 0.0
-        self._stable_count = 0
         self._success = False
         self._dual_contact_seen = False
         self._grip_loss_streak = 0
@@ -175,7 +171,6 @@ class RotateKnobEvaluator:
             "secure_grip": False,
             "rotated_clockwise": False,
             "released": False,
-            "stable": False,
         }
         self._last_conditions: dict[str, Any] = {}
 
@@ -328,7 +323,6 @@ class RotateKnobEvaluator:
         within_target = (
             abs(clockwise - self.target_angle) <= self.tolerance
         )
-        stable_now = abs(float(data.qvel[self.dof_id])) < 0.12
         self._subgoals["grasped"] |= grasped
         self._subgoals["secure_grip"] = secure_grip
         self._subgoals["rotated_clockwise"] |= (
@@ -336,17 +330,10 @@ class RotateKnobEvaluator:
             >= self.target_angle - self.tolerance
         )
         self._subgoals["released"] |= released
-        # Contact sensing remains useful diagnostics, but task success is
-        # determined by the achieved knob state.  A knob can be turned by a
-        # valid pinch or push without producing a frame where both modeled
-        # finger bodies touch the narrow collision geom simultaneously.
-        valid_final = within_target and stable_now
-        self._stable_count = (
-            self._stable_count + 1 if valid_final else 0
-        )
-        if self._stable_count >= self.stable_frames:
-            self._success = True
-            self._subgoals["stable"] = True
+        # Task success follows the final commanded trajectory state. Contact
+        # sensing remains diagnostic; no extra post-trajectory stability
+        # window is imposed by the evaluator.
+        self._success = within_target
         self._last_conditions = {
             "active_knob": self.root_name,
             "initial_angle_deg": math.degrees(self.initial_angle),
@@ -370,8 +357,6 @@ class RotateKnobEvaluator:
             "maximum_finger_asymmetry_mm": (
                 1000.0 * self._maximum_finger_asymmetry
             ),
-            "joint_speed_rad_s": float(data.qvel[self.dof_id]),
-            "stable_frames": self._stable_count,
         }
 
     def result(

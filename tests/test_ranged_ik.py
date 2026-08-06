@@ -358,7 +358,6 @@ def test_evaluation_uses_physics_timestep() -> None:
         commanded=True,
     )
     assert summary.samples == 2
-    assert np.isclose(summary.mean_joint_velocity_rad_s, 0.5)
     assert np.isclose(summary.mean_joint_acceleration_rad_s2, 500.0)
     assert np.isclose(summary.mean_joint_jerk_rad_s3, 500_000.0)
 

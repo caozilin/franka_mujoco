@@ -13,7 +13,9 @@ from ..tasks.catalog import STACK_COLORED_BLOCKS_TASK
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from ..simulation.scenes import (
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
 )
 
 
@@ -31,6 +33,14 @@ LYING_CYLINDER_STAGE_ROTATION_MASKS = {
         (1, 1, 0), (1, 0, 0),
     ),
 }
+
+UPRIGHT_CYLINDER_SCENES = frozenset((
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+))
+UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS = (
+    (0, 1, 1), (0, 0, 1),
+)
 
 
 def lying_cylinder_stage_rotation_masks(

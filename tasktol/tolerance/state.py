@@ -456,6 +456,18 @@ class RotationalToleranceState:
                 if self._signed_limits_are_custom
                 else self.limits[axis]
             )
+            # A counterfactual search that fails every discrete angle
+            # reports a zero signed bound.  Translating that into a
+            # FLAT_RANGE with ``lower == upper == 0`` would emit two
+            # linearly dependent hard inequalities (``value >= 0`` and
+            # ``-value >= 0``); the SQP active-set QP rejects them with
+            # ``dependent violated constraint`` and the controller stalls.
+            # Collapse the task to a strict Specific goal so the rotation
+            # error is enforced at zero on every backend.  This matches
+            # the user-visible effect of clearing the ranged mask while
+            # leaving the user-supplied ``self.ranged[axis]`` intact.
+            if negative_limit <= 0.0 and positive_limit <= 0.0:
+                return AxisTask(TaskKind.SPECIFIC, goal=0.0)
             span = negative_limit + positive_limit
             if value > positive_limit:
                 # A numerical overshoot must not trigger an abrupt recovery

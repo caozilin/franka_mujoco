@@ -44,7 +44,6 @@ class SeriesMetrics:
     samples: int
     mean_position_error_m: float
     mean_rotation_error_rad: float
-    mean_joint_velocity_rad_s: float
     mean_joint_acceleration_rad_s2: float
     mean_joint_jerk_rad_s3: float
     p95_joint_jerk_rad_s3: float
@@ -109,7 +108,6 @@ def _series_metrics(
     velocity = np.diff(joints, axis=0) / TELEOP_DT
     acceleration = np.diff(velocity, axis=0) / TELEOP_DT
     jerk = np.diff(acceleration, axis=0) / TELEOP_DT
-    velocity_norm = np.linalg.norm(velocity, axis=1)
     acceleration_norm = np.linalg.norm(acceleration, axis=1)
     jerk_norm = np.linalg.norm(jerk, axis=1)
     movement = np.linalg.norm(np.diff(joints, axis=0), axis=1)
@@ -117,7 +115,6 @@ def _series_metrics(
         samples=len(joints),
         mean_position_error_m=float(np.mean(position_errors)),
         mean_rotation_error_rad=float(np.mean(rotation_errors)),
-        mean_joint_velocity_rad_s=float(np.mean(velocity_norm)),
         mean_joint_acceleration_rad_s2=float(np.mean(acceleration_norm)),
         mean_joint_jerk_rad_s3=float(np.mean(jerk_norm)),
         p95_joint_jerk_rad_s3=float(np.percentile(jerk_norm, 95.0)),

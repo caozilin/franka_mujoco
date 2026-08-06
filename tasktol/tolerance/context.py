@@ -13,6 +13,7 @@ from ..tasks.catalog import (
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     CLICK_BELL_TASK,
+    CYLINDER_TO_PLATE_TASK,
     POT_LID_TASKS,
     pot_lid_task_spec,
     PRESS_BUTTON_TASK,
@@ -24,6 +25,8 @@ from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.subtasks import identify_pick_place_subtasks
 from .annotations import (
     LYING_CYLINDER_STAGE_ROTATION_MASKS,
+    UPRIGHT_CYLINDER_SCENES,
+    UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
     box_tolerance_frame,
     lying_cylinder_stage_rotation_masks,
     pot_lid_stage_rotation_masks,
@@ -138,6 +141,11 @@ def declared_stage_rotation_masks(
         return pot_lid_stage_rotation_masks(lid_kind)
     if scene in LYING_CYLINDER_STAGE_ROTATION_MASKS:
         return lying_cylinder_stage_rotation_masks(scene)
+    if (
+        scene in UPRIGHT_CYLINDER_SCENES
+        or task == CYLINDER_TO_PLATE_TASK
+    ):
+        return UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS
     if task == BALL_TO_PLATE_TASK or (
         task == BALL_PLATE_THEN_BLOCK_PAPER_TASK
         and (subtask_label or "").strip().lower() == "ball"

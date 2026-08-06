@@ -397,7 +397,9 @@ def select_replay_cases(
                         source="nearest_cached_failure",
                     ))
 
-    if str(annotation.get("schema_version")) in ("6.0", "7.0", "8.0"):
+    if str(annotation.get("schema_version")) in (
+        "6.0", "7.0", "8.0", "9.0",
+    ):
         panels = [
             panel for panel in annotation.get("evaluation_log", [])
             if panel.get("label") in (

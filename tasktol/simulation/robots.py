@@ -38,6 +38,8 @@ class RobotSpec:
     gripper_open_finger_bottom_z_offset_m: float
     gripper_closed_finger_bottom_z_offset_m: float
     gripper_finger_contact_height_m: float
+    gripper_force_multiplier: float = 1.0
+    finger_friction_multiplier: float = 1.0
     manipulability_display_offset: float = 0.0
     self_collision_display_offset: float = 0.0
 
@@ -115,6 +117,8 @@ XARM7 = RobotSpec(
     gripper_open_finger_bottom_z_offset_m=-0.011363,
     gripper_closed_finger_bottom_z_offset_m=0.000998,
     gripper_finger_contact_height_m=0.037,
+    gripper_force_multiplier=1.5,
+    finger_friction_multiplier=1.5,
 )
 
 UR5E = RobotSpec(
@@ -161,6 +165,8 @@ UR5E = RobotSpec(
     gripper_open_finger_bottom_z_offset_m=0.00442,
     gripper_closed_finger_bottom_z_offset_m=0.017718,
     gripper_finger_contact_height_m=0.0375,
+    gripper_force_multiplier=1.5,
+    finger_friction_multiplier=1.5,
 )
 
 

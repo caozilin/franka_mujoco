@@ -20,7 +20,11 @@ from tasktol.tasks.catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
 )
-from tasktol.tasks.planning.press_device import _PRECISION_SPEED_M_S
+from tasktol.tasks.planning.press_device import (
+    _APPROACH_CLEARANCE_M,
+    _HOVER_CLEARANCE_M,
+    _PRECISION_SPEED_M_S,
+)
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 
 
@@ -198,6 +202,50 @@ def test_press_plan_ends_on_press_and_uses_faster_descent(
     assert "Release gripper" not in phases
     assert executor.frames[-1].gripper_closed
     assert executor.actions[-1].gripper_closed
+    assert sum(phase == "Close gripper" for phase in phases) == 12
+
+
+@pytest.mark.parametrize(
+    "scene,task",
+    (
+        ("Click Bell", CLICK_BELL_TASK),
+        ("Press Power Strip", PRESS_POWER_STRIP_TASK),
+    ),
+)
+def test_bell_and_power_strip_use_one_rest_to_rest_press_descent(
+    scene: str,
+    task: str,
+) -> None:
+    model = load_scene_model(scene, "panda")
+    data = mujoco.MjData(model)
+    handles = find_handles(model, get_robot_spec("panda"))
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=scene)
+    manager.activate(data, scene)
+    ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(task, scene, data, position, rotation)
+
+    assert not any(
+        frame.phase.startswith("Descend above") for frame in executor.frames
+    )
+    press_frames = [
+        frame for frame in executor.frames if frame.phase.startswith("Press ")
+    ]
+    close_position = [
+        frame for frame in executor.frames if frame.phase == "Close gripper"
+    ][-1].position
+    positions = np.asarray([
+        close_position, *(frame.position for frame in press_frames),
+    ])
+    speeds = np.linalg.norm(np.diff(positions, axis=0), axis=1) * 10.0
+    assert np.all(speeds > 0.0)
+    assert np.max(speeds) <= _PRECISION_SPEED_M_S * (1.0 + 1e-9)
+    assert speeds[0] < 0.25 * np.max(speeds)
+    assert speeds[-1] < 0.25 * np.max(speeds)
+    cruise = speeds[len(speeds) // 3:2 * len(speeds) // 3]
+    assert np.ptp(cruise) < 1e-10
 
 
 @pytest.mark.parametrize("robot_uid", ("panda", "xarm7", "ur5e"))
@@ -217,14 +265,18 @@ def test_power_strip_press_depth_respects_large_gripper_clearance(
     executor.start(
         PRESS_POWER_STRIP_TASK, scene, data, position, rotation,
     )
-    hover = [
-        frame for frame in executor.frames
-        if frame.phase == "Descend above power strip button"
+    approach = [
+        frame for frame in executor.frames if frame.phase == "Close gripper"
     ][-1]
     press = executor.frames[-1]
-    # Hover is 18 mm above unpressed contact. Panda retains the original
-    # overtravel while the larger grippers stop at the accepted 80% stroke.
-    commanded_depth = hover.position[2] - 0.018 - press.position[2]
+    # The direct descent starts 90 + 18 mm above unpressed contact. Panda
+    # retains the original overtravel while larger grippers stop at 80%.
+    commanded_depth = (
+        approach.position[2]
+        - _APPROACH_CLEARANCE_M
+        - _HOVER_CLEARANCE_M
+        - press.position[2]
+    )
     expected = 0.0134 if robot_uid == "panda" else 0.0048
     assert commanded_depth == pytest.approx(expected)
 

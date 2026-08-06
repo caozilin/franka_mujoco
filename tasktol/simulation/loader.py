@@ -19,6 +19,7 @@ from .robots import RobotSpec, get_robot_spec
 _PANDA_INCLUDE = "assets/mujoco_menagerie/franka_emika_panda/panda.xml"
 _EMPTY_SCENE = "Empty workspace"
 _EMPTY_SCENE_PATH = PROJECT_ROOT / "scene_no_table_no_screen.xml"
+_RUNTIME_DIR = PROJECT_ROOT / ".runtime"
 _ROBOT_INCLUDES = {
     "assets/mujoco_menagerie/franka_emika_panda/panda.xml",
     "assets/mujoco_menagerie/ufactory_xarm7/xarm7.xml",
@@ -113,8 +114,23 @@ def _prune_removed_body_pairs(root: ET.Element) -> None:
             contact.remove(pair)
 
 
+def _rebase_xml_paths(root: ET.Element) -> None:
+    """Make project-root-relative asset paths resolve from the runtime folder."""
+    for element in root.iter():
+        for attribute in ("file", "meshdir", "texturedir"):
+            value = element.get(attribute)
+            if not value or Path(value).is_absolute():
+                continue
+            source_path = (PROJECT_ROOT / Path(value)).resolve()
+            runtime_path = os.path.relpath(source_path, _RUNTIME_DIR)
+            element.set(attribute, Path(runtime_path).as_posix())
+
+
 def _temporary_xml(root: ET.Element) -> Path:
-    handle, raw_path = tempfile.mkstemp(prefix=".active_scene_", suffix=".xml", dir=PROJECT_ROOT)
+    _RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    handle, raw_path = tempfile.mkstemp(
+        prefix=".active_scene_", suffix=".xml", dir=_RUNTIME_DIR,
+    )
     os.close(handle)
     path = Path(raw_path)
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=False)
@@ -338,7 +354,7 @@ def _build_robot_include(spec: RobotSpec) -> Path | None:
 
 
 def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, list[Path]]:
-    """Generate temporary XML beside the master so relative paths stay valid."""
+    """Generate temporary XML in the runtime folder with valid asset paths."""
     if scene_name not in SceneManager.NAMES:
         raise ValueError(f"Unknown scene: {scene_name}")
     spec = get_robot_spec(robot_uid)
@@ -349,14 +365,18 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     active_names = set(SceneManager.body_names(scene_name))
     known_names = set(SceneManager.body_names())
     _remove_inactive_bodies(root, active_names, known_names)
+    include_elements = [
+        (include, include.get("file", "").replace("\\", "/"))
+        for include in root.findall("include")
+    ]
+    _rebase_xml_paths(root)
 
     wanted_include = _SCENE_INCLUDES.get(scene_name)
     temporary_paths: list[Path] = []
     robot_include = _build_robot_include(spec)
     if robot_include is not None:
         temporary_paths.append(robot_include)
-    for include in list(root.findall("include")):
-        include_file = include.get("file", "").replace("\\", "/")
+    for include, include_file in include_elements:
         if include_file in _ROBOT_INCLUDES:
             if include_file != _PANDA_INCLUDE:
                 root.remove(include)
@@ -375,6 +395,7 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
         _remove_inactive_bodies(include_root, active_names, known_names)
         _prune_removed_body_pairs(include_root)
         _prune_object_assets(include_root)
+        _rebase_xml_paths(include_root)
         include_path = _temporary_xml(include_root)
         temporary_paths.append(include_path)
         include.set("file", include_path.name)

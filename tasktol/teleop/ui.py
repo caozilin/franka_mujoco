@@ -99,7 +99,6 @@ class KeyboardPanel:
     EVALUATION_METRICS = (
         ("mean_position_error_m", "Pos", "m", 0.010),
         ("mean_rotation_error_rad", "Rot", "rad", 0.100),
-        ("mean_joint_velocity_rad_s", "Vel", "rad/s", 1.000),
         ("mean_joint_acceleration_rad_s2", "Acc", "rad/s²", 1.0),
         ("mean_joint_jerk_rad_s3", "Jerk", "rad/s³", 100.0),
         ("mean_manipulability", "Manip", "", 0.1),
@@ -992,8 +991,19 @@ class KeyboardPanel:
         self._refresh_task_state()
 
     def reset_tolerance_subtask(self) -> None:
-        """Restart automatic tolerance selection for a repeated long task."""
-        self._apply_tolerance_subtask(0)
+        """No-op: keep the operator's manual tolerance edits across EXECUTE.
+
+        The original implementation re-applied the cached
+        ``ResolvedTaskTolerance`` to the stage editor arrays, which
+        silently overwrote any mask/limit/target the user had typed in
+        for debugging. The per-tick snapshot in ``app.step`` continues
+        to push the current UI values to the worker, so the operator's
+        edits still take effect — they are simply not reset to the
+        oracle defaults here.
+        """
+        self._commit_stage_editor()
+        self._apply_active_stage()
+        self._refresh_task_state()
 
     def set_gripper_phase(self, observation: PhaseObservation) -> None:
         """Apply the automatically recognized manipulation phase."""

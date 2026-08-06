@@ -34,7 +34,11 @@ def _fixture(root: Path) -> tuple[str, str]:
         "episodes": [{"path": episode_name, "seed": -1, "frames": 1, "success": True}],
     })
     _write_json(episode / "trajectory.json", {
-        "episode": {"seed": -1}, "stage_annotations": [], "trajectory": [{"index": 0}],
+        "episode": {
+            "seed": -1,
+            "domain_randomization": {"object_layout": {"minimum_clearance_m": float("inf")}},
+        },
+        "stage_annotations": [], "trajectory": [{"index": 0}],
     })
     (episode / "main_rgb.mp4").write_bytes(bytes(range(32)))
     (episode / "wrist_rgb.mp4").write_bytes(bytes(range(32, 64)))
@@ -155,6 +159,15 @@ def test_catalog_and_http_range() -> None:
                 sources = json.load(response)["datasets"]
                 assert len(sources) == 2
                 assert all(item["task_id"] == "Blue block -> plate" for item in sources)
+            episode_query = urlencode({
+                "dataset": dataset_name, "episode": episode_name,
+            })
+            with urlopen(f"{base}/api/episode?{episode_query}") as response:
+                raw_episode = response.read()
+                assert b"Infinity" not in raw_episode
+                assert json.loads(raw_episode)["episode"]["domain_randomization"][
+                    "object_layout"
+                ]["minimum_clearance_m"] is None
             query = urlencode({"dataset": dataset_name, "episode": episode_name, "stream": "main_rgb.mp4"})
             request = Request(f"{base}/media?{query}", headers={"Range": "bytes=4-9"})
             with urlopen(request) as response:

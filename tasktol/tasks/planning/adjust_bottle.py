@@ -15,6 +15,7 @@ from .pick_place import (
     GripperVerticalEnvelope,
     append_blended_motion,
     append_dwell,
+    gripper_close_dwell_ticks,
     gripper_vertical_envelope,
 )
 from .types import MotionLimits, TaskFrame
@@ -29,8 +30,10 @@ _PLACEMENT_OFFSETS_M = (
     (0.0, -0.060),
     (0.0, 0.060),
 )
+_PLACEMENT_YAW_STEP_DEG = 15.0
 _PLACEMENT_YAWS_RAD = tuple(
-    index * 0.25 * math.pi for index in range(4)
+    math.radians(index * _PLACEMENT_YAW_STEP_DEG)
+    for index in range(int(180.0 / _PLACEMENT_YAW_STEP_DEG))
 )
 _PREGRASP_CLEARANCE_M = 0.095
 _LIFT_CLEARANCE_M = 0.115
@@ -40,7 +43,7 @@ _IK_MAX_ITERATIONS = 100
 _IK_POSITION_TOLERANCE_M = 0.004
 _IK_ROTATION_TOLERANCE_RAD = math.radians(3.0)
 _IK_MIN_JOINT_MARGIN_RAD = math.radians(3.0)
-_RRT_TOP_K = 16
+_RRT_TOP_K = 24
 _RRT_STEP_RAD = 0.12
 _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320
@@ -192,11 +195,13 @@ class _CpuMotionPlanner:
         data: mujoco.MjData,
         handles: RobotHandles,
         bottle_body: int,
+        table_geom: int,
         table_top: float,
     ) -> None:
         self.model = model
         self.handles = handles
         self.bottle_body = int(bottle_body)
+        self.table_body = int(model.geom_bodyid[int(table_geom)])
         self.table_top = float(table_top)
         self.data = mujoco.MjData(model)
         self.data.qpos[:] = data.qpos
@@ -303,6 +308,8 @@ class _CpuMotionPlanner:
         *,
         ignore_bottle: bool = False,
         carried: bool = False,
+        allow_bottle_support: bool = False,
+        allow_low_carried_pose: bool = False,
     ) -> bool:
         attached = bool(
             carried
@@ -314,7 +321,7 @@ class _CpuMotionPlanner:
         if np.any(q >= self.handles.joint_upper - math.radians(1.0)):
             return False
         self._set_q(q, carried=attached)
-        if carried and float(
+        if carried and not allow_low_carried_pose and float(
             self.data.site_xpos[self.handles.ee_site_id, 2]
         ) < self.table_top + 0.105:
             return False
@@ -334,6 +341,14 @@ class _CpuMotionPlanner:
                 return False
             if not (robot_a or robot_b):
                 if attached and self.bottle_body in (body_a, body_b):
+                    other_body = (
+                        body_b if body_a == self.bottle_body else body_a
+                    )
+                    if (
+                        allow_bottle_support
+                        and other_body == self.table_body
+                    ):
+                        continue
                     return False
                 continue
             other = body_b if robot_a else body_a
@@ -358,6 +373,8 @@ class _CpuMotionPlanner:
         *,
         ignore_bottle: bool = False,
         carried: bool = False,
+        allow_bottle_support: bool = False,
+        allow_low_carried_pose: bool = False,
     ) -> _IKSolution | None:
         best: _IKSolution | None = None
         for seed in seeds:
@@ -407,6 +424,8 @@ class _CpuMotionPlanner:
                 q,
                 ignore_bottle=ignore_bottle,
                 carried=carried,
+                allow_bottle_support=allow_bottle_support,
+                allow_low_carried_pose=allow_low_carried_pose,
             ):
                 continue
             self._set_q(q)
@@ -434,6 +453,9 @@ class _CpuMotionPlanner:
         *,
         ignore_bottle: bool,
         carried: bool,
+        allow_bottle_support: bool = False,
+        allow_bottle_support_at_goal: bool = False,
+        allow_low_carried_pose: bool = False,
     ) -> bool:
         count = max(1, int(math.ceil(
             float(np.max(np.abs(goal - start)))
@@ -444,6 +466,11 @@ class _CpuMotionPlanner:
                 start + (goal - start) * (index / count),
                 ignore_bottle=ignore_bottle,
                 carried=carried,
+                allow_bottle_support=(
+                    allow_bottle_support
+                    or (allow_bottle_support_at_goal and index == count)
+                ),
+                allow_low_carried_pose=allow_low_carried_pose,
             )
             for index in range(1, count + 1)
         )
@@ -655,6 +682,8 @@ class StandFallenBottle:
             radius,
         )
         gripper_offset_z = 0.5 * (deepest + shallowest)
+        if self.handles.spec.uid in ("xarm7", "ur5e"):
+            gripper_offset_z += 0.010
         center_xy_local = 0.5 * (local_min[:2] + local_max[:2])
         branches: list[_GraspBranch] = []
         serial = 0
@@ -701,6 +730,14 @@ class StandFallenBottle:
                 if grasp_ik is None:
                     serial += 1
                     continue
+                body_rotation_in_gripper = grasp_rotation.T @ body_rotation
+                body_offset_in_gripper = grasp_rotation.T @ (
+                    body_position - grasp_position
+                )
+                planner.set_carried_transform(
+                    body_rotation_in_gripper,
+                    body_offset_in_gripper,
+                )
                 lifted_ik = planner.solve_ik(
                     lifted_position,
                     grasp_rotation,
@@ -711,14 +748,24 @@ class StandFallenBottle:
                 if lifted_ik is None:
                     serial += 1
                     continue
+                if not planner.edge_valid(
+                    grasp_ik.q,
+                    lifted_ik.q,
+                    ignore_bottle=True,
+                    carried=True,
+                    allow_bottle_support=True,
+                    allow_low_carried_pose=True,
+                ):
+                    serial += 1
+                    continue
                 branches.append(_GraspBranch(
                     serial,
                     grasp_position,
                     grasp_rotation,
                     pregrasp_position,
                     lifted_position,
-                    grasp_rotation.T @ body_rotation,
-                    grasp_rotation.T @ (body_position - grasp_position),
+                    body_rotation_in_gripper,
+                    body_offset_in_gripper,
                     pregrasp_ik,
                     grasp_ik,
                     lifted_ik,
@@ -759,6 +806,10 @@ class StandFallenBottle:
                     table_top - local_min[2],
                 ))
                 for branch in branches:
+                    planner.set_carried_transform(
+                        branch.body_rotation_in_gripper,
+                        branch.body_offset_in_gripper,
+                    )
                     place_rotation = (
                         body_rotation
                         @ branch.body_rotation_in_gripper.T
@@ -784,8 +835,21 @@ class StandFallenBottle:
                         place_rotation,
                         (preplace_ik.q, branch.lifted_ik.q),
                         ignore_bottle=True,
+                        carried=True,
+                        allow_bottle_support=True,
+                        allow_low_carried_pose=True,
                     )
                     if place_ik is None:
+                        serial += 1
+                        continue
+                    if not planner.edge_valid(
+                        preplace_ik.q,
+                        place_ik.q,
+                        ignore_bottle=True,
+                        carried=True,
+                        allow_bottle_support=True,
+                        allow_low_carried_pose=True,
+                    ):
                         serial += 1
                         continue
                     retreat_position = place_position.copy()
@@ -816,9 +880,15 @@ class StandFallenBottle:
                     placement_motion = float(np.linalg.norm(
                         preplace_ik.q - branch.lifted_ik.q,
                     ))
+                    ee_rotation_motion = float(np.linalg.norm(
+                        rotation_vector(
+                            branch.grasp_rotation.T @ place_rotation,
+                        ),
+                    ))
                     prescore = (
                         1.5 * placement_motion
                         + 0.35 * retreat_motion
+                        + 0.45 * ee_rotation_motion
                         + 0.10 / max(manipulability, 1e-4)
                         + 0.08 / max(joint_margin, math.radians(1.0))
                     )
@@ -878,6 +948,10 @@ class StandFallenBottle:
             cost = (
                 self._path_cost(approach)
                 + self._path_cost(transfer)
+                + 0.65 * float(np.linalg.norm(rotation_vector(
+                    candidate.branch.grasp_rotation.T
+                    @ candidate.place_rotation,
+                )))
                 + 0.20 * float(np.linalg.norm(
                     candidate.place_ik.q - candidate.preplace_ik.q,
                 ))
@@ -929,12 +1003,16 @@ class StandFallenBottle:
         bottle_axis = data.xmat[body_id].reshape(3, 3)[:, 2]
         if abs(float(bottle_axis[2])) > 0.30:
             raise RuntimeError("Bottle must start fallen with a near-horizontal axis")
-        _, table_top, table_bounds = _table_geometry(self.model, data)
+        table_geom, table_top, table_bounds = _table_geometry(
+            self.model,
+            data,
+        )
         planner = _CpuMotionPlanner(
             self.model,
             data,
             self.handles,
             body_id,
+            table_geom,
             table_top,
         )
         current_q = data.qpos[self.handles.qpos_ids].copy()
@@ -977,6 +1055,12 @@ class StandFallenBottle:
             "selected_placement_yaw_deg": math.degrees(
                 candidate.placement_yaw,
             ),
+            "selected_ee_rotation_deg": math.degrees(float(np.linalg.norm(
+                rotation_vector(
+                    candidate.branch.grasp_rotation.T
+                    @ candidate.place_rotation,
+                ),
+            ))),
         }
 
         frames: list[TaskFrame] = []
@@ -1021,19 +1105,17 @@ class StandFallenBottle:
             candidate.branch.grasp_rotation,
             True,
             "Close gripper on bottle",
-            18,
+            gripper_close_dwell_ticks(limits),
         )
-        append_blended_motion(
+        self._append_joint_path(
             frames,
-            candidate.branch.grasp_position,
-            candidate.branch.grasp_rotation,
-            candidate.branch.lifted_position,
-            candidate.branch.grasp_rotation,
+            planner,
+            tuple(planner._resample_path((
+                candidate.branch.grasp_ik.q,
+                candidate.branch.lifted_ik.q,
+            ))),
             True,
             "Lift bottle",
-            precision_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
         )
         self._append_joint_path(
             frames,
@@ -1042,17 +1124,15 @@ class StandFallenBottle:
             True,
             "CPU RRTConnect transfer",
         )
-        append_blended_motion(
+        self._append_joint_path(
             frames,
-            candidate.preplace_position,
-            candidate.place_rotation,
-            candidate.place_position,
-            candidate.place_rotation,
+            planner,
+            tuple(planner._resample_path((
+                candidate.preplace_ik.q,
+                candidate.place_ik.q,
+            ))),
             True,
             "Place bottle upright",
-            precision_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
         )
         append_dwell(
             frames,

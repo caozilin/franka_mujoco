@@ -49,6 +49,7 @@ from ..tasks.catalog import (
     FRUIT_RECEPTACLE_TASKS,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
+    ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
     pot_lid_task_variant_index,
 )
@@ -296,8 +297,11 @@ def _next_episode_indices(
 
 
 def _layout_json(layout: Any) -> dict[str, Any]:
+    minimum_clearance = float(layout.minimum_clearance_m)
     return {
-        "minimum_clearance_m": float(layout.minimum_clearance_m),
+        "minimum_clearance_m": (
+            minimum_clearance if math.isfinite(minimum_clearance) else None
+        ),
         "placements": [
             {
                 "bodies": list(item.names),
@@ -491,7 +495,9 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "success_evaluation": {
             "source": "MuJoCo privileged state and physics contacts",
-            "required_stable_frames": 5,
+            "required_stable_frames": (
+                0 if config.task == ROTATE_KNOB_TASK else 5
+            ),
             "linear_speed_limit_m_s": 0.03,
             "angular_speed_limit_rad_s": 0.30,
             "target_upright_angle_limit_rad": float(np.deg2rad(15.0)),
@@ -554,6 +560,42 @@ def _archive_failed_episode(
     archived["attempt_index"] = int(attempt_index)
     archived["path"] = destination.relative_to(root).as_posix()
     return archived
+
+
+def _exception_episode(
+    config: CollectionConfig,
+    episode_index: int,
+    seed: int,
+    instruction_index: int,
+    instruction: str,
+    error: Exception,
+) -> dict[str, Any]:
+    """Serialize one worker exception as an ordinary retryable failure."""
+    episode_dir = _episode_directory(config.output_dir, episode_index, seed)
+    episode_dir.mkdir(parents=True, exist_ok=True)
+    error_type = type(error).__name__
+    reason = f"worker_exception:{error_type}"
+    _atomic_write_json(episode_dir / "failure.json", {
+        "episode_index": int(episode_index),
+        "seed": int(seed),
+        "instruction_index": int(instruction_index),
+        "instruction": instruction,
+        "termination_reason": reason,
+        "error_type": error_type,
+        "error_message": str(error),
+    })
+    return {
+        "episode_index": int(episode_index),
+        "seed": int(seed),
+        "path": episode_dir.name,
+        "frames": 0,
+        "instruction_index": int(instruction_index),
+        "instruction": instruction,
+        "success": False,
+        "termination_reason": reason,
+        "error_type": error_type,
+        "error_message": str(error),
+    }
 
 
 def _collect_episode(
@@ -651,20 +693,6 @@ def _collect_episode(
     for _ in range(settle_steps):
         mujoco.mj_step(model, data)
 
-    main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
-    wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
-    main_writer = imageio_ffmpeg.write_frames(
-        str(main_video_path), (config.width, config.height), fps=10,
-        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-        quality=8, macro_block_size=1,
-    )
-    wrist_writer = imageio_ffmpeg.write_frames(
-        str(wrist_video_path), (config.width, config.height), fps=10,
-        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-        quality=8, macro_block_size=1,
-    )
-    main_writer.send(None)
-    wrist_writer.send(None)
     executor = PresetTaskExecutor(model, handles)
     phase_classifier = PhaseClassifier(model, handles)
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
@@ -696,14 +724,29 @@ def _collect_episode(
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
     timed_out = False
-    has_closed_command = False
-    release_complete = False
 
     # Initial open-gripper dwell belongs to simulator preparation, not to the
     # demonstration. Start JSON and both videos at the first moving command.
     first_action = executor.first_moving_trajectory_action()
     if first_action is None:
         raise RuntimeError("The preset trajectory contains no Cartesian motion")
+
+    # Do not start FFmpeg until scene setup and CPU trajectory planning have
+    # succeeded. Recoverable planner rejection must not create empty MP4 files.
+    main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
+    wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
+    main_writer = imageio_ffmpeg.write_frames(
+        str(main_video_path), (config.width, config.height), fps=10,
+        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+        quality=8, macro_block_size=1,
+    )
+    wrist_writer = imageio_ffmpeg.write_frames(
+        str(wrist_video_path), (config.width, config.height), fps=10,
+        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+        quality=8, macro_block_size=1,
+    )
+    main_writer.send(None)
+    wrist_writer.send(None)
 
     try:
         for frame_index in range(episode_frame_limit):
@@ -731,7 +774,6 @@ def _collect_episode(
                     else target.rotation @ action_rotation
                 )
                 gripper_closed = planned_action.gripper_closed
-                has_closed_command = has_closed_command or gripper_closed
             else:
                 action = np.array((
                     0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -808,15 +850,6 @@ def _collect_episode(
             evaluator.observe_frame(
                 data, gripper_closed, frame_index, (frame_index + 1) * TELEOP_DT,
             )
-            finger_positions_after = phase_classifier.finger_positions(data)
-            release_complete = bool(
-                has_closed_command
-                and not gripper_closed
-                and np.all(
-                    finger_positions_after
-                    >= phase_classifier.maximum_positions - phase_classifier.endpoint_threshold_m
-                )
-            )
             if progress is not None:
                 plan_total = len(executor.frames)
                 plan_current = plan_total if not executor.active else min(executor.index + 1, plan_total)
@@ -824,7 +857,10 @@ def _collect_episode(
 
             if evaluator.should_abort:
                 break
-            if release_complete and not executor.active:
+            # Task semantics belong to the planned trajectory. A task may end
+            # open, closed, or without ever actuating the gripper; once every
+            # planned frame has been applied, recording is complete.
+            if not executor.active:
                 break
         else:
             timed_out = True
@@ -844,7 +880,7 @@ def _collect_episode(
         if block_id >= 0 and plate_id >= 0
         else None
     )
-    evaluation = evaluator.result(release_complete or not executor.active, timed_out)
+    evaluation = evaluator.result(not executor.active, timed_out)
 
     payload = {
         "episode": {
@@ -1061,14 +1097,20 @@ def collect_batch(config: CollectionConfig) -> Path:
                 progress.update(success_offset, episode_number, seed, 0, 0, 1)
                 episode_index = episode_indices[success_offset]
                 instruction_index = episode_index % len(instructions)
-                episode = _collect_episode(
-                    config, episode_index, seed, instruction_index,
-                    instructions[instruction_index],
-                    progress=lambda frames, plan_current, plan_total, offset=success_offset,
-                    episode_number=episode_number, seed=seed: progress.update(
-                        offset, episode_number, seed, frames, plan_current, plan_total,
-                    ),
-                )
+                try:
+                    episode = _collect_episode(
+                        config, episode_index, seed, instruction_index,
+                        instructions[instruction_index],
+                        progress=lambda frames, plan_current, plan_total, offset=success_offset,
+                        episode_number=episode_number, seed=seed: progress.update(
+                            offset, episode_number, seed, frames, plan_current, plan_total,
+                        ),
+                    )
+                except Exception as error:
+                    episode = _exception_episode(
+                        config, episode_index, seed, instruction_index,
+                        instructions[instruction_index], error,
+                    )
                 if episode["success"]:
                     new_episodes.append(episode)
                     checkpoint("in_progress")
@@ -1106,7 +1148,14 @@ def collect_batch(config: CollectionConfig) -> Path:
                     completed, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
                     for future in completed:
                         episode_index, seed, attempt_number = pending.pop(future)
-                        episode = future.result()
+                        try:
+                            episode = future.result()
+                        except Exception as error:
+                            instruction_index = episode_index % len(instructions)
+                            episode = _exception_episode(
+                                config, episode_index, seed, instruction_index,
+                                instructions[instruction_index], error,
+                            )
                         episode_number = episode_number_by_index[episode_index]
                         if episode["success"]:
                             new_episodes.append(episode)

@@ -55,25 +55,46 @@ uv run python -m tasktol.teleop.capture_window_layout
 
 # ==================== 数据集采集 ====================
 
-# 总共采集15条成功轨迹。默认 Panda:xArm7:UR5e 比例为1:1:1，
-# 因此分别采集5条、5条和5条。
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 15
+# 按注册权重采集全部训练任务。默认使用 Franka/Panda、5份权重，
+# 共25个任务、165条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
+# 已有任务会读取 manifest.json 自动断点续采，完成的任务会直接跳过。
+uv run python collect_dataset.py
 
-# 自定义 Panda:xArm7:UR5e 比例。总数20、比例2:1:1时，
-# 三种机械臂分别采集10条、5条和5条。
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 20 --robot-ratio 2:1:1
+# 使用 xArm7 或 UR5e 采集全部加权训练任务。
+uv run python collect_dataset.py --robot xarm7
+uv run python collect_dataset.py --robot ur5e
 
-# 只使用指定机械臂采集5条轨迹。
-uv run python collect_dataset.py --robot xarm7 --scene Blocks --task "Blue block -> plate" --episodes 5
+# 只打印将要执行的任务、权重和轨迹数量，不启动 MuJoCo 采集进程。
+uv run python collect_dataset.py --dry-run
 
-# 只随机化物体位置和抓取规划，保持桌面、相机及光照不变。
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 5 --no-environment-randomization
+# 改为采集2份权重（共66条成功轨迹），并写入指定数据集根目录。
+uv run python collect_dataset.py --copies 2 --output datasets\training_v2
 
-# 以约50%的概率随机化桌面、相机和光照。
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
+# 显式指定并发进程数；默认值就是10。
+uv run python collect_dataset.py --bs 10
 
-# 向已有任务数据集中追加5条成功轨迹。
-uv run python collect_dataset.py --scene Blocks --task "Blue block -> plate" --episodes 5 --mode append
+# 忽略现有加权任务进度，从头覆盖重采全部任务。该命令会替换对应
+# 任务目录中的既有 episode，请确认确实需要全量重采后再使用。
+uv run python collect_dataset.py --restart
+
+# ==================== 旧版单任务采集 ====================
+
+# 单独为 Franka/Panda 的指定场景和任务采集15条成功轨迹。
+# 现在必须显式添加 --single-task，避免误进入默认加权采集。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
+
+# 单任务模式下选择 xArm7 或 UR5e。
+uv run python collect_dataset.py --single-task --robot xarm7 --scene Blocks --task "Blue block -> plate" --episodes 15
+uv run python collect_dataset.py --single-task --robot ur5e --scene Blocks --task "Blue block -> plate" --episodes 15
+
+# 单任务模式下按 Panda:xArm7:UR5e=1:1:1 分配15条轨迹（三臂各5条）。
+uv run python collect_dataset.py --single-task --scene Blocks --task "Blue block -> plate" --episodes 15 --robot-ratio 1:1:1
+
+# 单任务模式下，以约50%的概率随机化桌面、相机和光照。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
+
+# 单任务模式下向已有任务目录追加5条成功轨迹。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 5 --mode append
 
 
 # ==================== 反事实容差搜索 ====================

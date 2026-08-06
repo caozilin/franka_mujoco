@@ -38,7 +38,6 @@ class EvaluationSummary:
     samples: int = 0
     mean_position_error_m: float = 0.0
     mean_rotation_error_rad: float = 0.0
-    mean_joint_velocity_rad_s: float = 0.0
     mean_joint_acceleration_rad_s2: float = 0.0
     mean_joint_jerk_rad_s3: float = 0.0
     mean_manipulability: float = 0.0
@@ -84,7 +83,6 @@ class BenchmarkSummary:
     mean_joint_movement_rad: float
     mean_position_error_m: float
     mean_rotation_error_rad: float
-    mean_joint_velocity_rad_s: float
     mean_joint_acceleration_rad_s2: float
     mean_joint_jerk_rad_s3: float
     mean_manipulability: float
@@ -118,9 +116,6 @@ def aggregate_episode_results(
         mean_rotation_error_rad=float(np.mean([
             result.trajectory.mean_rotation_error_rad for result in results
         ])),
-        mean_joint_velocity_rad_s=float(np.mean([
-            result.trajectory.mean_joint_velocity_rad_s for result in results
-        ])),
         mean_joint_acceleration_rad_s2=float(np.mean([
             result.trajectory.mean_joint_acceleration_rad_s2 for result in results
         ])),
@@ -148,7 +143,7 @@ class EvaluationRecorder:
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
-        self._sums = np.zeros(7)
+        self._sums = np.zeros(6)
         self._exceeded = 0
 
     def toggle(self) -> bool:
@@ -204,7 +199,6 @@ class EvaluationRecorder:
         values = np.array((
             position_error,
             rotation_error,
-            np.linalg.norm(velocity),
             np.linalg.norm(acceleration),
             np.linalg.norm(jerk),
             manipulability or 0.0,
@@ -220,11 +214,11 @@ class EvaluationRecorder:
         # Joint movement is defined over intervals, not state samples.  Divide
         # by N-1 so its common 0.1 s time scale is invariant to 10/100/1000 Hz
         # sampling instead of being biased by the initial zero-delta sample.
-        means[6] = (
-            self._sums[6] / (count - 1)
+        means[5] = (
+            self._sums[5] / (count - 1)
             if count > 1 else 0.0
         )
-        self.summary = EvaluationSummary(count, *means[:6], self._exceeded, means[6])
+        self.summary = EvaluationSummary(count, *means[:5], self._exceeded, means[5])
         return self.summary
 
 

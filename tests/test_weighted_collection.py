@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from collect_dataset import curated_collection_plan
+from collect_dataset import _weighted_job_progress, curated_collection_plan
+import tasktol.data.collector as collector
 from tasktol.data.collector import CollectionConfig
 
 
@@ -43,3 +45,81 @@ def test_weighted_plan_scales_and_limits_registered_variants() -> None:
             variant_indices=job.variant_indices,
         )
         assert config.robot_uid == "panda"
+
+
+def test_weighted_job_progress_resumes_to_target(
+    tmp_path: Path,
+) -> None:
+    job = curated_collection_plan(2, output_root=tmp_path)[0]
+    assert _weighted_job_progress(job, restart=False) == (
+        job.episode_count, "overwrite",
+    )
+
+    job.output_dir.mkdir(parents=True)
+    (job.output_dir / "manifest.json").write_text(
+        '{"episode_count": 1, "episodes": [{}]}', encoding="utf-8",
+    )
+    assert _weighted_job_progress(job, restart=False) == (
+        job.episode_count - 1, "append",
+    )
+    assert _weighted_job_progress(job, restart=True) == (
+        job.episode_count, "overwrite",
+    )
+
+    (job.output_dir / "manifest.json").write_text(
+        json.dumps({"episodes": [{}] * job.episode_count}), encoding="utf-8",
+    )
+    assert _weighted_job_progress(job, restart=False) == (0, "append")
+
+
+def test_worker_exception_is_archived_and_retried(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    attempts = 0
+
+    def fake_collect(
+        config, episode_index, seed, instruction_index, instruction, progress=None,
+    ):
+        nonlocal attempts
+        attempts += 1
+        directory = collector._episode_directory(
+            config.output_dir, episode_index, seed,
+        )
+        directory.mkdir(parents=True)
+        if attempts == 1:
+            raise RuntimeError("No placement candidate passed CPU filters")
+        return {
+            "episode_index": episode_index,
+            "seed": seed,
+            "path": directory.name,
+            "frames": 10,
+            "instruction_index": instruction_index,
+            "instruction": instruction,
+            "success": True,
+            "termination_reason": "success",
+        }
+
+    monkeypatch.setattr(collector, "_collect_episode", fake_collect)
+    monkeypatch.setattr(
+        collector, "_task_metadata",
+        lambda config, instruction_file: {
+            "scene": config.scene,
+            "task": config.task,
+            "instruction_file": instruction_file,
+        },
+    )
+    output = tmp_path / "retry_dataset"
+    manifest = collector.collect_batch(CollectionConfig(
+        scene="Blocks",
+        task="Blue block -> plate",
+        output_dir=output,
+        batch_size=1,
+        workers=1,
+        maximum_attempts=2,
+    ))
+    assert attempts == 2
+    assert manifest.exists()
+    failures = list((output / "failed_episodes").glob("attempt_*"))
+    assert len(failures) == 1
+    assert (failures[0] / "failure.json").exists()
