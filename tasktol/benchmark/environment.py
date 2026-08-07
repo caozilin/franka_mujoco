@@ -112,7 +112,7 @@ class BenchmarkEnvironmentConfig:
     height: int = 480
     object_clearance_m: float = 0.05
     tolerance_mode: str = TOLERANCE_MODE_OFF
-    rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]] | None = None
+    rotation_tolerance_profiles_rad: dict[str, tuple[float, ...]] | None = None
     environment_randomization: bool = True
     controller_mode: str = "ranged"
     placement_difficulty: float = 0.0
@@ -335,7 +335,9 @@ class MuJoCoVLABenchmarkEnvironment:
             stage,
             rotation_matrix(planned.target_rotation_vector_base_rad),
             rotation_matrix(planned.tolerance_frame_rotation_vector_base_rad),
-            planned.symmetric_limits_rad,
+            planned.maximum_limits_rad,
+            negative_limits=planned.negative_limits_rad,
+            positive_limits=planned.positive_limits_rad,
         )
 
     def _activate_tolerance_phase(
@@ -369,10 +371,18 @@ class MuJoCoVLABenchmarkEnvironment:
                     rotation_matrix(
                         policy_step.tolerance_frame_rotation_vector_base_rad,
                     ),
-                    policy_step.rotation_tolerance_rad,
+                    np.maximum(
+                        policy_step.rotation_tolerance_rad[0::2],
+                        policy_step.rotation_tolerance_rad[1::2],
+                    ),
                     preserve_postgrasp_bias=True,
+                    negative_limits=policy_step.rotation_tolerance_rad[0::2],
+                    positive_limits=policy_step.rotation_tolerance_rad[1::2],
                 )
-                state.ranged = policy_step.rotation_tolerance_rad > 0.0
+                state.ranged = (
+                    (policy_step.rotation_tolerance_rad[0::2] > 0.0)
+                    | (policy_step.rotation_tolerance_rad[1::2] > 0.0)
+                )
             if phase is not self._active_phase:
                 self.target.rotation = stage_handoff_target(
                     self.target.rotation,
@@ -435,7 +445,9 @@ class MuJoCoVLABenchmarkEnvironment:
             "active_stage": state.active_stage,
             "phase": phase.key,
             "ranged_axes": state.ranged.tolist(),
-            "rotation_tolerance_rad": state.limits.tolist(),
+            "rotation_tolerance_rad": np.column_stack((
+                state.negative_limits, state.positive_limits,
+            )).reshape(6).tolist(),
             "actual_task_error_rad": state.actual_tolerance(
                 measured_rotation,
             ).tolist(),
@@ -620,7 +632,8 @@ class MuJoCoVLABenchmarkEnvironment:
                             future_step.rotation_tolerance_rad is not None
                         )
                         future_ranged = (
-                            future_step.rotation_tolerance_rad > 0.0
+                            (future_step.rotation_tolerance_rad[0::2] > 0.0)
+                            | (future_step.rotation_tolerance_rad[1::2] > 0.0)
                         )
                         assert (
                             future_step

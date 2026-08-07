@@ -7,7 +7,12 @@ import numpy as np
 
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
-from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.simulation.robot import (
+    ee_pose,
+    find_handles,
+    set_gripper_fully_open,
+    set_home,
+)
 from tasktol.simulation.scenes import (
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
     GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
@@ -42,6 +47,10 @@ def _resolve(scene: str, task: str, seed: int = -1):
     manager = SceneManager(model, loaded_scene=scene)
     manager.activate(data, scene)
     ObjectLayoutRandomizer(model, manager).apply(data, seed)
+    if scene == "Adjust Bottle":
+        set_gripper_fully_open(model, data, handles)
+        for _ in range(int(round(1.0 / model.opt.timestep))):
+            mujoco.mj_step(model, data)
     position, rotation = ee_pose(data, handles)
     return resolve_task_tolerance_context(
         model, data, handles, scene, task, position, rotation,

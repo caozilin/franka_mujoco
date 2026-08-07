@@ -1,13 +1,13 @@
 # TaskTol-VLA 数据集格式说明书
 
-本文档说明当前采集器生成的数据集格式。当前格式版本为 **schema 5.0**，数据集发布版本为 **2.0**，生成器版本为 **1.0.0**。本文以 `Blocks / Blue block -> plate` 为例；其他任务应保持相同的层级与字段语义，仅替换任务定义、语言指令、容差规则和成功判据。
+本文档说明当前采集器生成的数据集格式。当前格式版本为 **schema 6.0**，数据集发布版本为 **3.0**，生成器版本为 **2.0.0**。本文以 `Blocks / Blue block -> plate` 为例；其他任务应保持相同的层级与字段语义，仅替换任务定义、语言指令、容差规则和成功判据。
 
 ## 1. 格式设计目标
 
 当前格式面向三类用途：
 
 1. VLA 模型训练：提供双 RGB 观测、机器人状态、7 维动作和自然语言指令。
-2. TaskTol 容差学习：提供抓放阶段、阶段目标姿态、容差坐标系和三轴旋转容差。
+2. TaskTol 容差学习：提供抓放阶段、阶段目标姿态、容差坐标系和六维分方向旋转容差。
 3. Benchmark 与诊断：提供任务成功、失败原因、碰撞、子目标以及优化器诊断数据。
 
 数据分为任务级、轨迹级和帧级三层。多个 episode 共享的定义只保存在任务目录中；每条轨迹只保存随机化结果、执行结果和逐帧数据，避免重复。
@@ -61,8 +61,8 @@ datasets/
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `schema_version` | string | 数据结构版本，当前为 `5.0` |
-| `dataset_release_version` | string | 数据集发布版本，当前为 `2.0` |
+| `schema_version` | string | 数据结构版本，当前为 `6.0` |
+| `dataset_release_version` | string | 数据集发布版本，当前为 `3.0` |
 | `generator.name` | string | 生成器名称 |
 | `generator.version` | string | 生成器代码版本 |
 | `generator.mujoco_version` | string | 采集所用 MuJoCo 版本 |
@@ -83,7 +83,7 @@ datasets/
 | `robot.joint_state_dimension` | 数据集关节状态固定维数，当前恒为 7 |
 | `robot.joint_state_padding` | 补齐规则；UR5e 在 6 个真实关节后追加一个恒为 0 的占位维 |
 
-读取程序应首先检查 `schema_version`，不能把其他 schema 的文件静默当作 5.0 解析。复现实验时还应同时记录发布版本、生成器版本和 MuJoCo 版本。
+读取程序应首先检查 `schema_version`，不能把其他 schema 的文件静默当作 6.0 解析。复现实验时还应同时记录发布版本、生成器版本和 MuJoCo 版本。
 
 ### 3.2 动作定义
 
@@ -177,18 +177,20 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 
 ### 3.7 任务级容差定义
 
-`annotation.rotation_tolerance_profiles_rad` 保存任务级、对称的三轴旋转容差，顺序为容差坐标系中的 `[Rx,Ry,Rz]`。当前长方体任务为：
+`annotation.rotation_tolerance_profiles_rad` 保存任务级六维分方向旋转容差，顺序固定为容差坐标系中的 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]`。六个数均保存非负绝对值，单位为弧度；负向的实际下界由读取端取相反数。当前长方体任务为：
+
+机器可读的顺序同时写入 `annotation.rotation_tolerance_profile_order`，其值固定为 `["rx_negative", "rx_positive", "ry_negative", "ry_positive", "rz_negative", "rz_positive"]`；`annotation.rotation_tolerance_value_encoding` 明确记录绝对值编码规则。
 
 ```json
 {
-  "pregrasp":  [0.0, 0.5235987756, 0.0],
-  "grasp":     [0.0, 0.0, 0.0],
-  "postgrasp": [0.0, 0.0, 0.7853981634],
-  "release":   [0.0, 0.0, 0.0]
+  "pregrasp":  [0.0, 0.0, 0.5235987756, 0.5235987756, 0.0, 0.0],
+  "grasp":     [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "postgrasp": [0.0, 0.0, 0.0, 0.0, 0.7853981634, 0.7853981634],
+  "release":   [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 }
 ```
 
-即 Pre-grasp 阶段允许 `Ry ±30°`，Post-grasp 阶段允许 `Rz ±45°`；Grasp 和 Release 全部严格跟踪。数值为 0 的轴必须严格跟踪；非零轴表示可在不影响任务成功的范围内释放。这里保存的是旋转容差，平移容差尚未纳入当前 schema。
+即 Pre-grasp 阶段允许 `Ry ∈ [-30°, +30°]`，Post-grasp 阶段允许 `Rz ∈ [-45°, +45°]`；Grasp 和 Release 全部严格跟踪。六个值必须大于等于 0；同一轴的负向、正向幅值都为 0 时必须严格跟踪。两个方向的幅值相互独立，因此该格式也能直接表达非对称容差。这里保存的是旋转容差，平移容差尚未纳入当前 schema。
 
 ### 3.8 成功判据
 
@@ -223,7 +225,7 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 
 ```json
 {
-  "schema_version": "5.0",
+  "schema_version": "6.0",
   "task_metadata_file": "task_metadata.json",
   "instruction_file": "instructions.json",
   "episode_count": 5,
@@ -318,7 +320,7 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 
 1. 阶段目标姿态：`stage_target_pose`。
 2. 容差坐标系：`tolerance_frame_rotation_vector_base_rad`。
-3. 容差值：用 `rotation_tolerance_profile` 到任务级 `annotation.rotation_tolerance_profiles_rad` 查表。
+3. 容差值：用 `rotation_tolerance_profile` 到任务级 `annotation.rotation_tolerance_profiles_rad` 查表，得到 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]` 六个非负幅值。
 
 每个连续阶段段生成一条 annotation。阶段目标姿态取该段最后一帧的 `nominal_target_pose`，不是实际 `ee_state`；否则控制器跟踪误差会污染容差标注。
 
@@ -508,7 +510,7 @@ uv run python view_dataset.py
 
 ## 11. 兼容性约定
 
-- 当前采集器只支持 schema 5.0 的双 MP4 表示，不兼容旧的逐帧图片格式。
+- 当前采集器只支持 schema 6.0 的双 MP4 表示，不兼容旧的逐帧图片格式。
 - 三种机械臂共享完全相同的逐帧字段和张量形状；关节状态统一为 7 维，UR5e 仅在末尾补零，不应把该占位维发送给六轴机器人控制器。
 - 任务级字段变化应提升 schema 或数据发布版本，避免新旧语义混用。
 - 新任务应复用本说明中的通用字段，只在任务注册处新增规划规则、语言集合、阶段容差和成功判据。

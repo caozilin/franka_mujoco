@@ -430,22 +430,26 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             active_dofs = snapshot.active_dofs
             previous_active_stage = rotational_tolerance.active_stage
             previous_ranged_axes = rotational_tolerance.ranged.copy()
-            if (
-                not snapshot.tolerance_enabled
-                or snapshot.active_stage in (1, 3)
-            ):
+            if snapshot.active_stage in (1, 3):
                 # Grasp and Release retain the preceding stable coordinate
                 # system but force every rotational axis to Specific.
                 rotational_tolerance.active_stage = snapshot.active_stage
                 rotational_tolerance.ranged[:] = False
             else:
+                # Always switch the fixed stage target/frame, even when
+                # tolerance is disabled.  Otherwise Stage 2 telemetry is
+                # accidentally measured against Stage 0's stale target.
                 rotational_tolerance.configure_stage(
                     snapshot.active_stage,
                     snapshot.rotation_tolerance_target,
                     snapshot.rotation_tolerance_frame,
                     snapshot.rotation_tolerance_rad,
                 )
-                rotational_tolerance.ranged = ~active_dofs[3:]
+                rotational_tolerance.ranged = (
+                    ~active_dofs[3:]
+                    if snapshot.tolerance_enabled
+                    else np.zeros(3, dtype=bool)
+                )
             if snapshot.capture_tolerance_target_stage is not None:
                 captured_position, captured_rotation = ee_pose(data, handles)
                 panel.set_stage_target(
@@ -961,6 +965,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         if task_action.rotation_in_base
                         else target.rotation @ action_rotation
                     )
+                    if (
+                        active_scene_name == "Adjust Bottle"
+                        and preset_task.index > 0
+                    ):
+                        # Adjust Bottle has an absolute base-frame terminal
+                        # orientation.  Ranged pre-grasp error must not become
+                        # the origin of every later relative trajectory action.
+                        # Re-centre each scripted command on its offline
+                        # absolute frame; the controller may still use the
+                        # configured tolerance around that frame this cycle.
+                        target.rotation = preset_task.frames[
+                            preset_task.index - 1
+                        ].rotation.copy()
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
                     # Keep the persistent UI command aligned with the last

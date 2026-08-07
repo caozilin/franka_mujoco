@@ -16,7 +16,8 @@ success. Pick-and-place subtasks use four canonical phases:
 - `release`: opening/object-release process.
 
 Pre-grasp and Post-grasp each own an independent stage target orientation,
-tolerance frame, and three symmetric tolerance limits. Grasp and Release are
+tolerance frame, and six non-negative directional tolerance magnitudes ordered
+`[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]`. Grasp and Release are
 always zero-tolerance Specific phases. Grasp -> Post-grasp captures the error
 bias; Release -> Pre-grasp clears it.
 For supervision only, Grasp frames keep the `grasp` phase token while their

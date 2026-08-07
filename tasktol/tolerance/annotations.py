@@ -11,6 +11,7 @@ from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import STACK_COLORED_BLOCKS_TASK
 from ..tasks.planning.pot_lid import active_pot_lid_variant
+from .specification import symmetric_rotation_tolerance_bounds
 from ..simulation.scenes import (
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
     GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
@@ -71,27 +72,27 @@ def active_pot_lid_stage_rotation_masks(
     return pot_lid_stage_rotation_masks(kind)
 
 
-BOX_ROTATION_TOLERANCE_RAD = {
-    "pregrasp": np.array((0.0, math.radians(30.0), 0.0)),
-    "grasp": np.zeros(3),
-    "postgrasp": np.array((0.0, 0.0, math.radians(45.0))),
-    "release": np.zeros(3),
+BOX_ROTATION_TOLERANCE_BOUNDS_RAD = {
+    "pregrasp": symmetric_rotation_tolerance_bounds((0.0, math.radians(30.0), 0.0)),
+    "grasp": np.zeros(6),
+    "postgrasp": symmetric_rotation_tolerance_bounds((0.0, 0.0, math.radians(45.0))),
+    "release": np.zeros(6),
 }
 
-STACK_ROTATION_TOLERANCE_RAD = {
-    "pregrasp": np.array((0.0, math.radians(30.0), 0.0)),
-    "grasp": np.zeros(3),
-    "postgrasp": np.zeros(3),
-    "release": np.zeros(3),
+STACK_ROTATION_TOLERANCE_BOUNDS_RAD = {
+    "pregrasp": symmetric_rotation_tolerance_bounds((0.0, math.radians(30.0), 0.0)),
+    "grasp": np.zeros(6),
+    "postgrasp": np.zeros(6),
+    "release": np.zeros(6),
 }
 
 
 def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
     """Return the declared profile used by collection and benchmarking."""
     profiles = (
-        STACK_ROTATION_TOLERANCE_RAD
+        STACK_ROTATION_TOLERANCE_BOUNDS_RAD
         if task == STACK_COLORED_BLOCKS_TASK
-        else BOX_ROTATION_TOLERANCE_RAD
+        else BOX_ROTATION_TOLERANCE_BOUNDS_RAD
     )
     return {name: value.copy() for name, value in profiles.items()}
 

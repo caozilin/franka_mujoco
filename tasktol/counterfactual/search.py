@@ -49,7 +49,7 @@ from .runner import (
 
 DEFAULT_DISCRETE_ANGLES_DEG = (
     (10, 20, 30),
-    (15, 30, 45),
+    (10, 20, 30),
     (15, 30, 45),
 )
 

@@ -23,7 +23,43 @@ from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.pick_place import (
     panda_gripper_vertical_envelope,
 )
+from tasktol.tasks.planning.types import TaskFrame
 from tasktol.simulation.scenes import SceneManager
+
+
+def test_action_compilation_removes_only_leading_open_gripper_dwell() -> None:
+    initial_position = np.array((0.4, 0.0, 0.5))
+    initial_rotation = np.eye(3)
+    moving_position = initial_position + np.array((0.01, 0.0, 0.0))
+    executor = object.__new__(PresetTaskExecutor)
+    executor.rotation_in_base = False
+    executor.frames = [
+        *(
+            TaskFrame(
+                initial_position.copy(), initial_rotation.copy(), False,
+                "Open gripper",
+            )
+            for _ in range(10)
+        ),
+        TaskFrame(
+            moving_position.copy(), initial_rotation.copy(), False,
+            "Move immediately",
+        ),
+        TaskFrame(
+            moving_position.copy(), initial_rotation.copy(), False,
+            "Keep later dwell",
+        ),
+    ]
+
+    executor._compile_actions(initial_position, initial_rotation)
+
+    assert [frame.phase for frame in executor.frames] == [
+        "Move immediately", "Keep later dwell",
+    ]
+    np.testing.assert_allclose(
+        executor.actions[0].value[:3], moving_position - initial_position,
+    )
+    np.testing.assert_allclose(executor.actions[1].value[:6], np.zeros(6))
 
 
 def test_block_to_plate_plan_uses_live_geometry() -> None:
@@ -359,6 +395,10 @@ def test_recording_can_start_at_first_moving_trajectory_frame() -> None:
     executor = PresetTaskExecutor(model)
     executor.start(BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation)
 
+    assert executor.frames[0].phase != "Open gripper"
+    assert not executor.frames[0].gripper_closed
+    assert np.linalg.norm(executor.actions[0].value[:6]) > 1e-12
+
     command = executor.first_moving_trajectory_command(position, rotation)
     assert command is not None
     action_norm = np.linalg.norm(np.concatenate((
@@ -366,7 +406,7 @@ def test_recording_can_start_at_first_moving_trajectory_frame() -> None:
         rotation_vector(rotation.T @ command.rotation),
     )))
     assert action_norm > 1e-12
-    assert executor.index > 10  # ten initial open-gripper dwell frames skipped
+    assert executor.index == 1
 
 
 def test_transfer_height_adapts_to_obstacles() -> None:

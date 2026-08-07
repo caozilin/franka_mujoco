@@ -77,7 +77,7 @@ def _benchmark_fixture(root: Path) -> tuple[str, str]:
                         "rotation_vector_base_rad": [3.14, 0.0, 0.0],
                     },
                     "tolerance_frame_rotation_vector_base_rad": [0.0, 0.0, -3.14],
-                    "rotation_tolerance_rad": [0.0, 0.52, 0.0],
+                    "rotation_tolerance_rad": [0.0, 0.0, 0.52, 0.52, 0.0, 0.0],
                 },
                 "postgrasp": {
                     "phase": "postgrasp",
@@ -86,7 +86,7 @@ def _benchmark_fixture(root: Path) -> tuple[str, str]:
                         "rotation_vector_base_rad": [3.14, 0.0, 0.0],
                     },
                     "tolerance_frame_rotation_vector_base_rad": [0.0, 0.0, -3.14],
-                    "rotation_tolerance_rad": [0.0, 0.0, 0.78],
+                    "rotation_tolerance_rad": [0.0, 0.0, 0.0, 0.0, 0.78, 0.78],
                 },
             },
             "result": {"success": False, "termination_reason": "timeout"},
@@ -147,7 +147,7 @@ def test_catalog_and_http_range() -> None:
         assert rollout_payload["trajectory"][1]["stage_annotation_id"] == 4
         assert len(rollout_payload["stage_annotations"]) == 8
         assert rollout_payload["stage_annotations"][4]["stage_target_pose"]["position_m"][0] == 0.9
-        assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][1] == 0.52
+        assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][3] == 0.52
         assert rollout_payload["dataset"]["source_type"] == "benchmark"
 
         server = create_server(root, port=0, benchmark_root=benchmark_root)

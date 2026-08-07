@@ -265,14 +265,6 @@ class PressDevice:
         press = unpressed_contact - outward_normal * press_depth
 
         frames: list[TaskFrame] = []
-        append_dwell(
-            frames,
-            current_position,
-            current_rotation,
-            False,
-            "Open gripper",
-            6,
-        )
         approach_limits = _limited(limits, _APPROACH_SPEED_M_S)
         precision_limits = _limited(limits, _PRECISION_SPEED_M_S)
         precision_speed = precision_limits.linear_speed_m_s

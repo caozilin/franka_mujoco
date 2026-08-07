@@ -180,7 +180,7 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
 def run_checks() -> None:
     assert CounterfactualSearchConfig().axis_candidate_angles_deg == (
         (10, 20, 30),
-        (15, 30, 45),
+        (10, 20, 30),
         (15, 30, 45),
     )
     assert CounterfactualSearchConfig().workers == 10

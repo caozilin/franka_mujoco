@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from collect_dataset import collection_plan, parse_robot_ratio
-from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_RAD, annotate_box_phases, box_tolerance_frame
+from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_BOUNDS_RAD, annotate_box_phases, box_tolerance_frame
 from tasktol.data.collector import (
     CollectionConfig,
     _maximum_attempts,
@@ -85,10 +85,10 @@ def run_checks() -> None:
     assert set(frames[0]["ee_state"]) == {"position_m", "rotation_vector_base_rad"}
     assert "stage_target_pose" not in frames[0]
     assert set(first_annotation["stage_target_pose"]) == {"position_m", "rotation_vector_base_rad"}
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_RAD["pregrasp"], (0.0, math.radians(30.0), 0.0))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_RAD["grasp"], np.zeros(3))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_RAD["postgrasp"], (0.0, 0.0, math.radians(45.0)))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_RAD["release"], np.zeros(3))
+    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["pregrasp"], (0.0, 0.0, math.radians(30.0), math.radians(30.0), 0.0, 0.0))
+    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["grasp"], np.zeros(6))
+    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["postgrasp"], (0.0, 0.0, 0.0, 0.0, math.radians(45.0), math.radians(45.0)))
+    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["release"], np.zeros(6))
 
     metadata = _task_metadata(CollectionConfig(), "instructions.json")
     assert CollectionConfig().output_dir == Path(
@@ -97,9 +97,9 @@ def run_checks() -> None:
     assert CollectionConfig(robot_uid="ur5e").output_dir == Path(
         "datasets/ur5e/blocks_blue_block_to_plate"
     )
-    assert metadata["schema_version"] == "5.0"
-    assert metadata["dataset_release_version"] == "2.0"
-    assert metadata["generator"]["version"] == "1.0.0"
+    assert metadata["schema_version"] == "6.0"
+    assert metadata["dataset_release_version"] == "3.0"
+    assert metadata["generator"]["version"] == "2.0.0"
     assert metadata["generator"]["mujoco_version"]
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0
@@ -107,7 +107,12 @@ def run_checks() -> None:
     assert metadata["video"]["streams"]["main_rgb"] == "main_rgb.mp4"
     assert metadata["camera_calibration"]["main_rgb"]["intrinsics"]["fx"] > 0.0
     assert metadata["camera_calibration"]["wrist_rgb"]["nominal_pose_parent"]["parent_body"]
-    assert metadata["annotation"]["rotation_tolerance_profiles_rad"]["pregrasp"] == [0.0, math.radians(30.0), 0.0]
+    assert metadata["annotation"]["rotation_tolerance_profiles_rad"]["pregrasp"] == [0.0, 0.0, math.radians(30.0), math.radians(30.0), 0.0, 0.0]
+    assert metadata["annotation"]["rotation_tolerance_profile_order"] == [
+        "rx_negative", "rx_positive", "ry_negative",
+        "ry_positive", "rz_negative", "rz_positive",
+    ]
+    assert "non-negative" in metadata["annotation"]["rotation_tolerance_value_encoding"]
     assert metadata["phase_labels"]["release"] == "Release"
     assert metadata["collection"]["environment_randomization_probability"] == 0.0
     assert metadata["collection"]["seed_groups"]["environment"] == [

@@ -21,7 +21,7 @@ from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.planning.types import TaskFrame
 from ..tasks.subtasks import identify_pick_place_subtasks
 from .annotations import box_tolerance_frame
-from .specification import StageTolerance, TaskTolerance
+from .specification import StageTolerance, TaskTolerance, rotation_tolerance_bounds
 
 
 TOLERANCE_MODE_OFF = "off"
@@ -63,7 +63,9 @@ class PlannedStageTolerance:
             "tolerance_frame_rotation_vector_base_rad": (
                 self.rotation.tolerance_frame_rotation_vector_base_rad.tolist()
             ),
-            "rotation_tolerance_rad": self.rotation.symmetric_limits_rad.tolist(),
+            "rotation_tolerance_rad": (
+                self.rotation.rotation_tolerance_bounds_rad.tolist()
+            ),
         }
 
 
@@ -121,12 +123,12 @@ class PlannedTaskTolerance:
             "pregrasp": self.pregrasp.as_dict(),
             "grasp": {
                 "phase": ManipulationPhase.GRASP.key,
-                "rotation_tolerance_rad": [0.0, 0.0, 0.0],
+                "rotation_tolerance_rad": [0.0] * 6,
             },
             "postgrasp": self.postgrasp.as_dict(),
             "release": {
                 "phase": ManipulationPhase.RELEASE.key,
-                "rotation_tolerance_rad": [0.0, 0.0, 0.0],
+                "rotation_tolerance_rad": [0.0] * 6,
             },
         }
 
@@ -147,7 +149,9 @@ def _stage(
         phase=phase,
         target_rotation_vector_base_rad=target_rotvec,
         tolerance_frame_rotation_vector_base_rad=tolerance_rotvec,
-        symmetric_limits_rad=_vector3(limits, f"{phase.label} tolerance"),
+        rotation_tolerance_bounds_rad=rotation_tolerance_bounds(
+            limits, f"{phase.label} tolerance",
+        ),
     )
     return (
         PlannedStageTolerance(frame.position, specification),

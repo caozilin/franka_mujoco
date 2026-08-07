@@ -2,8 +2,8 @@
 
 These types describe labels, not optimizer state. A task tolerance is an
 orientation offset from a VLA nominal target, expressed along an independently
-annotated tolerance frame. Zero half-width means Specific; a positive
-half-width means a symmetric ranged direction.
+annotated tolerance frame. Bound magnitudes use the flat axis-pair order
+``[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]``.
 """
 
 from __future__ import annotations
@@ -23,30 +23,61 @@ def _vector3(value: np.ndarray, name: str) -> np.ndarray:
     return result
 
 
+def rotation_tolerance_bounds(value: object, name: str = "rotation tolerance") -> np.ndarray:
+    """Validate non-negative negative/positive bound magnitudes by XYZ axis."""
+    result = np.asarray(value, dtype=float).copy()
+    if result.shape != (6,) or not np.all(np.isfinite(result)):
+        raise ValueError(f"{name} must contain six finite values")
+    if np.any(result < 0.0):
+        raise ValueError(
+            f"{name} must use six non-negative [Rx-, Rx+, Ry-, Ry+, Rz-, Rz+] magnitudes"
+        )
+    result.setflags(write=False)
+    return result
+
+
+def symmetric_rotation_tolerance_bounds(half_widths: object) -> np.ndarray:
+    """Expand three non-negative half-widths to six signed bounds."""
+    widths = _vector3(np.asarray(half_widths, dtype=float), "tolerance half-widths")
+    if np.any(widths < 0.0):
+        raise ValueError("Tolerance half-widths cannot be negative")
+    return np.repeat(widths, 2)
+
+
 @dataclass(frozen=True)
 class StageTolerance:
-    """One stable phase's target, coordinate frame, and symmetric bounds."""
+    """One stable phase's target, coordinate frame, and signed bounds."""
 
     phase: ManipulationPhase
     target_rotation_vector_base_rad: np.ndarray
     tolerance_frame_rotation_vector_base_rad: np.ndarray
-    symmetric_limits_rad: np.ndarray
+    rotation_tolerance_bounds_rad: np.ndarray
 
     def __post_init__(self) -> None:
         if self.phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
             raise ValueError("Grasp and Release are strict zero-tolerance phases")
         target = _vector3(self.target_rotation_vector_base_rad, "target rotation")
         frame = _vector3(self.tolerance_frame_rotation_vector_base_rad, "tolerance frame")
-        limits = _vector3(self.symmetric_limits_rad, "symmetric limits")
-        if np.any(limits < 0.0):
-            raise ValueError("Tolerance limits cannot be negative")
+        bounds = rotation_tolerance_bounds(self.rotation_tolerance_bounds_rad)
         object.__setattr__(self, "target_rotation_vector_base_rad", target)
         object.__setattr__(self, "tolerance_frame_rotation_vector_base_rad", frame)
-        object.__setattr__(self, "symmetric_limits_rad", limits)
+        object.__setattr__(self, "rotation_tolerance_bounds_rad", bounds)
+
+    @property
+    def negative_limits_rad(self) -> np.ndarray:
+        return self.rotation_tolerance_bounds_rad[0::2]
+
+    @property
+    def positive_limits_rad(self) -> np.ndarray:
+        return self.rotation_tolerance_bounds_rad[1::2]
+
+    @property
+    def maximum_limits_rad(self) -> np.ndarray:
+        return np.maximum(self.negative_limits_rad, self.positive_limits_rad)
 
     @property
     def ranged_axes(self) -> np.ndarray:
-        return self.symmetric_limits_rad > 0.0
+        return (self.negative_limits_rad > 0.0) | (self.positive_limits_rad > 0.0)
 
 
 @dataclass(frozen=True)

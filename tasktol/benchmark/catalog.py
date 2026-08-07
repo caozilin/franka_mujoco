@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..tolerance.specification import rotation_tolerance_bounds
+
 
 _BENCHMARK_SEED_STREAM = 0x42454E43484D4152  # "BENCHMAR"
 
@@ -22,7 +24,7 @@ class DatasetTaskSpec:
     width: int
     height: int
     maximum_steps: int
-    rotation_tolerance_profiles_rad: dict[str, tuple[float, float, float]]
+    rotation_tolerance_profiles_rad: dict[str, tuple[float, ...]]
     robot_uid: str = "panda"
 
 
@@ -52,11 +54,14 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
         raw_profiles = metadata.get("annotation", {}).get(
             "rotation_tolerance_profiles_rad", {},
         )
-        profiles: dict[str, tuple[float, float, float]] = {}
+        profiles: dict[str, tuple[float, ...]] = {}
         for name, value in raw_profiles.items():
-            vector = np.asarray(value, dtype=float)
-            if vector.shape != (3,) or not np.all(np.isfinite(vector)) or np.any(vector < 0.0):
-                raise ValueError(f"Invalid {name!r} tolerance profile: {metadata_path}")
+            try:
+                vector = rotation_tolerance_bounds(value, f"{name!r} tolerance profile")
+            except ValueError as error:
+                raise ValueError(
+                    f"Invalid {name!r} tolerance profile: {metadata_path}"
+                ) from error
             profiles[str(name)] = tuple(float(item) for item in vector)
         tasks.append(DatasetTaskSpec(
             directory=metadata_path.parent,

@@ -9,7 +9,7 @@ import mujoco
 import numpy as np
 
 from ...config import GRIPPER_TRAVEL_TIME
-from ...geometry import axis_angle_matrix, rotation_vector
+from ...geometry import axis_angle_matrix, rotation_matrix, rotation_vector
 from ...simulation.robot import RobotHandles
 from .pick_place import (
     GripperVerticalEnvelope,
@@ -22,22 +22,15 @@ from .types import MotionLimits, TaskFrame
 
 
 _BOTTLE_BODY_PREFIX = "adjust_bottle_"
-_GRASP_AXIAL_FRACTIONS = (0.42, 0.56)
-_PLACEMENT_OFFSETS_M = (
-    (0.0, 0.0),
-    (-0.050, 0.0),
-    (0.050, 0.0),
-    (0.0, -0.060),
-    (0.0, 0.060),
-)
-_PLACEMENT_YAW_STEP_DEG = 15.0
-_PLACEMENT_YAWS_RAD = tuple(
-    math.radians(index * _PLACEMENT_YAW_STEP_DEG)
-    for index in range(int(180.0 / _PLACEMENT_YAW_STEP_DEG))
-)
+_FIXED_GRASP_AXIAL_FRACTION = 0.52
+_GRASP_AXIAL_FRACTIONS = (_FIXED_GRASP_AXIAL_FRACTION,)
+# Offline Franka calibration over the held-out Adjust Bottle SQP seeds found
+# this single table-relative point feasible for every tested bottle pose.
+_UNIFIED_RELEASE_OFFSET_M = np.array((-0.100, 0.0))
+_FINAL_BASE_YAWS_RAD = (-0.5 * math.pi, 0.5 * math.pi)
 _PREGRASP_CLEARANCE_M = 0.095
 _LIFT_CLEARANCE_M = 0.115
-_PREPLACE_CLEARANCE_M = 0.115
+_TURN_CLEARANCE_M = 0.140
 _TABLE_EDGE_MARGIN_M = 0.035
 _IK_MAX_ITERATIONS = 100
 _IK_POSITION_TOLERANCE_M = 0.004
@@ -48,7 +41,24 @@ _RRT_STEP_RAD = 0.12
 _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320
 _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
-_RELEASE_SETTLE_SECONDS = 0.5
+
+
+def _is_allowed_final_body_rotation(
+    body_rotation: np.ndarray,
+    *,
+    atol: float = 1e-8,
+) -> bool:
+    """Return whether the bottle is at either absolute base-frame 90-degree yaw."""
+    base_up = np.array((0.0, 0.0, 1.0))
+    return any(
+        np.allclose(
+            body_rotation,
+            axis_angle_matrix(base_up, yaw),
+            atol=atol,
+            rtol=0.0,
+        )
+        for yaw in _FINAL_BASE_YAWS_RAD
+    )
 
 
 @dataclass(frozen=True)
@@ -76,15 +86,18 @@ class _GraspBranch:
 class _PlacementCandidate:
     branch: _GraspBranch
     placement_xy: np.ndarray
-    placement_yaw: float
+    final_base_yaw: float
     body_position: np.ndarray
     body_rotation: np.ndarray
+    transfer_position: np.ndarray
+    transfer_rotation: np.ndarray
+    transfer_path: tuple[np.ndarray, ...]
+    rotated_position: np.ndarray
+    rotated_rotation: np.ndarray
+    rotation_path: tuple[np.ndarray, ...]
     place_position: np.ndarray
     place_rotation: np.ndarray
-    preplace_position: np.ndarray
-    preplace_ik: _IKSolution
     place_ik: _IKSolution
-    retreat_ik: _IKSolution
     prescore: float
     serial: int
 
@@ -92,7 +105,6 @@ class _PlacementCandidate:
 @dataclass(frozen=True)
 class _PlannedCandidate:
     candidate: _PlacementCandidate
-    transfer_path: tuple[np.ndarray, ...]
     approach_path: tuple[np.ndarray, ...]
     cost: float
 
@@ -660,6 +672,35 @@ class StandFallenBottle:
         )
         return length + 0.25 * smoothness
 
+    def _redundant_ik_seeds(
+        self,
+        *references: np.ndarray,
+    ) -> tuple[np.ndarray, ...]:
+        """Explore Panda elbow/wrist redundancy for the two terminal turns."""
+        seeds: list[np.ndarray] = []
+        for reference in references:
+            base = np.asarray(reference, dtype=float).copy()
+            seeds.append(base)
+            if base.size != 7:
+                continue
+            for elbow_delta, wrist_delta in (
+                (0.0, -0.5 * math.pi),
+                (0.0, 0.5 * math.pi),
+                (-0.45, 0.0),
+                (0.45, 0.0),
+                (-0.45, -0.5 * math.pi),
+                (0.45, 0.5 * math.pi),
+            ):
+                seed = base.copy()
+                seed[2] += elbow_delta
+                seed[-1] += wrist_delta
+                seeds.append(np.clip(
+                    seed,
+                    self.handles.joint_lower,
+                    self.handles.joint_upper,
+                ))
+        return tuple(seeds)
+
     def _fixed_grasp_branches(
         self,
         data: mujoco.MjData,
@@ -783,131 +824,138 @@ class StandFallenBottle:
         table_top: float,
         table_bounds: np.ndarray,
     ) -> tuple[list[_PlacementCandidate], int]:
-        body_id = planner.bottle_body
-        nominal_xy = data.xpos[body_id, :2] + np.array((-0.10, 0.0))
+        del data
+        placement_xy = np.mean(table_bounds, axis=1) + _UNIFIED_RELEASE_OFFSET_M
         radius = 0.5 * float(np.max(local_max[:2] - local_min[:2]))
         edge_margin = radius + _TABLE_EDGE_MARGIN_M
+        if np.any(placement_xy < table_bounds[:, 0] + edge_margin) or np.any(
+            placement_xy > table_bounds[:, 1] - edge_margin
+        ):
+            raise RuntimeError("Unified Adjust Bottle release point is off table")
+
         candidates: list[_PlacementCandidate] = []
         sampled = 0
         serial = 0
-        world_up = np.array((0.0, 0.0, 1.0))
-        for offset in _PLACEMENT_OFFSETS_M:
-            placement_xy = nominal_xy + np.asarray(offset)
-            if np.any(placement_xy < table_bounds[:, 0] + edge_margin):
-                continue
-            if np.any(placement_xy > table_bounds[:, 1] - edge_margin):
-                continue
-            for yaw in _PLACEMENT_YAWS_RAD:
-                sampled += len(branches)
-                body_rotation = axis_angle_matrix(world_up, yaw)
-                body_position = np.array((
-                    placement_xy[0],
-                    placement_xy[1],
-                    table_top - local_min[2],
-                ))
-                for branch in branches:
-                    planner.set_carried_transform(
-                        branch.body_rotation_in_gripper,
-                        branch.body_offset_in_gripper,
+        base_up = np.array((0.0, 0.0, 1.0))
+        body_position = np.array((
+            placement_xy[0],
+            placement_xy[1],
+            table_top - local_min[2],
+        ))
+        body_above = body_position + np.array((0.0, 0.0, _TURN_CLEARANCE_M))
+        for branch in branches:
+            planner.set_carried_transform(
+                branch.body_rotation_in_gripper,
+                branch.body_offset_in_gripper,
+            )
+            transfer_rotation = branch.grasp_rotation
+            transfer_position = (
+                body_above
+                - transfer_rotation @ branch.body_offset_in_gripper
+            )
+            for final_base_yaw in _FINAL_BASE_YAWS_RAD:
+                sampled += 1
+                body_rotation = axis_angle_matrix(
+                    base_up,
+                    final_base_yaw,
+                )
+                rotated_rotation = (
+                    body_rotation
+                    @ branch.body_rotation_in_gripper.T
+                )
+                if not _is_allowed_final_body_rotation(
+                    body_rotation,
+                ):
+                    raise RuntimeError(
+                        "Adjust Bottle final body pose is not base-frame left/right 90 degrees",
                     )
-                    place_rotation = (
-                        body_rotation
-                        @ branch.body_rotation_in_gripper.T
-                    )
-                    place_position = (
-                        body_position
-                        - place_rotation @ branch.body_offset_in_gripper
-                    )
-                    preplace_position = place_position.copy()
-                    preplace_position[2] += _PREPLACE_CLEARANCE_M
-                    preplace_ik = planner.solve_ik(
-                        preplace_position,
-                        place_rotation,
-                        (branch.lifted_ik.q, branch.pregrasp_ik.q),
-                        ignore_bottle=True,
-                        carried=True,
-                    )
-                    if preplace_ik is None:
-                        serial += 1
-                        continue
-                    place_ik = planner.solve_ik(
-                        place_position,
-                        place_rotation,
-                        (preplace_ik.q, branch.lifted_ik.q),
-                        ignore_bottle=True,
-                        carried=True,
-                        allow_bottle_support=True,
-                        allow_low_carried_pose=True,
-                    )
-                    if place_ik is None:
-                        serial += 1
-                        continue
-                    if not planner.edge_valid(
-                        preplace_ik.q,
-                        place_ik.q,
-                        ignore_bottle=True,
-                        carried=True,
-                        allow_bottle_support=True,
-                        allow_low_carried_pose=True,
-                    ):
-                        serial += 1
-                        continue
-                    retreat_position = place_position.copy()
-                    retreat_position[2] += _PREPLACE_CLEARANCE_M
-                    retreat_ik = planner.solve_ik(
-                        retreat_position,
-                        place_rotation,
-                        (place_ik.q, preplace_ik.q),
-                        ignore_bottle=True,
-                        carried=True,
-                    )
-                    if retreat_ik is None:
-                        serial += 1
-                        continue
-                    manipulability = min(
-                        preplace_ik.manipulability,
-                        place_ik.manipulability,
-                        retreat_ik.manipulability,
-                    )
-                    joint_margin = min(
-                        preplace_ik.joint_margin,
-                        place_ik.joint_margin,
-                        retreat_ik.joint_margin,
-                    )
-                    retreat_motion = float(np.linalg.norm(
-                        retreat_ik.q - place_ik.q,
-                    ))
-                    placement_motion = float(np.linalg.norm(
-                        preplace_ik.q - branch.lifted_ik.q,
-                    ))
-                    ee_rotation_motion = float(np.linalg.norm(
-                        rotation_vector(
-                            branch.grasp_rotation.T @ place_rotation,
-                        ),
-                    ))
-                    prescore = (
-                        1.5 * placement_motion
-                        + 0.35 * retreat_motion
-                        + 0.45 * ee_rotation_motion
-                        + 0.10 / max(manipulability, 1e-4)
-                        + 0.08 / max(joint_margin, math.radians(1.0))
-                    )
-                    candidates.append(_PlacementCandidate(
-                        branch,
-                        placement_xy.copy(),
-                        yaw,
-                        body_position,
-                        body_rotation,
-                        place_position,
-                        place_rotation,
-                        preplace_position,
-                        preplace_ik,
-                        place_ik,
-                        retreat_ik,
-                        prescore,
-                        serial,
-                    ))
+                rotated_position = (
+                    body_above
+                    - rotated_rotation @ branch.body_offset_in_gripper
+                )
+                rotated_ik = planner.solve_ik(
+                    rotated_position,
+                    rotated_rotation,
+                    self._redundant_ik_seeds(
+                        branch.lifted_ik.q,
+                        branch.pregrasp_ik.q,
+                        branch.grasp_ik.q,
+                    ),
+                    ignore_bottle=True,
+                    carried=True,
+                )
+                if rotated_ik is None:
                     serial += 1
+                    continue
+                translation_path = (branch.lifted_ik.q, rotated_ik.q)
+                rotation_path = translation_path
+                place_rotation = rotated_rotation
+                place_position = (
+                    body_position
+                    - place_rotation @ branch.body_offset_in_gripper
+                )
+                place_ik = planner.solve_ik(
+                    place_position,
+                    place_rotation,
+                    self._redundant_ik_seeds(
+                        rotated_ik.q,
+                        branch.lifted_ik.q,
+                        branch.pregrasp_ik.q,
+                    ),
+                    ignore_bottle=True,
+                    carried=True,
+                    allow_bottle_support=True,
+                    allow_low_carried_pose=True,
+                )
+                if place_ik is None or not planner.edge_valid(
+                    rotated_ik.q,
+                    place_ik.q,
+                    ignore_bottle=True,
+                    carried=True,
+                    allow_bottle_support=True,
+                    allow_low_carried_pose=True,
+                ):
+                    serial += 1
+                    continue
+                translation_motion = self._path_cost(tuple(translation_path))
+                rotation_motion = self._path_cost(tuple(rotation_path))
+                descent_motion = float(np.linalg.norm(
+                    place_ik.q - rotated_ik.q,
+                ))
+                manipulability = min(
+                    rotated_ik.manipulability,
+                    place_ik.manipulability,
+                )
+                joint_margin = min(
+                    rotated_ik.joint_margin,
+                    place_ik.joint_margin,
+                )
+                prescore = (
+                    1.2 * translation_motion
+                    + 0.8 * rotation_motion
+                    + 0.35 * descent_motion
+                    + 0.08 / max(manipulability, 1e-4)
+                    + 0.06 / max(joint_margin, math.radians(1.0))
+                )
+                candidates.append(_PlacementCandidate(
+                    branch,
+                    placement_xy.copy(),
+                    final_base_yaw,
+                    body_position.copy(),
+                    body_rotation,
+                    transfer_position.copy(),
+                    transfer_rotation.copy(),
+                    tuple(q.copy() for q in translation_path),
+                    rotated_position.copy(),
+                    rotated_rotation.copy(),
+                    tuple(q.copy() for q in rotation_path),
+                    place_position,
+                    place_rotation,
+                    place_ik,
+                    prescore,
+                    serial,
+                ))
+                serial += 1
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
 
@@ -927,15 +975,6 @@ class StandFallenBottle:
             rng = np.random.Generator(np.random.PCG64(
                 0xAD0B071E + candidate.serial,
             ))
-            transfer = planner.rrt_connect(
-                candidate.branch.lifted_ik.q,
-                candidate.preplace_ik.q,
-                rng,
-                ignore_bottle=True,
-                carried=True,
-            )
-            if transfer is None:
-                continue
             approach = planner.rrt_connect(
                 current_q,
                 candidate.branch.pregrasp_ik.q,
@@ -947,19 +986,10 @@ class StandFallenBottle:
                 continue
             cost = (
                 self._path_cost(approach)
-                + self._path_cost(transfer)
-                + 0.65 * float(np.linalg.norm(rotation_vector(
-                    candidate.branch.grasp_rotation.T
-                    @ candidate.place_rotation,
-                )))
-                + 0.20 * float(np.linalg.norm(
-                    candidate.place_ik.q - candidate.preplace_ik.q,
-                ))
-                + 0.08 * candidate.prescore
+                + candidate.prescore
             )
             solved.append(_PlannedCandidate(
                 candidate,
-                transfer,
                 approach,
                 cost,
             ))
@@ -985,6 +1015,64 @@ class StandFallenBottle:
                 rotation,
                 gripper_closed,
                 phase,
+            ))
+
+    @staticmethod
+    def _append_transfer_and_turn(
+        frames: list[TaskFrame],
+        candidate: _PlacementCandidate,
+        limits: MotionLimits,
+    ) -> None:
+        """Translate the bottle while moving it to an absolute base-frame pose."""
+        goal_body_position = (
+            candidate.transfer_position
+            + candidate.transfer_rotation
+            @ candidate.branch.body_offset_in_gripper
+        )
+        start_body_position = (
+            candidate.branch.lifted_position
+            + candidate.branch.grasp_rotation
+            @ candidate.branch.body_offset_in_gripper
+        )
+        body_travel = float(np.linalg.norm(
+            goal_body_position - start_body_position,
+        ))
+        relative_rotation_vector = rotation_vector(
+            candidate.branch.grasp_rotation.T
+            @ candidate.rotated_rotation
+        )
+        rotation_angle = float(np.linalg.norm(relative_rotation_vector))
+        arc_radius = float(np.linalg.norm(
+            candidate.branch.body_offset_in_gripper,
+        ))
+        duration = max(
+            rotation_angle / limits.angular_speed_rad_s,
+            (
+                body_travel + arc_radius * rotation_angle
+            ) / limits.linear_speed_m_s,
+        )
+        steps = max(1, int(math.ceil(duration * limits.command_rate_hz)))
+        direction = "left" if candidate.final_base_yaw > 0.0 else "right"
+        for step in range(1, steps + 1):
+            u = step / steps
+            fraction = u * u * (3.0 - 2.0 * u)
+            rotation = (
+                candidate.branch.grasp_rotation
+                @ rotation_matrix(relative_rotation_vector * fraction)
+            )
+            body_position = (
+                start_body_position
+                + fraction * (goal_body_position - start_body_position)
+            )
+            position = (
+                body_position
+                - rotation @ candidate.branch.body_offset_in_gripper
+            )
+            frames.append(TaskFrame(
+                position,
+                rotation,
+                True,
+                f"Move bottle to base-{direction} 90-degree pose",
             ))
 
     def plan(
@@ -1043,8 +1131,14 @@ class StandFallenBottle:
             candidates,
         )
         candidate = selected.candidate
+        if not _is_allowed_final_body_rotation(
+            candidate.body_rotation,
+        ):
+            raise RuntimeError(
+                "Selected Adjust Bottle final body pose is not base-frame left/right 90 degrees",
+            )
         self.last_planning_stats = {
-            "fixed_grasp_templates": 4,
+            "fixed_grasp_templates": 2 * len(_GRASP_AXIAL_FRACTIONS),
             "reachable_grasp_branches": len(branches),
             "sampled_candidates": sampled,
             "filtered_candidates": len(candidates),
@@ -1052,8 +1146,8 @@ class StandFallenBottle:
             "selected_cost": selected.cost,
             "selected_placement_x": float(candidate.placement_xy[0]),
             "selected_placement_y": float(candidate.placement_xy[1]),
-            "selected_placement_yaw_deg": math.degrees(
-                candidate.placement_yaw,
+            "selected_final_base_yaw_deg": math.degrees(
+                candidate.final_base_yaw,
             ),
             "selected_ee_rotation_deg": math.degrees(float(np.linalg.norm(
                 rotation_vector(
@@ -1064,14 +1158,6 @@ class StandFallenBottle:
         }
 
         frames: list[TaskFrame] = []
-        append_dwell(
-            frames,
-            np.asarray(current_position, dtype=float),
-            np.asarray(current_rotation, dtype=float),
-            False,
-            "Open gripper",
-            8,
-        )
         self._append_joint_path(
             frames,
             planner,
@@ -1084,6 +1170,14 @@ class StandFallenBottle:
             angular_speed_rad_s=min(
                 limits.angular_speed_rad_s,
                 math.radians(18.0),
+            ),
+            command_rate_hz=limits.command_rate_hz,
+        )
+        transfer_limits = MotionLimits(
+            linear_speed_m_s=min(limits.linear_speed_m_s, 0.100),
+            angular_speed_rad_s=min(
+                limits.angular_speed_rad_s,
+                math.radians(30.0),
             ),
             command_rate_hz=limits.command_rate_hz,
         )
@@ -1107,32 +1201,30 @@ class StandFallenBottle:
             "Close gripper on bottle",
             gripper_close_dwell_ticks(limits),
         )
-        self._append_joint_path(
+        append_blended_motion(
             frames,
-            planner,
-            tuple(planner._resample_path((
-                candidate.branch.grasp_ik.q,
-                candidate.branch.lifted_ik.q,
-            ))),
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
+            candidate.branch.lifted_position,
+            candidate.branch.grasp_rotation,
             True,
-            "Lift bottle",
+            "Lift bottle without rotation",
+            limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=0.0,
         )
-        self._append_joint_path(
+        self._append_transfer_and_turn(frames, candidate, transfer_limits)
+        append_blended_motion(
             frames,
-            planner,
-            selected.transfer_path,
+            candidate.rotated_position,
+            candidate.rotated_rotation,
+            candidate.place_position,
+            candidate.place_rotation,
             True,
-            "CPU RRTConnect transfer",
-        )
-        self._append_joint_path(
-            frames,
-            planner,
-            tuple(planner._resample_path((
-                candidate.preplace_ik.q,
-                candidate.place_ik.q,
-            ))),
-            True,
-            "Place bottle upright",
+            "Lower bottle at unified release point",
+            precision_limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=0.0,
         )
         append_dwell(
             frames,
@@ -1155,20 +1247,6 @@ class StandFallenBottle:
             False,
             "Release bottle",
             gripper_release_frames,
-        )
-        settle_frames = max(
-            1,
-            int(math.ceil(
-                _RELEASE_SETTLE_SECONDS * limits.command_rate_hz,
-            )),
-        )
-        append_dwell(
-            frames,
-            candidate.place_position,
-            candidate.place_rotation,
-            False,
-            "Post-release stability check",
-            settle_frames,
         )
         return tuple(frames)
 

@@ -129,12 +129,7 @@ class StackColoredBlocks:
             ).plan(
                 data, start_position, start_rotation, limits,
             )
-            # The task starts open and every preceding placement ends open.
-            # Remove PickBox's generic preparation dwell and spend that
-            # budget converging at the much more important stack centre.
             pick_frames = list(pick.frames)
-            while pick_frames and pick_frames[0].phase == "Open gripper":
-                pick_frames.pop(0)
             frames.extend(pick_frames)
 
             cube_center = data.geom_xpos[geom_id].copy()

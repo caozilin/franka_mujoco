@@ -245,10 +245,12 @@ def _run(case: Case) -> dict[str, Any]:
                 rotation_matrix(
                     planned.tolerance_frame_rotation_vector_base_rad,
                 ),
-                planned.symmetric_limits_rad,
+                planned.maximum_limits_rad,
+                negative_limits=planned.negative_limits_rad,
+                positive_limits=planned.positive_limits_rad,
                 preserve_postgrasp_bias=True,
             )
-            tolerance.ranged = planned.symmetric_limits_rad > 0.0
+            tolerance.ranged = planned.ranged_axes
         else:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
@@ -492,10 +494,13 @@ def main() -> None:
             "controllers": list(_CONTROLLERS),
             "tolerance_conditions": [False, True],
             "pregrasp_rotation_tolerance_rad": [
-                0.0, math.radians(args.pregrasp_dy_deg), 0.0,
+                0.0, 0.0,
+                math.radians(args.pregrasp_dy_deg), math.radians(args.pregrasp_dy_deg),
+                0.0, 0.0,
             ],
             "postgrasp_rotation_tolerance_rad": [
-                0.0, 0.0, math.radians(args.postgrasp_dz_deg),
+                0.0, 0.0, 0.0, 0.0,
+                math.radians(args.postgrasp_dz_deg), math.radians(args.postgrasp_dz_deg),
             ],
             "evaluation_domain": "optimized joint waypoints at 10 Hz",
             "excluded": [

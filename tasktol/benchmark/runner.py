@@ -9,6 +9,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from ..policies.base import ActionPolicy, PolicyStep
+from ..tolerance.specification import rotation_tolerance_bounds
 from .metrics import BenchmarkEpisodeResult
 
 
@@ -117,11 +118,15 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
     if not all(present):
         return [PolicyStep(row.copy()) for row in actions]
 
-    matrices = [_matrix(output[key], key, columns=3) for key in keys]
+    matrices = [
+        _matrix(output["stage_target_pose"], "stage_target_pose", columns=3),
+        _matrix(output["tolerance_frame"], "tolerance_frame", columns=3),
+        _matrix(output["rotation_tolerance"], "rotation_tolerance", columns=6),
+    ]
     if any(matrix.shape[0] != actions.shape[0] for matrix in matrices):
         raise ValueError("TaskTol predictions must use the same horizon as actions")
-    if np.any(matrices[2] < 0.0):
-        raise ValueError("Policy rotation_tolerance cannot be negative")
+    for row in matrices[2]:
+        rotation_tolerance_bounds(row, "Policy rotation_tolerance")
     return [
         PolicyStep(
             actions[index].copy(),

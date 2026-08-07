@@ -79,9 +79,9 @@ from .instructions import TASK_LANGUAGE, load_or_create_instructions
 from .seeding import sample_batch_seeds
 
 
-DATASET_SCHEMA_VERSION = "5.0"
-DATASET_RELEASE_VERSION = "2.0"
-GENERATOR_VERSION = "1.0.0"
+DATASET_SCHEMA_VERSION = "6.0"
+DATASET_RELEASE_VERSION = "3.0"
+GENERATOR_VERSION = "2.0.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 _OPEN_POT_LID_SCENES = {
     "Open Pot Lid",
@@ -478,6 +478,15 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 name: _json_array(value)
                 for name, value in tolerance_profiles.items()
             },
+            "rotation_tolerance_profile_order": [
+                "rx_negative", "rx_positive",
+                "ry_negative", "ry_positive",
+                "rz_negative", "rz_positive",
+            ],
+            "rotation_tolerance_value_encoding": (
+                "non-negative directional magnitudes; negate each negative-direction "
+                "magnitude to recover the signed lower bound"
+            ),
             "transition_assignment": "first half uses preceding stable annotation; second half uses following stable annotation",
             **(
                 {

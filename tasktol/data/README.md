@@ -36,7 +36,7 @@ The previous direct scene/task workflow remains available explicitly:
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
 ```
 
-完整的 schema 5.0 中文字段、坐标系、时序对齐和训练读取说明见
+完整的 schema 6.0 中文字段、坐标系、时序对齐和训练读取说明见
 [DATASET_FORMAT_ZH.md](DATASET_FORMAT_ZH.md)。
 
 Generate the first supported task as a reproducible batch:
@@ -173,7 +173,9 @@ two-video representation.
 Stage targets and tolerance frames vary by episode but repeat for many frames.
 They are therefore stored once in each episode's `stage_annotations` array.
 Every trajectory frame contains a `stage_annotation_id`. The annotation's
-`rotation_tolerance_profile` resolves to the actual three-axis tolerance in
+`rotation_tolerance_profile` resolves to six non-negative directional rotation
+magnitudes in `[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative,
+Rz positive]` order from
 task-level `task_metadata.json`.
 
 Each phase run's stage target is its final `nominal_target_pose`, not its

@@ -13,7 +13,7 @@ and validates the returned chunk dictionary. It supports both the conventional
 actions             [horizon, 7]
 stage_target_pose   [horizon, 3]  base-frame continuous rotation vector
 tolerance_frame     [horizon, 3]  base-frame continuous rotation vector
-rotation_tolerance  [horizon, 3]  non-negative radians
+rotation_tolerance  [horizon, 6]  non-negative radians in [Rx-, Rx+, Ry-, Ry+, Rz-, Rz+] magnitude order
 ```
 
 All four arrays are kept row-aligned when the benchmark consumes only part of

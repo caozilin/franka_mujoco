@@ -20,7 +20,7 @@ def _task_json(root: Path) -> None:
     task = root / "blocks_blue_block_to_plate"
     task.mkdir(parents=True)
     (task / "task_metadata.json").write_text(json.dumps({
-        "schema_version": "5.0",
+        "schema_version": "6.0",
         "scene": "Blocks",
         "task_id": BLOCK_TO_PLATE_TASK,
         "task_name": "Place the blue block on the white plate",
@@ -29,10 +29,10 @@ def _task_json(root: Path) -> None:
         "collection": {"maximum_frames_per_episode": 20},
         "annotation": {
             "rotation_tolerance_profiles_rad": {
-                "pregrasp": [0.0, float(np.pi / 6.0), 0.0],
-                "grasp": [0.0, 0.0, 0.0],
-                "postgrasp": [0.0, 0.0, float(np.pi / 4.0)],
-                "release": [0.0, 0.0, 0.0],
+                "pregrasp": [0.0, 0.0, float(np.pi / 6.0), float(np.pi / 6.0), 0.0, 0.0],
+                "grasp": [0.0] * 6,
+                "postgrasp": [0.0, 0.0, 0.0, 0.0, float(np.pi / 4.0), float(np.pi / 4.0)],
+                "release": [0.0] * 6,
             },
         },
     }), encoding="utf-8")
@@ -62,7 +62,7 @@ def run_checks() -> None:
             "actions": actions,
             "stage_target_pose": np.tile((np.pi, 0.0, 0.0), (2, 1)),
             "tolerance_frame": np.tile((np.pi, 0.0, 0.0), (2, 1)),
-            "rotation_tolerance": np.tile((0.0, 0.2, 0.0), (2, 1)),
+            "rotation_tolerance": np.tile((0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1)),
         }))
 
     server = serve(handler, "127.0.0.1", 0)
@@ -130,7 +130,7 @@ def run_checks() -> None:
             assert oracle["source"] == "dataset scripted-plan oracle"
             np.testing.assert_allclose(
                 oracle["pregrasp"]["rotation_tolerance_rad"],
-                (0.0, np.pi / 6.0, 0.0),
+                (0.0, 0.0, np.pi / 6.0, np.pi / 6.0, 0.0, 0.0),
             )
             assert tolerance_rollout["rollout"][0]["tolerance"]["ranged_axes"] == [
                 False, True, False,
@@ -194,7 +194,7 @@ def run_checks() -> None:
             prediction = predicted_rollout["rollout"][0][
                 "policy_task_tolerance_prediction"
             ]
-            np.testing.assert_allclose(prediction["rotation_tolerance_rad"], (0.0, 0.2, 0.0))
+            np.testing.assert_allclose(prediction["rotation_tolerance_rad"], (0.0, 0.0, 0.2, 0.2, 0.0, 0.0))
 
             block_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
                 task=BLOCK_TO_PLATE_TASK,

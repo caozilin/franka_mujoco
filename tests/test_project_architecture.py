@@ -13,7 +13,7 @@ from tasktol.benchmark.metrics import (
 )
 from tasktol.policies.openpi import franka_mujoco_observation
 from tasktol.tasks.phases import ManipulationPhase
-from tasktol.tolerance.specification import StageTolerance, TaskTolerance
+from tasktol.tolerance.specification import StageTolerance, TaskTolerance, symmetric_rotation_tolerance_bounds
 
 
 def _stage(phase: ManipulationPhase, limits: tuple[float, float, float]) -> StageTolerance:
@@ -21,7 +21,7 @@ def _stage(phase: ManipulationPhase, limits: tuple[float, float, float]) -> Stag
         phase=phase,
         target_rotation_vector_base_rad=np.array((math.pi, 0.0, 0.0)),
         tolerance_frame_rotation_vector_base_rad=np.array((math.pi, 0.0, 0.0)),
-        symmetric_limits_rad=np.asarray(limits),
+        rotation_tolerance_bounds_rad=symmetric_rotation_tolerance_bounds(limits),
     )
 
 
@@ -32,7 +32,15 @@ def main() -> None:
     )
     np.testing.assert_array_equal(tolerance.pregrasp.ranged_axes, (False, True, False))
     np.testing.assert_array_equal(tolerance.postgrasp.ranged_axes, (False, False, True))
-    assert not tolerance.pregrasp.symmetric_limits_rad.flags.writeable
+    assert not tolerance.pregrasp.rotation_tolerance_bounds_rad.flags.writeable
+    asymmetric = StageTolerance(
+        phase=ManipulationPhase.PREGRASP,
+        target_rotation_vector_base_rad=np.zeros(3),
+        tolerance_frame_rotation_vector_base_rad=np.zeros(3),
+        rotation_tolerance_bounds_rad=np.radians((5.0, 10.0, 0.0, 20.0, 30.0, 0.0)),
+    )
+    np.testing.assert_allclose(asymmetric.negative_limits_rad, np.radians((5.0, 0.0, 30.0)))
+    np.testing.assert_allclose(asymmetric.positive_limits_rad, np.radians((10.0, 20.0, 0.0)))
 
     observation = franka_mujoco_observation(
         np.array((0.4, 0.0, 0.5)), np.array((math.pi, 0.0, 0.0)),

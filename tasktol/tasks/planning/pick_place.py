@@ -606,7 +606,6 @@ def _plan_top_pick(
     lifted_position[2] += lift_clearance_m
 
     frames: list[TaskFrame] = []
-    append_dwell(frames, current_position, current_rotation, False, "Open gripper", 10)
     descent_limits = _limited_linear_speed(limits, descent_speed_m_s)
     lift_limits = _limited_linear_speed(limits, lift_speed_m_s)
     descent_speed = descent_limits.linear_speed_m_s

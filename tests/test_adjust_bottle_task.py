@@ -13,7 +13,7 @@ from tasktol.config import (
     TELEOP_DT,
 )
 from tasktol.control.dls import TargetPose
-from tasktol.geometry import rotation_matrix
+from tasktol.geometry import rotation_matrix, rotation_vector
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.control.ranged_ik.types import OptimizerSettings
@@ -33,7 +33,10 @@ from tasktol.tasks import create_task_evaluator
 from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK
 from tasktol.tasks.planning.adjust_bottle import (
     StandFallenBottle,
-    _PLACEMENT_YAWS_RAD,
+    _FINAL_BASE_YAWS_RAD,
+    _FIXED_GRASP_AXIAL_FRACTION,
+    _UNIFIED_RELEASE_OFFSET_M,
+    _is_allowed_final_body_rotation,
     _bottle_local_geometry,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
@@ -124,20 +127,23 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
         position,
         rotation,
     )
-    assert any(frame.phase == "Place bottle upright" for frame in executor.frames)
+    assert any(
+        frame.phase == "Lower bottle at unified release point"
+        for frame in executor.frames
+    )
     assert any(
         frame.phase == "CPU RRTConnect approach"
         for frame in executor.frames
     )
     assert any(
-        frame.phase == "CPU RRTConnect transfer"
+        frame.phase.startswith("Move bottle to base-")
         for frame in executor.frames
     )
     assert any(
         frame.phase == "Hold bottle upright" and frame.gripper_closed
         for frame in executor.frames
     )
-    assert executor.frames[-1].phase == "Post-release stability check"
+    assert executor.frames[-1].phase == "Release bottle"
     assert not executor.frames[-1].gripper_closed
     assert not any(
         frame.phase == "Move near fallen bottle" for frame in executor.frames
@@ -339,10 +345,11 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
 
 
 def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
-    assert len(_PLACEMENT_YAWS_RAD) == 12
     np.testing.assert_allclose(
-        np.degrees(_PLACEMENT_YAWS_RAD), np.arange(0.0, 180.0, 15.0),
+        np.degrees(_FINAL_BASE_YAWS_RAD), (-90.0, 90.0),
     )
+    np.testing.assert_allclose(_UNIFIED_RELEASE_OFFSET_M, (-0.10, 0.0))
+    assert _FIXED_GRASP_AXIAL_FRACTION == 0.52
     spec = get_robot_spec("panda")
     model = load_scene_model("Adjust Bottle", "panda")
     handles = find_handles(model, spec)
@@ -351,6 +358,9 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     manager = SceneManager(model, loaded_scene="Adjust Bottle")
     manager.activate(data, "Adjust Bottle")
     ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    set_gripper_fully_open(model, data, handles)
+    for _ in range(int(round(1.0 / model.opt.timestep))):
+        mujoco.mj_step(model, data)
     position, rotation = ee_pose(data, handles)
     planner = StandFallenBottle(model, handles)
     frames = planner.plan(
@@ -360,19 +370,82 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         MotionLimits(),
     )
     stats = planner.last_planning_stats
-    assert stats["fixed_grasp_templates"] == 4
-    assert 2 <= stats["reachable_grasp_branches"] <= 4
-    assert 96 <= stats["sampled_candidates"] <= 240
+    assert stats["fixed_grasp_templates"] == 2
+    assert 1 <= stats["reachable_grasp_branches"] <= 2
+    assert stats["sampled_candidates"] == (
+        2 * stats["reachable_grasp_branches"]
+    )
     assert stats["filtered_candidates"] > 0
     assert stats["rrt_candidates_attempted"] == min(
         24,
         stats["filtered_candidates"],
     )
     assert np.isfinite(stats["selected_cost"])
-    assert 0.0 <= stats["selected_placement_yaw_deg"] < 180.0
-    assert stats["selected_ee_rotation_deg"] >= 90.0 - 1e-6
+    assert abs(stats["selected_final_base_yaw_deg"]) == 90.0
+    np.testing.assert_allclose(
+        (stats["selected_placement_x"], stats["selected_placement_y"]),
+        (0.39, 0.0),
+        atol=1e-6,
+    )
     assert any(frame.phase == "CPU RRTConnect approach" for frame in frames)
-    assert any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
+    assert not any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
+    lift_frames = [
+        frame for frame in frames
+        if frame.phase == "Lift bottle without rotation"
+    ]
+    assert lift_frames
+    for frame in lift_frames:
+        np.testing.assert_allclose(frame.rotation, lift_frames[0].rotation)
+    transfer_frames = [
+        frame for frame in frames
+        if frame.phase.startswith("Move bottle to base-")
+    ]
+    assert len(transfer_frames) > 1
+    assert np.linalg.norm(
+        transfer_frames[-1].position - transfer_frames[0].position
+    ) > 0.05
+    body_id = planner._active_body(data)
+    initial_body_rotation = data.xmat[body_id].reshape(3, 3).copy()
+    body_rotation_in_gripper = (
+        lift_frames[-1].rotation.T @ initial_body_rotation
+    )
+    final_body_rotation = (
+        transfer_frames[-1].rotation @ body_rotation_in_gripper
+    )
+    assert _is_allowed_final_body_rotation(final_body_rotation)
+    turn_angle = np.linalg.norm(rotation_vector(
+        lift_frames[-1].rotation.T @ transfer_frames[-1].rotation,
+    ))
+    first_turn_angle = np.linalg.norm(rotation_vector(
+        lift_frames[-1].rotation.T @ transfer_frames[0].rotation,
+    ))
+    assert 0.0 < first_turn_angle < turn_angle
+    descent_frames = [
+        frame for frame in frames
+        if frame.phase == "Lower bottle at unified release point"
+    ]
+    assert descent_frames
+    for frame in descent_frames:
+        np.testing.assert_allclose(
+            frame.rotation,
+            transfer_frames[-1].rotation,
+            atol=1e-12,
+        )
+        assert _is_allowed_final_body_rotation(
+            frame.rotation @ body_rotation_in_gripper,
+        )
+    final_pose_frames = [
+        frame for frame in frames
+        if frame.phase in {
+            "Hold bottle upright",
+            "Release bottle",
+        }
+    ]
+    assert final_pose_frames
+    for frame in final_pose_frames:
+        assert _is_allowed_final_body_rotation(
+            frame.rotation @ body_rotation_in_gripper,
+        )
     assert sum(
         frame.phase == "Close gripper on bottle" for frame in frames
     ) == 12
@@ -381,11 +454,11 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         if frame.phase == "Descend to fixed bottle grasp"
     )
     assert np.allclose(grasp.rotation[:, 2], (0.0, 0.0, -1.0))
-    assert sum(
-        frame.phase == "Post-release stability check"
-        for frame in frames
-    ) == 5
-    assert frames[-1].phase == "Post-release stability check"
+    assert sum(frame.phase == "Release bottle" for frame in frames) == max(
+        1,
+        int(np.ceil(GRIPPER_TRAVEL_TIME * MotionLimits().command_rate_hz)),
+    )
+    assert frames[-1].phase == "Release bottle"
     assert not frames[-1].gripper_closed
 
 

@@ -232,9 +232,9 @@ class DatasetCatalog:
                             "tolerance_frame_rotation_vector_base_rad", [0.0, 0.0, 0.0]
                         ),
                         "rotation_tolerance_rad": (
-                            [0.0, 0.0, 0.0]
+                            [0.0] * 6
                             if name in ("grasp", "release")
-                            else stage.get("rotation_tolerance_rad", [0.0, 0.0, 0.0])
+                            else stage.get("rotation_tolerance_rad", [0.0] * 6)
                         ),
                         "rotation_tolerance_profile": name,
                     })

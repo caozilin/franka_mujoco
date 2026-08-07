@@ -99,7 +99,7 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
             "actions": np.arange(32 * 7, dtype=float).reshape(32, 7),
             "stage_target_pose": np.tile((np.pi, 0.1, 0.2), (32, 1)),
             "tolerance_frame": np.tile((np.pi, 0.3, 0.4), (32, 1)),
-            "rotation_tolerance": np.tile((0.0, 0.5, 0.0), (32, 1)),
+            "rotation_tolerance": np.tile((0.0, 0.0, 0.5, 0.5, 0.0, 0.0), (32, 1)),
         }))
 
     server = serve(handler, "127.0.0.1", 0)
@@ -113,7 +113,7 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
         assert result["actions"].shape == (32, 7)
         assert result["stage_target_pose"].shape == (32, 3)
         assert result["tolerance_frame"].shape == (32, 3)
-        assert result["rotation_tolerance"].shape == (32, 3)
+        assert result["rotation_tolerance"].shape == (32, 6)
         np.testing.assert_allclose(result["stage_target_pose"][7], (np.pi, 0.1, 0.2))
     finally:
         server.shutdown()
@@ -125,7 +125,10 @@ def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
         "actions": np.column_stack((np.arange(3), np.zeros((3, 6)))),
         "stage_target_pose": np.column_stack((np.arange(3) + 10, np.zeros((3, 2)))),
         "tolerance_frame": np.column_stack((np.arange(3) + 20, np.zeros((3, 2)))),
-        "rotation_tolerance": np.column_stack((np.arange(3) + 30, np.zeros((3, 2)))),
+        "rotation_tolerance": np.column_stack((
+            np.arange(3) + 30, np.arange(3) + 30,
+            np.zeros((3, 4)),
+        )),
     })
     for index, step in enumerate(steps):
         assert step.action[0] == index

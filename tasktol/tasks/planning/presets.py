@@ -553,7 +553,22 @@ class PresetTaskExecutor:
         initial_position: np.ndarray,
         initial_rotation: np.ndarray,
     ) -> None:
-        """Offline-convert the absolute plan into tool-frame 6+1 actions."""
+        """Drop the opening dwell and compile tool-frame 6+1 actions."""
+        initial_position = np.asarray(initial_position, dtype=float)
+        initial_rotation = np.asarray(initial_rotation, dtype=float)
+        while self.frames:
+            frame = self.frames[0]
+            stationary = (
+                np.linalg.norm(frame.position - initial_position) <= 1e-12
+                and np.linalg.norm(
+                    rotation_vector(initial_rotation.T @ frame.rotation),
+                ) <= 1e-12
+            )
+            if frame.gripper_closed or not stationary:
+                break
+            self.frames.pop(0)
+        if not self.frames:
+            raise RuntimeError("Preset task contains no motion after its opening dwell")
         self.actions = compile_task_actions(
             self.frames, initial_position, initial_rotation,
             rotation_in_base=self.rotation_in_base,

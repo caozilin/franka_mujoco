@@ -7,6 +7,8 @@ from typing import Any
 
 import numpy as np
 
+from ...tolerance.specification import rotation_tolerance_bounds
+
 
 @dataclass(frozen=True)
 class OpenPIClientConfig:
@@ -64,15 +66,16 @@ class OpenPIWebsocketPolicy:
                 value = np.asarray(response[key], dtype=float)
                 if value.ndim == 1:
                     value = value[None, :]
-                if value.shape != (actions.shape[0], 3):
+                columns = 6 if key == "rotation_tolerance" else 3
+                if value.shape != (actions.shape[0], columns):
                     raise ValueError(
-                        f"OpenPI {key} must have shape [{actions.shape[0]}, 3]"
+                        f"OpenPI {key} must have shape [{actions.shape[0]}, {columns}]"
                     )
                 if not np.all(np.isfinite(value)):
                     raise ValueError(f"OpenPI {key} must be finite")
                 result[key] = value
-            if np.any(result["rotation_tolerance"] < 0.0):
-                raise ValueError("OpenPI rotation_tolerance cannot be negative")
+            for row in result["rotation_tolerance"]:
+                rotation_tolerance_bounds(row, "OpenPI rotation_tolerance")
         return result
 
     def reset(self) -> None:

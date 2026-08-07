@@ -23,6 +23,16 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="Only include this termination/hard-failure reason; repeat as needed.",
     )
+    parser.add_argument("--stage", choices=("pregrasp", "postgrasp"), default=None)
+    parser.add_argument("--axis", choices=("x", "y", "z"), default=None)
+    parser.add_argument("--direction", type=int, choices=(-1, 1), default=None)
+    parser.add_argument(
+        "--angle",
+        type=float,
+        action="append",
+        default=[],
+        help="Only include this counterfactual angle in degrees; repeat as needed.",
+    )
     parser.add_argument("--view", choices=VIDEO_VIEWS, default="combined")
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
@@ -69,6 +79,23 @@ def main() -> None:
         if line.strip()
     ]
     failures = [record for record in records if not bool(record.get("success"))]
+    requested_angles = set(args.angle)
+    failures = [
+        record for record in failures
+        if (
+            (args.stage is None or record["spec"].get("stage") == args.stage)
+            and (args.axis is None or record["spec"].get("axis") == args.axis)
+            and (
+                args.direction is None
+                or record["spec"].get("direction") == args.direction
+            )
+            and (
+                not requested_angles
+                or float(record["spec"].get("angle_deg", float("nan")))
+                in requested_angles
+            )
+        )
+    ]
     if args.reason:
         requested = set(args.reason)
         failures = [

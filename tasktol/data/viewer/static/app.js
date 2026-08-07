@@ -135,17 +135,17 @@ function annotationFor(frame) {
 }
 
 function limitsFor(annotation) {
-  if (!annotation) return [0, 0, 0];
+  if (!annotation) return [0, 0, 0, 0, 0, 0];
   if (Array.isArray(annotation.rotation_tolerance_rad)) return annotation.rotation_tolerance_rad;
   const profiles = state.payload?.dataset?.metadata?.annotation?.rotation_tolerance_profiles_rad || {};
-  return profiles[annotation.rotation_tolerance_profile] || [0, 0, 0];
+  return profiles[annotation.rotation_tolerance_profile] || [0, 0, 0, 0, 0, 0];
 }
 
 function limitsForFrame(frame, annotation) {
   const limits = limitsFor(annotation);
   const ranged = frame.tolerance?.ranged_axes;
   if (!Array.isArray(ranged)) return limits;
-  return limits.map((value, index) => ranged[index] ? value : 0);
+  return limits.map((value, index) => ranged[Math.floor(index / 2)] ? value : 0);
 }
 
 function toleranceError(frame, annotation) {
@@ -173,8 +173,8 @@ function buildDerivedFrames() {
     rotationActual: [0,1,2].map(i => state.frames.map(frame => frame.ee_state.rotation_vector_base_rad[i])),
     rotationStage: [0,1,2].map(i => state.frames.map(frame => frame._annotation?.stage_target_pose.rotation_vector_base_rad[i] ?? null)),
     toleranceError: [0,1,2].map(i => state.frames.map(frame => frame._toleranceError ? degrees(frame._toleranceError[i]) : null)),
-    tolerancePositive: [0,1,2].map(i => state.frames.map(frame => frame._limits ? degrees(frame._limits[i]) : null)),
-    toleranceNegative: [0,1,2].map(i => state.frames.map(frame => frame._limits ? -degrees(frame._limits[i]) : null)),
+    tolerancePositive: [0,1,2].map(i => state.frames.map(frame => frame._limits ? degrees(frame._limits[2*i+1]) : null)),
+    toleranceNegative: [0,1,2].map(i => state.frames.map(frame => frame._limits ? -degrees(frame._limits[2*i]) : null)),
     joints: Array.from(
       {length: state.frames[0]?.joint_state?.position_rad?.length || 0},
       (_, i) => state.frames.map(frame => frame.joint_state.position_rad[i]),
@@ -451,10 +451,11 @@ function renderInspector() {
   const bars = $("#toleranceLimits"); bars.innerHTML = "";
   if (limits && errors) ["x","y","z"].forEach((axis, i) => {
     const row = document.createElement("div"); row.className = `tol-row ${axis}`;
-    const limitDeg = degrees(limits[i]), errorDeg = degrees(errors[i]);
-    const rangePercent = Math.min(48, limitDeg / 90 * 48);
+    const negativeDeg = degrees(limits[2*i]), positiveDeg = degrees(limits[2*i+1]), errorDeg = degrees(errors[i]);
+    const negativePercent = Math.min(48, negativeDeg / 90 * 48);
+    const positivePercent = Math.min(48, positiveDeg / 90 * 48);
     const markerPercent = clamp(50 + errorDeg / 90 * 48, 1, 99);
-    row.innerHTML = `<span>R${axis}</span><div class="tol-track"><i style="left:${50-rangePercent}%;width:${rangePercent*2}%"></i><b style="left:${markerPercent}%"></b></div><span>${errorDeg >= 0 ? "+" : ""}${format(errorDeg,1)}° / ±${format(limitDeg,0)}°</span>`;
+    row.innerHTML = `<span>R${axis}</span><div class="tol-track"><i style="left:${50-negativePercent}%;width:${negativePercent+positivePercent}%"></i><b style="left:${markerPercent}%"></b></div><span>${errorDeg >= 0 ? "+" : ""}${format(errorDeg,1)}° / [-${format(negativeDeg,0)}, +${format(positiveDeg,0)}]°</span>`;
     bars.appendChild(row);
   });
   $("#gripperValue").textContent = `${format(frame.gripper_state?.aperture_m * 1000, 2)} mm aperture`;
@@ -534,18 +535,18 @@ function rotateLocalAroundAxis(axis, angle) {
   return [c,s,0];
 }
 
-function drawToleranceArc(ctx, projection, position, toleranceRotation, axis, limit) {
-  if (limit <= 1e-8) return;
+function drawToleranceArc(ctx, projection, position, toleranceRotation, axis, negativeLimit, positiveLimit) {
+  if (negativeLimit + positiveLimit <= 1e-8) return;
   const points = [];
   for (let step=0; step<=30; step++) {
-    const angle = -limit + 2*limit*step/30;
+    const angle = -negativeLimit + (negativeLimit+positiveLimit)*step/30;
     const local = scaleVector(rotateLocalAroundAxis(axis,angle), .052 + axis*.005);
     points.push(add(position, matVec(toleranceRotation, local)));
   }
   stroke3D(ctx, projection, points, COLORS[axis], 2.2);
   const [x,y] = projection.project(points[points.length-1]);
   ctx.fillStyle = COLORS[axis]; ctx.font = "9px ui-monospace, Consolas";
-  ctx.fillText(`±${format(degrees(limit),0)}°`,x+4,y);
+  ctx.fillText(`[-${format(degrees(negativeLimit),0)},+${format(degrees(positiveLimit),0)}]°`,x+4,y);
 }
 
 function drawSpatial() {
@@ -587,7 +588,7 @@ function drawSpatial() {
     drawFrame3D(ctx,projection,targetPosition,rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad),.035,.45,"GOAL");
     const toleranceRotation = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
     drawFrame3D(ctx,projection,targetPosition,toleranceRotation,.065,.95,"TOL");
-    frame._limits.forEach((limit,axis) => drawToleranceArc(ctx,projection,targetPosition,toleranceRotation,axis,limit));
+    [0,1,2].forEach(axis => drawToleranceArc(ctx,projection,targetPosition,toleranceRotation,axis,frame._limits[2*axis],frame._limits[2*axis+1]));
   }
   const [cx,cy] = projection.project(position);
   ctx.beginPath(); ctx.arc(cx,cy,5,0,Math.PI*2); ctx.fillStyle = "#ffb15a"; ctx.shadowBlur=12; ctx.shadowColor="#ffb15a"; ctx.fill(); ctx.shadowBlur=0;

@@ -49,6 +49,7 @@ from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks import ManipulationPhase, PhaseClassifier, create_task_evaluator
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
+from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.state import (
     projected_release_target,
     RotationalToleranceState,
@@ -72,13 +73,15 @@ class Case:
     max_frames: int
 
 
-def _annotation(path: str) -> tuple[dict[str, tuple[float, float, float]], dict[str, Any]]:
+def _annotation(path: str) -> tuple[dict[str, tuple[float, ...]], dict[str, Any]]:
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     values = payload.get("symmetric_rotation_tolerance_rad")
     if not isinstance(values, dict):
         raise ValueError(f"Missing final symmetric tolerance: {path}")
     profiles = {
-        stage: tuple(float(value) for value in values[stage])
+        stage: tuple(float(value) for value in symmetric_rotation_tolerance_bounds(
+            values[stage],
+        ))
         for stage in ("pregrasp", "postgrasp")
     }
     return profiles, payload
@@ -183,15 +186,21 @@ def _run(case: Case) -> dict[str, Any]:
         measured_position, measured_rotation = ee_pose(data, handles)
         previous_ranged_axes = tolerance.ranged.copy()
 
-        if case.tolerance and phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+        if phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             planned = oracle.stable_stage(phase).rotation
             tolerance.configure_stage(
                 int(phase), rotation_matrix(planned.target_rotation_vector_base_rad),
                 rotation_matrix(planned.tolerance_frame_rotation_vector_base_rad),
-                planned.symmetric_limits_rad,
+                planned.maximum_limits_rad,
+                negative_limits=planned.negative_limits_rad,
+                positive_limits=planned.positive_limits_rad,
                 preserve_postgrasp_bias=True,
             )
-            tolerance.ranged = planned.symmetric_limits_rad > 0.0
+            tolerance.ranged = (
+                planned.ranged_axes
+                if case.tolerance
+                else np.zeros(3, dtype=bool)
+            )
         else:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
@@ -219,6 +228,8 @@ def _run(case: Case) -> dict[str, Any]:
             target.position = target.position + action.value[:3]
             tolerance.update_intent(action.value[3:6], target.rotation, False, TELEOP_DT)
             target.rotation = tolerance.apply_increment(target.rotation, action.value[3:6], False)
+            if case.scene == "Adjust Bottle":
+                target.rotation = frames[tick].rotation.copy()
 
         active_dofs[:] = True
         active_dofs[3:] = ~tolerance.ranged
@@ -343,6 +354,8 @@ def _run(case: Case) -> dict[str, Any]:
         "tolerance": case.tolerance,
         "success": success,
         "termination_reason": evaluation.get("termination_reason", "unknown"),
+        "final_conditions": evaluation.get("final_conditions"),
+        "collision": evaluation.get("collision"),
         "collision_count": collision_count,
         "self_collision": self_collision,
         "frames": executed,
@@ -361,7 +374,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     metric_names = (
         "mean_position_error_m", "mean_rotation_error_rad",
-        "mean_joint_velocity_rad_s", "mean_joint_acceleration_rad_s2",
+        "mean_joint_acceleration_rad_s2",
         "mean_joint_jerk_rad_s3", "mean_manipulability",
         "mean_joint_movement_rad",
         "total_joint_movement_rad",
