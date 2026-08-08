@@ -45,6 +45,8 @@ from .evaluation.pick_place import (
     GeometryToPlateEvaluator,
 )
 from ..simulation.scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -81,6 +83,8 @@ _EVALUATOR_FACTORIES: dict[
         BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     ): BallPaperSequenceEvaluator,
     ("Adjust Bottle", ADJUST_BOTTLE_TASK): AdjustBottleEvaluator,
+    (ADJUST_CYLINDRICAL_BOTTLE_SCENE, ADJUST_BOTTLE_TASK): AdjustBottleEvaluator,
+    (ADJUST_RECTANGULAR_BOTTLE_SCENE, ADJUST_BOTTLE_TASK): AdjustBottleEvaluator,
     ("Click Bell", CLICK_BELL_TASK): lambda model, data: PressDeviceEvaluator(
         model, data, root_prefix="click_bell_",
     ),

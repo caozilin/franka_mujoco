@@ -8,6 +8,10 @@ import mujoco
 import numpy as np
 
 from ..simulation.robot import RobotHandles
+from ..simulation.scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
+)
 from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
@@ -30,6 +34,7 @@ from .annotations import (
     box_tolerance_frame,
     lying_cylinder_stage_rotation_masks,
     pot_lid_stage_rotation_masks,
+    static_stage_rotation_masks,
 )
 
 
@@ -134,6 +139,9 @@ def declared_stage_rotation_masks(
     subtask_label: str | None = None,
 ) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Return Pre/Post XYZ masks for the selected task and active objects."""
+    static_masks = static_stage_rotation_masks(scene, task)
+    if static_masks is not None:
+        return static_masks
     if not has_grasp or task in _NON_GRASP_TASKS:
         return ((0, 0, 0), (0, 0, 0))
     if task in POT_LID_TASKS:
@@ -205,7 +213,11 @@ def resolve_task_tolerance_context(
         )
 
     variant = None
-    if scene == "Adjust Bottle" and task == ADJUST_BOTTLE_TASK:
+    if scene in (
+        "Adjust Bottle",
+        ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+        ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    ) and task == ADJUST_BOTTLE_TASK:
         variant = _active_adjust_bottle_variant(model)
     if task in POT_LID_TASKS:
         variant = pot_lid_task_spec(task)[0]

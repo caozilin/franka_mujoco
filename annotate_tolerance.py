@@ -10,13 +10,23 @@ from tasktol.counterfactual import (
     search_task_tolerance,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
-from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+from tasktol.data.task_sets import training_tasks
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scene", default="Blocks")
-    parser.add_argument("--task", default=BLOCK_TO_PLATE_TASK)
+    parser.add_argument(
+        "--scene", default="geometry_plate_box_upright",
+        help="training scene ID from tasktol.data.task_sets",
+    )
+    parser.add_argument(
+        "--task", default="geometry_plate_box_upright",
+        help="task ID registered under the selected training scene",
+    )
+    parser.add_argument(
+        "--list-training-tasks", action="store_true",
+        help="list valid training scene/task ID pairs and exit",
+    )
     parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda")
     parser.add_argument(
         "--trials", type=int, default=20,
@@ -26,8 +36,8 @@ def parse_args() -> argparse.Namespace:
         "--sqp-episodes", "--evaluation-episodes",
         dest="sqp_episodes", type=int, default=20,
         help=(
-            "number of independent held-out seeds; each seed runs the four "
-            "RangedIK/SQP x Specific/release evaluation conditions"
+            "number of independent held-out seeds used by the Post-only and "
+            "joint optimizer correction simulations"
         ),
     )
     parser.add_argument("--success-rate", type=float, default=0.90)
@@ -45,13 +55,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--kinematic-weights",
-        nargs=6,
+        nargs=4,
         type=float,
-        metavar=("POS", "ROT", "ACC", "JERK", "MANIP", "MOVE"),
-        default=(50.0, 10.0, 0.5, 0.3, 1.0, 0.1),
+        metavar=("VEL", "ACC", "JERK", "MANIP"),
+        default=(0.15, 0.30, 0.30, 0.25),
         help=(
-            "weights for position, rotation, acceleration, jerk, "
-            "manipulability and total joint movement"
+            "weights for joint velocity, acceleration, jerk and "
+            "manipulability; position and pose errors are not annotation metrics"
         ),
     )
     parser.add_argument(
@@ -99,9 +109,14 @@ def _discard_cached_outputs(output_dir: Path | None) -> None:
 
 def main() -> None:
     args = parse_args()
-    if args.restart:
-        _discard_cached_outputs(args.output)
-    result = search_task_tolerance(CounterfactualSearchConfig(
+    if args.list_training_tasks:
+        for scene, task in training_tasks():
+            print(
+                f"{scene.scene_id} / {task.task_id}  ->  "
+                f"{scene.runtime_scene} / {task.runtime_task}"
+            )
+        return
+    config = CounterfactualSearchConfig(
         scene=args.scene,
         task=args.task,
         robot_uid=args.robot,
@@ -116,7 +131,15 @@ def main() -> None:
         maximum_soft_loss_ratio=args.max_soft_loss_ratio,
         kinematic_weights=tuple(args.kinematic_weights),
         output_dir=args.output,
-    ))
+    )
+    if args.restart:
+        _discard_cached_outputs(config.output_dir)
+    print(
+        "Training task: "
+        f"{config.training_scene_id}/{config.training_task_id} -> "
+        f"{config.scene} / {config.task}"
+    )
+    result = search_task_tolerance(config)
     print(f"Tolerance annotation complete: {result}")
 
 

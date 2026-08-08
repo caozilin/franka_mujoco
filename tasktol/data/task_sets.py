@@ -13,6 +13,8 @@ import hashlib
 from typing import Any
 
 from ..simulation.scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -53,9 +55,9 @@ from ..tasks.catalog import (
 )
 
 
-EXISTING_SCENES = "现有场景"
-TRAINING_SCENES = "训练场景"
-UNSEEN_OBJECT_SCENES = "未见物体场景"
+EXISTING_SCENE_GROUP = "existing_scenes"
+TRAINING_TASK_GROUP = "training_tasks"
+UNSEEN_OBJECT_GROUP = "unseen_objects"
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,6 @@ class DatasetTask:
     """One dataset task backed by an already implemented runtime task."""
 
     task_id: str
-    label: str
     runtime_task: str
     weight: int
     instructions: tuple[str, ...]
@@ -91,7 +92,6 @@ class DatasetScene:
     """A logical dataset scene composed from one existing runtime scene."""
 
     scene_id: str
-    label: str
     group: str
     runtime_scene: str
     tasks: tuple[DatasetTask, ...] = ()
@@ -104,7 +104,6 @@ _COLORS = ("red", "green", "blue")
 
 def _geometry_task(
     task_id: str,
-    label: str,
     runtime_task: str,
     instruction: str,
     *,
@@ -112,7 +111,6 @@ def _geometry_task(
 ) -> DatasetTask:
     return DatasetTask(
         task_id,
-        label,
         runtime_task,
         1,
         (instruction,),
@@ -121,96 +119,96 @@ def _geometry_task(
 
 
 TRAINING_DATASET_SCENES = (
-    DatasetScene("geometry_plate_box_upright", "长方体（竖直）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, (
-        _geometry_task("geometry_plate_box_upright", "长方体（竖直）放入盘子", BLOCK_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_box_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, (
+        _geometry_task("geometry_plate_box_upright", BLOCK_TO_PLATE_TASK,
                        "Place the upright rectangular block on the plate", orientation="upright"),
     )),
-    DatasetScene("geometry_plate_box_lying", "长方体（躺下）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BOX_LYING_SCENE, (
-        _geometry_task("geometry_plate_box_lying", "长方体（躺下）放入盘子", BLOCK_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_box_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_LYING_SCENE, (
+        _geometry_task("geometry_plate_box_lying", BLOCK_TO_PLATE_TASK,
                        "Place the lying rectangular block on the plate", orientation="lying"),
     )),
-    DatasetScene("geometry_plate_cube", "立方体到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CUBE_SCENE, (
-        _geometry_task("geometry_plate_cube", "立方体放入盘子", CUBE_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_cube", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CUBE_SCENE, (
+        _geometry_task("geometry_plate_cube", CUBE_TO_PLATE_TASK,
                        "Place the cube on the plate"),
     )),
-    DatasetScene("geometry_plate_ball", "球到盘子", TRAINING_SCENES, GEOMETRY_PLATE_BALL_SCENE, (
-        _geometry_task("geometry_plate_ball", "球放入盘子", BALL_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_ball", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BALL_SCENE, (
+        _geometry_task("geometry_plate_ball", BALL_TO_PLATE_TASK,
                        "Place the ball on the plate"),
     )),
-    DatasetScene("geometry_plate_cylinder_upright", "圆柱体（竖直）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, (
-        _geometry_task("geometry_plate_cylinder_upright", "圆柱体（竖直）放入盘子", CYLINDER_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_cylinder_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, (
+        _geometry_task("geometry_plate_cylinder_upright", CYLINDER_TO_PLATE_TASK,
                        "Place the upright cylinder on the plate", orientation="upright"),
     )),
-    DatasetScene("geometry_plate_cylinder_lying", "圆柱体（躺下）到盘子", TRAINING_SCENES, GEOMETRY_PLATE_CYLINDER_LYING_SCENE, (
-        _geometry_task("geometry_plate_cylinder_lying", "圆柱体（躺下）放入盘子", CYLINDER_TO_PLATE_TASK,
+    DatasetScene("geometry_plate_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_LYING_SCENE, (
+        _geometry_task("geometry_plate_cylinder_lying", CYLINDER_TO_PLATE_TASK,
                        "Place the lying cylinder on the plate", orientation="lying"),
     )),
-    DatasetScene("geometry_region_box_upright", "长方体（竖直）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_BOX_UPRIGHT_SCENE, (
-        _geometry_task("geometry_region_box_upright", "长方体（竖直）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+    DatasetScene("geometry_region_box_upright", TRAINING_TASK_GROUP, GEOMETRY_REGION_BOX_UPRIGHT_SCENE, (
+        _geometry_task("geometry_region_box_upright", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the upright rectangular block with the white region", orientation="upright"),
     )),
-    DatasetScene("geometry_region_box_lying", "长方体（躺下）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_BOX_LYING_SCENE, (
-        _geometry_task("geometry_region_box_lying", "长方体（躺下）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+    DatasetScene("geometry_region_box_lying", TRAINING_TASK_GROUP, GEOMETRY_REGION_BOX_LYING_SCENE, (
+        _geometry_task("geometry_region_box_lying", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the lying rectangular block with the white region", orientation="lying"),
     )),
-    DatasetScene("geometry_region_cube", "立方体到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CUBE_SCENE, (
-        _geometry_task("geometry_region_cube", "立方体对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+    DatasetScene("geometry_region_cube", TRAINING_TASK_GROUP, GEOMETRY_REGION_CUBE_SCENE, (
+        _geometry_task("geometry_region_cube", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the cube with the white region"),
     )),
-    DatasetScene("geometry_region_cylinder_upright", "圆柱体（竖直）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE, (
-        _geometry_task("geometry_region_cylinder_upright", "圆柱体（竖直）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+    DatasetScene("geometry_region_cylinder_upright", TRAINING_TASK_GROUP, GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE, (
+        _geometry_task("geometry_region_cylinder_upright", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the upright cylinder with the white region", orientation="upright"),
     )),
-    DatasetScene("geometry_region_cylinder_lying", "圆柱体（躺下）到白色区域", TRAINING_SCENES, GEOMETRY_REGION_CYLINDER_LYING_SCENE, (
-        _geometry_task("geometry_region_cylinder_lying", "圆柱体（躺下）对齐白色区域", PLACE_OBJECT_ON_PAPER_TASK,
+    DatasetScene("geometry_region_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_REGION_CYLINDER_LYING_SCENE, (
+        _geometry_task("geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the lying cylinder with the white region", orientation="lying"),
     )),
-    DatasetScene("bell", "按铃", TRAINING_SCENES, "Click Bell", (
-        DatasetTask("click_bell", "按铃（白/蓝）", CLICK_BELL_TASK, 2, ("Press the bell",),
+    DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
+        DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
                     VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
     )),
-    DatasetScene("power_strip", "插排按钮", TRAINING_SCENES, "Press Power Strip", (
-        DatasetTask("press_power_strip", "按三槽插排开关", PRESS_POWER_STRIP_TASK, 2,
+    DatasetScene("power_strip", TRAINING_TASK_GROUP, "Press Power Strip", (
+        DatasetTask("press_power_strip", PRESS_POWER_STRIP_TASK, 2,
                     ("Press the power strip switch",),
                     VariantContract(object_names=("power_strip_525", "power_strip_555"))),
     )),
-    DatasetScene("open_cylindrical_pot_lid", "打开圆钮锅盖并放下", TRAINING_SCENES, OPEN_CYLINDRICAL_POT_LID_SCENE, (
-        DatasetTask("open_cylindrical_pot_lid", "打开圆钮锅盖并放下", OPEN_CYLINDRICAL_POT_LID_TASK, 1,
+    DatasetScene("open_cylindrical_pot_lid", TRAINING_TASK_GROUP, OPEN_CYLINDRICAL_POT_LID_SCENE, (
+        DatasetTask("open_cylindrical_pot_lid", OPEN_CYLINDRICAL_POT_LID_TASK, 1,
                     ("Remove the cylindrical lid and place it beside the pot",)),
     )),
-    DatasetScene("open_handle_pot_lid", "打开提手锅盖并放下", TRAINING_SCENES, OPEN_HANDLE_POT_LID_SCENE, (
-        DatasetTask("open_handle_pot_lid", "打开提手锅盖并放下", OPEN_HANDLE_POT_LID_TASK, 1,
+    DatasetScene("open_handle_pot_lid", TRAINING_TASK_GROUP, OPEN_HANDLE_POT_LID_SCENE, (
+        DatasetTask("open_handle_pot_lid", OPEN_HANDLE_POT_LID_TASK, 1,
                     ("Remove the handle lid and place it beside the pot",)),
     )),
-    DatasetScene("close_cylindrical_pot_lid", "盖上圆钮锅盖", TRAINING_SCENES, CLOSE_CYLINDRICAL_POT_LID_SCENE, (
-        DatasetTask("close_cylindrical_pot_lid", "盖上圆钮锅盖", CLOSE_CYLINDRICAL_POT_LID_TASK, 1,
+    DatasetScene("close_cylindrical_pot_lid", TRAINING_TASK_GROUP, CLOSE_CYLINDRICAL_POT_LID_SCENE, (
+        DatasetTask("close_cylindrical_pot_lid", CLOSE_CYLINDRICAL_POT_LID_TASK, 1,
                     ("Place the cylindrical lid on the pot",)),
     )),
-    DatasetScene("close_handle_pot_lid", "盖上提手锅盖", TRAINING_SCENES, CLOSE_HANDLE_POT_LID_SCENE, (
-        DatasetTask("close_handle_pot_lid", "盖上提手锅盖", CLOSE_HANDLE_POT_LID_TASK, 1,
+    DatasetScene("close_handle_pot_lid", TRAINING_TASK_GROUP, CLOSE_HANDLE_POT_LID_SCENE, (
+        DatasetTask("close_handle_pot_lid", CLOSE_HANDLE_POT_LID_TASK, 1,
                     ("Place the handle lid on the pot",)),
     )),
-    DatasetScene("adjust_cylindrical_bottle", "扶起圆柱瓶", TRAINING_SCENES, "Adjust Bottle", (
-        DatasetTask("adjust_cylindrical_bottle", "随机扶起农夫或怡宝", ADJUST_BOTTLE_TASK, 4,
+    DatasetScene("adjust_cylindrical_bottle", TRAINING_TASK_GROUP, ADJUST_CYLINDRICAL_BOTTLE_SCENE, (
+        DatasetTask("adjust_cylindrical_bottle", ADJUST_BOTTLE_TASK, 4,
                     ("Stand up the fallen water bottle",),
                     VariantContract(object_names=("adjust_bottle_base0", "adjust_bottle_base1"))),
     )),
-    DatasetScene("adjust_rectangular_bottle", "扶起景田方瓶", TRAINING_SCENES, "Adjust Bottle", (
-        DatasetTask("adjust_rectangular_bottle", "扶起景田方形瓶", ADJUST_BOTTLE_TASK, 2,
-                    ("Stand up the fallen rectangular Ganten bottle",),
+    DatasetScene("adjust_rectangular_bottle", TRAINING_TASK_GROUP, ADJUST_RECTANGULAR_BOTTLE_SCENE, (
+        DatasetTask("adjust_rectangular_bottle", ADJUST_BOTTLE_TASK, 2,
+                    ("Stand up the fallen water bottle",),
                     VariantContract(object_names=("adjust_bottle_ganten",))),
     )),
-    DatasetScene("rotate_knob", "旋钮90°", TRAINING_SCENES, "Rotate Knob", (
-        DatasetTask("rotate_knob", "旋钮顺时针90°", ROTATE_KNOB_TASK, 3,
+    DatasetScene("rotate_knob", TRAINING_TASK_GROUP, "Rotate Knob", (
+        DatasetTask("rotate_knob", ROTATE_KNOB_TASK, 3,
                     ("Rotate the knob clockwise by 90 degrees",),
                     VariantContract(sizes=_SIZES, colors=_COLORS)),
     )),
-    DatasetScene("fruit_receptacles", "水果到容器", TRAINING_SCENES, "Fruit Receptacles", (
-        DatasetTask("banana_to_plate", "香蕉到盘子", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
-        DatasetTask("strawberry_to_plate", "草莓到盘子", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
-        DatasetTask("strawberry_to_bowl", "草莓到碗", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
-        DatasetTask("pear_to_plate", "梨子到盘子", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
-        DatasetTask("pear_to_bowl", "梨子到碗", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
+    DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
+        DatasetTask("banana_to_plate", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
+        DatasetTask("strawberry_to_plate", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
+        DatasetTask("strawberry_to_bowl", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
+        DatasetTask("pear_to_plate", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
+        DatasetTask("pear_to_bowl", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
     )),
 )
 
@@ -226,8 +224,7 @@ def _unseen_scenes() -> tuple[DatasetScene, ...]:
     return tuple(
         DatasetScene(
             f"unseen_{source.lower().replace(' ', '_')}",
-            source,
-            UNSEEN_OBJECT_SCENES,
+            UNSEEN_OBJECT_GROUP,
             source,
             object_names=SceneManager.body_names(source),
         )
@@ -240,17 +237,17 @@ DATASET_SCENES = (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES)
 
 
 def scene_groups() -> tuple[str, ...]:
-    return (EXISTING_SCENES, TRAINING_SCENES, UNSEEN_OBJECT_SCENES)
+    return (EXISTING_SCENE_GROUP, TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP)
 
 
 def runtime_scenes_for_group(group: str) -> tuple[str, ...]:
     """Return the second-level UI scene list for a scene collection."""
-    if group == EXISTING_SCENES:
+    if group == EXISTING_SCENE_GROUP:
         return tuple(
             name for name in SceneManager.UI_NAMES
             if name not in GEOMETRY_TRAINING_SCENES
         )
-    if group not in (TRAINING_SCENES, UNSEEN_OBJECT_SCENES):
+    if group not in (TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP):
         raise ValueError(f"Unknown scene group: {group!r}")
     result: list[str] = []
     for registration in DATASET_SCENES:
@@ -261,18 +258,18 @@ def runtime_scenes_for_group(group: str) -> tuple[str, ...]:
 
 def scene_choices_for_group(group: str) -> tuple[str, ...]:
     """Return user-facing second-level entries, including logical scenes."""
-    if group == EXISTING_SCENES:
+    if group == EXISTING_SCENE_GROUP:
         return runtime_scenes_for_group(group)
-    if group not in (TRAINING_SCENES, UNSEEN_OBJECT_SCENES):
+    if group not in (TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP):
         raise ValueError(f"Unknown scene group: {group!r}")
-    return tuple(scene.label for scene in DATASET_SCENES if scene.group == group)
+    return tuple(scene.scene_id for scene in DATASET_SCENES if scene.group == group)
 
 
 def scene_registration(group: str, choice: str) -> DatasetScene | None:
-    if group == EXISTING_SCENES:
+    if group == EXISTING_SCENE_GROUP:
         return None
     for scene in DATASET_SCENES:
-        if scene.group == group and scene.label == choice:
+        if scene.group == group and scene.scene_id == choice:
             return scene
     raise ValueError(f"Unknown scene choice {choice!r} in group {group!r}")
 
@@ -287,12 +284,12 @@ def tasks_for_scene_choice(group: str, choice: str) -> tuple[DatasetTask, ...]:
     return () if registration is None else registration.tasks
 
 
-def runtime_task_from_choice(group: str, choice: str, task_label: str) -> str:
+def runtime_task_from_choice(group: str, choice: str, task_id: str) -> str:
     for task in tasks_for_scene_choice(group, choice):
-        if task.label == task_label:
+        if task.task_id == task_id:
             return task.runtime_task
     raise ValueError(
-        f"Unknown task label {task_label!r} for scene choice {choice!r}"
+        f"Unknown task ID {task_id!r} for scene choice {choice!r}"
     )
 
 
@@ -304,6 +301,37 @@ def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     )
 
 
+def resolve_training_task(
+    scene_key: str,
+    task_key: str,
+) -> tuple[DatasetScene, DatasetTask]:
+    """Resolve canonical IDs strictly through the curated training registry."""
+    scene_text = str(scene_key).strip()
+    task_text = str(task_key).strip()
+    scene_matches = [
+        scene for scene in TRAINING_DATASET_SCENES
+        if scene_text == scene.scene_id
+    ]
+    if not scene_matches:
+        available = ", ".join(scene.scene_id for scene in TRAINING_DATASET_SCENES)
+        raise ValueError(
+            f"Unknown training scene ID {scene_key!r}; "
+            f"use one of: {available}"
+        )
+    scene = scene_matches[0]
+    task_matches = [
+        task for task in scene.tasks
+        if task_text == task.task_id
+    ]
+    if not task_matches:
+        available = ", ".join(task.task_id for task in scene.tasks)
+        raise ValueError(
+            f"Unknown training task ID {task_key!r} for "
+            f"scene {scene.scene_id!r}; use one of: {available}"
+        )
+    return scene, task_matches[0]
+
+
 def tasks_for_runtime_scene(runtime_scene: str) -> tuple[DatasetTask, ...]:
     """Return curated training tasks shown under one runtime scene."""
     return tuple(
@@ -313,13 +341,13 @@ def tasks_for_runtime_scene(runtime_scene: str) -> tuple[DatasetTask, ...]:
     )
 
 
-def runtime_task_from_label(runtime_scene: str, label: str) -> str:
-    """Resolve a training UI label to the existing planner task identifier."""
+def runtime_task_from_id(runtime_scene: str, task_id: str) -> str:
+    """Resolve a canonical training task ID to its runtime identifier."""
     for task in tasks_for_runtime_scene(runtime_scene):
-        if task.label == label:
+        if task.task_id == task_id:
             return task.runtime_task
     raise ValueError(
-        f"Unknown curated task label {label!r} for scene {runtime_scene!r}"
+        f"Unknown curated task ID {task_id!r} for scene {runtime_scene!r}"
     )
 
 
@@ -397,15 +425,16 @@ __all__ = (
     "DATASET_SCENES",
     "DatasetScene",
     "DatasetTask",
-    "EXISTING_SCENES",
+    "EXISTING_SCENE_GROUP",
     "TRAINING_DATASET_SCENES",
-    "TRAINING_SCENES",
+    "TRAINING_TASK_GROUP",
     "UNSEEN_DATASET_SCENES",
-    "UNSEEN_OBJECT_SCENES",
+    "UNSEEN_OBJECT_GROUP",
     "VariantContract",
     "runtime_scenes_for_group",
     "runtime_scene_from_choice",
-    "runtime_task_from_label",
+    "resolve_training_task",
+    "runtime_task_from_id",
     "runtime_task_from_choice",
     "scene_choices_for_group",
     "scene_groups",

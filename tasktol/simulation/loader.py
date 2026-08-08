@@ -12,7 +12,11 @@ import numpy as np
 
 from ..config import PROJECT_ROOT, SCENE_PATH
 from .scenes import SceneManager
-from .scenes import GEOMETRY_TRAINING_SCENES
+from .scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    GEOMETRY_TRAINING_SCENES,
+)
 from .robots import RobotSpec, get_robot_spec
 
 
@@ -41,6 +45,8 @@ _SCENE_INCLUDES = {
     "RoboCasa saucepans": "assets/objects/robocasa_saucepans/model.xml",
     "RoboTwin bottles": "assets/objects/robotwin_bottles/model.xml",
     "Adjust Bottle": "assets/objects/robotwin_bottles/model.xml",
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE: "assets/objects/robotwin_bottles/model.xml",
+    ADJUST_RECTANGULAR_BOTTLE_SCENE: "assets/objects/robotwin_bottles/model.xml",
     "Click Bell": "assets/objects/press_devices/model.xml",
     "Press Button": "assets/objects/press_devices/model.xml",
     "Press Power Strip": "assets/objects/press_devices/model.xml",

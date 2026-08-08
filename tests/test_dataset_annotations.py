@@ -97,9 +97,9 @@ def run_checks() -> None:
     assert CollectionConfig(robot_uid="ur5e").output_dir == Path(
         "datasets/ur5e/blocks_blue_block_to_plate"
     )
-    assert metadata["schema_version"] == "6.0"
-    assert metadata["dataset_release_version"] == "3.0"
-    assert metadata["generator"]["version"] == "2.0.0"
+    assert metadata["schema_version"] == "7.0"
+    assert metadata["dataset_release_version"] == "4.0"
+    assert metadata["generator"]["version"] == "3.0.0"
     assert metadata["generator"]["mujoco_version"]
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0
@@ -206,13 +206,8 @@ def run_checks() -> None:
     assert len(set(variants)) == 10
     assert any("blue" not in instruction.lower() for instruction in variants)
     assert all("plate" in instruction.lower() for instruction in variants)
-    assert all("white plate" in instruction.lower() for instruction in variants)
-    assert all(
-        "blue" in instruction.lower()
-        or "tall" in instruction.lower()
-        or "upright" in instruction.lower()
-        for instruction in variants
-    )
+    assert all("blue" not in instruction.lower() for instruction in variants)
+    assert all("white plate" not in instruction.lower() for instruction in variants)
     try:
         validate_instructions(BLOCK_TO_PLATE_TASK, [])
     except ValueError:

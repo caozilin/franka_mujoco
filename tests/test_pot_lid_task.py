@@ -131,8 +131,8 @@ def test_live_context_resolves_targets_axes_and_task_masks() -> None:
 
 def test_close_handle_counterfactual_uses_fixed_task_mask() -> None:
     config = CounterfactualSearchConfig(
-        scene="Close Pot Lid",
-        task=CLOSE_HANDLE_POT_LID_TASK,
+        scene="close_handle_pot_lid",
+        task="close_handle_pot_lid",
         trials_per_value=1,
         workers=1,
     )

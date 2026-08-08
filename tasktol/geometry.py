@@ -107,7 +107,27 @@ def update_target(
     rotation_in_base: bool = False,
     tolerance_rotation: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    return apply_action(position, rotation, action_from_pressed(pressed, dt), active_dofs, rotation_in_base, tolerance_rotation)
+    action = action_in_base_frame(
+        action_from_pressed(pressed, dt), rotation, rotation_in_base,
+    )
+    return apply_action(
+        position, rotation, action, active_dofs, tolerance_rotation,
+    )
+
+
+def action_in_base_frame(
+    action: np.ndarray,
+    reference_rotation: np.ndarray,
+    already_in_base: bool,
+) -> np.ndarray:
+    """Convert a 6-D source action to the base-only runtime convention."""
+    converted = np.asarray(action, dtype=float).copy()
+    reference = np.asarray(reference_rotation, dtype=float)
+    if converted.shape not in ((6,), (7,)) or reference.shape != (3, 3):
+        raise ValueError("Action conversion requires 6/7 values and a 3x3 rotation")
+    if not already_in_base:
+        converted[3:6] = reference @ converted[3:6]
+    return converted
 
 
 def action_from_pressed(pressed: set[str], dt: float) -> np.ndarray:
@@ -122,10 +142,9 @@ def apply_action(
     rotation: np.ndarray,
     action: np.ndarray,
     active_dofs: np.ndarray,
-    rotation_in_base: bool = False,
     tolerance_rotation: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Apply a raw 6-D action after masking it by the currently active DoFs."""
+    """Apply a base-frame 6-D action after masking active DoFs."""
     position = position.copy()
     action = np.asarray(action, dtype=float)
     position += action[:3] * active_dofs[:3]
@@ -133,23 +152,12 @@ def apply_action(
     # joint limits, collision model, and IK feasibility determine the actual
     # reachable region.
 
-    delta = np.eye(3)
-    axes = (
-        (np.array([1.0, 0.0, 0.0]), "q", "e"),
-        (np.array([0.0, 1.0, 0.0]), "u", "o"),
-        (np.array([0.0, 0.0, 1.0]), "j", "l"),
-    )
-    for index, (axis, plus, minus) in enumerate(axes, start=3):
-        if tolerance_rotation is None and not active_dofs[index]:
-            continue
-        angle = action[index]
-        delta = delta @ axis_angle_matrix(axis, angle)
+    action_rotation = action[3:6].copy()
     if tolerance_rotation is None:
-        return position, delta @ rotation if rotation_in_base else rotation @ delta
+        action_rotation *= active_dofs[3:]
+        return position, rotation_matrix(action_rotation) @ rotation
 
-    action_rotation = rotation_vector(delta)
-    world_rotation = action_rotation if rotation_in_base else rotation @ action_rotation
-    tolerance_increment = tolerance_rotation.T @ world_rotation
+    tolerance_increment = tolerance_rotation.T @ action_rotation
     tolerance_increment *= active_dofs[3:]
     updated = rotation_matrix(tolerance_rotation @ tolerance_increment) @ rotation
     return position, project_rotation_target(updated, tolerance_rotation, active_dofs[3:])

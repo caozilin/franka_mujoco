@@ -333,7 +333,7 @@ def test_evaluation_and_trajectory_recording() -> None:
     trajectory = TrajectoryRecorder()
     assert trajectory.toggle_recording()
     raw_action = np.array((0.01, 0.02, 0.03, 0.1, 0.2, 0.3))
-    trajectory.append(raw_action, True, False)
+    trajectory.append(raw_action, True)
     assert not trajectory.toggle_recording()
     assert trajectory.start_playback()
     step = trajectory.next_step()

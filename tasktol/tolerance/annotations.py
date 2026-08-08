@@ -9,12 +9,31 @@ import numpy as np
 
 from ..geometry import continuous_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
-from ..tasks.catalog import STACK_COLORED_BLOCKS_TASK
+from ..tasks.catalog import (
+    BANANA_TO_PLATE_TASK,
+    BALL_TO_PLATE_TASK,
+    CLICK_BELL_TASK,
+    PEAR_TO_BOWL_TASK,
+    PEAR_TO_PLATE_TASK,
+    PRESS_POWER_STRIP_TASK,
+    STACK_COLORED_BLOCKS_TASK,
+    STRAWBERRY_TO_BOWL_TASK,
+    STRAWBERRY_TO_PLATE_TASK,
+)
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from .specification import symmetric_rotation_tolerance_bounds
 from ..simulation.scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    GEOMETRY_PLATE_BALL_SCENE,
+    GEOMETRY_PLATE_BOX_LYING_SCENE,
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_PLATE_CUBE_SCENE,
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
     GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
     GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
 )
@@ -28,7 +47,7 @@ POT_LID_STAGE_ROTATION_MASKS = {
 
 LYING_CYLINDER_STAGE_ROTATION_MASKS = {
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE: (
-        (1, 1, 0), (1, 0, 1),
+        (1, 1, 0), (1, 1, 1),
     ),
     GEOMETRY_REGION_CYLINDER_LYING_SCENE: (
         (1, 1, 0), (1, 0, 0),
@@ -42,6 +61,43 @@ UPRIGHT_CYLINDER_SCENES = frozenset((
 UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS = (
     (0, 1, 1), (0, 0, 1),
 )
+
+_STATIC_SCENE_STAGE_ROTATION_MASKS = {
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: ((0, 1, 0), (0, 0, 1)),
+    GEOMETRY_PLATE_BOX_LYING_SCENE: ((0, 1, 0), (1, 1, 1)),
+    GEOMETRY_PLATE_CUBE_SCENE: ((0, 1, 0), (1, 1, 1)),
+    GEOMETRY_PLATE_BALL_SCENE: ((1, 1, 1), (1, 1, 1)),
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE: ((1, 1, 0), (1, 1, 1)),
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE: ((0, 1, 0), (0, 0, 0)),
+    GEOMETRY_REGION_BOX_LYING_SCENE: ((0, 1, 0), (0, 0, 0)),
+    GEOMETRY_REGION_CUBE_SCENE: ((0, 1, 0), (0, 0, 0)),
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE: UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE: ((1, 1, 0), (1, 0, 0)),
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE: ((1, 1, 0), (0, 0, 1)),
+    ADJUST_RECTANGULAR_BOTTLE_SCENE: ((0, 1, 0), (0, 0, 1)),
+}
+
+_STATIC_TASK_STAGE_ROTATION_MASKS = {
+    BALL_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
+    CLICK_BELL_TASK: ((1, 1, 1), (1, 1, 1)),
+    PRESS_POWER_STRIP_TASK: ((1, 1, 1), (1, 1, 1)),
+    BANANA_TO_PLATE_TASK: ((1, 1, 0), (1, 1, 1)),
+    STRAWBERRY_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
+    STRAWBERRY_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
+    PEAR_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
+    PEAR_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
+}
+
+
+def static_stage_rotation_masks(
+    scene: str,
+    task: str,
+) -> tuple[tuple[int, int, int], tuple[int, int, int]] | None:
+    """Return a model-independent mask for a registered scene or task."""
+    return _STATIC_SCENE_STAGE_ROTATION_MASKS.get(
+        str(scene), _STATIC_TASK_STAGE_ROTATION_MASKS.get(str(task)),
+    )
 
 
 def lying_cylinder_stage_rotation_masks(

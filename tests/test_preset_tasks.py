@@ -32,7 +32,6 @@ def test_action_compilation_removes_only_leading_open_gripper_dwell() -> None:
     initial_rotation = np.eye(3)
     moving_position = initial_position + np.array((0.01, 0.0, 0.0))
     executor = object.__new__(PresetTaskExecutor)
-    executor.rotation_in_base = False
     executor.frames = [
         *(
             TaskFrame(
@@ -290,7 +289,7 @@ def test_absolute_plan_is_offline_compiled_to_exact_6_plus_1_actions() -> None:
         assert action.value.shape == (7,)
         integrated_position += action.value[:3]
         integrated_rotation = (
-            integrated_rotation @ rotation_matrix(action.value[3:6])
+            rotation_matrix(action.value[3:6]) @ integrated_rotation
         )
         np.testing.assert_allclose(
             integrated_position, frame.position, atol=1e-12,
@@ -323,7 +322,7 @@ def test_rate_scaled_increment_stream_holds_zero_and_composes_skips() -> None:
     for action in (first, held, second):
         integrated_position += action.value[:3]
         integrated_rotation = (
-            integrated_rotation @ rotation_matrix(action.value[3:6])
+            rotation_matrix(action.value[3:6]) @ integrated_rotation
         )
     np.testing.assert_allclose(
         integrated_position, executor.frames[1].position, atol=1e-12,
@@ -336,7 +335,7 @@ def test_rate_scaled_increment_stream_holds_zero_and_composes_skips() -> None:
     assert merged is not None
     integrated_position += merged.value[:3]
     integrated_rotation = (
-        integrated_rotation @ rotation_matrix(merged.value[3:6])
+        rotation_matrix(merged.value[3:6]) @ integrated_rotation
     )
     np.testing.assert_allclose(
         integrated_position, executor.frames[3].position, atol=1e-12,

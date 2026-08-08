@@ -116,6 +116,16 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## Architecture
 
+Scripted skills may use absolute Cartesian frames while planning, but those
+frames are compiled once into 10 Hz base-frame 6+1 increments before execution. Live UI,
+dataset collection, headless rollout, counterfactual simulation and controller
+benchmarks all advance one persistent reference pose from those increments.
+After each tolerance-aware solve, only legal ranged-axis FK release is merged
+into that reference; position and Specific-axis solver residuals are never fed
+back. Rotation increments are always left-multiplied; tool-frame UI input is
+converted to base coordinates before it reaches this runtime. Runtime code must
+not re-anchor the reference to an offline frame.
+
 ```text
 tasktol/
   config.py                  shared runtime constants and project paths

@@ -54,11 +54,12 @@ from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK, BLOCK_TO_PLATE_TASK
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
-from tasktol.tolerance.state import (
-    projected_release_target,
-    RotationalToleranceState,
-    stage_handoff_target,
+from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
+from tasktol.tolerance.runtime import (
+    advance_reference_pose,
+    project_rotation_cycle_target,
 )
+from tasktol.tolerance.state import RotationalToleranceState, stage_handoff_target
 
 
 _TASKS = (
@@ -182,10 +183,12 @@ def _run(case: Case) -> dict[str, Any]:
     )
     actions = list(executor.actions[:case.maximum_ticks])
     profiles = {
-        "pregrasp": np.array((0.0, case.pregrasp_dy_rad, 0.0)),
-        "grasp": np.zeros(3),
-        "postgrasp": np.array((0.0, 0.0, case.postgrasp_dz_rad)),
-        "release": np.zeros(3),
+        "pregrasp": symmetric_rotation_tolerance_bounds(
+            (0.0, case.pregrasp_dy_rad, 0.0),
+        ),
+        "postgrasp": symmetric_rotation_tolerance_bounds(
+            (0.0, 0.0, case.postgrasp_dz_rad),
+        ),
     }
     oracle = precompute_dataset_oracle_tolerance(
         model,
@@ -271,12 +274,12 @@ def _run(case: Case) -> dict[str, Any]:
             )
             previous_phase = phase
 
-        target.position = target.position + action.value[:3]
-        tolerance.update_intent(
-            action.value[3:6], target.rotation, action.rotation_in_base, TELEOP_DT,
-        )
-        target.rotation = tolerance.apply_increment(
-            target.rotation, action.value[3:6], action.rotation_in_base,
+        target.position, target.rotation = advance_reference_pose(
+            target.position,
+            target.rotation,
+            action.value,
+            tolerance=tolerance,
+            dt=TELEOP_DT,
         )
 
         active_dofs[:] = True
@@ -312,21 +315,11 @@ def _run(case: Case) -> dict[str, Any]:
             include_link_points=False,
         )
         if np.any(tolerance.ranged):
-            optimized_rotation_target, _ = projected_release_target(
+            optimized_rotation_target, _ = project_rotation_cycle_target(
+                tolerance,
                 target.rotation,
                 optimized.rotation,
-                tolerance.frame,
-                tolerance.ranged,
-                np.array([
-                    task.absolute_lower
-                    if task.absolute_lower is not None else -np.inf
-                    for task in rotation_tasks
-                ]),
-                np.array([
-                    task.absolute_upper
-                    if task.absolute_upper is not None else np.inf
-                    for task in rotation_tasks
-                ]),
+                tuple(rotation_tasks),
             )
         else:
             optimized_rotation_target = target.rotation.copy()

@@ -31,8 +31,6 @@ from tasktol.counterfactual.search import (
 from tasktol.geometry import rotation_error_in_frame
 from tasktol.tasks.catalog import (
     ADJUST_BOTTLE_TASK,
-    BALL_TO_PLATE_TASK,
-    ROTATE_KNOB_TASK,
 )
 from tasktol.tasks.planning.types import TaskFrame
 
@@ -43,13 +41,23 @@ def _frame(closed: bool, phase: str) -> TaskFrame:
 
 def test_rotate_knob_search_postgrasp_mask_is_zero() -> None:
     config = CounterfactualSearchConfig(
-        scene="Rotate Knob",
-        task=ROTATE_KNOB_TASK,
+        scene="rotate_knob",
+        task="rotate_knob",
     )
     assert config.stage_rotation_masks == (
         (0, 1, 0),
         (0, 0, 0),
     )
+
+
+def test_counterfactual_uses_requested_composite_metric_weights() -> None:
+    config = CounterfactualSearchConfig()
+    assert config.weight_mapping == {
+        "mean_joint_velocity_rad_s": 0.15,
+        "mean_joint_acceleration_rad_s2": 0.30,
+        "mean_joint_jerk_rad_s3": 0.30,
+        "mean_manipulability": 0.25,
+    }
 
 
 def test_lowest_failure_triggers_five_degree_fallback() -> None:
@@ -78,7 +86,7 @@ def test_lowest_failure_triggers_five_degree_fallback() -> None:
             evaluation={"success": success},
             trajectory_kinematics=TrajectoryKinematicMetrics(
                 samples=1,
-                mean_position_error_m=1.0 if success else 100.0,
+                mean_joint_velocity_rad_s=1.0 if success else 100.0,
             ).as_dict(),
         )
 
@@ -89,7 +97,8 @@ def test_lowest_failure_triggers_five_degree_fallback() -> None:
         ):
             result_path = search_task_tolerance(
                 CounterfactualSearchConfig(
-                    task=BALL_TO_PLATE_TASK,
+                    scene="geometry_plate_ball",
+                    task="geometry_plate_ball",
                     trials_per_value=1,
                     sqp_evaluation_trials=1,
                     minimum_success_rate=0.5,
@@ -142,7 +151,7 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
             evaluation={"success": success},
             trajectory_kinematics=TrajectoryKinematicMetrics(
                 samples=1,
-                mean_position_error_m=1.0 if success else 100.0,
+                mean_joint_velocity_rad_s=1.0 if success else 100.0,
             ).as_dict(),
         )
 
@@ -153,7 +162,8 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
         ):
             result_path = search_task_tolerance(
                 CounterfactualSearchConfig(
-                    task=BALL_TO_PLATE_TASK,
+                    scene="geometry_plate_ball",
+                    task="geometry_plate_ball",
                     trials_per_value=1,
                     sqp_evaluation_trials=1,
                     minimum_success_rate=0.5,
@@ -177,6 +187,130 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
                 ] == 0
 
 
+def test_single_axis_search_accepts_task_success_only() -> None:
+    def fake_trial(spec: CounterfactualTrialSpec) -> CounterfactualTrialResult:
+        single_axis_trial = spec.controller_mode == "ranged"
+        return CounterfactualTrialResult(
+            spec=spec,
+            success=not single_axis_trial,
+            task_success=True,
+            target_reached=not single_axis_trial,
+            termination_reason="success",
+            target_rotation_error_deg=99.0 if single_axis_trial else 0.0,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+            evaluation={"success": True},
+            trajectory_kinematics=TrajectoryKinematicMetrics(samples=1).as_dict(),
+        )
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="geometry_plate_ball",
+                task="geometry_plate_ball",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=((1, 2, 3),) * 3,
+                stage_rotation_masks=((0, 0, 0), (1, 0, 0)),
+                workers=1,
+                output_dir=Path(temporary),
+            ))
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+
+    assert payload["single_axis_pass_criterion"] == "task_success_only"
+    assert payload["signed_boundaries_deg"]["postgrasp"]["x"] == {
+        "negative": 3, "positive": 3,
+    }
+    single_axis_logs = [
+        item for item in payload["evaluation_log"]
+        if item["label"].startswith("single ")
+    ]
+    assert single_axis_logs
+    assert all(
+        item["pass_criterion"] == "task_success_only"
+        and item["accepted_successes"] == 1
+        and item["trials_detail"][0]["target_reached"] is False
+        and item["trials_detail"][0]["accepted"] is True
+        for item in single_axis_logs
+    )
+
+
+def test_postgrasp_bounds_are_locked_while_pregrasp_is_searched() -> None:
+    calls: list[CounterfactualTrialSpec] = []
+
+    def fake_trial(spec: CounterfactualTrialSpec) -> CounterfactualTrialResult:
+        calls.append(spec)
+        if spec.angle_deg == 0:
+            success = True
+        elif spec.stage == "postgrasp":
+            success = spec.angle_deg <= 2
+        else:
+            success = bool(
+                spec.controller_mode == "hybrid_stage_release"
+                and spec.sqp_stage_rotation_masks == ((0, 0, 0), (0, 0, 1))
+                and spec.sqp_stage_negative_limits_deg[1][2] == 2.0
+                and spec.sqp_stage_positive_limits_deg[1][2] == 2.0
+                and spec.angle_deg <= 2
+            )
+        return CounterfactualTrialResult(
+            spec=spec,
+            success=success,
+            task_success=success,
+            target_reached=success,
+            termination_reason="success" if success else "placement_failed",
+            target_rotation_error_deg=0.0,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+            evaluation={"success": success},
+            trajectory_kinematics=TrajectoryKinematicMetrics(samples=1).as_dict(),
+        )
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="geometry_plate_ball",
+                task="geometry_plate_ball",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=((1, 2, 3),) * 3,
+                stage_rotation_masks=((1, 0, 0), (0, 0, 1)),
+                workers=1,
+                output_dir=Path(temporary),
+            ))
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+
+    assert payload["search_order"][0] == "postgrasp_single_axis"
+    assert payload["joint_limit_policy"].startswith("diagnostic_only")
+    assert all(
+        "joint limit" not in reason.lower()
+        for reason in payload["hard_failure_policy"]
+    )
+    assert payload["signed_boundaries_deg"]["postgrasp"]["z"] == {
+        "negative": 2, "positive": 2,
+    }
+    assert payload["signed_boundaries_deg"]["pregrasp"]["x"] == {
+        "negative": 2, "positive": 2,
+    }
+    pre_calls = [
+        spec for spec in calls
+        if spec.stage == "pregrasp" and spec.angle_deg > 0
+    ]
+    assert pre_calls
+    assert all(spec.controller_mode == "hybrid_stage_release" for spec in pre_calls)
+
+
 def run_checks() -> None:
     assert CounterfactualSearchConfig().axis_candidate_angles_deg == (
         (10, 20, 30),
@@ -185,29 +319,39 @@ def run_checks() -> None:
     )
     assert CounterfactualSearchConfig().workers == 10
     bottle_config = CounterfactualSearchConfig(
-        scene="Adjust Bottle",
-        task=ADJUST_BOTTLE_TASK,
+        scene="adjust_cylindrical_bottle",
+        task="adjust_cylindrical_bottle",
     )
     assert bottle_config.stage_rotation_masks == (
         (1, 1, 0),
         (0, 0, 1),
     )
-    ball_config = CounterfactualSearchConfig(task=BALL_TO_PLATE_TASK)
+    ball_config = CounterfactualSearchConfig(
+        scene="geometry_plate_ball", task="geometry_plate_ball",
+    )
     assert ball_config.stage_rotation_masks == (
         (1, 1, 1),
         (1, 1, 1),
     )
     knob_config = CounterfactualSearchConfig(
-        scene="Rotate Knob",
-        task=ROTATE_KNOB_TASK,
+        scene="rotate_knob",
+        task="rotate_knob",
     )
     assert knob_config.stage_rotation_masks == (
         (0, 1, 0),
         (0, 0, 0),
     )
     assert bottle_config.output_dir == Path(
-        "datasets/panda/adjust_bottle_stand_up_the_fallen_bottle",
+        "datasets/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle",
     )
+    try:
+        CounterfactualSearchConfig(
+            scene="Adjust Bottle", task=ADJUST_BOTTLE_TASK,
+        )
+    except ValueError as error:
+        assert "training scene" in str(error)
+    else:
+        raise AssertionError("Generic Adjust Bottle scene was accepted")
     frames = (
         _frame(False, "Move above block"),
         _frame(False, "Descend to block"),
@@ -285,13 +429,10 @@ def run_checks() -> None:
 
     nominal_metrics = TrajectoryKinematicMetrics(
         samples=10,
-        mean_position_error_m=0.01,
-        mean_rotation_error_rad=0.02,
         mean_joint_velocity_rad_s=1.0,
         mean_joint_acceleration_rad_s2=2.0,
         mean_joint_jerk_rad_s3=3.0,
         mean_manipulability=0.5,
-        total_joint_movement_rad=4.0,
     )
     neutral = compare_trajectory_kinematics(nominal_metrics, nominal_metrics)
     assert math.isclose(neutral.weighted_loss_ratio, 1.0)
@@ -299,18 +440,19 @@ def run_checks() -> None:
         nominal_metrics,
         TrajectoryKinematicMetrics(
             samples=10,
-            mean_position_error_m=0.02,
-            mean_rotation_error_rad=0.04,
             mean_joint_velocity_rad_s=2.0,
             mean_joint_acceleration_rad_s2=4.0,
+            mean_joint_jerk_rad_s3=6.0,
             mean_manipulability=0.25,
-            mean_joint_movement_rad=8.0,
         ),
     )
     assert math.isclose(degraded.weighted_loss_ratio, 2.0)
 
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        seen_specs: list[CounterfactualTrialSpec] = []
+
         def fake_trial(spec):
+            seen_specs.append(spec)
             vector_values = (
                 *spec.pregrasp_rotation_vector_deg,
                 *spec.postgrasp_rotation_vector_deg,
@@ -355,7 +497,7 @@ def run_checks() -> None:
                 evaluation=evaluation,
                 trajectory_kinematics=TrajectoryKinematicMetrics(
                     samples=1,
-                    mean_position_error_m=(
+                    mean_joint_velocity_rad_s=(
                         1.0 if spec.angle_deg == 0 else 100.0
                     ),
                 ).as_dict(),
@@ -368,7 +510,8 @@ def run_checks() -> None:
         ):
             result_path = search_task_tolerance(
                 CounterfactualSearchConfig(
-                    task=BALL_TO_PLATE_TASK,
+                    scene="geometry_plate_ball",
+                    task="geometry_plate_ball",
                     trials_per_value=1,
                     sqp_evaluation_trials=1,
                     minimum_success_rate=0.5,
@@ -390,7 +533,7 @@ def run_checks() -> None:
             "pregrasp": [1, 1, 1],
             "postgrasp": [1, 1, 1],
         }
-        assert payload["schema_version"] == "9.0"
+        assert payload["schema_version"] == "11.0"
         assert payload["search"]["seed_panels_disjoint"]
         assert set(payload["search"]["case_seeds"]).isdisjoint(
             payload["search"]["sqp_evaluation_seeds"],
@@ -403,17 +546,33 @@ def run_checks() -> None:
             for stage in ("pregrasp", "postgrasp")
         }
         assert not payload["single_axis_kinematic_metrics_in_pass_criterion"]
-        assert payload["full_task_joint_validation"] == "removed"
-        assert payload["sqp_rollouts_per_seed"] == 1
-        assert payload["sqp_rollout_passed"]
-        assert payload["sqp_rollout_successes"] == 1
-        assert len(payload["sqp_rollout_log"]) == 1
-        assert payload["evaluation_rollouts_per_seed"] == 4
-        matrix = payload["controller_tolerance_evaluation"]
-        for controller in ("ranged_ik", "sqp"):
-            for tolerance in ("specific", "release"):
-                assert matrix[controller][tolerance]["successes"] == 1
-                assert len(matrix[controller][tolerance]["rollouts"]) == 1
+        assert payload["postgrasp_locked_during_pregrasp_search"]
+        assert payload["optimizer_correction_default"] == "disabled_passthrough"
+        simulations = payload["optimizer_simulations"]
+        assert simulations["postgrasp_correction"]["successes"] == 1
+        assert simulations["joint_pregrasp_correction"]["successes"] == 1
+        assert len(simulations["postgrasp_correction"]["rollouts"]) == 1
+        assert len(simulations["joint_pregrasp_correction"]["rollouts"]) == 1
+        for simulation in simulations.values():
+            for rollout in simulation["rollouts"]:
+                metrics = rollout["trajectory_kinematics"]
+                assert "mean_position_error_m" not in metrics
+                assert "mean_rotation_error_rad" not in metrics
+        post_search_indices = [
+            index for index, spec in enumerate(seen_specs)
+            if spec.stage == "postgrasp" and spec.angle_deg > 0
+        ]
+        pre_search_indices = [
+            index for index, spec in enumerate(seen_specs)
+            if spec.stage == "pregrasp" and spec.angle_deg > 0
+        ]
+        assert post_search_indices and pre_search_indices
+        assert max(post_search_indices) < min(pre_search_indices)
+        pre_search_specs = [seen_specs[index] for index in pre_search_indices]
+        assert all(spec.controller_mode == "hybrid_stage_release" for spec in pre_search_specs)
+        assert all(spec.sqp_stage_rotation_masks[0] == (0, 0, 0) for spec in pre_search_specs)
+        assert all(spec.sqp_stage_rotation_masks[1] == (1, 1, 1) for spec in pre_search_specs)
+        assert all(spec.sqp_stage_negative_limits_deg[1] == (2.0, 2.0, 2.0) for spec in pre_search_specs)
         assert (output / "counterfactual_trials.jsonl").exists()
 
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:

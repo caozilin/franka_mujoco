@@ -92,10 +92,8 @@ def _write_collection_registration(
     path = job.output_dir / "collection_registration.json"
     path.write_text(json.dumps({
         "dataset_scene_id": job.scene.scene_id,
-        "dataset_scene_label": job.scene.label,
         "runtime_scene": job.scene.runtime_scene,
         "dataset_task_id": job.task.task_id,
-        "dataset_task_label": job.task.label,
         "runtime_task_id": job.task.runtime_task,
         "collection_weight": job.task.weight,
         "weight_copies": copies,
@@ -320,7 +318,7 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
     for index, job in enumerate(jobs, start=1):
         print(
             f"  [{index:02d}/{len(jobs)}] weight={job.task.weight} "
-            f"episodes={job.episode_count}  {job.scene.label} / {job.task.label}"
+            f"episodes={job.episode_count}  {job.scene.scene_id} / {job.task.task_id}"
         )
     if args.dry_run:
         return []
@@ -336,13 +334,13 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
             _write_collection_registration(job, args.copies)
             print(
                 f"[{index}/{len(jobs)}] Already complete, skipping: "
-                f"{job.scene.label} / {job.task.label}"
+                f"{job.scene.scene_id} / {job.task.task_id}"
             )
             manifests.append(manifest_path)
             continue
         print(
             f"[{index}/{len(jobs)}] Collecting {episode_count} "
-            f"{job.robot_uid} episodes: {job.scene.label} / {job.task.label}"
+            f"{job.robot_uid} episodes: {job.scene.scene_id} / {job.task.task_id}"
         )
         _prepare_curated_instructions(job)
         manifests.append(collect_batch(_config(

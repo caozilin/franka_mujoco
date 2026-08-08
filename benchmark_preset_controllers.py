@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime
 import json
+import math
 from pathlib import Path
 import time
 from typing import Any
@@ -34,7 +35,7 @@ from tasktol.control.dls import NullspaceIK, TargetPose
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.control.ranged_ik.types import OptimizerSettings
-from tasktol.geometry import rotation_matrix
+from tasktol.geometry import rotation_matrix, rotation_vector
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from tasktol.simulation.robot import (
@@ -50,11 +51,11 @@ from tasktol.tasks import ManipulationPhase, PhaseClassifier, create_task_evalua
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
-from tasktol.tolerance.state import (
-    projected_release_target,
-    RotationalToleranceState,
-    stage_handoff_target,
+from tasktol.tolerance.runtime import (
+    advance_reference_pose,
+    project_rotation_cycle_target,
 )
+from tasktol.tolerance.state import RotationalToleranceState, stage_handoff_target
 
 
 _SETTLE_TIME_S = 1.0
@@ -71,6 +72,8 @@ class Case:
     controller: str
     tolerance: bool
     max_frames: int
+    pregrasp_tolerance_deg: tuple[float, float, float] | None = None
+    postgrasp_tolerance_deg: tuple[float, float, float] | None = None
 
 
 def _annotation(path: str) -> tuple[dict[str, tuple[float, ...]], dict[str, Any]]:
@@ -114,6 +117,18 @@ def _self_collision(model: mujoco.MjModel, data: mujoco.MjData, bodies: set[int]
 def _run(case: Case) -> dict[str, Any]:
     started = time.perf_counter()
     profiles, annotation = _annotation(case.annotation_path)
+    if case.pregrasp_tolerance_deg is not None:
+        profiles["pregrasp"] = tuple(float(value) for value in (
+            symmetric_rotation_tolerance_bounds(
+                np.radians(case.pregrasp_tolerance_deg),
+            )
+        ))
+    if case.postgrasp_tolerance_deg is not None:
+        profiles["postgrasp"] = tuple(float(value) for value in (
+            symmetric_rotation_tolerance_bounds(
+                np.radians(case.postgrasp_tolerance_deg),
+            )
+        ))
     model = load_scene_model(case.scene, "panda")
     configure_contact_solver(model, DEFAULT_MAX_PHYSICS_TIMESTEP)
     handles = find_handles(model)
@@ -135,7 +150,7 @@ def _run(case: Case) -> dict[str, Any]:
     initial_position, initial_rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
     executor.start(case.task, case.scene, data, initial_position, initial_rotation)
-    frames = list(executor.frames)
+    offline_terminal_rotation = executor.frames[-1].rotation.copy()
     actions = list(executor.actions)
     oracle = precompute_dataset_oracle_tolerance(
         model, data, handles, scene=case.scene, task=case.task,
@@ -180,8 +195,7 @@ def _run(case: Case) -> dict[str, Any]:
         evaluation_start_position = target.position.copy()
         evaluation_start_rotation = instantaneous_rotation.copy()
         action = actions[tick] if tick < len(actions) else actions[-1]
-        frame = frames[tick] if tick < len(frames) else frames[-1]
-        commanded_closed = action.gripper_closed if tick < len(actions) else frames[-1].gripper_closed
+        commanded_closed = action.gripper_closed if tick < len(actions) else actions[-1].gripper_closed
         phase = phase_classifier.update_from_data(data, commanded_closed).phase
         measured_position, measured_rotation = ee_pose(data, handles)
         previous_ranged_axes = tolerance.ranged.copy()
@@ -225,11 +239,13 @@ def _run(case: Case) -> dict[str, Any]:
             previous_phase = phase
 
         if tick < len(actions):
-            target.position = target.position + action.value[:3]
-            tolerance.update_intent(action.value[3:6], target.rotation, False, TELEOP_DT)
-            target.rotation = tolerance.apply_increment(target.rotation, action.value[3:6], False)
-            if case.scene == "Adjust Bottle":
-                target.rotation = frames[tick].rotation.copy()
+            target.position, target.rotation = advance_reference_pose(
+                target.position,
+                target.rotation,
+                action.value,
+                tolerance=tolerance,
+                dt=TELEOP_DT,
+            )
 
         active_dofs[:] = True
         active_dofs[3:] = ~tolerance.ranged
@@ -276,21 +292,11 @@ def _run(case: Case) -> dict[str, Any]:
             joint_target, include_manipulability=False, include_link_points=False,
         )
         if np.any(tolerance.ranged):
-            instantaneous_rotation, _ = projected_release_target(
+            instantaneous_rotation, _ = project_rotation_cycle_target(
+                tolerance,
                 target.rotation,
                 optimized.rotation,
-                tolerance.frame,
-                tolerance.ranged,
-                np.array([
-                    task.absolute_lower
-                    if task.absolute_lower is not None else -np.inf
-                    for task in rotation_tasks
-                ]),
-                np.array([
-                    task.absolute_upper
-                    if task.absolute_upper is not None else np.inf
-                    for task in rotation_tasks
-                ]),
+                tuple(rotation_tasks),
             )
         else:
             instantaneous_rotation = target.rotation.copy()
@@ -358,6 +364,11 @@ def _run(case: Case) -> dict[str, Any]:
         "collision": evaluation.get("collision"),
         "collision_count": collision_count,
         "self_collision": self_collision,
+        "terminal_reference_rotation_error_deg": math.degrees(float(
+            np.linalg.norm(rotation_vector(
+                offline_terminal_rotation.T @ instantaneous_rotation,
+            )),
+        )),
         "frames": executed,
         "wall_time_s": time.perf_counter() - started,
         "solver_mean_ms": float(np.mean(solver_times)),
@@ -410,9 +421,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--seeds", type=int, default=5, help="Seeds per annotated task")
+    parser.add_argument(
+        "--seed-value", type=int, action="append", default=[],
+        help="Explicit seed; repeat to override annotation search seeds",
+    )
     parser.add_argument("--max-frames", type=int, default=600)
+    parser.add_argument(
+        "--pregrasp-tolerance-deg", type=float, nargs=3, default=None,
+        metavar=("RX", "RY", "RZ"),
+        help="Override annotation with symmetric Pre-grasp tolerances",
+    )
+    parser.add_argument(
+        "--postgrasp-tolerance-deg", type=float, nargs=3, default=None,
+        metavar=("RX", "RY", "RZ"),
+        help="Override annotation with symmetric Post-grasp tolerances",
+    )
     parser.add_argument("--controller", action="append", choices=_CONTROLLERS, default=[])
     parser.add_argument("--task", action="append", default=[], help="Exact task label; repeatable")
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     annotations = sorted((PROJECT_ROOT / "datasets" / "panda").glob("*/tolerance_annotation.json"))
     discovered: dict[tuple[str, str], tuple[Path, list[int], bool]] = {}
@@ -422,6 +448,8 @@ def main() -> None:
         if args.task and task not in args.task:
             continue
         seeds = [int(value) for value in payload.get("search", {}).get("case_seeds", [])]
+        if args.seed_value:
+            seeds = [int(value) for value in args.seed_value]
         if not seeds:
             seeds = [-1]
         key = (str(payload["scene"]), task)
@@ -437,7 +465,20 @@ def main() -> None:
         raise ValueError("No matching annotated Panda tasks")
     controllers = tuple(args.controller) or _CONTROLLERS
     cases = [
-        Case(scene, task, str(path), seed, controller, tolerance, args.max_frames)
+        Case(
+            scene, task, str(path), seed, controller, tolerance,
+            args.max_frames,
+            (
+                None
+                if args.pregrasp_tolerance_deg is None
+                else tuple(args.pregrasp_tolerance_deg)
+            ),
+            (
+                None
+                if args.postgrasp_tolerance_deg is None
+                else tuple(args.postgrasp_tolerance_deg)
+            ),
+        )
         for scene, task, path, seeds in task_specs
         for seed in seeds
         for controller in controllers
@@ -472,9 +513,13 @@ def main() -> None:
         "aggregate": _aggregate(valid),
         "aggregate_by_task": _aggregate_by_task(valid),
     }
-    output_dir = PROJECT_ROOT / "analysis_results" / "preset_controller_benchmark"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / (datetime.now().strftime("%Y%m%d_%H%M%S") + ".json")
+    if args.output is None:
+        output_dir = PROJECT_ROOT / "analysis_results" / "preset_controller_benchmark"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output = output_dir / (datetime.now().strftime("%Y%m%d_%H%M%S") + ".json")
+    else:
+        output = args.output
+        output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(payload["aggregate"], ensure_ascii=False, indent=2))
     print(f"Saved: {output}")

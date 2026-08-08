@@ -398,13 +398,14 @@ def select_replay_cases(
                     ))
 
     if str(annotation.get("schema_version")) in (
-        "6.0", "7.0", "8.0", "9.0",
+        "6.0", "7.0", "8.0", "9.0", "10.0", "11.0",
     ):
         panels = [
             panel for panel in annotation.get("evaluation_log", [])
             if panel.get("label") in (
                 "full-task bilateral SQP release",
                 "held-out SQP bilateral release",
+                "joint optimizer correction simulation",
             )
         ]
         if panels:

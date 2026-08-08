@@ -32,7 +32,13 @@ def test_weighted_plan_scales_and_limits_registered_variants() -> None:
     by_task = {job.task.task_id: job for job in jobs}
     assert by_task["press_power_strip"].variant_indices == (0, 1)
     assert by_task["adjust_cylindrical_bottle"].variant_indices == (0, 1)
-    assert by_task["adjust_rectangular_bottle"].variant_indices == (2,)
+    assert by_task["adjust_rectangular_bottle"].variant_indices == (0,)
+    assert by_task["adjust_cylindrical_bottle"].scene.runtime_scene == (
+        "Adjust Cylindrical Bottle"
+    )
+    assert by_task["adjust_rectangular_bottle"].scene.runtime_scene == (
+        "Adjust Rectangular Bottle"
+    )
     assert by_task["geometry_plate_ball"].variant_indices is None
 
     for job in jobs:

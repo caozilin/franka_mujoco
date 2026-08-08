@@ -47,6 +47,7 @@ from ..reachability.visualization import (
     populate_reachability_scene,
 )
 from ..geometry import (
+    action_in_base_frame,
     action_from_pressed,
     apply_action,
     continuous_rotation_vector,
@@ -64,15 +65,16 @@ from ..tolerance.state import (
     RotationalToleranceState,
 )
 from ..tolerance.runtime import (
+    advance_reference_pose,
     configure_rotation_axis_tasks,
     handoff_rotation_phase,
     project_rotation_cycle_target,
 )
 from ..tolerance.context import resolve_task_tolerance_context
-from ..simulation.scenes import SceneManager
+from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
-from ..data.task_sets import EXISTING_SCENES, scene_groups
+from ..data.task_sets import TRAINING_TASK_GROUP, scene_groups
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ..control.ranged_ik import RangedIK
@@ -133,20 +135,23 @@ def _apply_target_action(
     target: TargetPose,
     action: np.ndarray,
     active_dofs: np.ndarray,
-    rotation_in_base: bool,
     rotational_tolerance: RotationalToleranceState,
 ) -> None:
-    """Apply translation and update the complete commanded target pose."""
-    translation_only = np.asarray(action, dtype=float).copy()
+    """Apply one already-normalized base-frame command."""
+    base_action = np.asarray(action, dtype=float)
+    translation_only = base_action.copy()
     translation_only[3:] = 0.0
     target.position, _ = apply_action(
-        target.position, target.rotation, translation_only, active_dofs, rotation_in_base,
+        target.position, target.rotation, translation_only, active_dofs,
     )
-    rotational_tolerance.update_intent(
-        np.asarray(action, dtype=float)[3:], target.rotation, rotation_in_base, TELEOP_DT,
-    )
-    target.rotation = rotational_tolerance.apply_increment(
-        target.rotation, np.asarray(action, dtype=float)[3:], rotation_in_base,
+    rotation_only = np.zeros(6)
+    rotation_only[3:] = base_action[3:]
+    _, target.rotation = advance_reference_pose(
+        np.zeros(3),
+        target.rotation,
+        rotation_only,
+        tolerance=rotational_tolerance,
+        dt=TELEOP_DT,
     )
 
 
@@ -918,7 +923,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # cycle first advances it by the accepted input action; after
                 # IK only legal ranged-axis FK offsets are merged back.
                 task_action = None
-                rotation_action = np.zeros(3)
                 preset_cycle = preset_task.active
                 if preset_cycle:
                     # Scripted plans are sampled at 10 Hz already. Stream one
@@ -936,48 +940,18 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         # Keep measuring through the complete 1 kHz execution
                         # of the last 10 Hz waypoint before freezing results.
                         preset_evaluation_remaining_s = TELEOP_DT
-                    if task_action is not None:
-                        rotation_action = task_action.value[3:6]
-                    # Preset actions simulate VLA output: the same unfiltered
-                    # rotation increment is both the immediate expected command
-                    # and the signal whose persistence adjusts tolerance cost.
-                    rotational_tolerance.update_intent(
-                        rotation_action,
-                        target.rotation,
-                        (
-                            task_action.rotation_in_base
-                            if task_action is not None
-                            else rotation_in_base
-                        ),
-                        TELEOP_DT,
-                    )
                 replay_step = None if task_action is not None else trajectory_recorder.next_step()
                 if task_action is not None:
-                    # Preset plans are compiled offline into world-translation
-                    # and tool-rotation increments. They advance the previous
+                    # Preset plans are compiled offline into base-frame
+                    # increments. They advance the previous
                     # projected expectation before this frame's solve.
-                    target.position = (
-                        target.position + task_action.value[:3]
+                    target.position, target.rotation = advance_reference_pose(
+                        target.position,
+                        target.rotation,
+                        task_action.value,
+                        tolerance=rotational_tolerance,
+                        dt=TELEOP_DT,
                     )
-                    action_rotation = rotation_matrix(rotation_action)
-                    target.rotation = (
-                        action_rotation @ target.rotation
-                        if task_action.rotation_in_base
-                        else target.rotation @ action_rotation
-                    )
-                    if (
-                        active_scene_name == "Adjust Bottle"
-                        and preset_task.index > 0
-                    ):
-                        # Adjust Bottle has an absolute base-frame terminal
-                        # orientation.  Ranged pre-grasp error must not become
-                        # the origin of every later relative trajectory action.
-                        # Re-centre each scripted command on its offline
-                        # absolute frame; the controller may still use the
-                        # configured tolerance around that frame this cycle.
-                        target.rotation = preset_task.frames[
-                            preset_task.index - 1
-                        ].rotation.copy()
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
                     # Keep the persistent UI command aligned with the last
@@ -993,21 +967,24 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 elif replay_step is not None:
                     _apply_target_action(
                         target, replay_step.action, active_dofs,
-                        replay_step.rotation_in_base, rotational_tolerance,
+                        rotational_tolerance,
                     )
                     gripper_closed = replay_step.gripper_closed
                     evaluation_commanded = True
                 else:
                     raw_action = teleop_speed_scale * action_from_pressed(pressed, TELEOP_DT)
+                    raw_action = action_in_base_frame(
+                        raw_action, target.rotation, rotation_in_base,
+                    )
                     _apply_target_action(
                         target, raw_action, active_dofs,
-                        rotation_in_base, rotational_tolerance,
+                        rotational_tolerance,
                     )
                     evaluation_commanded = bool(np.any(raw_action))
                     current_q = data.qpos[handles.qpos_ids]
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
-                    trajectory_recorder.append(raw_action, gripper_closed, rotation_in_base, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
+                    trajectory_recorder.append(raw_action, gripper_closed, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
                 # The preset supplies only the Cartesian increment.
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
@@ -1113,8 +1090,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                 )
                                 future_rotation = (
                                     future_rotation_delta @ future_rotation
-                                    if future_action.rotation_in_base
-                                    else future_rotation @ future_rotation_delta
                                 )
                                 block_targets.append(TargetPose(
                                     future_position.copy(),
@@ -1413,8 +1388,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Multi-robot MuJoCo teleoperation with live RangedIK and DLS selection.")
     parser.add_argument("--duration", type=float, default=None)
-    parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default="Blocks", help="Load exactly one UI-visible object scene into the isolated worker.")
-    parser.add_argument("--scene-group", choices=scene_groups(), default=EXISTING_SCENES, help="Initial first-level scene collection shown in the UI.")
+    parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default=GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, help="Load exactly one UI-visible object scene into the isolated worker.")
+    parser.add_argument("--scene-group", choices=scene_groups(), default=TRAINING_TASK_GROUP, help="Initial first-level scene collection shown in the UI.")
     parser.add_argument("--scene-choice", default=None, help="Initial second-level logical scene selection.")
     parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda", help="Robot embodiment loaded by the isolated worker.")
     parser.add_argument("--no-viewer", action="store_true")

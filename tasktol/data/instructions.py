@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -33,12 +34,12 @@ from ..tasks.catalog import (
 
 
 TASK_LANGUAGE = {
-    BLOCK_TO_PLATE_TASK: "Place the blue rectangular block on the round white plate",
-    CUBE_TO_PLATE_TASK: "Place the orange cube on the round white plate",
+    BLOCK_TO_PLATE_TASK: "Place the rectangular block on the round plate",
+    CUBE_TO_PLATE_TASK: "Place the cube on the round plate",
     BALL_TO_PLATE_TASK: "Place the ball on the plate",
     BALL_PLATE_THEN_BLOCK_PAPER_TASK: "Place the ball on the plate, then place the rectangular block on the matching paper",
     CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
-    ADJUST_BOTTLE_TASK: "Stand up the fallen bottle",
+    ADJUST_BOTTLE_TASK: "Stand up the fallen water bottle",
     CLICK_BELL_TASK: "Press the bell",
     PRESS_BUTTON_TASK: "Press the button",
     PRESS_POWER_STRIP_TASK: "Press the power strip switch",
@@ -60,21 +61,21 @@ TASK_LANGUAGE = {
 
 TASK_INSTRUCTION_VARIANTS = {
     BLOCK_TO_PLATE_TASK: (
-        "Place the blue rectangular block on the round white plate",
-        "Put the tall blue rectangular block onto the white plate",
-        "Move the upright blue block onto the round white plate",
-        "Pick up the tall blue rectangular block and place it on the white plate",
-        "Transfer the upright blue block to the round white plate",
-        "Place the tall rectangular block on the white plate",
-        "Put the upright rectangular block onto the round white plate",
-        "Move the tall rectangular block to the white plate",
-        "Pick up the upright rectangular block and set it on the round white plate",
-        "Transfer the tall rectangular block onto the white plate",
+        "Place the rectangular block on the round plate",
+        "Put the tall rectangular block onto the plate",
+        "Move the upright block onto the round plate",
+        "Pick up the tall rectangular block and place it on the plate",
+        "Transfer the upright block to the round plate",
+        "Place the tall rectangular block on the plate",
+        "Put the upright rectangular block onto the round plate",
+        "Move the tall rectangular block to the plate",
+        "Pick up the upright rectangular block and set it on the round plate",
+        "Transfer the tall rectangular block onto the plate",
     ),
     CUBE_TO_PLATE_TASK: (
-        "Place the orange cube on the round white plate",
-        "Pick up the orange cube and put it on the white plate",
-        "Move the cube onto the round white plate",
+        "Place the cube on the round plate",
+        "Pick up the cube and put it on the plate",
+        "Move the cube onto the round plate",
     ),
     CLICK_BELL_TASK: (
         "Press the bell",
@@ -162,6 +163,133 @@ TASK_INSTRUCTION_VARIANTS = {
         "Lift the lid by its bar handle and cover the pot",
     ),
 }
+
+
+_FRUIT_TASK_SPECS = {
+    BANANA_TO_PLATE_TASK: ("banana", "yellow", "plate", "on"),
+    STRAWBERRY_TO_PLATE_TASK: ("strawberry", "red", "plate", "on"),
+    STRAWBERRY_TO_BOWL_TASK: ("strawberry", "red", "bowl", "in"),
+    PEAR_TO_PLATE_TASK: ("pear", "green", "plate", "on"),
+    PEAR_TO_BOWL_TASK: ("pear", "green", "bowl", "in"),
+}
+
+
+def _include_color(seed: int, task_id: str, entity: str) -> bool:
+    digest = hashlib.sha256(
+        f"tasktol-instruction-color:{seed}:{task_id}:{entity}".encode("utf-8")
+    ).digest()
+    return bool(int.from_bytes(digest[:8], "little") & 1)
+
+
+def _colored_noun(
+    noun: str,
+    color: str,
+    *,
+    seed: int,
+    task_id: str,
+    entity: str,
+) -> str:
+    return (
+        f"{color} {noun}"
+        if _include_color(seed, task_id, entity)
+        else noun
+    )
+
+
+def resolve_episode_instruction(
+    base_instruction: str,
+    *,
+    task_id: str,
+    scene: str,
+    seed: int,
+    active_body_names: tuple[str, ...] = (),
+    geometry_color: str | None = None,
+) -> str:
+    """Apply seeded, image-consistent language rules to one episode."""
+    if task_id == ADJUST_BOTTLE_TASK:
+        return "Stand up the fallen water bottle"
+
+    if scene.startswith(("Geometry Plate -", "Geometry Region -")):
+        descriptor = {
+            "Geometry Plate - Upright Box": "upright rectangular block",
+            "Geometry Plate - Lying Box": "lying rectangular block",
+            "Geometry Plate - Cube": "cube",
+            "Geometry Plate - Ball": "ball",
+            "Geometry Plate - Upright Cylinder": "upright cylinder",
+            "Geometry Plate - Lying Cylinder": "lying cylinder",
+            "Geometry Region - Upright Box": "upright rectangular block",
+            "Geometry Region - Lying Box": "lying rectangular block",
+            "Geometry Region - Cube": "cube",
+            "Geometry Region - Upright Cylinder": "upright cylinder",
+            "Geometry Region - Lying Cylinder": "lying cylinder",
+        }.get(scene)
+        if descriptor is None or geometry_color is None:
+            return base_instruction
+        geometry = _colored_noun(
+            descriptor, geometry_color,
+            seed=seed, task_id=task_id, entity="geometry",
+        )
+        if scene.startswith("Geometry Plate -"):
+            plate = _colored_noun(
+                "plate", "white",
+                seed=seed, task_id=task_id, entity="plate",
+            )
+            return f"Place the {geometry} on the {plate}"
+        return f"Align the {geometry} with the white region"
+
+    if task_id == BANANA_PLATE_THEN_PEAR_BOWL_TASK:
+        active = tuple(active_body_names)
+        plate_body = next((
+            name for name in active if name.startswith("fruit_task_plate_")
+        ), None)
+        bowl_body = next((
+            name for name in active if name.startswith("fruit_task_bowl_")
+        ), None)
+        if plate_body is None or bowl_body is None:
+            return base_instruction
+        banana = _colored_noun(
+            "banana", "yellow",
+            seed=seed, task_id=task_id, entity="banana",
+        )
+        pear = _colored_noun(
+            "pear", "green",
+            seed=seed, task_id=task_id, entity="pear",
+        )
+        plate = _colored_noun(
+            "plate", plate_body.rsplit("_", 1)[-1],
+            seed=seed, task_id=task_id, entity="plate",
+        )
+        bowl = _colored_noun(
+            "bowl", bowl_body.rsplit("_", 1)[-1],
+            seed=seed, task_id=task_id, entity="bowl",
+        )
+        return (
+            f"Place the {banana} on the {plate}, then place the {pear} "
+            f"in the {bowl}"
+        )
+
+    fruit_spec = _FRUIT_TASK_SPECS.get(task_id)
+    if fruit_spec is not None:
+        fruit_name, fruit_color, receptacle_name, preposition = fruit_spec
+        fruit = _colored_noun(
+            fruit_name, fruit_color,
+            seed=seed, task_id=task_id, entity="fruit",
+        )
+        receptacle_prefix = f"fruit_task_{receptacle_name}_"
+        receptacle_body = next((
+            name for name in active_body_names
+            if name.startswith(receptacle_prefix)
+        ), None)
+        if receptacle_body is None:
+            return base_instruction
+        receptacle_color = receptacle_body.rsplit("_", 1)[-1]
+        receptacle = _colored_noun(
+            receptacle_name, receptacle_color,
+            seed=seed, task_id=task_id, entity=receptacle_name,
+        )
+        return f"Place the {fruit} {preposition} the {receptacle}"
+
+    return base_instruction
 
 
 def validate_instructions(task_id: str, instructions: list[str] | tuple[str, ...]) -> list[str]:

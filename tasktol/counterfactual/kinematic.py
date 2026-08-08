@@ -9,32 +9,26 @@ import numpy as np
 
 
 KINEMATIC_METRIC_NAMES = (
-    "mean_position_error_m",
-    "mean_rotation_error_rad",
+    "mean_joint_velocity_rad_s",
     "mean_joint_acceleration_rad_s2",
     "mean_joint_jerk_rad_s3",
     "mean_manipulability",
-    "total_joint_movement_rad",
 )
 
 DEFAULT_KINEMATIC_WEIGHTS = {
-    "mean_position_error_m": 50.0,
-    "mean_rotation_error_rad": 10.0,
-    "mean_joint_acceleration_rad_s2": 0.5,
+    "mean_joint_velocity_rad_s": 0.15,
+    "mean_joint_acceleration_rad_s2": 0.30,
     "mean_joint_jerk_rad_s3": 0.3,
-    "mean_manipulability": 1.0,
-    "total_joint_movement_rad": 0.1,
+    "mean_manipulability": 0.25,
 }
 
 # Floors only prevent a nearly-zero nominal term from making an otherwise
 # harmless numerical difference infinite. They use the units of each metric.
 _RATIO_FLOORS = {
-    "mean_position_error_m": 1.0e-4,
-    "mean_rotation_error_rad": 1.0e-3,
+    "mean_joint_velocity_rad_s": 1.0e-3,
     "mean_joint_acceleration_rad_s2": 1.0e-2,
     "mean_joint_jerk_rad_s3": 1.0e-1,
     "mean_manipulability": 1.0e-4,
-    "total_joint_movement_rad": 1.0e-3,
 }
 
 
@@ -43,12 +37,10 @@ class TrajectoryKinematicMetrics:
     """Controller-independent statistics over one complete closed-loop rollout."""
 
     samples: int = 0
-    mean_position_error_m: float = 0.0
-    mean_rotation_error_rad: float = 0.0
+    mean_joint_velocity_rad_s: float = 0.0
     mean_joint_acceleration_rad_s2: float = 0.0
     mean_joint_jerk_rad_s3: float = 0.0
     mean_manipulability: float = 0.0
-    total_joint_movement_rad: float = 0.0
 
     def as_dict(self) -> dict[str, float | int]:
         return asdict(self)

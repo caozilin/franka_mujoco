@@ -336,7 +336,6 @@ def test_rate_scaled_block_preview_does_not_consume_preset() -> None:
     executor.index = 1
     executor._trajectory_credit = 0.0
     executor._last_gripper_closed = False
-    executor.rotation_in_base = False
     preview = executor.peek_rate_scaled_trajectory_actions(2.0, 2)
     assert len(preview) == 2
     np.testing.assert_allclose(preview[0].value[0], 0.003)

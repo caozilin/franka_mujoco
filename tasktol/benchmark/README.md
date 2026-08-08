@@ -94,7 +94,7 @@ prompt = one instruction selected cyclically from instructions.json
 The returned action is:
 
 ```text
-[base-frame delta XYZ, tool-frame delta rotation vector, gripper command]
+[base-frame delta XYZ, base-frame delta rotation vector, gripper command]
 ```
 
 Actions are integrated at 10 Hz. Every Cartesian axis is a Specific task in

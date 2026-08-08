@@ -54,6 +54,7 @@ from ..tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tolerance.runtime import advance_reference_pose
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
     DATASET_JOINT_STATE_DIMENSION,
@@ -75,13 +76,17 @@ from ..tolerance.annotations import (
     POT_LID_STAGE_ROTATION_MASKS,
     active_pot_lid_stage_rotation_masks,
 )
-from .instructions import TASK_LANGUAGE, load_or_create_instructions
+from .instructions import (
+    TASK_LANGUAGE,
+    load_or_create_instructions,
+    resolve_episode_instruction,
+)
 from .seeding import sample_batch_seeds
 
 
-DATASET_SCHEMA_VERSION = "6.0"
-DATASET_RELEASE_VERSION = "3.0"
-GENERATOR_VERSION = "2.0.0"
+DATASET_SCHEMA_VERSION = "7.0"
+DATASET_RELEASE_VERSION = "4.0"
+GENERATOR_VERSION = "3.0.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 _OPEN_POT_LID_SCENES = {
     "Open Pot Lid",
@@ -404,7 +409,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         "action_format": {
             "dimension": 7,
             "translation": "base-frame delta XYZ in metres",
-            "rotation": "tool-frame rotation-vector delta RxRyRz in radians",
+            "rotation": "base-frame rotation-vector delta RxRyRz in radians; left-multiplied",
             "gripper": "-1 open, +1 close",
         },
         "phase_labels": {
@@ -663,6 +668,14 @@ def _collect_episode(
             else config.variant_indices
         ),
     )
+    instruction = resolve_episode_instruction(
+        instruction,
+        task_id=config.task,
+        scene=config.scene,
+        seed=seed,
+        active_body_names=scene_manager.active_body_names,
+        geometry_color=scene_manager.active_geometry_color_name,
+    )
     difficult_layout = apply_blocks_difficulty(
         model, data, scene_manager, handles, config.task,
         config.placement_difficulty, seed_routing.object_layout_seed,
@@ -775,12 +788,10 @@ def _collect_episode(
                 )
             if planned_action is not None:
                 action = planned_action.value.copy()
-                target.position = target.position + action[:3]
-                action_rotation = rotation_matrix(action[3:6])
-                target.rotation = (
-                    action_rotation @ target.rotation
-                    if planned_action.rotation_in_base
-                    else target.rotation @ action_rotation
+                target.position, target.rotation = advance_reference_pose(
+                    target.position,
+                    target.rotation,
+                    action,
                 )
                 gripper_closed = planned_action.gripper_closed
             else:

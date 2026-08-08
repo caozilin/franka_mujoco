@@ -11,6 +11,8 @@ import tempfile
 
 _WORKER_FLAG = "--_scene-worker"
 _HANDOFF_FLAG = "--_scene-handoff"
+_DEFAULT_SCENE = "Geometry Plate - Upright Box"
+_DEFAULT_SCENE_GROUP = "training_tasks"
 
 
 def _extract_option(arguments: list[str], option: str, default: str) -> str:
@@ -36,6 +38,22 @@ def _replace_option(arguments: list[str], option: str, value: str) -> list[str]:
             continue
         result.append(argument)
     return [*result, option, value]
+
+
+def _remove_option(arguments: list[str], option: str) -> list[str]:
+    result: list[str] = []
+    skip = False
+    for argument in arguments:
+        if skip:
+            skip = False
+            continue
+        if argument == option:
+            skip = True
+            continue
+        if argument.startswith(option + "="):
+            continue
+        result.append(argument)
+    return result
 
 
 def _worker_main(arguments: list[str]) -> int:
@@ -66,9 +84,9 @@ def _worker_main(arguments: list[str]) -> int:
 
 
 def supervise(arguments: list[str]) -> int:
-    scene_name = _extract_option(arguments, "--scene", "Blocks")
-    scene_group = _extract_option(arguments, "--scene-group", "现有场景")
-    scene_choice = _extract_option(arguments, "--scene-choice", scene_name)
+    scene_name = _extract_option(arguments, "--scene", _DEFAULT_SCENE)
+    scene_group = _extract_option(arguments, "--scene-group", _DEFAULT_SCENE_GROUP)
+    scene_choice = _extract_option(arguments, "--scene-choice", "")
     robot_uid = _extract_option(arguments, "--robot", "panda")
     while True:
         with tempfile.NamedTemporaryFile(prefix="franka_scene_", suffix=".json", delete=False) as file:
@@ -76,7 +94,12 @@ def supervise(arguments: list[str]) -> int:
         handoff_path.unlink(missing_ok=True)
         worker_arguments = _replace_option(arguments, "--scene", scene_name)
         worker_arguments = _replace_option(worker_arguments, "--scene-group", scene_group)
-        worker_arguments = _replace_option(worker_arguments, "--scene-choice", scene_choice)
+        if scene_choice:
+            worker_arguments = _replace_option(worker_arguments, "--scene-choice", scene_choice)
+        else:
+            # Let the UI resolve the logical training-task choice from the
+            # runtime scene on the first launch.
+            worker_arguments = _remove_option(worker_arguments, "--scene-choice")
         worker_arguments = _replace_option(worker_arguments, "--robot", robot_uid)
         command = [
             sys.executable, str(Path(__file__).resolve()),

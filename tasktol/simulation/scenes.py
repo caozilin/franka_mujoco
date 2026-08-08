@@ -65,6 +65,9 @@ INDEPENDENT_POT_LID_SCENES = (
     CLOSE_HANDLE_POT_LID_SCENE,
 )
 
+ADJUST_CYLINDRICAL_BOTTLE_SCENE = "Adjust Cylindrical Bottle"
+ADJUST_RECTANGULAR_BOTTLE_SCENE = "Adjust Rectangular Bottle"
+
 _POT_LID_SCENE_SPECS = {
     OPEN_CYLINDRICAL_POT_LID_SCENE: (
         "Open Pot Lid", ("teleop_pot", "teleop_pot_lid"), 0,
@@ -135,12 +138,20 @@ _POT_LID_SCENE_VARIANTS = {
 _COMPOSED_SCENE_VARIANTS = {
     **_GEOMETRY_SCENE_VARIANTS,
     **_POT_LID_SCENE_VARIANTS,
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE: (
+        ("adjust_bottle_base0",),
+        ("adjust_bottle_base1",),
+    ),
+    ADJUST_RECTANGULAR_BOTTLE_SCENE: (
+        ("adjust_bottle_ganten",),
+    ),
 }
 _GEOMETRY_COLORS = np.array((
     (0.88, 0.12, 0.10, 1.0),
     (0.10, 0.56, 0.92, 1.0),
     (0.12, 0.72, 0.28, 1.0),
 ))
+_GEOMETRY_COLOR_NAMES = ("red", "blue", "green")
 
 
 @dataclass(frozen=True)
@@ -171,6 +182,8 @@ class SceneManager:
         "Cylindrical containers", "Rectangular objects", "RoboCasa saucepans",
         "RoboTwin bottles",
         "Adjust Bottle",
+        ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+        ADJUST_RECTANGULAR_BOTTLE_SCENE,
         "Click Bell",
         "Press Button",
         "Press Power Strip",
@@ -876,6 +889,15 @@ class SceneManager:
     @property
     def active_body_names(self) -> tuple[str, ...]:
         return tuple(sorted(self._active_body_names))
+
+    @property
+    def active_geometry_color_name(self) -> str | None:
+        """Return the rendered geometry color for the active training scene."""
+        if self.current_name not in _GEOMETRY_SCENE_VARIANTS:
+            return None
+        return _GEOMETRY_COLOR_NAMES[
+            self._selected_color % len(_GEOMETRY_COLOR_NAMES)
+        ]
 
     def set_layout_pose(
         self,

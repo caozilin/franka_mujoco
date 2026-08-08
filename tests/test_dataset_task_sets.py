@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import pytest
+
 from tasktol.data.task_sets import (
     TRAINING_DATASET_SCENES,
-    TRAINING_SCENES,
+    TRAINING_TASK_GROUP,
     UNSEEN_DATASET_SCENES,
-    UNSEEN_OBJECT_SCENES,
+    UNSEEN_OBJECT_GROUP,
     runtime_scene_from_choice,
+    resolve_training_task,
     scene_choices_for_group,
+    scene_groups,
     seeded_task_selection,
     task_instruction_record,
     training_tasks,
     weighted_training_plan,
 )
+from tasktol.simulation.scenes import ADJUST_CYLINDRICAL_BOTTLE_SCENE
 from tasktol.simulation.scenes import (
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
     GEOMETRY_TRAINING_SCENES,
@@ -47,6 +52,35 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert weights["rotate_knob"] == 3
 
 
+def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:
+    assert scene_groups() == (
+        "existing_scenes", "training_tasks", "unseen_objects",
+    )
+    for scene in (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES):
+        assert scene.scene_id.isascii()
+        assert scene.runtime_scene.isascii()
+        assert not hasattr(scene, "label")
+        for task in scene.tasks:
+            assert task.task_id.isascii()
+            assert task.runtime_task.isascii()
+            assert not hasattr(task, "label")
+
+
+def test_training_task_resolution_only_accepts_canonical_registry_ids() -> None:
+    scene, task = resolve_training_task(
+        "adjust_cylindrical_bottle", "adjust_cylindrical_bottle",
+    )
+    assert scene.runtime_scene == ADJUST_CYLINDRICAL_BOTTLE_SCENE
+    assert task.runtime_task == "Stand up the fallen bottle"
+
+    with pytest.raises(ValueError, match="training scene ID"):
+        resolve_training_task("Adjust Bottle", "Stand up the fallen bottle")
+    with pytest.raises(ValueError, match="training task ID"):
+        resolve_training_task(
+            "adjust_cylindrical_bottle", "Stand up the fallen bottle",
+        )
+
+
 def test_seeded_variant_and_instruction_record_are_reproducible() -> None:
     task = next(
         task for _, task in training_tasks()
@@ -63,15 +97,15 @@ def test_seeded_variant_and_instruction_record_are_reproducible() -> None:
     assert record["runtime_task_id"] == task.runtime_task
 
 
-def test_two_level_scene_choices_include_logical_and_unseen_scenes() -> None:
-    training_choices = scene_choices_for_group(TRAINING_SCENES)
-    assert "长方体（竖直）到盘子" in training_choices
-    assert "水果到容器" in training_choices
+def test_two_level_scene_choices_use_canonical_english_ids() -> None:
+    training_choices = scene_choices_for_group(TRAINING_TASK_GROUP)
+    assert "geometry_plate_box_upright" in training_choices
+    assert "fruit_receptacles" in training_choices
     assert runtime_scene_from_choice(
-        TRAINING_SCENES, "长方体（竖直）到盘子",
+        TRAINING_TASK_GROUP, "geometry_plate_box_upright",
     ) == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
 
-    unseen_choices = scene_choices_for_group(UNSEEN_OBJECT_SCENES)
+    unseen_choices = scene_choices_for_group(UNSEEN_OBJECT_GROUP)
     assert len(unseen_choices) == len(UNSEEN_DATASET_SCENES)
     assert all(not scene.tasks for scene in UNSEEN_DATASET_SCENES)
 

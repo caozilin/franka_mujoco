@@ -19,10 +19,13 @@ from ..tolerance.context import (
     ResolvedTaskTolerance,
     effective_rotation_specific_axes,
 )
-from ..simulation.scenes import SceneManager
+from ..simulation.scenes import (
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    SceneManager,
+)
 from ..data.task_sets import (
-    EXISTING_SCENES,
-    TRAINING_SCENES,
+    EXISTING_SCENE_GROUP,
+    TRAINING_TASK_GROUP,
     runtime_scene_from_choice,
     runtime_task_from_choice,
     scene_choices_for_group,
@@ -118,12 +121,13 @@ class KeyboardPanel:
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
     }
+    DEFAULT_CONTROLLER_LABEL = "SQP (shared objective)"
     def __init__(
         self,
         initial_weights: np.ndarray,
         camera_adjust_mode: str = "none",
-        initial_scene: str = "Blocks",
-        initial_scene_group: str = EXISTING_SCENES,
+        initial_scene: str = GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+        initial_scene_group: str = TRAINING_TASK_GROUP,
         initial_scene_choice: str | None = None,
         initial_robot: str = "panda",
         initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
@@ -203,18 +207,18 @@ class KeyboardPanel:
                 None,
             )
         if initial_scene_choice is None:
-            initial_scene_group = EXISTING_SCENES
+            initial_scene_group = EXISTING_SCENE_GROUP
             initial_scene_choice = initial_scene
         self._scene_name = tk.StringVar(master=self.root, value=initial_scene)
         self._scene_group = tk.StringVar(master=self.root, value=initial_scene_group)
         self._scene_choice = tk.StringVar(master=self.root, value=initial_scene_choice)
         self._robot_label = tk.StringVar(master=self.root, value=robot_spec.label)
-        if initial_scene_group == TRAINING_SCENES:
+        if initial_scene_group == TRAINING_TASK_GROUP:
             initial_tasks = tuple(
-                task.label
+                task.task_id
                 for task in tasks_for_scene_choice(initial_scene_group, initial_scene_choice)
             )
-        elif initial_scene_group == EXISTING_SCENES:
+        elif initial_scene_group == EXISTING_SCENE_GROUP:
             initial_tasks = PresetTaskExecutor.task_names(initial_scene)
         else:
             initial_tasks = ()
@@ -263,7 +267,7 @@ class KeyboardPanel:
         self.root.resizable(True, True)
         self.root.configure(bg="#18202a")
         self.root.columnconfigure(0, weight=1)
-        self._title_text = tk.StringVar(master=self.root, value=f"{robot_spec.label} — RangedIK Teleoperation")
+        self._title_text = tk.StringVar(master=self.root, value=f"{robot_spec.label} — SQP Teleoperation")
         tk.Label(self.root, textvariable=self._title_text, font=("Segoe UI", 14, "bold"), fg="#85c1e9", bg="#18202a").grid(row=0, column=0, pady=(6, 0))
         tk.Label(self.root, text="Keyboard teleoperation | UI configuration", font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").grid(row=1, column=0, pady=(0, 4))
 
@@ -323,7 +327,7 @@ class KeyboardPanel:
         actions.grid(row=3, column=0, sticky="ew", padx=12, pady=4)
         actions.columnconfigure(0, weight=1)
         self.status = tk.StringVar()
-        self._controller_mode = tk.StringVar(value="RangedIK (PANOC)")
+        self._controller_mode = tk.StringVar(value=self.DEFAULT_CONTROLLER_LABEL)
         controller_row = tk.Frame(actions, bg="#18202a")
         controller_row.grid(row=0, column=0, sticky="w")
         tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
@@ -474,7 +478,7 @@ class KeyboardPanel:
         summary = tk.Frame(self.root, bg="#203042", padx=9, pady=5)
         summary.grid(row=4, column=0, sticky="ew", padx=12)
         summary.columnconfigure(0, weight=1)
-        self.task_state, self.ik_state = tk.StringVar(), tk.StringVar(value="RangedIK: waiting for simulation")
+        self.task_state, self.ik_state = tk.StringVar(), tk.StringVar(value="SQP: waiting for simulation")
         tk.Label(summary, textvariable=self.task_state, font=("Consolas", 8), justify="left", fg="#58d68d", bg="#203042").grid(row=0, column=0, sticky="w")
         self._ik_state_label = tk.Label(summary, textvariable=self.ik_state, font=("Consolas", 9), justify="right", fg="#d7dee7", bg="#203042")
         self._ik_state_label.grid(row=0, column=1, sticky="e", padx=(30, 0))
@@ -757,20 +761,20 @@ class KeyboardPanel:
         self._on_scene_selected()
         self.root.focus_force()
     def _tasks_for_selected_scene(self) -> tuple[str, ...]:
-        if self._scene_group.get() == TRAINING_SCENES:
+        if self._scene_group.get() == TRAINING_TASK_GROUP:
             return tuple(
-                task.label for task in tasks_for_scene_choice(
+                task.task_id for task in tasks_for_scene_choice(
                     self._scene_group.get(), self._scene_choice.get(),
                 )
             )
-        if self._scene_group.get() == EXISTING_SCENES:
+        if self._scene_group.get() == EXISTING_SCENE_GROUP:
             return PresetTaskExecutor.task_names(self._scene_name.get())
         return ()
     def _selected_runtime_task(self) -> str:
         selected = self._preset_task_name.get()
         if selected == "(no preset task)":
             return selected
-        if self._scene_group.get() == TRAINING_SCENES:
+        if self._scene_group.get() == TRAINING_TASK_GROUP:
             return runtime_task_from_choice(
                 self._scene_group.get(), self._scene_choice.get(), selected,
             )

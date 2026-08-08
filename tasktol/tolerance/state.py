@@ -365,18 +365,13 @@ class RotationalToleranceState:
     def update_intent(
         self,
         rotation_action: np.ndarray,
-        target_rotation: np.ndarray,
-        rotation_in_base: bool,
         dt: float,
     ) -> None:
-        """Update VLA intent memory and its unfiltered nominal rotation step."""
+        """Update intent from a base-frame nominal rotation increment."""
         action = np.asarray(rotation_action, dtype=float)
         if action.shape != (3,) or dt <= 0.0:
             raise ValueError("Rotation intent requires a 3-vector and positive dt.")
-        # Convert the action vector from its selected command frame to world,
-        # then into the fixed tolerance frame used by the ranged coordinates.
-        action_world = action if rotation_in_base else np.asarray(target_rotation, dtype=float) @ action
-        action_tolerance = self.frame.T @ action_world
+        action_tolerance = self.frame.T @ action
 
         signal_alpha = 1.0 - np.exp(-dt / _SIGNAL_TIME_CONSTANT_S)
         for stage in range(ROTATION_STAGE_COUNT):
@@ -544,11 +539,10 @@ class RotationalToleranceState:
         self,
         target_rotation: np.ndarray,
         rotation_action: np.ndarray,
-        rotation_in_base: bool,
     ) -> np.ndarray:
-        """Update the target rotation in the selected base or tool frame."""
+        """Left-multiply one base-frame increment onto the target."""
         increment = rotation_matrix(np.asarray(rotation_action, dtype=float))
-        return increment @ target_rotation if rotation_in_base else target_rotation @ increment
+        return increment @ target_rotation
 
     def reconcile_modes(
         self,

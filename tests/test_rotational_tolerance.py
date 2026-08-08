@@ -48,15 +48,12 @@ def run_checks() -> None:
     assert all(state.task(axis, frame).kind is TaskKind.FLAT_RANGE for axis in range(3))
     assert all(np.isclose(state.task(axis, frame).upper, state.limits[axis]) for axis in range(3))
 
-    # A ranged axis still updates the target pose. Base-frame increments left
-    # multiply it, while tool-frame increments right multiply it.
+    # Every runtime increment is expressed in base and left-multiplied.
     target = frame @ rotation_matrix(np.array((0.04, -0.03, 0.02)))
     action = np.array((0.012, -0.017, 0.021))
-    updated = state.apply_increment(target, action, rotation_in_base=True)
+    updated = state.apply_increment(target, action)
     expected = rotation_matrix(action) @ target
     assert np.allclose(updated, expected, atol=1e-10)
-    updated = state.apply_increment(target, action, rotation_in_base=False)
-    assert np.allclose(updated, target @ rotation_matrix(action), atol=1e-10)
 
     target_error = np.array((0.12, -0.09, 0.07))
     # Construct the actual orientation from an error vector expressed in the
@@ -210,11 +207,9 @@ def run_checks() -> None:
     nominal_step = np.array((0.0, 0.0, 0.05))
     identity_state.update_intent(
         nominal_step,
-        outside_expected,
-        rotation_in_base=False,
         dt=0.1,
     )
-    advanced_expected = outside_expected @ rotation_matrix(nominal_step)
+    advanced_expected = rotation_matrix(nominal_step) @ outside_expected
     advancing_task = identity_state.task(
         2,
         advanced_expected,
@@ -254,7 +249,7 @@ def run_checks() -> None:
     full_step_in_world = state.frame @ np.array((np.radians(4.5), 0.0, 0.0))
     initial_weight = state.task(0, optimized).preference_weight
     for _ in range(8):
-        state.update_intent(full_step_in_world, optimized, rotation_in_base=True, dt=0.1)
+        state.update_intent(full_step_in_world, dt=0.1)
     coherent_weight = state.task(0, optimized).preference_weight
     assert initial_weight == 0.0
     assert coherent_weight > 0.75
@@ -263,7 +258,7 @@ def run_checks() -> None:
     # Long zero output releases the preference gradually and leaves the range
     # available to the remaining optimisation objectives.
     for _ in range(30):
-        state.update_intent(np.zeros(3), optimized, rotation_in_base=True, dt=0.1)
+        state.update_intent(np.zeros(3), dt=0.1)
     assert state.task(0, optimized).preference_weight < 0.10
 
     # Alternating directions retain only the weak instantaneous response and
@@ -272,7 +267,7 @@ def run_checks() -> None:
     for tick in range(12):
         state.update_intent(
             full_step_in_world * (1.0 if tick % 2 == 0 else -1.0),
-            optimized, rotation_in_base=True, dt=0.1,
+            dt=0.1,
         )
     assert state.task(0, optimized).preference_weight < 0.35
 

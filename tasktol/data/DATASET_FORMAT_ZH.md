@@ -1,6 +1,6 @@
 # TaskTol-VLA 数据集格式说明书
 
-本文档说明当前采集器生成的数据集格式。当前格式版本为 **schema 6.0**，数据集发布版本为 **3.0**，生成器版本为 **2.0.0**。本文以 `Blocks / Blue block -> plate` 为例；其他任务应保持相同的层级与字段语义，仅替换任务定义、语言指令、容差规则和成功判据。
+本文档说明当前采集器生成的数据集格式。当前格式版本为 **schema 7.0**，数据集发布版本为 **4.0**，生成器版本为 **3.0.0**。本文以 `Blocks / Blue block -> plate` 为例；其他任务应保持相同的层级与字段语义，仅替换任务定义、语言指令、容差规则和成功判据。
 
 ## 1. 格式设计目标
 
@@ -61,8 +61,8 @@ datasets/
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `schema_version` | string | 数据结构版本，当前为 `6.0` |
-| `dataset_release_version` | string | 数据集发布版本，当前为 `3.0` |
+| `schema_version` | string | 数据结构版本，当前为 `7.0` |
+| `dataset_release_version` | string | 数据集发布版本，当前为 `4.0` |
 | `generator.name` | string | 生成器名称 |
 | `generator.version` | string | 生成器代码版本 |
 | `generator.mujoco_version` | string | 采集所用 MuJoCo 版本 |
@@ -83,7 +83,7 @@ datasets/
 | `robot.joint_state_dimension` | 数据集关节状态固定维数，当前恒为 7 |
 | `robot.joint_state_padding` | 补齐规则；UR5e 在 6 个真实关节后追加一个恒为 0 的占位维 |
 
-读取程序应首先检查 `schema_version`，不能把其他 schema 的文件静默当作 6.0 解析。复现实验时还应同时记录发布版本、生成器版本和 MuJoCo 版本。
+读取程序应首先检查 `schema_version`，不能把其他 schema 的文件静默当作 7.0 解析。复现实验时还应同时记录发布版本、生成器版本和 MuJoCo 版本。
 
 ### 3.2 动作定义
 
@@ -96,16 +96,16 @@ datasets/
 | 分量 | 坐标系 | 单位 | 语义 |
 |---|---|---|---|
 | `dx,dy,dz` | 当前机器人基座系 | m | 当前名义目标到下一名义目标的位置增量 |
-| `dRx,dRy,dRz` | 当前工具/末端系 | rad | 相邻名义目标之间的相对旋转向量 |
+| `dRx,dRy,dRz` | 当前机器人基座系 | rad | 相邻名义目标之间、用于左乘的相对旋转向量 |
 | `gripper` | 无 | 无量纲 | `-1` 为打开，`+1` 为关闭 |
 
 旋转动作满足：
 
 ```text
-dR = Log(R_nominal(t)^T · R_nominal(t+1))
+dR = Log(R_nominal(t+1) · R_nominal(t)^T)
 ```
 
-因此旋转动作是局部工具系增量，不应当作基座系绝对姿态。夹爪分量是离散目标命令，不是夹爪位移增量。
+因此旋转动作是基座系增量，通过 `R(t+1) = Exp(dR) · R(t)` 左乘更新；它仍然是相对动作，不是基座系绝对姿态。夹爪分量是离散目标命令，不是夹爪位移增量。若 UI 选择末端系遥操作，输入适配层会先将旋转向量转换到基座系，再交给该统一接口。
 
 ### 3.3 阶段定义
 
@@ -225,7 +225,7 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 
 ```json
 {
-  "schema_version": "6.0",
+  "schema_version": "7.0",
   "task_metadata_file": "task_metadata.json",
   "instruction_file": "instructions.json",
   "episode_count": 5,
@@ -510,7 +510,7 @@ uv run python view_dataset.py
 
 ## 11. 兼容性约定
 
-- 当前采集器只支持 schema 6.0 的双 MP4 表示，不兼容旧的逐帧图片格式。
+- 当前采集器只支持 schema 7.0 的双 MP4 表示，不兼容旧的逐帧图片格式或工具系旋转动作语义。
 - 三种机械臂共享完全相同的逐帧字段和张量形状；关节状态统一为 7 维，UR5e 仅在末尾补零，不应把该占位维发送给六轴机器人控制器。
 - 任务级字段变化应提升 schema 或数据发布版本，避免新旧语义混用。
 - 新任务应复用本说明中的通用字段，只在任务注册处新增规划规则、语言集合、阶段容差和成功判据。

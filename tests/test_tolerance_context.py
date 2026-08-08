@@ -96,7 +96,7 @@ def test_lying_cylinder_masks_depend_on_destination() -> None:
         PLACE_OBJECT_ON_PAPER_TASK,
     )
     np.testing.assert_array_equal(plate.pregrasp.ranged_axes, (1, 1, 0))
-    np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (1, 0, 1))
+    np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (1, 1, 1))
     np.testing.assert_array_equal(region.pregrasp.ranged_axes, (1, 1, 0))
     np.testing.assert_array_equal(region.postgrasp.ranged_axes, (1, 0, 0))
 

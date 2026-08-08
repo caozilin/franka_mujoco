@@ -210,7 +210,7 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
             action = actions[frame_index]
             nominal_position += action.value[:3]
             nominal_rotation = (
-                nominal_rotation @ rotation_matrix(action.value[3:6])
+                rotation_matrix(action.value[3:6]) @ nominal_rotation
             )
             final_action = action
         frame = TaskFrame(

@@ -1,6 +1,6 @@
 ﻿# 请在 PowerShell 中进入 G:\Code\franka_mujoco 后运行以下命令。
 
-# 启动 TaskTol-VLA 交互式遥操作，默认使用 RangedIK。
+# 启动 TaskTol-VLA 交互式遥操作，默认进入训练任务并使用 SQP。
 uv run python main.py
 
 # 直接进入按门铃场景。门铃会在两个 RoboTwin 外观中按 seed 随机选择。
@@ -55,12 +55,12 @@ uv run python -m tasktol.teleop.capture_window_layout
 
 # ==================== 数据集采集 ====================
 
-# 按注册权重采集全部训练任务。默认使用 Franka/Panda、5份权重，
+# 按注册权重采集全部 training_tasks。默认使用 Franka/Panda、5份权重，
 # 共25个任务、165条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
 # 已有任务会读取 manifest.json 自动断点续采，完成的任务会直接跳过。
 uv run python collect_dataset.py
 
-# 使用 xArm7 或 UR5e 采集全部加权训练任务。
+# 使用 xArm7 或 UR5e 采集全部加权 training_tasks。
 uv run python collect_dataset.py --robot xarm7
 uv run python collect_dataset.py --robot ur5e
 
@@ -99,18 +99,50 @@ uv run python collect_dataset.py --single-task --robot panda --scene Blocks --ta
 
 # ==================== 反事实容差搜索 ====================
 
-# 搜索 Panda 方块放置任务的旋转容差。
-# 默认每个候选值使用5个固定 seed，成功率门槛为80%，并使用10个并行进程。
-uv run python annotate_tolerance.py --scene Blocks --task "Blue block -> plate" --robot panda
+# 查看 training_tasks 中可用于反事实标注的规范 scene_id / task_id。
+uv run python annotate_tolerance.py --list-training-tasks
+
+# 全部 training_tasks 参数片段；复制任意一行的 --scene/--task 部分即可。
+# --scene geometry_plate_box_upright --task geometry_plate_box_upright
+# --scene geometry_plate_box_lying --task geometry_plate_box_lying
+# --scene geometry_plate_cube --task geometry_plate_cube
+# --scene geometry_plate_ball --task geometry_plate_ball
+# --scene geometry_plate_cylinder_upright --task geometry_plate_cylinder_upright
+# --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying
+# --scene geometry_region_box_upright --task geometry_region_box_upright
+# --scene geometry_region_box_lying --task geometry_region_box_lying
+# --scene geometry_region_cube --task geometry_region_cube
+# --scene geometry_region_cylinder_upright --task geometry_region_cylinder_upright
+# --scene geometry_region_cylinder_lying --task geometry_region_cylinder_lying
+# --scene bell --task click_bell
+# --scene power_strip --task press_power_strip
+# --scene open_cylindrical_pot_lid --task open_cylindrical_pot_lid
+# --scene open_handle_pot_lid --task open_handle_pot_lid
+# --scene close_cylindrical_pot_lid --task close_cylindrical_pot_lid
+# --scene close_handle_pot_lid --task close_handle_pot_lid
+# --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle
+# --scene adjust_rectangular_bottle --task adjust_rectangular_bottle
+# --scene rotate_knob --task rotate_knob
+# --scene fruit_receptacles --task banana_to_plate
+# --scene fruit_receptacles --task strawberry_to_plate
+# --scene fruit_receptacles --task strawberry_to_bowl
+# --scene fruit_receptacles --task pear_to_plate
+# --scene fruit_receptacles --task pear_to_bowl
+
+# 搜索 Panda 方块放置任务的旋转容差。scene/task 只接受 training_tasks 注册 ID。
+uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda
 
 # 搜索 Panda 扶起水瓶任务的旋转容差。
 # 该任务默认搜索 Pre-grasp 的X、Y轴，以及 Post-grasp 的Z轴。
-uv run python annotate_tolerance.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda
+
+# 方形景田瓶属于训练大类中的另一个独立任务，不再经过通用 Adjust Bottle 筛选。
+uv run python annotate_tolerance.py --scene adjust_rectangular_bottle --task adjust_rectangular_bottle --robot panda
 
 # 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
 # 固定候选为 rx={10,20,30}、ry={15,30,45}、rz={20,40,60} 度；
 # 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.25倍。
-uv run python annotate_tolerance.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.25 --bs 10
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.25 --bs 10
 
 
 # ==================== 指定任务结果渲染 ====================
@@ -120,14 +152,14 @@ uv run python annotate_tolerance.py --scene "Adjust Bottle" --task "Stand up the
 uv run python render_tolerance_boundaries.py --scene Blocks --task "Blue block -> plate" --robot panda --annotation "datasets\panda\blocks_blue_block_to_plate\tolerance_annotation.json"
 
 # 渲染扶起水瓶任务的单轴及联合容差边界案例。
-uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json"
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_cylindrical_bottle\adjust_cylindrical_bottle\tolerance_annotation.json"
 
 # 将扶瓶任务视频输出到指定目录，并仅渲染主相机画面。
-uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json" --output "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\main_view_videos" --view main
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_cylindrical_bottle\adjust_cylindrical_bottle\tolerance_annotation.json" --output "datasets\panda\adjust_cylindrical_bottle\adjust_cylindrical_bottle\main_view_videos" --view main
 
 # 优先使用指定 seed 选择扶瓶任务的成功和失败案例；若该 seed 无法同时
 # 提供两种结果，程序会自动改用其他已缓存 seed。
-uv run python render_tolerance_boundaries.py --scene "Adjust Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_bottle_stand_up_the_fallen_bottle\tolerance_annotation.json" --seed 3653403231
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets\panda\adjust_cylindrical_bottle\adjust_cylindrical_bottle\tolerance_annotation.json" --seed 3653403231
 
 
 # ==================== 数据查看 ====================

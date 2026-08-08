@@ -20,7 +20,7 @@ def _task_json(root: Path) -> None:
     task = root / "blocks_blue_block_to_plate"
     task.mkdir(parents=True)
     (task / "task_metadata.json").write_text(json.dumps({
-        "schema_version": "6.0",
+        "schema_version": "7.0",
         "scene": "Blocks",
         "task_id": BLOCK_TO_PLATE_TASK,
         "task_name": "Place the blue block on the white plate",

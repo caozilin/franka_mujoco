@@ -14,15 +14,15 @@ def run_checks() -> None:
     all_active = np.ones(6, dtype=bool)
 
     # Locking a tolerance frame must not alter an all-constrained command.
-    legacy_position, legacy_rotation = apply_action(position, tolerance, action, all_active, rotation_in_base=False)
-    locked_position, locked_rotation = apply_action(position, tolerance, action, all_active, rotation_in_base=False, tolerance_rotation=tolerance)
+    legacy_position, legacy_rotation = apply_action(position, tolerance, action, all_active)
+    locked_position, locked_rotation = apply_action(position, tolerance, action, all_active, tolerance_rotation=tolerance)
     assert np.allclose(locked_position, legacy_position, atol=1e-12)
     assert np.allclose(locked_rotation, legacy_rotation, atol=1e-10)
 
     # Translation remains base-axis aligned while a fixed tolerance rotation
     # removes only the selected rotational components from the target.
     active = np.array((True, False, True, True, False, True))
-    filtered_position, filtered_rotation = apply_action(position, tolerance, action, active, rotation_in_base=True, tolerance_rotation=tolerance)
+    filtered_position, filtered_rotation = apply_action(position, tolerance, action, active, tolerance_rotation=tolerance)
     assert np.allclose(filtered_position - position, (0.01, 0.0, -0.03))
     target_coordinates = rotation_vector(tolerance.T @ filtered_rotation)
     assert abs(target_coordinates[1]) < 1e-12

@@ -63,11 +63,11 @@ from ..tolerance.oracle import (
     PlannedTaskTolerance,
     precompute_dataset_oracle_tolerance,
 )
-from ..tolerance.state import (
-    projected_release_target,
-    RotationalToleranceState,
-    stage_handoff_target,
+from ..tolerance.runtime import (
+    advance_reference_pose,
+    project_rotation_cycle_target,
 )
+from ..tolerance.state import RotationalToleranceState, stage_handoff_target
 from .metrics import (
     BenchmarkEpisodeResult,
     MultiRateEvaluationRecorder,
@@ -530,18 +530,20 @@ class MuJoCoVLABenchmarkEnvironment:
         phase = phase_observation.phase
         measured_rotation = np.asarray(raw["rotation"], dtype=float)
         self._activate_tolerance_phase(phase, policy_step)
-        self.target.position = self.target.position + action[:3]
         if self._rotational_tolerance is None:
-            self.target.rotation = self.target.rotation @ rotation_matrix(action[3:6])
+            self.target.position, self.target.rotation = advance_reference_pose(
+                self.target.position, self.target.rotation, action,
+            )
             tolerance_rotation = None
             self.active_dofs[:] = True
         else:
             state = self._rotational_tolerance
-            state.update_intent(
-                action[3:6], self.target.rotation, False, TELEOP_DT,
-            )
-            self.target.rotation = state.apply_increment(
-                self.target.rotation, action[3:6], False,
+            self.target.position, self.target.rotation = advance_reference_pose(
+                self.target.position,
+                self.target.rotation,
+                action,
+                tolerance=state,
+                dt=TELEOP_DT,
             )
             self.active_dofs[:3] = True
             self.active_dofs[3:] = ~state.ranged
@@ -644,12 +646,10 @@ class MuJoCoVLABenchmarkEnvironment:
                             future_step
                             .tolerance_frame_rotation_vector_base_rad
                         )
-                    future_position = (
-                        future_position + future_action[:3]
-                    )
-                    future_rotation = (
-                        future_rotation
-                        @ rotation_matrix(future_action[3:6])
+                    future_position, future_rotation = advance_reference_pose(
+                        future_position,
+                        future_rotation,
+                        future_action,
                     )
                     future_active = np.ones(6, dtype=bool)
                     future_active[3:] = ~future_ranged
@@ -696,21 +696,11 @@ class MuJoCoVLABenchmarkEnvironment:
             (
                 released_target_rotation,
                 release_rotation_vector,
-            ) = projected_release_target(
+            ) = project_rotation_cycle_target(
+                self._rotational_tolerance,
                 nominal_target_rotation,
                 optimized_pose.rotation,
-                tolerance_rotation,
-                self._rotational_tolerance.ranged,
-                np.array([
-                    task.absolute_lower
-                    if task.absolute_lower is not None else -np.inf
-                    for task in rotation_tasks
-                ]),
-                np.array([
-                    task.absolute_upper
-                    if task.absolute_upper is not None else np.inf
-                    for task in rotation_tasks
-                ]),
+                tuple(rotation_tasks),
             )
         else:
             release_rotation_vector = np.zeros(3)
@@ -909,7 +899,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 },
                 "action_format": {
                     "translation": "base-frame delta XYZ in metres",
-                    "rotation": "tool-frame rotation-vector delta RxRyRz in radians",
+                    "rotation": "base-frame rotation-vector delta RxRyRz in radians; left-multiplied",
                     "gripper": "negative open, non-negative close",
                 },
                 "controller": (

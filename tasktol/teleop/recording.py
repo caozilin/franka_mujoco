@@ -13,7 +13,6 @@ IDLE_JOINT_MOVEMENT_THRESHOLD_RAD = 0.002
 class TrajectoryStep:
     action: np.ndarray
     gripper_closed: bool
-    rotation_in_base: bool
 
 
 class TrajectoryRecorder:
@@ -33,9 +32,9 @@ class TrajectoryRecorder:
             self._index = 0
         return self.recording
 
-    def append(self, action: np.ndarray, gripper_closed: bool, rotation_in_base: bool, *, include: bool = True) -> None:
+    def append(self, action: np.ndarray, gripper_closed: bool, *, include: bool = True) -> None:
         if self.recording and include:
-            self.steps.append(TrajectoryStep(action.copy(), gripper_closed, rotation_in_base))
+            self.steps.append(TrajectoryStep(action.copy(), gripper_closed))
 
     def start_playback(self) -> bool:
         if not self.steps:

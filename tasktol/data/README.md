@@ -3,7 +3,7 @@
 ## Curated scene sets
 
 `tasktol.data.task_sets` is the shared registry for the UI and dataset
-orchestration. It exposes the two-level `训练场景` / `未见物体场景` lists,
+orchestration. It exposes the `training_tasks` / `unseen_objects` groups,
 per-task collection weights, seeded object/size/color selection, and
 `task_instruction_record(...)` for the instruction fields stored with an
 episode. One complete training weight unit contains 33 episodes; call
@@ -36,7 +36,7 @@ The previous direct scene/task workflow remains available explicitly:
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
 ```
 
-完整的 schema 6.0 中文字段、坐标系、时序对齐和训练读取说明见
+完整的 schema 7.0 中文字段、坐标系、时序对齐和训练读取说明见
 [DATASET_FORMAT_ZH.md](DATASET_FORMAT_ZH.md)。
 
 Generate the first supported task as a reproducible batch:
@@ -112,14 +112,28 @@ degrees of its initial upright axis for the same five stable frames.  Offline
 task-level counterfactual annotation reuses this evaluator:
 
 ```powershell
-uv run python annotate_tolerance.py --robot panda --trials 5 --success-rate 0.8 --bs 5
+uv run python annotate_tolerance.py --list-training-tasks
+uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda --trials 5 --success-rate 0.8 --bs 5
 ```
 
-The initial search modifies one Pre-grasp or Post-grasp stage target at a time,
-tests both signs of each tolerance-frame axis, and performs integer bisection
-from 1 to 90 degrees.  The threshold is strict, so `--success-rate 0.8` with
-five fixed case seeds requires 5/5 successes.  Raw resumable trials and the final symmetric task label are
-written beside the robot-specific task dataset.
+`--scene` and `--task` accept only the canonical IDs from the curated training
+registry. The annotator resolves their runtime scene, runtime task, variants,
+and tolerance mask from that single registration; generic runtime scenes such
+as `Adjust Bottle` are intentionally rejected.
+
+The annotation searches Post-grasp first, testing both directions of each
+tolerance-frame axis. A held-out Post-only optimizer simulation is then logged;
+its correction hook currently defaults to a no-op. The resulting Post-grasp
+bounds are locked and released during every subsequent Pre-grasp single-axis
+trial. Finally, a joint optimizer simulation is logged for the Pre-grasp
+correction hook, which also defaults to a no-op. Every optimizer rollout stores
+task outcome, hard-failure reasons, joint acceleration, joint jerk,
+manipulability, and total joint movement. Position and pose tracking errors are
+not annotation-quality metrics. Raw resumable trials and the final six
+directional task bounds are written beside the robot-specific task dataset.
+Reaching an arm-joint limit is likewise diagnostic only: it does not reject or
+terminate a rollout because later motion may redistribute the pose across the
+remaining joints. Physical joint bounds remain enforced by the controller.
 
 The task root contains all fields shared by episodes:
 
@@ -159,7 +173,7 @@ Append preserves and rereads this file.
 Both H.264 MP4 streams and state/action records are synchronized at 10 Hz.
 Trajectory record `N` has `video_frame_index=N` and corresponds exactly to
 frame `N` in both videos. Actions contain
-base-frame translation deltas, tool-frame rotation-vector deltas, and a gripper
+base-frame translation deltas, base-frame rotation-vector deltas, and a gripper
 command (`-1` open, `+1` close). Dataset phases are stored as the unhyphenated
 tokens `pregrasp`, `grasp`, `postgrasp`, and `release`; UI labels use
 Pre-grasp, Grasp, Post-grasp, and Release.
@@ -167,7 +181,7 @@ Every frame also stores a zero-based `subtask_index`. It advances after a
 completed Release-to-Pre-grasp transition, so repeated pick-place cycles in a
 long task keep independent stage endpoints and tolerance annotations.
 
-This MP4 layout is schema version `5.0`; the collector only supports this
+This MP4 layout is schema version `7.0`; the collector only supports this
 two-video representation.
 
 Stage targets and tolerance frames vary by episode but repeat for many frames.
@@ -190,7 +204,8 @@ orientation, and every following sample selects the equivalent `2*pi` branch
 nearest its previous value. Actual EE orientation is additionally aligned with
 the current nominal-target branch. This keeps sequential axis-angle data
 continuous across the principal-logarithm boundary at 180 degrees. Per-step
-actions remain small tool-frame relative rotation vectors.
+actions remain small base-frame relative rotation vectors and are applied by
+left multiplication. Tool-frame teleoperation is converted at the UI boundary.
 
 ## Dataset controller
 

@@ -243,7 +243,6 @@ def main() -> None:
             priority = (
                 "robot_receptacle_collision",
                 "robot_table_collision",
-                "joint_limit_reached",
                 "soft_loss",
                 "target_not_reached",
                 "robot_distractor_collision",

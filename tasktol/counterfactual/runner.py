@@ -46,7 +46,6 @@ from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator, registered_tasks
 from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
-    ROTATE_KNOB_TASK,
     pot_lid_task_variant_index,
 )
 from ..tasks.evaluation.press_device import PressDeviceEvaluator
@@ -58,6 +57,7 @@ from ..tasks.planning.presets import (
 from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.context import resolve_task_tolerance_context
 from ..tolerance.runtime import (
+    advance_reference_pose,
     configure_rotation_axis_tasks,
     handoff_rotation_phase,
     project_rotation_cycle_target,
@@ -74,7 +74,7 @@ from .video import CounterfactualVideoRecorder
 
 _SETTLE_TIME_S = 1.0
 _FINAL_EVALUATION_HOLD_FRAMES = 10
-_JOINT_LIMIT_VIOLATION_TOLERANCE_RAD = 1.0e-5
+_JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD = 1.0e-5
 _STAGNATION_WINDOW_FRAMES = 15
 _STAGNATION_JOINT_MOVEMENT_RAD = 1.0e-4
 _STAGNATION_POSITION_ERROR_M = 0.01
@@ -88,7 +88,7 @@ _RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
     "robot_distractor_collision",
     "robot_table_collision",
 })
-COUNTERFACTUAL_CACHE_VERSION = 26
+COUNTERFACTUAL_CACHE_VERSION = 29
 
 
 @dataclass(frozen=True)
@@ -239,8 +239,7 @@ class _TrajectoryRecorder:
 
     def __init__(self) -> None:
         self._samples = 0
-        self._sums = np.zeros(5)
-        self._total_movement = 0.0
+        self._sums = np.zeros(4)
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
@@ -254,19 +253,11 @@ class _TrajectoryRecorder:
         manipulability: float | None,
         rotation_error_rad: float | None = None,
     ) -> None:
-        position_error = float(np.linalg.norm(target.position - actual_position))
-        rotation_error = (
-            float(rotation_error_rad)
-            if rotation_error_rad is not None
-            else float(np.linalg.norm(
-                rotation_vector(target.rotation.T @ actual_rotation),
-            ))
-        )
+        # Cartesian tracking errors are controller diagnostics, not
+        # counterfactual annotation quality metrics.
         if self._previous_q is None:
             velocity = np.zeros_like(q)
-            movement = 0.0
         else:
-            movement = float(np.linalg.norm(q - self._previous_q))
             velocity = (q - self._previous_q) / TELEOP_DT
         acceleration = (
             np.zeros_like(q)
@@ -282,10 +273,8 @@ class _TrajectoryRecorder:
         self._previous_velocity = velocity.copy()
         self._previous_acceleration = acceleration.copy()
         self._samples += 1
-        self._total_movement += movement
         self._sums += np.asarray((
-            position_error,
-            rotation_error,
+            np.linalg.norm(velocity),
             np.linalg.norm(acceleration),
             np.linalg.norm(jerk),
             0.0 if manipulability is None else manipulability,
@@ -293,14 +282,13 @@ class _TrajectoryRecorder:
 
     def result(self) -> TrajectoryKinematicMetrics:
         means = (
-            np.zeros(5)
+            np.zeros(4)
             if self._samples == 0
             else self._sums / self._samples
         )
         return TrajectoryKinematicMetrics(
             self._samples,
             *(float(value) for value in means),
-            float(self._total_movement),
         )
 
 
@@ -522,7 +510,6 @@ def run_counterfactual_trial(
         target = TargetPose(*ee_pose(data, handles))
         actions = compile_task_actions(
             plan.frames, target.position, target.rotation,
-            rotation_in_base=(spec.task == ROTATE_KNOB_TASK),
         )
         joint_command = data.qpos[handles.qpos_ids].copy()
         gripper_ctrl = robot.gripper_open_ctrl
@@ -549,6 +536,7 @@ def run_counterfactual_trial(
         relaxed_collision_tracker = _RelaxedFingerCollisionTracker()
         hard_failure_reasons: list[str] = []
         hard_failure_details: list[dict[str, Any]] = []
+        joint_limit_diagnostics: dict[tuple[int, str], dict[str, Any]] = {}
         recent_q: list[np.ndarray] = []
         consecutive_ik_failures = 0
         active_dofs = np.ones(6, dtype=bool)
@@ -699,19 +687,16 @@ def run_counterfactual_trial(
                 action = None
                 if frame_index < len(actions):
                     action = actions[frame_index]
-                    if rotational_tolerance is not None:
-                        rotational_tolerance.update_intent(
-                            action.value[3:6],
-                            target.rotation,
-                            action.rotation_in_base,
-                            TELEOP_DT,
-                        )
-                    target.position = target.position + action.value[:3]
-                    action_rotation = rotation_matrix(action.value[3:6])
-                    target.rotation = (
-                        action_rotation @ target.rotation
-                        if action.rotation_in_base
-                        else target.rotation @ action_rotation
+                    target.position, target.rotation = advance_reference_pose(
+                        target.position,
+                        target.rotation,
+                        action.value,
+                        tolerance=rotational_tolerance,
+                        dt=(
+                            TELEOP_DT
+                            if rotational_tolerance is not None
+                            else None
+                        ),
                     )
                     gripper_closed = action.gripper_closed
                 has_closed = has_closed or gripper_closed
@@ -924,11 +909,11 @@ def run_counterfactual_trial(
                 )
                 below_lower = (
                     q < handles.joint_lower
-                    - _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                    - _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
                 )
                 above_upper = (
                     q > handles.joint_upper
-                    + _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                    + _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
                 )
                 if np.any(below_lower) or np.any(above_upper):
                     for joint_index in np.flatnonzero(
@@ -940,29 +925,40 @@ def run_counterfactual_trial(
                             if side == "lower"
                             else handles.joint_upper[joint_index]
                         )
-                        hard_failure_details.append({
-                            "reason": "joint_limit_violation",
-                            "frame_index": frame_index,
-                            "time_s": (frame_index + 1) * TELEOP_DT,
+                        distance_rad = float(abs(q[joint_index] - bound))
+                        key = (int(joint_index), side)
+                        existing = joint_limit_diagnostics.get(key)
+                        observation = {
+                            "diagnostic": "joint_limit_reached",
                             "joint_index": int(joint_index),
                             "joint_number": int(joint_index + 1),
                             "side": side,
-                            "position_rad": float(q[joint_index]),
-                            "position_deg": float(np.degrees(q[joint_index])),
                             "limit_rad": float(bound),
                             "limit_deg": float(np.degrees(bound)),
-                            "distance_to_limit_rad": float(abs(
-                                q[joint_index] - bound,
-                            )),
-                            "distance_to_limit_deg": float(np.degrees(abs(
-                                q[joint_index] - bound,
-                            ))),
-                            "violation_tolerance_rad": (
-                                _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
+                            "diagnostic_margin_rad": (
+                                _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
                             ),
-                        })
-                    hard_failure_reasons.append("joint_limit_violation")
-                    break
+                            "first_frame_index": (
+                                frame_index
+                                if existing is None
+                                else existing["first_frame_index"]
+                            ),
+                            "last_frame_index": frame_index,
+                            "last_position_rad": float(q[joint_index]),
+                            "last_position_deg": float(np.degrees(q[joint_index])),
+                            "maximum_distance_beyond_limit_rad": max(
+                                distance_rad,
+                                0.0 if existing is None else float(
+                                    existing["maximum_distance_beyond_limit_rad"]
+                                ),
+                            ),
+                        }
+                        observation["maximum_distance_beyond_limit_deg"] = (
+                            float(np.degrees(
+                                observation["maximum_distance_beyond_limit_rad"]
+                            ))
+                        )
+                        joint_limit_diagnostics[key] = observation
 
                 recent_q.append(q)
                 if len(recent_q) > _STAGNATION_WINDOW_FRAMES:
@@ -1138,10 +1134,15 @@ def run_counterfactual_trial(
         )
         evaluation["hard_failure_reasons"] = list(hard_failure_reasons)
         evaluation["hard_failure_details"] = hard_failure_details
+        evaluation["joint_limit_policy"] = (
+            "diagnostic_only; reaching or slightly exceeding a joint limit "
+            "does not fail or terminate the rollout"
+        )
+        evaluation["joint_limit_diagnostics"] = [
+            joint_limit_diagnostics[key]
+            for key in sorted(joint_limit_diagnostics)
+        ]
         evaluation["hard_failure_thresholds"] = {
-            "joint_limit_violation_tolerance_rad": (
-                _JOINT_LIMIT_VIOLATION_TOLERANCE_RAD
-            ),
             "stagnation_window_frames": _STAGNATION_WINDOW_FRAMES,
             "stagnation_joint_movement_rad": _STAGNATION_JOINT_MOVEMENT_RAD,
             "stagnation_position_error_m": _STAGNATION_POSITION_ERROR_M,
