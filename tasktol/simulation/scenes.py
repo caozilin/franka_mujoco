@@ -11,6 +11,12 @@ from ..config import WORKCELL_ELEVATION_M
 
 
 _CANONICAL_TABLE_CENTER_M = np.array((0.49, 0.0, 0.75))
+# Keep authored task layouts inside the high-quality part of every robot's
+# tabletop workspace.  Robot-specific table translations place this centre at
+# the calibrated manipulation centre; contracting around it moves both near
+# pickup objects and far receptacles toward good IK/tracking configurations
+# without changing their ordering.
+_WORKSPACE_PLANAR_SCALE = np.array((0.65, 0.80))
 _CUP_RELEASE_FRICTION = np.array((0.32, 0.003, 0.0005))
 _CUP_CONTACT_PRIORITY = 2
 _INSERT_OBJECT_SIZES = (
@@ -273,10 +279,10 @@ class SceneManager:
             (
                 "teleop_ball",
                 "teleop_plate",
-                f"paper_object_box_{size_name}",
-                f"paper_decal_box_{size_name}",
+                f"paper_object_cube_{size}",
+                f"paper_decal_cube_{size}",
             )
-            for size_name in ("medium", "large", "small")
+            for size in (2, 3, 4)
         ),
         "Color Block Stack": ((
             "stack_cube_red",
@@ -531,14 +537,11 @@ class SceneManager:
         ),
         *(
             _ObjectState(
-                f"paper_object_box_{size_name}",
+                f"paper_object_cube_{size}",
                 "Ball + Paper Placement",
-                (
-                    0.40, -0.08, 0.275 + 0.5 * width,
-                    0.707106781, 0.0, 0.707106781, 0.0,
-                ),
+                (0.40, 0.14, 0.275 + 0.005 * size, 1.0, 0.0, 0.0, 0.0),
             )
-            for size_name, _, width in _INSERT_OBJECT_SIZES
+            for size in (2, 3, 4)
         ),
         *(
             _ObjectState(f"paper_decal_cube_{size}", "Paper Placement")
@@ -561,10 +564,10 @@ class SceneManager:
         ),
         *(
             _ObjectState(
-                f"paper_decal_box_{size_name}",
+                f"paper_decal_cube_{size}",
                 "Ball + Paper Placement",
             )
-            for size_name, _, _ in _INSERT_OBJECT_SIZES
+            for size in (2, 3, 4)
         ),
         *(
             _ObjectState(f"rotate_knob_{size}", "Rotate Knob")
@@ -572,15 +575,15 @@ class SceneManager:
         ),
         _ObjectState(
             "stack_cube_red", "Color Block Stack",
-            (0.38, -0.13, 0.290, 1.0, 0.0, 0.0, 0.0),
+            (0.40, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "stack_cube_green", "Color Block Stack",
-            (0.43, 0.02, 0.290, 1.0, 0.0, 0.0, 0.0),
+            (0.475, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "stack_cube_purple", "Color Block Stack",
-            (0.38, 0.17, 0.290, 1.0, 0.0, 0.0, 0.0),
+            (0.55, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState("stack_paper_target", "Color Block Stack"),
     )
@@ -755,8 +758,8 @@ class SceneManager:
                 self.model.geom_rgba[geom_ids] = self._geom_rgba[geom_ids]
                 self.model.geom_rgba[geom_ids, 3] = 0.0
             if object_state.qpos is None:
-                self.model.body_pos[body_id] = (
-                    self._body_positions[object_state.body_name] + self._workspace_offset
+                self.model.body_pos[body_id] = self.workspace_position(
+                    self._body_positions[object_state.body_name],
                 )
                 self.model.body_quat[body_id] = self._body_quaternions[object_state.body_name]
                 joint_ids = self._articulated_joint_ids[object_state.body_name]
@@ -769,7 +772,7 @@ class SceneManager:
             qpos_address, dof_address = self._joint_addresses[object_state.body_name]
             if active:
                 initial_qpos = np.asarray(object_state.qpos, dtype=float).copy()
-                initial_qpos[:3] += self._workspace_offset
+                initial_qpos[:3] = self.workspace_position(initial_qpos[:3])
                 data.qpos[qpos_address:qpos_address + 7] = initial_qpos
             else:
                 # Hidden dynamic objects remain below the workcell, where
@@ -928,3 +931,25 @@ class SceneManager:
             raise ValueError("Workspace offset must contain X, Y and Z")
         self._workspace_offset = self._base_workspace_offset + offset
         self.activate(data, self.current_name)
+
+    def workspace_xy(self, canonical_xy: np.ndarray) -> np.ndarray:
+        """Map canonical Panda-table XY coordinates into the compact workspace."""
+        canonical_xy = np.asarray(canonical_xy, dtype=float)
+        if canonical_xy.shape[-1] != 2:
+            raise ValueError("Workspace XY coordinates must end in two values")
+        return (
+            _CANONICAL_TABLE_CENTER_M[:2]
+            + (canonical_xy - _CANONICAL_TABLE_CENTER_M[:2])
+            * _WORKSPACE_PLANAR_SCALE
+            + self._workspace_offset[:2]
+        )
+
+    def workspace_position(self, canonical_position: np.ndarray) -> np.ndarray:
+        """Map a canonical tabletop XYZ position into the compact workspace."""
+        canonical_position = np.asarray(canonical_position, dtype=float)
+        if canonical_position.shape != (3,):
+            raise ValueError("Workspace position must contain X, Y and Z")
+        result = canonical_position.copy()
+        result[:2] = self.workspace_xy(result[:2])
+        result[2] += self._workspace_offset[2]
+        return result

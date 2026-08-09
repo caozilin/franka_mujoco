@@ -1,4 +1,4 @@
-"""Ordered evaluation for ball-to-plate then block-to-paper."""
+"""Ordered evaluation for ball-to-plate then cube-to-paper."""
 
 from __future__ import annotations
 
@@ -18,14 +18,14 @@ def _active_paper_object(model: mujoco.MjModel) -> str:
             mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
             or ""
         )
-        if not name.startswith("paper_object_box_"):
+        if not name.startswith("paper_object_cube_"):
             continue
         geom_ids = np.flatnonzero(model.geom_bodyid == body_id)
         if np.any(model.geom_contype[geom_ids] != 0):
             names.append(name)
     if len(names) != 1:
         raise RuntimeError(
-            f"Expected one active rectangular paper object, found {names}",
+            f"Expected one active cube paper object, found {names}",
         )
     return names[0]
 
@@ -33,7 +33,7 @@ def _active_paper_object(model: mujoco.MjModel) -> str:
 class BallPaperSequenceEvaluator:
     """Require both placements to succeed in their declared order."""
 
-    _LABELS = ("ball_to_plate", "rectangular_block_to_paper")
+    _LABELS = ("ball_to_plate", "cube_to_paper")
 
     def __init__(
         self,

@@ -37,7 +37,7 @@ TASK_LANGUAGE = {
     BLOCK_TO_PLATE_TASK: "Place the rectangular block on the round plate",
     CUBE_TO_PLATE_TASK: "Place the cube on the round plate",
     BALL_TO_PLATE_TASK: "Place the ball on the plate",
-    BALL_PLATE_THEN_BLOCK_PAPER_TASK: "Place the ball on the plate, then place the rectangular block on the matching paper",
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK: "Place the ball on the plate, then place the cube on the matching white region",
     CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
     ADJUST_BOTTLE_TASK: "Stand up the fallen water bottle",
     CLICK_BELL_TASK: "Press the bell",
@@ -138,9 +138,9 @@ TASK_INSTRUCTION_VARIANTS = {
         "Build a red-green-purple tower centered on the white paper square",
     ),
     BALL_PLATE_THEN_BLOCK_PAPER_TASK: (
-        "Place the ball on the plate, then place the rectangular block on the matching paper",
-        "First put the ball on the plate, then align the rectangular block with the paper target",
-        "Move the ball to the plate and afterward place the rectangular block inside the matching paper region",
+        "Place the ball on the plate, then place the cube on the matching white region",
+        "First put the ball on the plate, then align the cube with the white target",
+        "Move the ball to the plate and afterward place the cube inside the matching white region",
     ),
     OPEN_CYLINDRICAL_POT_LID_TASK: (
         "Remove the cylindrical lid from the pot and place it on the table beside the pot",

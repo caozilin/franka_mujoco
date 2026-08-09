@@ -36,8 +36,8 @@ def parse_args() -> argparse.Namespace:
         "--sqp-episodes", "--evaluation-episodes",
         dest="sqp_episodes", type=int, default=20,
         help=(
-            "number of independent held-out seeds used by the Post-only and "
-            "joint optimizer correction simulations"
+            "fallback random-seed count for joint optimizer validation; "
+            "when the task dataset has episodes, every episode seed is used"
         ),
     )
     parser.add_argument("--success-rate", type=float, default=0.90)
@@ -45,12 +45,15 @@ def parse_args() -> argparse.Namespace:
         "--kinematic-quantile",
         type=float,
         default=0.95,
-        help="beta in Q_beta(D_kin), default: 0.95",
+        help=(
+            "beta in Q_beta(D_kin) for diagnostic panels; final joint "
+            "validation always gates every episode"
+        ),
     )
     parser.add_argument(
         "--max-soft-loss-ratio",
         type=float,
-        default=1.25,
+        default=1.20,
         help="epsilon relative to the paired nominal weighted loss",
     )
     parser.add_argument(
@@ -82,9 +85,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--restart", action="store_true",
         help=(
-            "discard the existing counterfactual trial cache and final "
-            "tolerance annotation in --output before running, forcing a "
-            "full re-rollout from scratch"
+            "compatibility alias for the default behavior: discard existing "
+            "counterfactual outputs and recompute every rollout"
+        ),
+    )
+    parser.add_argument(
+        "--reuse-cache", action="store_true",
+        help=(
+            "opt in to reusing compatible counterfactual trials; by default "
+            "the trial cache and final annotation are discarded and rebuilt"
         ),
     )
     return parser.parse_args()
@@ -132,8 +141,10 @@ def main() -> None:
         kinematic_weights=tuple(args.kinematic_weights),
         output_dir=args.output,
     )
-    if args.restart:
+    if args.restart or not args.reuse_cache:
         _discard_cached_outputs(config.output_dir)
+    else:
+        print(f"[cache] reusing compatible trials in {config.output_dir}")
     print(
         "Training task: "
         f"{config.training_scene_id}/{config.training_task_id} -> "

@@ -67,8 +67,12 @@ def test_scene_has_three_fruits_two_receptacles_and_four_color_pairs() -> None:
         ))
         for name in (*plates, *bowls):
             assert model.body_jntnum[model.body(name).id] == 0
-        assert {placement.names[0] for placement in layout.placements} == FRUITS
-        for placement in layout.placements:
+        assert {placement.names[0] for placement in layout.placements} == (
+            FRUITS | set(plates) | set(bowls)
+        )
+        for placement in (
+            item for item in layout.placements if item.names[0] in FRUITS
+        ):
             body = model.body(placement.names[0])
             pose = tuple(np.round(np.concatenate((
                 data.xpos[body.id, :2],
@@ -88,6 +92,60 @@ def test_scene_has_three_fruits_two_receptacles_and_four_color_pairs() -> None:
         ("red", "red"),
     }
     assert all(len(poses) == 32 for poses in seeded_poses.values())
+
+
+def test_seed_shuffles_fruits_and_receptacles_across_existing_slots() -> None:
+    model = load_scene_model(SCENE, "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    manager.activate(data, SCENE)
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    fruit_assignments: set[tuple[int, ...]] = set()
+    receptacle_assignments: set[tuple[int, ...]] = set()
+    fruit_y_regions = ((-0.23, -0.17), (-0.035, 0.035), (0.15, 0.22))
+    sampled_positions: dict[str, set[tuple[float, float]]] = {
+        name: set() for name in (*sorted(FRUITS), "plate", "bowl")
+    }
+
+    for seed in range(16):
+        layout = randomizer.apply(data, seed)
+        placements = {item.names[0]: item for item in layout.placements}
+        fruit_assignments.add(tuple(
+            next(
+                index for index, bounds in enumerate(fruit_y_regions)
+                if bounds[0] <= placements[name].anchor_xy[1] <= bounds[1]
+            )
+            for name in sorted(FRUITS)
+        ))
+        plate_name = next(
+            name for name in placements if name.startswith("fruit_task_plate_")
+        )
+        bowl_name = next(
+            name for name in placements if name.startswith("fruit_task_bowl_")
+        )
+        receptacle_y = sorted((
+            float(placements[plate_name].anchor_xy[1]),
+            float(placements[bowl_name].anchor_xy[1]),
+        ))
+        receptacle_assignments.add(tuple(
+            int(np.argmin(np.abs(np.asarray(receptacle_y) - placements[name].anchor_xy[1])))
+            for name in (plate_name, bowl_name)
+        ))
+        for name in FRUITS:
+            sampled_positions[name].add(tuple(np.round(
+                placements[name].anchor_xy, 8,
+            )))
+        sampled_positions["plate"].add(tuple(np.round(
+            placements[plate_name].anchor_xy, 8,
+        )))
+        sampled_positions["bowl"].add(tuple(np.round(
+            placements[bowl_name].anchor_xy, 8,
+        )))
+
+    assert len(fruit_assignments) > 1
+    assert all(sorted(assignment) == [0, 1, 2] for assignment in fruit_assignments)
+    assert receptacle_assignments == {(0, 1), (1, 0)}
+    assert all(len(positions) == 16 for positions in sampled_positions.values())
 
 
 def test_pear_starts_on_its_side_with_refined_fruit_colliders() -> None:
@@ -164,7 +222,36 @@ def test_long_fruit_task_is_collectable_and_has_english_instructions() -> None:
     assert len(TASK_INSTRUCTION_VARIANTS[config.task]) >= 3
 
 
-def test_bowls_have_closed_bottom_and_eight_wall_segments() -> None:
+def test_long_fruit_task_has_no_inter_subtask_pause_or_final_retract() -> None:
+    model = load_scene_model(SCENE, "panda")
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    manager.activate(data, SCENE)
+    ObjectLayoutRandomizer(model, manager).apply(data, seed=0)
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(
+        BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+        SCENE,
+        data,
+        position,
+        rotation,
+    )
+    phases = [frame.phase for frame in executor.frames]
+    assert sum(
+        phase == "Retract after release"
+        and (index == 0 or phases[index - 1] != phase)
+        for index, phase in enumerate(phases)
+    ) == 1
+    assert "banana placed" not in phases
+    assert "pear placed" not in phases
+    assert phases[-1] == "Release pear"
+    assert executor.frames[-1].gripper_closed is False
+
+
+def test_bowls_have_closed_bottom_and_two_octagonal_wall_rings() -> None:
     model = load_scene_model(SCENE, "panda")
     for color in ("white", "red"):
         body = model.body(f"fruit_task_bowl_{color}")
@@ -185,7 +272,7 @@ def test_bowls_have_closed_bottom_and_eight_wall_segments() -> None:
             == int(mujoco.mjtGeom.mjGEOM_BOX)
         ]
         assert len(cylinders) == 1
-        assert len(walls) == 8
+        assert len(walls) == 16
 
 
 @pytest.mark.parametrize("task", FRUIT_RECEPTACLE_TASKS)

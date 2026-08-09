@@ -277,7 +277,7 @@ class PaperPlacementEvaluator:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["grasped"]:
+        elif not self._subgoals["lifted"]:
             reason = "grasp_failed"
         elif not self._subgoals["released"]:
             reason = "release_failed"

@@ -32,6 +32,10 @@ from ..config import (
 )
 from ..tasks.phases import PhaseClassifier
 from ..control.dls import TargetPose
+from ..control.joint_tracker import (
+    JointReferenceTracker,
+    JointReferenceTrackerSettings,
+)
 from ..simulation.randomization.light import LightRandomizer
 from ..geometry import (
     continuous_rotation_vector,
@@ -42,7 +46,6 @@ from ..simulation.robot import configure_contact_solver, configure_gripper, ee_p
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
-    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
     CUBE_TO_PLATE_TASK,
@@ -85,8 +88,8 @@ from .seeding import sample_batch_seeds
 
 
 DATASET_SCHEMA_VERSION = "7.0"
-DATASET_RELEASE_VERSION = "4.0"
-GENERATOR_VERSION = "3.0.0"
+DATASET_RELEASE_VERSION = "4.2"
+GENERATOR_VERSION = "3.2.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 _OPEN_POT_LID_SCENES = {
     "Open Pot Lid",
@@ -379,6 +382,7 @@ def _home_rotation_vector(config: CollectionConfig) -> np.ndarray:
 def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str, Any]:
     """Return fields that are invariant across every episode of this task."""
     weights = ObjectiveSettings.reference_defaults()
+    tracker = JointReferenceTrackerSettings()
     tolerance_profiles = task_rotation_tolerance_profiles(config.task)
     return {
         "schema_version": DATASET_SCHEMA_VERSION,
@@ -427,6 +431,11 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "initial_branch_reference_source": "selected robot Home EE pose",
             "branch_rule": "nearest equivalent 2*pi branch to previous frame",
+            "fixed_tolerance_frame_type": "canonical principal rotation vector",
+            "fixed_tolerance_frame_angle_range_rad": "[0, pi]",
+            "fixed_tolerance_frame_pi_axis_rule": (
+                "first non-zero axis component is positive"
+            ),
         },
         "video": {
             "resolution": [config.width, config.height],
@@ -449,6 +458,15 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "joint_limits": weights.joint_limit_weight,
                 "manipulability": weights.manipulability_weight,
                 "self_collision": weights.self_collision_weight,
+            },
+            "joint_reference_tracker": {
+                "method": "decoupled bounded PI outer loop",
+                "proportional_gain": tracker.proportional_gain,
+                "integral_gain_s": tracker.integral_gain_s,
+                "maximum_correction_rad": tracker.maximum_correction_rad,
+                "integration_error_limit_rad": (
+                    tracker.integration_error_limit_rad
+                ),
             },
         },
         "collection": {
@@ -740,6 +758,10 @@ def _collect_episode(
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
+    joint_tracker = JointReferenceTracker(
+        handles.joint_lower,
+        handles.joint_upper,
+    )
     gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
     gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
@@ -852,7 +874,12 @@ def _collect_episode(
             for physics_index in range(physics_steps):
                 alpha = (physics_index + 1) / physics_steps
                 joint_command = (1.0 - alpha) * interpolation_start + alpha * joint_target
-                data.ctrl[handles.actuator_ids] = joint_command
+                actuator_command, _ = joint_tracker.update(
+                    joint_command,
+                    data.qpos[handles.qpos_ids],
+                    float(model.opt.timestep),
+                )
+                data.ctrl[handles.actuator_ids] = actuator_command
                 gripper_goal = (
                     spec.gripper_closed_ctrl if gripper_closed
                     else spec.gripper_open_ctrl

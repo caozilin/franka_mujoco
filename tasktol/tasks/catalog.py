@@ -3,7 +3,7 @@
 BLOCK_TO_PLATE_TASK = "Blue block -> plate"
 CUBE_TO_PLATE_TASK = "Cube -> plate"
 BALL_TO_PLATE_TASK = "Ball -> plate"
-BALL_PLATE_THEN_BLOCK_PAPER_TASK = "Ball -> plate, then rectangular block -> paper"
+BALL_PLATE_THEN_BLOCK_PAPER_TASK = "Ball -> plate, then cube -> paper"
 CYLINDER_TO_PLATE_TASK = "Cylinder -> plate"
 ADJUST_BOTTLE_TASK = "Stand up the fallen bottle"
 CLICK_BELL_TASK = "Click the bell"

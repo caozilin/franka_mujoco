@@ -17,7 +17,11 @@ from ..control.dls import TargetPose
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import AxisTask, OptimizerSettings, TaskKind
-from ..geometry import rotation_error_in_frame, rotation_vector
+from ..geometry import (
+    canonical_rotation_vector,
+    rotation_error_in_frame,
+    rotation_vector,
+)
 from ..simulation.loader import load_scene_model
 from ..simulation.robot import ee_pose, find_handles, set_home
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
@@ -387,7 +391,9 @@ def _scan_robot(config: FreeRotationScanConfig, robot_uid: str) -> dict[str, Any
         "robot_label": spec.label,
         "home_position_m": home_position,
         "home_rotation_vector_base_rad": rotation_vector(home_rotation),
-        "tolerance_frame_rotation_vector_base_rad": rotation_vector(home_rotation),
+        "tolerance_frame_rotation_vector_base_rad": canonical_rotation_vector(
+            home_rotation,
+        ),
         "tabletop_volume": {
             "center_xy_m": volume.center_xy,
             "half_xy_m": volume.half_xy,

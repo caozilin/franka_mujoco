@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from types import SimpleNamespace
+
 import mujoco
 import numpy as np
 
@@ -36,11 +39,59 @@ from tasktol.tasks.planning.adjust_bottle import (
     _FINAL_BASE_YAWS_RAD,
     _FIXED_GRASP_AXIAL_FRACTION,
     _UNIFIED_RELEASE_OFFSET_M,
+    _select_joint_safe_placement_candidates,
+    _select_rotation_efficient_grasp_branches,
     _is_allowed_final_body_rotation,
     _bottle_local_geometry,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import MotionLimits, TaskFrame
+
+
+def test_grasp_ee_rotation_over_100_degrees_forces_opposite_branch() -> None:
+    current = np.eye(3)
+    high = SimpleNamespace(grasp_rotation=rotation_matrix(
+        np.radians((0.0, 0.0, 100.01)),
+    ))
+    opposite = SimpleNamespace(grasp_rotation=rotation_matrix(
+        np.radians((0.0, 0.0, -42.0)),
+    ))
+    assert _select_rotation_efficient_grasp_branches(
+        [high, opposite], current,
+    ) == [opposite]
+
+    both_high = SimpleNamespace(grasp_rotation=rotation_matrix(
+        np.radians((0.0, 0.0, -100.01)),
+    ))
+    assert _select_rotation_efficient_grasp_branches(
+        [high, both_high], current,
+    ) == [high, both_high]
+
+
+def test_low_joint_margin_forces_other_90_degree_turn() -> None:
+    near_limit = SimpleNamespace(
+        minimum_joint_margin_rad=math.radians(14.99),
+    )
+    safe_turn = SimpleNamespace(
+        minimum_joint_margin_rad=math.radians(15.01),
+    )
+    assert _select_joint_safe_placement_candidates(
+        [near_limit, safe_turn],
+    ) == [safe_turn]
+
+    safer_turn = SimpleNamespace(
+        minimum_joint_margin_rad=math.radians(35.0),
+    )
+    assert _select_joint_safe_placement_candidates(
+        [safe_turn, safer_turn],
+    ) == [safer_turn]
+
+    also_near_limit = SimpleNamespace(
+        minimum_joint_margin_rad=math.radians(5.0),
+    )
+    assert _select_joint_safe_placement_candidates(
+        [near_limit, also_near_limit],
+    ) == [near_limit, also_near_limit]
 
 
 def check_seeded_bottle_variants() -> None:
@@ -371,6 +422,9 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     )
     stats = planner.last_planning_stats
     assert stats["fixed_grasp_templates"] == 2
+    assert stats["reachable_grasp_branches_before_rotation_rule"] >= (
+        stats["reachable_grasp_branches"]
+    )
     assert 1 <= stats["reachable_grasp_branches"] <= 2
     assert stats["sampled_candidates"] == (
         2 * stats["reachable_grasp_branches"]
@@ -381,6 +435,11 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         stats["filtered_candidates"],
     )
     assert np.isfinite(stats["selected_cost"])
+    if stats["reachable_grasp_branches"] == 1:
+        assert stats["selected_grasp_ee_rotation_deg"] <= 100.0 + 1e-8
+    margins = stats["candidate_min_joint_margin_deg"]
+    if any(margin >= 15.0 for margin in margins):
+        assert all(margin >= 15.0 for margin in margins)
     assert abs(stats["selected_final_base_yaw_deg"]) == 90.0
     np.testing.assert_allclose(
         (stats["selected_placement_x"], stats["selected_placement_y"]),

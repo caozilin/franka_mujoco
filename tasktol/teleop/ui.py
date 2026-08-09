@@ -10,7 +10,11 @@ from PIL import Image, ImageTk
 from ..config import DOF_LABELS
 from ..tasks.phases import PhaseObservation
 from ..control.dls import IKDiagnostics
-from ..geometry import continuous_rotation_vector, rotation_matrix
+from ..geometry import (
+    canonical_rotation_vector,
+    continuous_rotation_vector,
+    rotation_matrix,
+)
 from ..tasks.catalog import BLOCK_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..benchmark.metrics import MultiRateEvaluationSummary
@@ -153,6 +157,9 @@ class KeyboardPanel:
         initial_frame = np.degrees((np.pi, 0.0, 0.0)) if initial_tolerance_frame_rotvec_deg is None else np.asarray(initial_tolerance_frame_rotvec_deg, dtype=float)
         if initial_frame.shape != (3,) or not np.all(np.isfinite(initial_frame)):
             raise ValueError("Initial tolerance-frame rotvec must contain three finite values.")
+        initial_frame = np.degrees(canonical_rotation_vector(
+            rotation_matrix(np.radians(initial_frame)),
+        ))
         initial_target = initial_frame.copy() if initial_target_rotvec_deg is None else np.asarray(initial_target_rotvec_deg, dtype=float)
         if initial_target.shape != (3,) or not np.all(np.isfinite(initial_target)):
             raise ValueError("Initial target rotvec must contain three finite values.")
@@ -742,6 +749,14 @@ class KeyboardPanel:
     def _weight_entry_keypress(self, event: tk.Event[tk.Misc]) -> str | None:
         """Do not let continuous teleop letters end up in a weight field."""
         name = event.keysym.lower()
+        state = int(getattr(event, "state", 0))
+        # Let Tk's Entry class binding handle clipboard/edit shortcuts before
+        # interpreting C/V and other letters as continuous teleoperation.
+        if (
+            (state & 0x0004 and name in {"a", "c", "v", "x", "y", "z", "insert"})
+            or (state & 0x0001 and name == "insert")
+        ):
+            return None
         if name not in set("wasdikqejuolcvh"):
             return None
         repeated = name in self._pressed
@@ -854,7 +869,12 @@ class KeyboardPanel:
         if valid:
             self._stage_limits_deg[self._editing_stage_index] = limits
             self._stage_target_rotvec_deg[self._editing_stage_index] = target_rotvec
-            self._stage_frame_rotvec_deg[self._editing_stage_index] = frame_rotvec
+            canonical_frame = np.degrees(canonical_rotation_vector(
+                rotation_matrix(np.radians(frame_rotvec)),
+            ))
+            self._stage_frame_rotvec_deg[self._editing_stage_index] = canonical_frame
+            for axis in range(3):
+                self._stage_frame_vars[axis].set(f"{canonical_frame[axis]:.2f}")
         return valid
     def _apply_active_stage(self) -> None:
         # Gripper motion is always a fully Specific rotational phase. Closing
@@ -927,9 +947,8 @@ class KeyboardPanel:
         """Store the current EE orientation as one stage's fixed frame."""
         if not 0 <= stage_index < ROTATION_STAGE_COUNT:
             raise IndexError("Tolerance stage is out of range.")
-        previous = np.radians(self._stage_frame_rotvec_deg[stage_index])
         self._stage_frame_rotvec_deg[stage_index] = np.degrees(
-            continuous_rotation_vector(np.asarray(rotation, dtype=float), previous)
+            canonical_rotation_vector(np.asarray(rotation, dtype=float))
         )
         if stage_index == self._editing_stage_index:
             self._load_stage_editor()
@@ -960,9 +979,6 @@ class KeyboardPanel:
             previous_target = np.radians(
                 self._stage_target_rotvec_deg[stage_index]
             )
-            previous_frame = np.radians(
-                self._stage_frame_rotvec_deg[stage_index]
-            )
             self._stage_target_rotvec_deg[stage_index] = np.degrees(
                 continuous_rotation_vector(
                     resolved.target_rotation,
@@ -973,10 +989,7 @@ class KeyboardPanel:
                 resolved.target_position
             )
             self._stage_frame_rotvec_deg[stage_index] = np.degrees(
-                continuous_rotation_vector(
-                    resolved.tolerance_frame,
-                    previous_frame,
-                )
+                canonical_rotation_vector(resolved.tolerance_frame)
             )
             self._stage_ranged[stage_index] = resolved.ranged_axes
         self._stage_ranged[1] = False

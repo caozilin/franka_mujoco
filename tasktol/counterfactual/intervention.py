@@ -8,6 +8,7 @@ import numpy as np
 
 from ..geometry import axis_angle_matrix, rotation_matrix
 from ..tasks.planning.types import TaskFrame
+from ..tasks.subtasks import identify_pick_place_subtasks
 from ..tolerance.annotations import box_tolerance_frame
 
 
@@ -54,17 +55,23 @@ def _smoothstep(value: float) -> float:
 
 def _phase_boundaries(
     frames: tuple[TaskFrame, ...],
+    subtask_index: int = 0,
 ) -> tuple[int, int, int]:
-    closed = [index for index, frame in enumerate(frames) if frame.gripper_closed]
-    if not closed:
+    spans = identify_pick_place_subtasks(frames)
+    if not spans:
         raise ValueError("Counterfactual plan has no grasped trajectory segment")
-    first_closed = closed[0]
-    last_closed = closed[-1]
-    if first_closed == 0:
-        raise ValueError("Counterfactual plan starts with a closed gripper")
+    if not 0 <= int(subtask_index) < len(spans):
+        raise ValueError(
+            f"Counterfactual subtask index {subtask_index} is outside "
+            f"[0, {len(spans) - 1}]",
+        )
+    span = spans[int(subtask_index)]
+    first_closed = span.pregrasp_index + 1
+    last_closed = span.postgrasp_index
     postgrasp_start = next(
         (
-            index for index in closed
+            index for index in range(first_closed, last_closed + 1)
+            if frames[index].gripper_closed
             if frames[index].phase != "Close gripper"
         ),
         first_closed,
@@ -77,6 +84,7 @@ def build_counterfactual_plan(
     stage: str,
     axis: str,
     signed_angle_rad: float,
+    subtask_index: int = 0,
 ) -> CounterfactualPlan:
     """Modify one stage endpoint before execution and rebuild its rotation path.
 
@@ -96,12 +104,21 @@ def build_counterfactual_plan(
         raise ValueError("Counterfactual angle must be finite")
 
     pregrasp_endpoint, postgrasp_start, postgrasp_endpoint = (
-        _phase_boundaries(source)
+        _phase_boundaries(source, subtask_index)
     )
     endpoint = (
         pregrasp_endpoint if stage == "pregrasp" else postgrasp_endpoint
     )
-    start = 0 if stage == "pregrasp" else postgrasp_start
+    spans = identify_pick_place_subtasks(source)
+    start = (
+        0
+        if stage == "pregrasp" and subtask_index == 0
+        else (
+            spans[subtask_index - 1].postgrasp_index + 1
+            if stage == "pregrasp"
+            else postgrasp_start
+        )
+    )
     nominal_target = source[endpoint].rotation.copy()
     tolerance_frame = box_tolerance_frame(nominal_target)
     axis_index = ROTATION_AXES.index(axis)
@@ -125,11 +142,9 @@ def build_counterfactual_plan(
             frame.phase,
         ))
 
-    verification_index = (
-        max(pregrasp_endpoint, postgrasp_start - 1)
-        if stage == "pregrasp"
-        else len(modified) - 1
-    )
+    # A stage tolerance is measured exactly when that stable stage ends.
+    # Later grasp/release/subtask motion must not alter this stage's result.
+    verification_index = endpoint
     return CounterfactualPlan(
         frames=tuple(modified),
         stage=stage,
@@ -193,11 +208,7 @@ def build_joint_counterfactual_plan(
         nominal = source[endpoint].rotation.copy()
         tolerance_frame = box_tolerance_frame(nominal)
         full_delta = rotation_matrix(tolerance_frame @ vector)
-        verification = (
-            max(pregrasp_endpoint, postgrasp_start - 1)
-            if stage == "pregrasp"
-            else len(source) - 1
-        )
+        verification = endpoint
         interventions.append(StageRotationIntervention(
             stage=stage,
             rotation_vector_tolerance_frame_rad=vector.copy(),

@@ -1,4 +1,4 @@
-"""Sequentially stack red, green and purple 3 cm cubes on paper."""
+"""Sequentially stack red, green and purple 4 cm cubes on paper."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from ...simulation.robot import RobotHandles
 
 
 _COLORS = ("red", "green", "purple")
-_CUBE_EDGE_M = 0.030
+_CUBE_EDGE_M = 0.040
 # Lower into a shallow solver contact before opening.  A centimetre-scale
 # release gap makes these small cubes fall and convert tiny tilt errors into
 # lateral impact; half a millimetre leaves only contact-solver penetration.
@@ -248,10 +248,6 @@ class StackColoredBlocks:
                 retreat_limits,
                 start_speed_m_s=0.0,
                 end_speed_m_s=0.0,
-            )
-            append_dwell(
-                frames, retreat, placement_rotation, False,
-                f"{color.capitalize()} cube placed", 5,
             )
             start_position = retreat
             start_rotation = placement_rotation

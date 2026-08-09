@@ -20,12 +20,18 @@ from ..scenes import (
 )
 
 
+_COLOR_STACK_MINIMUM_CUBE_CENTER_DISTANCE_M = 0.090
+
+
 @dataclass(frozen=True)
 class PandaWorkspace:
-    """Approximate base-frame reach envelope for tabletop grasping."""
+    """Conservative shared base-frame envelope for tabletop manipulation."""
 
     shoulder_height_m: float = WORKCELL_ELEVATION_M + 0.333
-    maximum_reach_m: float = 0.82
+    # Stay away from nominal kinematic reach limits: SQP targets remain
+    # feasible there, but physical position tracking and object transport
+    # degrade noticeably, especially for UR5e's six-axis arm.
+    maximum_reach_m: float = 0.75
     minimum_planar_reach_m: float = 0.18
     nominal_grasp_height_m: float = 0.10
 
@@ -41,7 +47,7 @@ class ObjectLayoutLimits:
     # Position samples are Gaussian around the joint table/reach centre.  The
     # standard deviation is a fraction of each full table span; hard geometry
     # checks below turn it into a truncated distribution.
-    position_std_fraction: tuple[float, float] = (0.14, 0.14)
+    position_std_fraction: tuple[float, float] = (0.10, 0.10)
     maximum_layout_attempts: int = 96
     maximum_group_attempts: int = 2500
 
@@ -355,10 +361,10 @@ class ObjectLayoutRandomizer:
         ))))
 
         object_position = inserted_object.position.copy()
-        object_position[:2] = (
+        object_position[:2] = self.scene_manager.workspace_xy(np.array((
             rng.uniform(0.37, 0.45),
             rng.uniform(-0.10, 0.10),
-        )
+        )))
         object_yaw = float(rng.uniform(-0.35 * np.pi, 0.35 * np.pi))
         object_yaw_quat = np.array((
             math.cos(0.5 * object_yaw),
@@ -402,9 +408,11 @@ class ObjectLayoutRandomizer:
             # With an upward-facing hole the object starts upright.  Its
             # local +Z insertion axis is world +Z; yaw remains randomized.
             object_quaternion = object_yaw_quat
-            container_position[:2] = (
-                rng.uniform(0.61, 0.66),
-                rng.uniform(-0.20, 0.20),
+            container_position[:2] = self.scene_manager.workspace_xy(
+                np.array((
+                    rng.uniform(0.61, 0.66),
+                    rng.uniform(-0.20, 0.20),
+                )),
             )
             container_yaw = float(rng.uniform(-np.pi, np.pi))
             container_quaternion = np.array((
@@ -421,13 +429,13 @@ class ObjectLayoutRandomizer:
                 inserted_object.quaternion,
             )
             left_side = container_name.endswith("_front_left")
-            container_position[:2] = (
-                rng.uniform(0.49, 0.54),
-                (
+            container_position[:2] = self.scene_manager.workspace_xy(
+                np.array((
+                    rng.uniform(0.49, 0.54),
                     rng.uniform(0.19, 0.23)
                     if left_side
                     else rng.uniform(-0.23, -0.19)
-                ),
+                )),
             )
             # Face the table centre along +/-Y.  The only allowed planar
             # error rotates the opening toward world +X by 0..15 degrees.
@@ -551,16 +559,93 @@ class ObjectLayoutRandomizer:
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
             int(seed), self._RNG_STREAM_ID, scene_stream,
         ))))
+        is_ball_cube_sequence = (
+            self.scene_manager.current_name == "Ball + Paper Placement"
+        )
+        object_position = manipulated.position.copy()
+        decal_position = decal.position.copy()
+        ball = objects.get("teleop_ball")
+        plate = objects.get("teleop_plate")
+        ball_position: np.ndarray | None = None
+        plate_position: np.ndarray | None = None
+        if is_ball_cube_sequence:
+            if ball is None or plate is None:
+                raise RuntimeError(
+                    "Ball/cube sequence requires a ball and a plate",
+                )
+            target_slots = (
+                plate.position[:2].copy(),
+                decal.position[:2].copy(),
+            )
+            target_order = rng.permutation(2)
+            ball_position = ball.position.copy()
+            plate_position = plate.position.copy()
+            plate_position[:2] = target_slots[int(target_order[0])]
+            decal_position[:2] = target_slots[int(target_order[1])]
+            # The nominal ball and cube sit symmetrically on opposite sides
+            # of the table.  Seeded layouts do not preserve those lanes: each
+            # source keeps its own X centre with an 8 cm total span, while Y
+            # is sampled freely across the shared source workspace.
+            source_x_jitter = 0.040
+            source_y_bounds = self.scene_manager.workspace_xy(np.array((
+                (0.49, -0.200),
+                (0.49, 0.200),
+            )))[:, 1]
+            target_xy_jitter = np.array((0.040, 0.060))
+            for _ in range(self.limits.maximum_group_attempts):
+                ball_xy = np.array((
+                    ball_position[0] + rng.uniform(
+                        -source_x_jitter, source_x_jitter,
+                    ),
+                    rng.uniform(*source_y_bounds),
+                ))
+                object_xy = np.array((
+                    object_position[0] + rng.uniform(
+                        -source_x_jitter, source_x_jitter,
+                    ),
+                    rng.uniform(*source_y_bounds),
+                ))
+                plate_xy = plate_position[:2] + rng.uniform(
+                    -target_xy_jitter, target_xy_jitter,
+                )
+                decal_xy = decal_position[:2] + rng.uniform(
+                    -target_xy_jitter, target_xy_jitter,
+                )
+                sources_are_separated = (
+                    np.linalg.norm(ball_xy - object_xy) >= 0.085
+                )
+                sources_clear_targets = all(
+                    np.linalg.norm(source_xy - target_xy) >= 0.115
+                    for source_xy in (ball_xy, object_xy)
+                    for target_xy in (plate_xy, decal_xy)
+                )
+                targets_are_separated = (
+                    np.linalg.norm(plate_xy - decal_xy) >= 0.120
+                )
+                if (
+                    sources_are_separated
+                    and sources_clear_targets
+                    and targets_are_separated
+                ):
+                    ball_position[:2] = ball_xy
+                    object_position[:2] = object_xy
+                    plate_position[:2] = plate_xy
+                    decal_position[:2] = decal_xy
+                    break
+            else:
+                raise RuntimeError(
+                    "Unable to sample a separated ball/cube task layout",
+                )
         object_yaw_limit = (
             np.deg2rad(15.0)
-            if self.scene_manager.current_name == "Ball + Paper Placement"
+            if is_ball_cube_sequence
             else np.pi
         )
         object_yaw = float(rng.uniform(-object_yaw_limit, object_yaw_limit))
         decal_yaw = (
             object_yaw
             if (
-                self.scene_manager.current_name == "Ball + Paper Placement"
+                is_ball_cube_sequence
                 or object_name.endswith("_upright")
             )
             else float(rng.uniform(-np.pi, np.pi))
@@ -589,15 +674,24 @@ class ObjectLayoutRandomizer:
         self.scene_manager.set_layout_pose(
             data,
             object_name,
-            manipulated.position,
+            object_position,
             object_quaternion,
         )
         self.scene_manager.set_layout_pose(
             data,
             decal_name,
-            decal.position,
+            decal_position,
             decal_quaternion,
         )
+        if is_ball_cube_sequence:
+            assert ball is not None and plate is not None
+            assert ball_position is not None and plate_position is not None
+            self.scene_manager.set_layout_pose(
+                data, "teleop_ball", ball_position, ball.quaternion,
+            )
+            self.scene_manager.set_layout_pose(
+                data, "teleop_plate", plate_position, plate.quaternion,
+            )
 
         colors = np.array((
             (0.88, 0.12, 0.10, 1.0),
@@ -626,8 +720,36 @@ class ObjectLayoutRandomizer:
         ))
         decal_footprint = (
             self._rotate(decal_local, decal_yaw)
-            + decal.position[:2]
+            + decal_position[:2]
         )
+        extra_placements: tuple[LayoutPlacement, ...] = ()
+        if is_ball_cube_sequence:
+            assert ball is not None and plate is not None
+            assert ball_position is not None and plate_position is not None
+            ball_collision = ball.geom_ids[
+                self.model.geom_contype[ball.geom_ids] != 0
+            ]
+            plate_collision = plate.geom_ids[
+                self.model.geom_contype[plate.geom_ids] != 0
+            ]
+            ball_footprint = _convex_hull(np.vstack([
+                _geom_world_points(self.model, data, int(geom_id))[:, :2]
+                for geom_id in ball_collision
+            ]))
+            plate_footprint = _convex_hull(np.vstack([
+                _geom_world_points(self.model, data, int(geom_id))[:, :2]
+                for geom_id in plate_collision
+            ]))
+            extra_placements = (
+                LayoutPlacement(
+                    ("teleop_ball",), ball_position[:2].copy(), 0.0,
+                    ball_footprint,
+                ),
+                LayoutPlacement(
+                    ("teleop_plate",), plate_position[:2].copy(), 0.0,
+                    plate_footprint,
+                ),
+            )
         return RandomizedObjectLayout(
             seed,
             table_bounds,
@@ -640,16 +762,17 @@ class ObjectLayoutRandomizer:
             (
                 LayoutPlacement(
                     (object_name,),
-                    manipulated.position[:2].copy(),
+                    object_position[:2].copy(),
                     object_yaw,
                     object_footprint,
                 ),
                 LayoutPlacement(
                     (decal_name,),
-                    decal.position[:2].copy(),
+                    decal_position[:2].copy(),
                     decal_yaw,
                     decal_footprint,
                 ),
+                *extra_placements,
             ),
             self.limits.minimum_clearance_m,
         )
@@ -663,7 +786,7 @@ class ObjectLayoutRandomizer:
         preferred_center: np.ndarray,
         position_std: np.ndarray,
     ) -> RandomizedObjectLayout:
-        """Randomize all three fruit poses while keeping task lanes clear."""
+        """Shuffle fruits and receptacles across their existing safe slots."""
         templates = {
             group.members[0].body_name: group
             for group in self._groups(data)
@@ -688,30 +811,68 @@ class ObjectLayoutRandomizer:
                 f"Fruit layout is missing templates: {sorted(missing)}",
             )
 
-        # Receptacles stay fixed, but their complete collision footprints are
-        # obstacles for fruit sampling.
-        accepted = [
-            group.footprint_local + group.anchor_xy
-            for name, group in templates.items()
-            if name.startswith(("fruit_task_plate_", "fruit_task_bowl_"))
-        ]
         scene_stream = zlib.crc32(b"Fruit Receptacles layout")
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
             int(seed), self._RNG_STREAM_ID, scene_stream,
         ))))
-        sampled: list[tuple[_GroupTemplate, np.ndarray, float, np.ndarray]] = []
-        for name in (
-            "fruit_task_banana",
-            "fruit_task_strawberry",
-            "fruit_task_pear",
+
+        plate_name = next(
+            name for name in templates
+            if name.startswith("fruit_task_plate_")
+        )
+        bowl_name = next(
+            name for name in templates
+            if name.startswith("fruit_task_bowl_")
+        )
+        receptacle_names = (plate_name, bowl_name)
+        receptacle_slots = tuple(
+            templates[name].anchor_xy.copy() for name in receptacle_names
+        )
+        sampled: list[
+            tuple[_GroupTemplate, np.ndarray, float, np.ndarray]
+        ] = []
+        accepted: list[np.ndarray] = []
+        for name, slot_index in zip(
+            receptacle_names,
+            rng.permutation(len(receptacle_slots)),
+            strict=True,
         ):
             group = templates[name]
-            region = fruit_regions[name]
+            anchor = receptacle_slots[int(slot_index)].copy()
+            anchor += rng.uniform(-0.020, 0.020, size=2)
+            footprint = group.footprint_local + anchor
+            sampled.append((group, anchor, 0.0, footprint))
+            accepted.append(footprint)
+
+        fruit_names = tuple(fruit_regions)
+        shuffled_regions = {
+            name: fruit_regions[fruit_names[int(slot_index)]]
+            for name, slot_index in zip(
+                fruit_names,
+                rng.permutation(len(fruit_names)),
+                strict=True,
+            )
+        }
+        for name in fruit_names:
+            group = templates[name]
+            region = shuffled_regions[name]
+            slot_center = self.scene_manager.workspace_xy(
+                np.mean(region, axis=1),
+            )
+            # Long fruit/receptacle footprints need more fore-aft separation
+            # than compact blocks.  Keep fruit pickups on the base-side of
+            # the compact workspace while the two receptacles move inward.
+            # Preserve the three authored lateral lanes: contracting those
+            # lanes makes the banana footprint crowd the neighbouring fruit.
+            workspace_center = self.scene_manager.workspace_xy(
+                np.array((0.49, 0.0)),
+            )
+            slot_center[0] -= 0.050
+            slot_center[1] = float(np.mean(region[1])) + workspace_center[1]
             for _ in range(self.limits.maximum_group_attempts):
-                anchor = np.array((
-                    rng.uniform(*region[0]),
-                    rng.uniform(*region[1]),
-                ))
+                anchor = slot_center + rng.uniform(
+                    -0.020, 0.020, size=2,
+                )
                 yaw_limit = float(yaw_limits[name])
                 yaw = float(rng.uniform(-yaw_limit, yaw_limit))
                 footprint = (
@@ -882,7 +1043,7 @@ class ObjectLayoutRandomizer:
         preferred_center: np.ndarray,
         position_std: np.ndarray,
     ) -> RandomizedObjectLayout:
-        """Keep source positions fixed but randomize every tabletop yaw."""
+        """Place separated cubes freely in a left-side 2-D source region."""
         objects = {
             item.body_name: item
             for item in self.scene_manager.layout_objects(data)
@@ -891,44 +1052,66 @@ class ObjectLayoutRandomizer:
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
             int(seed), self._RNG_STREAM_ID, scene_stream,
         ))))
-        # Preserve robot/table workspace translations while randomizing the
-        # authored Panda coordinates below.
-        workspace_xy = (
-            objects["stack_paper_target"].position[:2]
-            - np.array((0.62, 0.02))
-        )
-        fixed_sources = {
-            "stack_cube_red": (0.38, -0.13),
-            "stack_cube_green": (0.43, 0.02),
-            "stack_cube_purple": (0.38, 0.17),
-        }
-        placements: list[LayoutPlacement] = []
-        footprints: list[np.ndarray] = []
-        for name in (
+        cube_names = (
             "stack_cube_red",
             "stack_cube_green",
             "stack_cube_purple",
+        )
+        # +Y is left of the robot base.  Colors have no slot, row, ordering,
+        # or X/Y relationship inside this common source rectangle.
+        source_region = np.array((
+            (0.38, 0.57),
+            (0.02, 0.18),
+        ))
+        for _ in range(self.limits.maximum_group_attempts):
+            sampled_cube_positions = {
+                name: self.scene_manager.workspace_xy(rng.uniform(
+                    source_region[:, 0], source_region[:, 1],
+                ))
+                for name in cube_names
+            }
+            if all(
+                np.linalg.norm(
+                    sampled_cube_positions[first]
+                    - sampled_cube_positions[second]
+                ) >= _COLOR_STACK_MINIMUM_CUBE_CENTER_DISTANCE_M
+                for index, first in enumerate(cube_names)
+                for second in cube_names[index + 1:]
+            ):
+                break
+        else:
+            raise RuntimeError(
+                "Unable to sample separated color-stack cube poses",
+            )
+        placements: list[LayoutPlacement] = []
+        footprints: list[np.ndarray] = []
+        for name in (
+            *cube_names,
             "stack_paper_target",
         ):
             item = objects[name]
             position = item.position.copy()
             if name == "stack_paper_target":
                 position[:2] = (
-                    rng.uniform(0.60, 0.63),
-                    rng.uniform(0.00, 0.04),
+                    self.scene_manager.workspace_xy(
+                        np.array((0.50, -0.10)),
+                    )
+                    + rng.uniform(-0.020, 0.020, size=2)
                 )
+                # Preserve the authored paper orientation. Its texture no
+                # longer changes direction between dataset seeds.
+                yaw = 0.0
+                quaternion = item.quaternion.copy()
             else:
-                position[:2] = fixed_sources[name]
-            position[:2] += workspace_xy
-            # Cubes and the square paper are rotationally symmetric for the
-            # task, but each receives an independent full-range yaw so the
-            # top-pick planner must align to the observed object pose.
-            yaw = float(rng.uniform(-np.pi, np.pi))
-            yaw_quaternion = np.array((
-                math.cos(0.5 * yaw), 0.0, 0.0, math.sin(0.5 * yaw),
-            ))
-            quaternion = np.empty(4)
-            mujoco.mju_mulQuat(quaternion, yaw_quaternion, item.quaternion)
+                position[:2] = sampled_cube_positions[name]
+                yaw = float(rng.uniform(-np.pi, np.pi))
+                yaw_quaternion = np.array((
+                    math.cos(0.5 * yaw), 0.0, 0.0, math.sin(0.5 * yaw),
+                ))
+                quaternion = np.empty(4)
+                mujoco.mju_mulQuat(
+                    quaternion, yaw_quaternion, item.quaternion,
+                )
             self.scene_manager.set_layout_pose(
                 data, name, position, quaternion,
             )

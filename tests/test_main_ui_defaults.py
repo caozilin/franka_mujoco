@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import inspect
 import sys
+from types import SimpleNamespace
 
 from main import _DEFAULT_SCENE, _DEFAULT_SCENE_GROUP, _remove_option
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-from tasktol.teleop.app import parse_args
+from tasktol.teleop.app import _resolved_initial_scene_choice, parse_args
 from tasktol.teleop.ui import KeyboardPanel
 
 
@@ -31,3 +32,18 @@ def test_supervisor_defaults_do_not_override_training_task_selection() -> None:
         ["--scene-choice", "legacy", "--robot", "panda"],
         "--scene-choice",
     ) == ["--robot", "panda"]
+
+
+def test_initial_training_choice_is_resolved_before_first_ui_poll() -> None:
+    assert _resolved_initial_scene_choice(
+        TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+        None,
+    ) == "geometry_plate_box_upright"
+
+
+def test_numeric_entries_preserve_clipboard_shortcuts() -> None:
+    panel = KeyboardPanel.__new__(KeyboardPanel)
+    for keysym, state in (("c", 0x0004), ("v", 0x0004), ("Insert", 0x0001)):
+        event = SimpleNamespace(keysym=keysym, state=state)
+        assert panel._weight_entry_keypress(event) is None

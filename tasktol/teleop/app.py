@@ -31,6 +31,7 @@ from ..control.block_sqp import (
 )
 from ..control.dls import IKDiagnostics, NullspaceIK, TargetPose
 from ..control.impedance import OperationalSpaceImpedance
+from ..control.joint_tracker import JointReferenceTracker
 from ..tasks.phases import PhaseClassifier
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.cameras import set_wrist_camera_calibration
@@ -74,7 +75,12 @@ from ..tolerance.context import resolve_task_tolerance_context
 from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
-from ..data.task_sets import TRAINING_TASK_GROUP, scene_groups
+from ..data.task_sets import (
+    TRAINING_TASK_GROUP,
+    runtime_scene_from_choice,
+    scene_choices_for_group,
+    scene_groups,
+)
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from ..control.ranged_ik import RangedIK
@@ -92,6 +98,24 @@ def _camera_local_pitch(base_quat: np.ndarray, pitch_deg: float) -> np.ndarray:
     result = np.empty(4)
     mujoco.mju_mulQuat(result, base_quat, local_pitch)
     return result
+
+
+def _resolved_initial_scene_choice(
+    scene_group: str,
+    scene_name: str,
+    requested_choice: str | None,
+) -> str | None:
+    """Resolve the UI's logical second-level choice before its first poll."""
+    choices = scene_choices_for_group(scene_group)
+    if requested_choice in choices:
+        return requested_choice
+    return next(
+        (
+            choice for choice in choices
+            if runtime_scene_from_choice(scene_group, choice) == scene_name
+        ),
+        None,
+    )
 
 
 def _front_camera_center_pose(
@@ -263,15 +287,24 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     # A 10 Hz planner produces joint-space waypoints.  The physics loop
     # linearly interpolates the actuator command at every 1 kHz step.
     joint_command = robot_spec.home_q.copy()
+    joint_tracker = JointReferenceTracker(
+        handles.joint_lower,
+        handles.joint_upper,
+    )
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight, objective_settings.tolerance_weight))
+    initial_scene_choice = _resolved_initial_scene_choice(
+        args.scene_group,
+        args.scene,
+        args.scene_choice,
+    )
     panel = None if args.no_gui else KeyboardPanel(
         initial_weights, camera_adjust_mode=args.camera_adjust,
         initial_scene=args.scene,
         initial_scene_group=args.scene_group,
-        initial_scene_choice=args.scene_choice,
+        initial_scene_choice=initial_scene_choice,
         initial_robot=robot_spec.uid,
         initial_tolerance_frame_rotvec_deg=np.degrees(continuous_rotation_vector(
             home_rotation, home_rotation_vector,
@@ -310,9 +343,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     dls_previous_q2 = joint_target.copy()
     previous_controller_mode = "ranged"
     active_scene_name = scene_manager.current_name
-    active_scene_choice = args.scene_choice or active_scene_name
+    active_scene_choice = initial_scene_choice or active_scene_name
     evaluation_commanded = False
     task_gripper_closed = False
+    observed_dynamic_replans = 0
     previous_front_camera_config: tuple[int, float, float, float] | None = None
     previous_domain_config: tuple[object, ...] | None = None
     previous_tolerance_context_key: tuple[object, ...] | None = None
@@ -374,7 +408,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_recorder.toggle()
 
     def cancel_preset(reason: str) -> None:
+        nonlocal observed_dynamic_replans
         preset_task.cancel(reason)
+        observed_dynamic_replans = 0
         stop_preset_evaluation()
 
     def step() -> bool:
@@ -391,6 +427,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal block_cached_plan, block_cached_index
         nonlocal block_cached_diagnostics
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
+        nonlocal observed_dynamic_replans
         nonlocal live_tolerance_ema_weights
         pressed: set[str] = set()
         gripper_closed = False
@@ -706,6 +743,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 ranged_ik.reset()
                 constrained_sqp.reset()
                 block_sqp.reset()
+                joint_tracker.reset()
                 clear_block_plan()
                 home_hold = False
                 previous_controller_mode = controller_mode
@@ -741,6 +779,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         current_position, current_rotation,
                     )
                     task_gripper_closed = False
+                    observed_dynamic_replans = 0
                     home_hold = False
                     trajectory_recorder.playing = False
                     current_q = data.qpos[handles.qpos_ids].copy()
@@ -753,6 +792,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     ranged_ik.reset()
                     constrained_sqp.reset()
                     block_sqp.reset()
+                    joint_tracker.reset()
                     clear_block_plan()
                     teleop_accumulator = TELEOP_DT
                     start_evaluation()
@@ -839,6 +879,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             ranged_ik.reset()
             constrained_sqp.reset()
             block_sqp.reset()
+            joint_tracker.reset()
             clear_block_plan()
             gripper_phase_classifier.reset()
             teleop_accumulator = TELEOP_DT
@@ -885,6 +926,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 ranged_ik.reset()
                 constrained_sqp.reset()
                 block_sqp.reset()
+                joint_tracker.reset()
                 clear_block_plan()
                 dls_previous_q = robot_spec.home_q.copy()
                 dls_previous_q2 = robot_spec.home_q.copy()
@@ -901,6 +943,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             target.rotation = rotation
             instantaneous_rotation_target = rotation.copy()
             rebase_evaluation_reference(position, rotation)
+            joint_tracker.reset()
             teleop_accumulator = TELEOP_DT
 
         teleop_accumulator += physics_dt
@@ -932,6 +975,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     task_action = preset_task.rate_scaled_trajectory_action(
                         teleop_speed_scale,
                     )
+                    if (
+                        preset_task.dynamic_replan_count
+                        != observed_dynamic_replans
+                    ):
+                        # A new grasp subtask must not inherit the released
+                        # orientation error offset from the previous object.
+                        rotational_tolerance.clear_postgrasp_bias()
+                        clear_block_plan()
+                        observed_dynamic_replans = (
+                            preset_task.dynamic_replan_count
+                        )
                     if (
                         preset_evaluation_active
                         and task_action is not None
@@ -1183,7 +1237,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             data.qfrc_applied[handles.dof_ids] = arm_torque
         else:
             impedance.set_enabled(False)
-            data.ctrl[handles.actuator_ids] = joint_command
+            actuator_command, _ = joint_tracker.update(
+                joint_command,
+                data.qpos[handles.qpos_ids],
+                physics_dt,
+            )
+            data.ctrl[handles.actuator_ids] = actuator_command
             data.qfrc_applied[handles.dof_ids] = 0.0
 
         gripper_target = robot_spec.gripper_closed_ctrl if gripper_closed else robot_spec.gripper_open_ctrl
@@ -1211,6 +1270,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             phase_observation = gripper_phase_classifier.update_from_data(
                 data, gripper_closed,
             )
+            if phase_observation.subtask_changed:
+                # Physical Release -> Pre-grasp is the generic grasp-cycle
+                # boundary. Never carry a captured post-grasp offset into
+                # the next object, even if the UI snapshot updates later.
+                rotational_tolerance.clear_postgrasp_bias()
+                clear_block_plan()
             if panel is not None:
                 panel.set_gripper_phase(phase_observation)
 

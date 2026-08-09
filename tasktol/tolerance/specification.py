@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..geometry import canonical_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
 
 
@@ -58,6 +59,8 @@ class StageTolerance:
             raise ValueError("Grasp and Release are strict zero-tolerance phases")
         target = _vector3(self.target_rotation_vector_base_rad, "target rotation")
         frame = _vector3(self.tolerance_frame_rotation_vector_base_rad, "tolerance frame")
+        frame = canonical_rotation_vector(rotation_matrix(frame))
+        frame.setflags(write=False)
         bounds = rotation_tolerance_bounds(self.rotation_tolerance_bounds_rad)
         object.__setattr__(self, "target_rotation_vector_base_rad", target)
         object.__setattr__(self, "tolerance_frame_rotation_vector_base_rad", frame)

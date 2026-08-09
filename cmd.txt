@@ -56,11 +56,12 @@ uv run python -m tasktol.teleop.capture_window_layout
 # ==================== 数据集采集 ====================
 
 # 按注册权重采集全部 training_tasks。默认使用 Franka/Panda、5份权重，
-# 共25个任务、165条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
+# 共28个任务（含3个长任务）、180条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
 # 已有任务会读取 manifest.json 自动断点续采，完成的任务会直接跳过。
 uv run python collect_dataset.py
 
-# 使用 xArm7 或 UR5e 采集全部加权 training_tasks。
+# 使用 xArm7 或 UR5e 时，仅采集11个几何体 training_tasks；任务指令、
+# 颜色/尺寸随机前缀规则与 Franka 对应任务完全一致。
 uv run python collect_dataset.py --robot xarm7
 uv run python collect_dataset.py --robot ur5e
 
@@ -77,18 +78,25 @@ uv run python collect_dataset.py --bs 10
 # 任务目录中的既有 episode，请确认确实需要全量重采后再使用。
 uv run python collect_dataset.py --restart
 
+uv run python collect_dataset.py --robot panda --copies 100 --bs 10
+
+uv run python collect_dataset.py --robot xarm7 --copies 50 --bs 10
+
+uv run python collect_dataset.py --robot ur5e --copies 50 --bs 10
+
 # ==================== 旧版单任务采集 ====================
 
 # 单独为 Franka/Panda 的指定场景和任务采集15条成功轨迹。
 # 现在必须显式添加 --single-task，避免误进入默认加权采集。
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
 
-# 单任务模式下选择 xArm7 或 UR5e。
-uv run python collect_dataset.py --single-task --robot xarm7 --scene Blocks --task "Blue block -> plate" --episodes 15
-uv run python collect_dataset.py --single-task --robot ur5e --scene Blocks --task "Blue block -> plate" --episodes 15
+# 单任务模式下，xArm7 或 UR5e 同样只能选择11个注册几何任务。
+uv run python collect_dataset.py --single-task --robot xarm7 --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15
+uv run python collect_dataset.py --single-task --robot ur5e --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15
 
-# 单任务模式下按 Panda:xArm7:UR5e=1:1:1 分配15条轨迹（三臂各5条）。
-uv run python collect_dataset.py --single-task --scene Blocks --task "Blue block -> plate" --episodes 15 --robot-ratio 1:1:1
+# 单任务模式下采集注册几何任务时，可按 Panda:xArm7:UR5e=1:1:1
+# 分配15条轨迹（三臂各5条）。
+uv run python collect_dataset.py --single-task --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15 --robot-ratio 1:1:1
 
 # 单任务模式下，以约50%的概率随机化桌面、相机和光照。
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
@@ -128,21 +136,69 @@ uv run python annotate_tolerance.py --list-training-tasks
 # --scene fruit_receptacles --task strawberry_to_bowl
 # --scene fruit_receptacles --task pear_to_plate
 # --scene fruit_receptacles --task pear_to_bowl
+# --scene ball_plate_then_block_paper --task ball_plate_then_block_paper
+# --scene fruit_receptacles --task banana_plate_then_pear_bowl
+# --scene color_block_stack --task stack_colored_blocks
 
 # 搜索 Panda 方块放置任务的旋转容差。scene/task 只接受 training_tasks 注册 ID。
 uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda
 
 # 搜索 Panda 扶起水瓶任务的旋转容差。
 # 该任务默认搜索 Pre-grasp 的X、Y轴，以及 Post-grasp 的Z轴。
+# 标注命令默认忽略并清除旧缓存、完整重新计算；仅在明确需要续算时添加 --reuse-cache。
 uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda
 
 # 方形景田瓶属于训练大类中的另一个独立任务，不再经过通用 Adjust Bottle 筛选。
 uv run python annotate_tolerance.py --scene adjust_rectangular_bottle --task adjust_rectangular_bottle --robot panda
 
+# 长程任务按阶段从后往前标注，而不是一次处理整个子任务。以三积木为例，
+# 顺序为任务3 Post、任务3 Pre、任务2 Post、任务2 Pre、任务1 Post、任务1 Pre；
+# 搜索当前阶段时，时间上更晚且已经搜索完成的阶段会按各自边界释放容差。
+# 全部阶段完成后，使用数据集全部 episode（无数据集则20个随机 seed）做一次
+# 严格联合检验。每个 rollout 会在每个子任务 Pre/Post 阶段实时累计各容差轴
+# 正负方向的最大释放误差；失败时先筛掉“降低后边界仍高于实测峰值”的无效候选。
+# 若降低一档的候选全部无效，就检查降低两档及更低档。每轮只模拟并最终接受
+# 一个子任务、一个阶段、一个轴、一个方向的修改，直到全部 episode 通过。
+uv run python annotate_tolerance.py --scene color_block_stack --task stack_colored_blocks --robot panda
+
+# 另外两个长程训练任务。
+uv run python annotate_tolerance.py --scene ball_plate_then_block_paper --task ball_plate_then_block_paper --robot panda
+uv run python annotate_tolerance.py --scene fruit_receptacles --task banana_plate_then_pear_bowl --robot panda
+
 # 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
-# 固定候选为 rx={10,20,30}、ry={15,30,45}、rz={20,40,60} 度；
-# 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.25倍。
-uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.25 --bs 10
+# 固定候选为 rx={10,20,30}、ry={10,20,30}、rz={15,30,45} 度；
+# 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.2倍；任务目录已有 episode 时使用全部 episode，否则使用20个确定性随机 seed。
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.2 --bs 10
+
+# ==================== SQP权重优化 ====================
+
+# 基于已有 tolerance_annotation.json，在多个任务之间搜索一套通用 SQP
+# 权重。脚本使用相同 seed 配对、逐级淘汰和独立验证 seed；默认最多10进程。
+# 所列每个任务必须先完成反事实标注；缺少时脚本会一次性打印对应生成命令。
+uv run python optimize_sqp_weights.py `
+  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
+  --task adjust_rectangular_bottle/adjust_rectangular_bottle `
+  --task rotate_knob/rotate_knob `
+  --task fruit_receptacles/banana_to_plate
+
+# 若想先用已有标注的任务启动搜索，可显式跳过尚未标注的任务。
+# 输出会列明哪些任务被跳过，不会把它们计入最终排名。
+uv run python optimize_sqp_weights.py `
+  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
+  --task adjust_rectangular_bottle/adjust_rectangular_bottle `
+  --task rotate_knob/rotate_knob `
+  --task fruit_receptacles/banana_to_plate `
+  --skip-missing-annotations
+
+# 只检查任务、seed、候选权重和预计 rollout 数，不启动 MuJoCo。
+uv run python optimize_sqp_weights.py `
+  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
+  --task rotate_knob/rotate_knob --dry-run
+
+# 更小的快速搜索；输出默认写入 sqp_weight_optimization，支持断点续算。
+uv run python optimize_sqp_weights.py `
+  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
+  --initial-candidates 4 --refine-candidates 2 --validation-seeds 1
 
 
 # ==================== 指定任务结果渲染 ====================

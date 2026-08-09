@@ -139,7 +139,7 @@ def run_checks() -> None:
         )
         np.testing.assert_allclose(
             data.xpos[block_id, :2],
-            np.array((0.59, 0.12)) + spec.table_offset_m[:2],
+            np.array((0.555, 0.096)) + spec.table_offset_m[:2],
             atol=1e-10,
         )
         serialized_q = dataset_joint_state(data.qpos[handles.qpos_ids], spec)

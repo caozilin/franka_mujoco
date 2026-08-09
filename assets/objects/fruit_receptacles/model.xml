@@ -108,35 +108,62 @@
     <body name="fruit_task_bowl_white" pos="0.64 0.20 0.275">
       <geom name="fruit_task_bowl_white_bottom" class="fruit_task_contact"
             type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
-      <geom class="fruit_task_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <!-- Two stepped octagonal rings follow the bowl's narrowing visual
+           cavity.  A single outer vertical ring allowed fruit collision
+           meshes to pass through the sloped visible wall. -->
+      <geom class="fruit_task_contact" type="box" pos="0.061 0 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.061 0 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.061 0.018" size="0.038 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.061 0.018" size="0.038 0.004 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
-            pos="0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="0.04313 0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
-            pos="-0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="-0.04313 -0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
-            pos="-0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="-0.04313 0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
-            pos="0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="0.04313 -0.04313 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0.071 0 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.071 0 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.071 0.042" size="0.044 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.071 0.042" size="0.044 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="0.05020 0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="-0.05020 -0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="-0.05020 0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="0.05020 -0.05020 0.042" size="0.004 0.044 0.012"/>
       <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_bowl_visual" material="fruit_task_bowl_white_mat"/>
     </body>
     <body name="fruit_task_bowl_red" pos="0.64 0.20 0.275">
       <geom name="fruit_task_bowl_red_bottom" class="fruit_task_contact"
             type="cylinder" pos="0 0 0.003" size="0.070 0.003"/>
-      <geom class="fruit_task_contact" type="box" pos="0.075 0 0.027" size="0.004 0.045 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="-0.075 0 0.027" size="0.004 0.045 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="0 0.075 0.027" size="0.045 0.004 0.027"/>
-      <geom class="fruit_task_contact" type="box" pos="0 -0.075 0.027" size="0.045 0.004 0.027"/>
+      <geom class="fruit_task_contact" type="box" pos="0.061 0 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.061 0 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.061 0.018" size="0.038 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.061 0.018" size="0.038 0.004 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
-            pos="0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="0.04313 0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
-            pos="-0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="-0.04313 -0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
-            pos="-0.053 0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="-0.04313 0.04313 0.018" size="0.004 0.038 0.012"/>
       <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
-            pos="0.053 -0.053 0.027" size="0.004 0.045 0.027"/>
+            pos="0.04313 -0.04313 0.018" size="0.004 0.038 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0.071 0 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="-0.071 0 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0.071 0.042" size="0.044 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" pos="0 -0.071 0.042" size="0.044 0.004 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="0.05020 0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 0.785398163"
+            pos="-0.05020 -0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="-0.05020 0.05020 0.042" size="0.004 0.044 0.012"/>
+      <geom class="fruit_task_contact" type="box" euler="0 0 -0.785398163"
+            pos="0.05020 -0.05020 0.042" size="0.004 0.044 0.012"/>
       <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_bowl_visual" material="fruit_task_bowl_red_mat"/>
     </body>
   </worldbody>

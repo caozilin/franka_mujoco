@@ -6,6 +6,7 @@ from dataclasses import asdict
 from itertools import product
 import json
 import math
+import os
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -20,10 +21,17 @@ from tasktol.counterfactual.kinematic import (
     TrajectoryKinematicMetrics,
     compare_trajectory_kinematics,
 )
-from tasktol.counterfactual.runner import CounterfactualTrialResult
-from tasktol.counterfactual.runner import CounterfactualTrialSpec
+from tasktol.counterfactual.runner import (
+    _COUNTERFACTUAL_SQP_SETTINGS,
+    CounterfactualTrialResult,
+    CounterfactualTrialSpec,
+    run_counterfactual_trial,
+)
 from tasktol.counterfactual.replay_cases import select_replay_cases
 from tasktol.counterfactual.search import (
+    _dataset_episode_seeds,
+    _NUMERIC_WORKER_THREAD_ENV,
+    _single_threaded_numeric_worker_environment,
     CounterfactualSearchConfig,
     integer_boundary_search,
     search_task_tolerance,
@@ -37,6 +45,331 @@ from tasktol.tasks.planning.types import TaskFrame
 
 def _frame(closed: bool, phase: str) -> TaskFrame:
     return TaskFrame(np.zeros(3), np.eye(3), closed, phase)
+
+
+def test_counterfactual_sqp_has_no_wall_clock_deadline() -> None:
+    assert _COUNTERFACTUAL_SQP_SETTINGS.max_iterations == 20
+
+
+def test_optimizer_panel_uses_all_dataset_episode_seeds() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        root = Path(temporary)
+        (root / "manifest.json").write_text(json.dumps({
+            "episodes": [
+                {"episode_index": 2, "seed": 33},
+                {"episode_index": 0, "seed": -1},
+                {"episode_index": 1, "seed": 22},
+            ],
+        }), encoding="utf-8")
+        assert _dataset_episode_seeds(root) == (-1, 22, 33)
+
+
+def test_joint_optimizer_metric_limit_defaults_to_one_point_two() -> None:
+    assert CounterfactualSearchConfig().maximum_soft_loss_ratio == 1.20
+    assert math.isinf(_COUNTERFACTUAL_SQP_SETTINGS.max_time_s)
+
+
+def test_ur5e_nominal_small_cube_clears_table() -> None:
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene="Geometry Region - Cube",
+        task="Place the object on the paper region",
+        robot_uid="ur5e",
+        seed=175979945,
+        angle_deg=0,
+        controller_mode="sqp_specific",
+    ))
+    assert result.success, result.as_dict()
+    policy = result.evaluation["relaxed_collision_policy"]
+    assert policy["max_normal_force_n"] == 60.0
+    assert policy["accepted_contact_count"] == 0
+    assert result.evaluation["collision"] is None
+
+
+def test_counterfactual_plan_targets_one_long_task_stage() -> None:
+    frames = (
+        _frame(False, "Move above red cube"),
+        _frame(False, "Lower red cube"),
+        _frame(True, "Close gripper"),
+        _frame(True, "Raise red cube"),
+        _frame(False, "Release red cube"),
+        _frame(False, "Move above green cube"),
+        _frame(False, "Lower green cube"),
+        _frame(True, "Close gripper"),
+        _frame(True, "Raise green cube"),
+        _frame(False, "Release green cube"),
+    )
+    plan = build_counterfactual_plan(
+        frames, "pregrasp", "y", math.radians(20), subtask_index=1,
+    )
+    assert plan.pregrasp_endpoint_index == 6
+    assert plan.postgrasp_endpoint_index == 8
+    for index in range(5):
+        np.testing.assert_allclose(plan.frames[index].rotation, np.eye(3))
+    assert not np.allclose(plan.frames[6].rotation, np.eye(3))
+
+
+def test_long_task_search_locks_later_stages_in_reverse_order() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        seen_specs: list[CounterfactualTrialSpec] = []
+
+        def fake_trial(spec: CounterfactualTrialSpec):
+            seen_specs.append(spec)
+            success = spec.angle_deg <= 2
+            metrics = TrajectoryKinematicMetrics(
+                samples=1,
+                mean_joint_velocity_rad_s=1.0,
+                mean_joint_acceleration_rad_s2=1.0,
+                mean_joint_jerk_rad_s3=1.0,
+                mean_manipulability=0.5,
+            ).as_dict()
+            return CounterfactualTrialResult(
+                spec=spec,
+                success=success,
+                task_success=success,
+                target_reached=True,
+                termination_reason="success" if success else "failed",
+                target_rotation_error_deg=0.0,
+                nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+                evaluation={"success": success},
+                trajectory_kinematics=metrics,
+            )
+
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="color_block_stack",
+                task="stack_colored_blocks",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=(
+                    (1, 2, 3), (1, 2, 3), (1, 2, 3),
+                ),
+                workers=1,
+                output_dir=Path(temporary),
+            ))
+
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        assert payload["schema_version"] == "15.0"
+        assert payload["search_order"] == [
+            "subtask_3_postgrasp", "subtask_3_pregrasp",
+            "subtask_2_postgrasp", "subtask_2_pregrasp",
+            "subtask_1_postgrasp", "subtask_1_pregrasp",
+            "joint_all_episode_greedy_discrete_reduction",
+        ]
+        searched = [
+            spec for spec in seen_specs if spec.angle_deg > 0
+        ]
+        first_seen = []
+        for spec in searched:
+            key = (spec.subtask_index, spec.stage)
+            if key not in first_seen:
+                first_seen.append(key)
+        assert first_seen == [
+            (2, "pregrasp"), (1, "pregrasp"), (0, "pregrasp"),
+        ]
+        task2_pre = [
+            spec for spec in searched
+            if spec.subtask_index == 1 and spec.stage == "pregrasp"
+        ]
+        assert task2_pre
+        assert all(
+            spec.controller_mode == "hybrid_stage_release"
+            for spec in task2_pre
+        )
+        assert all(
+            spec.sqp_subtask_stage_rotation_masks[2][0] == (0, 1, 0)
+            for spec in task2_pre
+        )
+
+
+def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        output = Path(temporary)
+        (output / "manifest.json").write_text(json.dumps({
+            "episodes": [{"episode_index": 0, "seed": 123}],
+        }), encoding="utf-8")
+
+        def fake_trial(spec: CounterfactualTrialSpec):
+            limits = (
+                *spec.sqp_stage_negative_limits_deg[0],
+                *spec.sqp_stage_negative_limits_deg[1],
+                *spec.sqp_stage_positive_limits_deg[0],
+                *spec.sqp_stage_positive_limits_deg[1],
+            )
+            degraded = bool(limits and max(limits) > 1.0)
+            metric_scale = 2.0 if degraded else 1.0
+            metrics = TrajectoryKinematicMetrics(
+                samples=1,
+                mean_joint_velocity_rad_s=metric_scale,
+                mean_joint_acceleration_rad_s2=metric_scale,
+                mean_joint_jerk_rad_s3=metric_scale,
+                mean_manipulability=0.5 / metric_scale,
+            ).as_dict()
+            return CounterfactualTrialResult(
+                spec=spec,
+                success=spec.angle_deg <= 2,
+                task_success=spec.angle_deg <= 2,
+                target_reached=True,
+                termination_reason="success",
+                target_rotation_error_deg=0.0,
+                nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+                evaluation={
+                    "success": True,
+                    "optimized_10hz_trajectory_kinematics": metrics,
+                },
+                trajectory_kinematics=metrics,
+            )
+
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="rotate_knob",
+                task="rotate_knob",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=(
+                    (1, 2, 3), (1, 2, 3), (1, 2, 3),
+                ),
+                workers=1,
+                output_dir=output,
+            ))
+
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        assert payload["search"]["sqp_evaluation_seeds"] == [123]
+        assert payload["search"]["sqp_evaluation_seed_source"] == (
+            "all_successful_dataset_episodes"
+        )
+        assert payload["signed_boundaries_deg"]["pregrasp"]["y"] == {
+            "negative": 1,
+            "positive": 1,
+        }
+        correction = payload["optimizer_simulations"][
+            "joint_pregrasp_correction"
+        ]["correction"]
+        assert correction["applied"]
+        assert len(correction["history"]) == 3
+        assert correction["history"][-1]["maximum_D_kin"] <= 1.20
+
+
+def test_joint_validation_prunes_bounds_above_measured_release_peak() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        output = Path(temporary)
+        (output / "manifest.json").write_text(json.dumps({
+            "episodes": [{"episode_index": 0, "seed": 321}],
+        }), encoding="utf-8")
+
+        def fake_trial(spec: CounterfactualTrialSpec):
+            negative_y = float(spec.sqp_stage_negative_limits_deg[0][1])
+            degraded = negative_y > 1.0
+            metric_scale = 2.0 if degraded else 1.0
+            metrics = TrajectoryKinematicMetrics(
+                samples=1,
+                mean_joint_velocity_rad_s=metric_scale,
+                mean_joint_acceleration_rad_s2=metric_scale,
+                mean_joint_jerk_rad_s3=metric_scale,
+                mean_manipulability=0.5 / metric_scale,
+            ).as_dict()
+            extrema = {
+                "pregrasp": {
+                    "negative": [0.0, 1.5, 0.0],
+                    "positive": [0.0, 0.2, 0.0],
+                },
+                "postgrasp": {
+                    "negative": [0.0, 0.0, 0.0],
+                    "positive": [0.0, 0.0, 0.0],
+                },
+            }
+            return CounterfactualTrialResult(
+                spec=spec,
+                success=True,
+                task_success=True,
+                target_reached=True,
+                termination_reason="success",
+                target_rotation_error_deg=0.0,
+                nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+                evaluation={
+                    "success": True,
+                    "optimized_10hz_trajectory_kinematics": metrics,
+                    "sqp_stage_release_extrema_deg": extrema,
+                    "sqp_subtask_stage_release_extrema_deg": [{
+                        "subtask_index": 0,
+                        **extrema,
+                    }],
+                },
+                trajectory_kinematics=metrics,
+            )
+
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="rotate_knob",
+                task="rotate_knob",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=(
+                    (1, 2, 3), (1, 2, 3), (1, 2, 3),
+                ),
+                workers=1,
+                output_dir=output,
+            ))
+
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        history = payload["optimizer_simulations"][
+            "joint_pregrasp_correction"
+        ]["correction"]["history"]
+        assert history[1]["reduced_coordinate"] == [
+            "pregrasp", "y", "negative",
+        ]
+        assert history[1]["release_filter_depth"] == 2
+        filtering = history[1]["release_candidate_filter"]
+        negative = next(
+            item for item in filtering
+            if item["coordinate"][-1] == "negative"
+            and item["reduction_depth"] == 2
+        )
+        positive = next(
+            item for item in filtering
+            if item["coordinate"][-1] == "positive"
+            and item["reduction_depth"] == 2
+        )
+        assert negative["eligible"]
+        assert negative["measured_peak_deg"] == 1.5
+        assert not positive["eligible"]
+        assert positive["measured_peak_deg"] == 0.2
+
+
+def test_counterfactual_worker_thread_limits_are_scoped() -> None:
+    previous = {
+        name: os.environ.get(name)
+        for name in _NUMERIC_WORKER_THREAD_ENV
+    }
+    with _single_threaded_numeric_worker_environment():
+        assert all(
+            os.environ[name] == "1"
+            for name in _NUMERIC_WORKER_THREAD_ENV
+        )
+    assert {
+        name: os.environ.get(name)
+        for name in _NUMERIC_WORKER_THREAD_ENV
+    } == previous
 
 
 def test_rotate_knob_search_postgrasp_mask_is_zero() -> None:
@@ -189,7 +522,7 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
 
 def test_single_axis_search_accepts_task_success_only() -> None:
     def fake_trial(spec: CounterfactualTrialSpec) -> CounterfactualTrialResult:
-        single_axis_trial = spec.controller_mode == "ranged"
+        single_axis_trial = spec.angle_deg > 0
         return CounterfactualTrialResult(
             spec=spec,
             success=not single_axis_trial,
@@ -470,11 +803,7 @@ def run_checks() -> None:
                         "pregrasp": [0, -1, 0],
                         "postgrasp": [0, 0, 1],
                     },
-                    "sqp_release_extrema_deg": {
-                        "pregrasp": [0.0, -0.5, 0.0],
-                        "postgrasp": [0.0, 0.0, 0.25],
-                    },
-                    "sqp_endpoint_release_deg": {
+                    "sqp_stage_endpoint_release_deg": {
                         "pregrasp": [0.0, -0.4, 0.0],
                         "postgrasp": [0.0, 0.0, 0.2],
                     },
@@ -533,7 +862,7 @@ def run_checks() -> None:
             "pregrasp": [1, 1, 1],
             "postgrasp": [1, 1, 1],
         }
-        assert payload["schema_version"] == "11.0"
+        assert payload["schema_version"] == "15.0"
         assert payload["search"]["seed_panels_disjoint"]
         assert set(payload["search"]["case_seeds"]).isdisjoint(
             payload["search"]["sqp_evaluation_seeds"],
@@ -547,11 +876,11 @@ def run_checks() -> None:
         }
         assert not payload["single_axis_kinematic_metrics_in_pass_criterion"]
         assert payload["postgrasp_locked_during_pregrasp_search"]
-        assert payload["optimizer_correction_default"] == "disabled_passthrough"
+        assert payload["optimizer_correction_default"] == (
+            "strict_all_episode_greedy_single_signed_axis_reduction"
+        )
         simulations = payload["optimizer_simulations"]
-        assert simulations["postgrasp_correction"]["successes"] == 1
         assert simulations["joint_pregrasp_correction"]["successes"] == 1
-        assert len(simulations["postgrasp_correction"]["rollouts"]) == 1
         assert len(simulations["joint_pregrasp_correction"]["rollouts"]) == 1
         for simulation in simulations.values():
             for rollout in simulation["rollouts"]:

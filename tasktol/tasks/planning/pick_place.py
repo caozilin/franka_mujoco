@@ -658,6 +658,7 @@ class PickBox:
         lift_clearance_m: float = 0.040,
         gripper_envelope: GripperVerticalEnvelope | None = None,
         grasp_height_bias_m: float = 0.0,
+        gripper_offset_z_adjustment_m: float = 0.0,
         preclose_hold_frames: int = 0,
         object_label: str = "block",
     ) -> None:
@@ -668,6 +669,9 @@ class PickBox:
         self.approach_clearance_m = approach_clearance_m
         self.lift_clearance_m = lift_clearance_m
         self.grasp_height_bias_m = float(grasp_height_bias_m)
+        self.gripper_offset_z_adjustment_m = float(
+            gripper_offset_z_adjustment_m
+        )
         self.preclose_hold_frames = int(preclose_hold_frames)
         self.object_label = str(object_label)
 
@@ -689,9 +693,12 @@ class PickBox:
             self.gripper_envelope, grasp_rotation,
             current_position, current_rotation, limits,
             self.approach_clearance_m, self.lift_clearance_m, self.object_label, self.body_id,
-            gripper_offset_z_m=self.gripper_envelope.upper_box_center_offset(
-                vertical_half_extent,
-                self.grasp_height_bias_m,
+            gripper_offset_z_m=(
+                self.gripper_envelope.upper_box_center_offset(
+                    vertical_half_extent,
+                    self.grasp_height_bias_m,
+                )
+                + self.gripper_offset_z_adjustment_m
             ),
             preclose_hold_frames=self.preclose_hold_frames,
         )

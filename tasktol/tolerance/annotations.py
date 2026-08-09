@@ -7,7 +7,10 @@ from typing import Any
 
 import numpy as np
 
-from ..geometry import continuous_rotation_vector, rotation_matrix
+from ..geometry import (
+    canonical_rotation_vector,
+    rotation_matrix,
+)
 from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
@@ -215,7 +218,6 @@ def annotate_box_phases(
 
     episode_annotations: list[dict[str, Any]] = []
     run_annotations: dict[int, dict[str, Any]] = {}
-    previous_tolerance_rotvec = initial_rotation_vector.copy()
     for run_index, (first, end, phase) in enumerate(runs):
         if phase is ManipulationPhase.GRASP:
             continue
@@ -227,10 +229,7 @@ def annotate_box_phases(
         rotation = rotation_matrix(target_rotvec)
         target = _pose(np.asarray(nominal_target["position_m"]), target_rotvec)
         tolerance_rotation = box_tolerance_frame(rotation)
-        tolerance_rotvec = continuous_rotation_vector(
-            tolerance_rotation, previous_tolerance_rotvec,
-        )
-        previous_tolerance_rotvec = tolerance_rotvec
+        tolerance_rotvec = canonical_rotation_vector(tolerance_rotation)
         annotation = {
             "id": len(episode_annotations),
             "subtask_index": int(final.get("subtask_index", 0)),

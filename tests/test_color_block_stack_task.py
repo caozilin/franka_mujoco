@@ -27,26 +27,36 @@ _CUBES = (
 
 def test_stack_target_is_a_collision_free_trimmed_paper_decal() -> None:
     model = load_scene_model(SCENE, "panda")
+    for color in ("red", "green", "purple"):
+        cube_geom = mujoco.mj_name2id(
+            model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"stack_cube_{color}_geom",
+        )
+        np.testing.assert_allclose(model.geom_size[cube_geom], (0.02,) * 3)
+        cube_body = int(model.geom_bodyid[cube_geom])
+        assert model.body_mass[cube_body] == pytest.approx(0.18)
     geom = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_GEOM, "stack_paper_target_geom",
     )
     assert geom >= 0
     assert model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_PLANE
-    # The 30 mm cube gets a 35 mm square target: 5 mm wider overall.
-    np.testing.assert_allclose(model.geom_size[geom, :2], (0.0175, 0.0175))
+    # The 40 mm cube gets a 45 mm square target: 5 mm wider overall.
+    np.testing.assert_allclose(model.geom_size[geom, :2], (0.0225, 0.0225))
     assert model.geom_contype[geom] == 0
     assert model.geom_conaffinity[geom] == 0
 
 
-def test_all_cube_yaws_are_independently_randomized() -> None:
+def test_cubes_are_free_in_left_region_and_fixed_yaw_target_stays_right() -> None:
     model = load_scene_model(SCENE, "panda")
     data = mujoco.MjData(model)
     manager = SceneManager(model, loaded_scene=SCENE)
     randomizer = ObjectLayoutRandomizer(model, manager)
 
-    layouts = [randomizer.apply(data, seed) for seed in (0, 1, 2)]
+    layouts = [randomizer.apply(data, seed) for seed in range(32)]
     yaw_by_seed = []
     xy_by_seed = []
+    target_xy_by_seed = []
     for layout in layouts:
         placements = {
             placement.names[0]: placement
@@ -58,10 +68,36 @@ def test_all_cube_yaws_are_independently_randomized() -> None:
         xy_by_seed.append(tuple(
             tuple(placements[name].anchor_xy) for name in _CUBES
         ))
+        target = placements["stack_paper_target"]
+        target_xy_by_seed.append(target.anchor_xy)
+        assert target.yaw_rad == 0.0
+        assert all(
+            placements[name].anchor_xy[1] > 0.0
+            for name in _CUBES
+        )
+        assert target.anchor_xy[1] < 0.0
 
-    assert np.allclose(xy_by_seed[0], xy_by_seed[1])
-    assert np.allclose(xy_by_seed[1], xy_by_seed[2])
-    assert len({tuple(np.round(yaws, 6)) for yaws in yaw_by_seed}) == 3
+    x_orders = set()
+    y_orders = set()
+    for positions in xy_by_seed:
+        assert all(
+            np.linalg.norm(np.asarray(first) - np.asarray(second))
+            >= 0.090 - 1e-12
+            for index, first in enumerate(positions)
+            for second in positions[index + 1:]
+        )
+        array = np.asarray(positions)
+        assert np.all((0.4185 <= array[:, 0]) & (array[:, 0] <= 0.542))
+        assert np.all((0.016 <= array[:, 1]) & (array[:, 1] <= 0.144))
+        x_orders.add(tuple(np.argsort(array[:, 0])))
+        y_orders.add(tuple(np.argsort(array[:, 1])))
+    assert len(x_orders) > 2
+    assert len(y_orders) > 2
+    all_cube_positions = np.asarray(xy_by_seed).reshape(-1, 2)
+    assert np.min(all_cube_positions[:, 1]) < 0.032
+    assert np.max(all_cube_positions[:, 1]) > 0.128
+    assert all(len({tuple(np.round(xy, 8)) for xy in positions}) == 3 for positions in xy_by_seed)
+    assert len({tuple(np.round(yaws, 6)) for yaws in yaw_by_seed}) == 32
     assert all(
         len({round(yaw, 6) for yaw in yaws}) == len(_CUBES)
         for yaws in yaw_by_seed
@@ -70,6 +106,37 @@ def test_all_cube_yaws_are_independently_randomized() -> None:
         -np.pi <= yaw <= np.pi
         for yaws in yaw_by_seed
         for yaw in yaws
+    )
+    target_x = np.asarray(target_xy_by_seed)[:, 0]
+    target_y = np.asarray(target_xy_by_seed)[:, 1]
+    assert np.all((0.4765 <= target_x) & (target_x <= 0.5165))
+    assert np.all((-0.100 <= target_y) & (target_y <= -0.060))
+
+
+def test_disabled_seed_uses_left_source_row_and_right_target() -> None:
+    model = load_scene_model(SCENE, "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    randomizer.apply(data, -1)
+    objects = {
+        item.body_name: item
+        for item in manager.layout_objects(data)
+    }
+    np.testing.assert_allclose(
+        objects["stack_paper_target"].position[:2], (0.4965, -0.08),
+    )
+    np.testing.assert_allclose(
+        objects["stack_cube_red"].position[:2], (0.4315, 0.08),
+    )
+    np.testing.assert_allclose(
+        objects["stack_cube_green"].position[:2], (0.48025, 0.08),
+    )
+    np.testing.assert_allclose(
+        objects["stack_cube_purple"].position[:2], (0.529, 0.08),
+    )
+    np.testing.assert_allclose(
+        objects["stack_paper_target"].quaternion, (1.0, 0.0, 0.0, 0.0),
     )
 
 

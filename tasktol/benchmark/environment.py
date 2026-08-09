@@ -20,6 +20,7 @@ from ..config import (
     TELEOP_DT,
 )
 from ..control.dls import TargetPose
+from ..control.joint_tracker import JointReferenceTracker
 from ..control.block_sqp import (
     BLOCK_POSITION_TOLERANCE_M,
     BLOCK_ROTATION_TOLERANCE_RAD,
@@ -31,7 +32,12 @@ from ..control.constrained_sqp import SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
-from ..geometry import continuous_rotation_vector, rotation_matrix, rotation_vector
+from ..geometry import (
+    canonical_rotation_vector,
+    continuous_rotation_vector,
+    rotation_matrix,
+    rotation_vector,
+)
 from ..policies.base import PolicyStep
 from ..policies.openpi.client import franka_mujoco_observation
 from ..simulation.cameras import set_wrist_camera_calibration
@@ -285,6 +291,10 @@ class MuJoCoVLABenchmarkEnvironment:
         )
         self.active_dofs = np.ones(6, dtype=bool)
         self.joint_command = data.qpos[handles.qpos_ids].copy()
+        self.joint_tracker = JointReferenceTracker(
+            handles.joint_lower,
+            handles.joint_upper,
+        )
         self.gripper_ctrl = spec.gripper_open_ctrl
         self.gripper_closed = False
         self.gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
@@ -746,7 +756,9 @@ class MuJoCoVLABenchmarkEnvironment:
                         policy_step.stage_target_rotation_vector_base_rad,
                     ),
                     "tolerance_frame_rotation_vector_base_rad": _array(
-                        policy_step.tolerance_frame_rotation_vector_base_rad,
+                        canonical_rotation_vector(rotation_matrix(
+                            policy_step.tolerance_frame_rotation_vector_base_rad,
+                        )),
                     ),
                     "rotation_tolerance_rad": _array(
                         policy_step.rotation_tolerance_rad,
@@ -814,7 +826,12 @@ class MuJoCoVLABenchmarkEnvironment:
             self.joint_command = (
                 (1.0 - alpha) * interpolation_start + alpha * joint_target
             )
-            self.data.ctrl[self.handles.actuator_ids] = self.joint_command
+            actuator_command, _ = self.joint_tracker.update(
+                self.joint_command,
+                self.data.qpos[self.handles.qpos_ids],
+                float(self.model.opt.timestep),
+            )
+            self.data.ctrl[self.handles.actuator_ids] = actuator_command
             spec = self.handles.spec
             gripper_goal = (
                 spec.gripper_closed_ctrl if self.gripper_closed

@@ -12,8 +12,11 @@ from tasktol.counterfactual.runner import (
 )
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.simulation.robots import get_robot_spec
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.registry import registered_tasks
 
@@ -117,6 +120,43 @@ def test_scene_registers_one_generic_object_task() -> None:
         PLACE_OBJECT_ON_PAPER_TASK,
     )
     assert (SCENE, PLACE_OBJECT_ON_PAPER_TASK) in set(registered_tasks())
+
+
+@pytest.mark.parametrize(
+    ("robot_uid", "expected_adjustment_m"),
+    (("panda", -0.010), ("xarm7", 0.0), ("ur5e", 0.0)),
+)
+def test_smallest_cube_grasp_depth_is_robot_specific(
+    robot_uid: str,
+    expected_adjustment_m: float,
+) -> None:
+    model = load_scene_model(SCENE, robot_uid)
+    data = mujoco.MjData(model)
+    handles = find_handles(model, get_robot_spec(robot_uid))
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    manager.activate(data, SCENE)
+    ObjectLayoutRandomizer(model, manager).apply(
+        data, 0, variant_index=0,
+    )
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(
+        PLACE_OBJECT_ON_PAPER_TASK, SCENE, data, position, rotation,
+    )
+    cube_body = model.body("paper_object_cube_2").id
+    cube_geom = model.geom("paper_object_cube_2_geom").id
+    baseline = gripper_vertical_envelope(
+        model, handles,
+    ).upper_box_center_offset(float(model.geom_size[cube_geom, 2]), 0.0)
+    align = next(
+        frame for frame in executor.frames if frame.phase == "Align at block"
+    )
+    np.testing.assert_allclose(
+        align.position[2] - data.xpos[cube_body, 2],
+        baseline + expected_adjustment_m,
+        atol=1e-12,
+    )
 
 
 @pytest.mark.parametrize("seed", REPRESENTATIVE_SEEDS)

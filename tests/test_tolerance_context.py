@@ -162,6 +162,18 @@ def test_long_fruit_task_resolves_banana_then_pear_tolerances() -> None:
         context.subtasks[0].pregrasp.target_position,
         context.subtasks[1].pregrasp.target_position,
     )
+    np.testing.assert_array_equal(
+        context.subtasks[0].pregrasp.ranged_axes, (1, 1, 0),
+    )
+    np.testing.assert_array_equal(
+        context.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
+    )
+    np.testing.assert_array_equal(
+        context.subtasks[1].pregrasp.ranged_axes, (1, 1, 1),
+    )
+    np.testing.assert_array_equal(
+        context.subtasks[1].postgrasp.ranged_axes, (1, 1, 1),
+    )
 
 
 def test_long_stack_oracle_preserves_all_subtask_endpoints() -> None:

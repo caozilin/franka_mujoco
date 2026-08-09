@@ -41,6 +41,9 @@ _RRT_STEP_RAD = 0.12
 _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320
 _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
+_GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
+_CANDIDATE_MIN_JOINT_MARGIN_RAD = math.radians(15.0)
+_CANDIDATE_JOINT_MARGIN_BAND_RAD = math.radians(5.0)
 
 
 def _is_allowed_final_body_rotation(
@@ -82,6 +85,25 @@ class _GraspBranch:
     lifted_ik: _IKSolution
 
 
+def _select_rotation_efficient_grasp_branches(
+    branches: list[_GraspBranch],
+    current_rotation: np.ndarray,
+) -> list[_GraspBranch]:
+    """Prefer grasp branches requiring at most 100 deg of EE rotation."""
+    if len(branches) < 2:
+        return branches
+    safe = [
+        branch for branch in branches
+        if float(np.linalg.norm(rotation_vector(
+            current_rotation.T @ branch.grasp_rotation,
+        ))) <= _GRASP_EE_ROTATION_MAX_RAD
+    ]
+    # Preserve feasibility if every reachable branch needs a large rotation.
+    # When at least one branch is below the threshold, discard only the large
+    # rotation alternatives and leave the remaining optimization unchanged.
+    return safe if safe else branches
+
+
 @dataclass(frozen=True)
 class _PlacementCandidate:
     branch: _GraspBranch
@@ -98,8 +120,35 @@ class _PlacementCandidate:
     place_position: np.ndarray
     place_rotation: np.ndarray
     place_ik: _IKSolution
+    minimum_joint_margin_rad: float
     prescore: float
     serial: int
+
+
+def _select_joint_safe_placement_candidates(
+    candidates: list[_PlacementCandidate],
+) -> list[_PlacementCandidate]:
+    """Apply the joint-margin tier before comparing ordinary path costs."""
+    if len(candidates) < 2:
+        return candidates
+    safe = [
+        candidate for candidate in candidates
+        if candidate.minimum_joint_margin_rad
+        >= _CANDIDATE_MIN_JOINT_MARGIN_RAD
+    ]
+    if not safe:
+        return candidates
+    best_margin = max(
+        candidate.minimum_joint_margin_rad for candidate in safe
+    )
+    # Avoid unstable decisions over insignificant IK margin differences while
+    # preventing a short/cheap path from defeating a substantially safer arm
+    # configuration. Ordinary prescore and RRT cost decide inside this band.
+    return [
+        candidate for candidate in safe
+        if candidate.minimum_joint_margin_rad
+        >= best_margin - _CANDIDATE_JOINT_MARGIN_BAND_RAD
+    ]
 
 
 @dataclass(frozen=True)
@@ -647,7 +696,7 @@ class StandFallenBottle:
         self.gripper_envelope: GripperVerticalEnvelope = (
             gripper_vertical_envelope(model, handles)
         )
-        self.last_planning_stats: dict[str, int | float] = {}
+        self.last_planning_stats: dict[str, object] = {}
 
     def _active_body(self, data: mujoco.MjData) -> int:
         active = [
@@ -927,6 +976,9 @@ class StandFallenBottle:
                     place_ik.manipulability,
                 )
                 joint_margin = min(
+                    branch.pregrasp_ik.joint_margin,
+                    branch.grasp_ik.joint_margin,
+                    branch.lifted_ik.joint_margin,
                     rotated_ik.joint_margin,
                     place_ik.joint_margin,
                 )
@@ -952,10 +1004,12 @@ class StandFallenBottle:
                     place_position,
                     place_rotation,
                     place_ik,
+                    joint_margin,
                     prescore,
                     serial,
                 ))
                 serial += 1
+        candidates = _select_joint_safe_placement_candidates(candidates)
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
 
@@ -1114,6 +1168,11 @@ class StandFallenBottle:
         )
         if not branches:
             raise RuntimeError("No fixed top-down bottle grasp passed CPU IK")
+        reachable_branches_before_rotation_rule = len(branches)
+        branches = _select_rotation_efficient_grasp_branches(
+            branches,
+            current_rotation,
+        )
         candidates, sampled = self._placement_candidates(
             data,
             planner,
@@ -1139,11 +1198,50 @@ class StandFallenBottle:
             )
         self.last_planning_stats = {
             "fixed_grasp_templates": 2 * len(_GRASP_AXIAL_FRACTIONS),
+            "reachable_grasp_branches_before_rotation_rule": (
+                reachable_branches_before_rotation_rule
+            ),
             "reachable_grasp_branches": len(branches),
             "sampled_candidates": sampled,
             "filtered_candidates": len(candidates),
+            "candidate_final_base_yaw_deg": [
+                math.degrees(item.final_base_yaw) for item in candidates
+            ],
+            "candidate_grasp_wrist_deg": [
+                math.degrees(float(item.branch.grasp_ik.q[-1]))
+                for item in candidates
+            ],
+            "candidate_grasp_ee_rotation_deg": [
+                math.degrees(float(np.linalg.norm(rotation_vector(
+                    current_rotation.T @ item.branch.grasp_rotation,
+                ))))
+                for item in candidates
+            ],
+            "candidate_final_wrist_deg": [
+                math.degrees(float(item.place_ik.q[-1]))
+                for item in candidates
+            ],
+            "candidate_min_joint_margin_deg": [
+                math.degrees(item.minimum_joint_margin_rad)
+                for item in candidates
+            ],
+            "candidate_prescore": [item.prescore for item in candidates],
             "rrt_candidates_attempted": rrt_attempted,
             "selected_cost": selected.cost,
+            "selected_grasp_wrist_deg": math.degrees(float(
+                candidate.branch.grasp_ik.q[-1]
+            )),
+            "selected_grasp_ee_rotation_deg": math.degrees(float(
+                np.linalg.norm(rotation_vector(
+                    current_rotation.T @ candidate.branch.grasp_rotation,
+                )),
+            )),
+            "selected_final_wrist_deg": math.degrees(float(
+                candidate.place_ik.q[-1]
+            )),
+            "selected_min_joint_margin_deg": math.degrees(
+                candidate.minimum_joint_margin_rad,
+            ),
             "selected_placement_x": float(candidate.placement_xy[0]),
             "selected_placement_y": float(candidate.placement_xy[1]),
             "selected_final_base_yaw_deg": math.degrees(

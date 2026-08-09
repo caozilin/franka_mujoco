@@ -116,6 +116,9 @@ class PlaceFruit:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        retract_after_release: bool = True,
+        dwell_after_retract: bool = True,
     ) -> tuple[TaskFrame, ...]:
         fruit_name = f"fruit_task_{self.fruit}"
         fruit_body = _required_id(
@@ -297,28 +300,30 @@ class PlaceFruit:
             f"Release {self.fruit}",
             25,
         )
-        retreat = place_position.copy()
-        retreat[2] += 0.100
-        append_blended_motion(
-            frames,
-            place_position,
-            placement_rotation,
-            retreat,
-            placement_rotation,
-            False,
-            "Retract after release",
-            lift_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
-        )
-        append_dwell(
-            frames,
-            retreat,
-            placement_rotation,
-            False,
-            f"{self.fruit} placed",
-            25,
-        )
+        if retract_after_release:
+            retreat = place_position.copy()
+            retreat[2] += 0.100
+            append_blended_motion(
+                frames,
+                place_position,
+                placement_rotation,
+                retreat,
+                placement_rotation,
+                False,
+                "Retract after release",
+                lift_limits,
+                start_speed_m_s=0.0,
+                end_speed_m_s=0.0,
+            )
+            if dwell_after_retract:
+                append_dwell(
+                    frames,
+                    retreat,
+                    placement_rotation,
+                    False,
+                    f"{self.fruit} placed",
+                    25,
+                )
         return tuple(frames)
 
 
@@ -339,10 +344,20 @@ class PlaceFruitSequence:
         frames: list[TaskFrame] = []
         position = np.asarray(current_position, dtype=float).copy()
         rotation = np.asarray(current_rotation, dtype=float).copy()
-        for task_name in (BANANA_TO_PLATE_TASK, PEAR_TO_BOWL_TASK):
+        for task_name, retract_after_release in (
+            (BANANA_TO_PLATE_TASK, True),
+            (PEAR_TO_BOWL_TASK, False),
+        ):
             subtask_frames = PlaceFruit(
                 self.model, self.handles, task_name,
-            ).plan(data, position, rotation, limits)
+            ).plan(
+                data,
+                position,
+                rotation,
+                limits,
+                retract_after_release=retract_after_release,
+                dwell_after_retract=False,
+            )
             frames.extend(subtask_frames)
             position = subtask_frames[-1].position.copy()
             rotation = subtask_frames[-1].rotation.copy()

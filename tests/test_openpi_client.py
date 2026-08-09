@@ -14,6 +14,7 @@ from tasktol.policies.openpi.clientlib.base_policy import BasePolicy
 from tasktol.policies.openpi.clientlib.runtime.runtime import Runtime
 from tasktol.policies.openpi.clientlib.websocket_client_policy import WebsocketClientPolicy
 from tasktol.benchmark.runner import _policy_steps
+from tasktol.geometry import canonical_rotation_vector, rotation_matrix
 
 
 class _ChunkPolicy(BasePolicy):
@@ -133,7 +134,14 @@ def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
     for index, step in enumerate(steps):
         assert step.action[0] == index
         assert step.stage_target_rotation_vector_base_rad[0] == index + 10
-        assert step.tolerance_frame_rotation_vector_base_rad[0] == index + 20
+        expected_frame = canonical_rotation_vector(rotation_matrix(
+            np.array((index + 20.0, 0.0, 0.0)),
+        ))
+        np.testing.assert_allclose(
+            step.tolerance_frame_rotation_vector_base_rad,
+            expected_frame,
+            atol=1e-12,
+        )
         assert step.rotation_tolerance_rad[0] == index + 30
     legacy = _policy_steps(np.zeros((2, 7)))
     assert len(legacy) == 2 and not legacy[0].has_predicted_tolerance

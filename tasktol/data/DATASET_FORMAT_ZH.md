@@ -62,7 +62,7 @@ datasets/
 | 字段 | 类型 | 含义 |
 |---|---|---|
 | `schema_version` | string | 数据结构版本，当前为 `7.0` |
-| `dataset_release_version` | string | 数据集发布版本，当前为 `4.0` |
+| `dataset_release_version` | string | 数据集发布版本，当前为 `4.1` |
 | `generator.name` | string | 生成器名称 |
 | `generator.version` | string | 生成器代码版本 |
 | `generator.mujoco_version` | string | 采集所用 MuJoCo 版本 |

@@ -1,0 +1,864 @@
+{
+  "schema_version": "1.0",
+  "method": "paired_multifidelity_sqp_weight_search",
+  "robot_uid": "panda",
+  "tasks": [
+    {
+      "scene_id": "adjust_cylindrical_bottle",
+      "task_id": "adjust_cylindrical_bottle",
+      "runtime_scene": "Adjust Cylindrical Bottle",
+      "runtime_task": "Stand up the fallen bottle",
+      "annotation_path": "datasets\\panda\\adjust_cylindrical_bottle\\adjust_cylindrical_bottle\\tolerance_annotation.json",
+      "masks": [
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "negative_limits_deg": [
+        [
+          10.0,
+          5.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ],
+      "positive_limits_deg": [
+        [
+          10.0,
+          10.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ]
+    },
+    {
+      "scene_id": "adjust_rectangular_bottle",
+      "task_id": "adjust_rectangular_bottle",
+      "runtime_scene": "Adjust Rectangular Bottle",
+      "runtime_task": "Stand up the fallen bottle",
+      "annotation_path": "datasets\\panda\\adjust_rectangular_bottle\\adjust_rectangular_bottle\\tolerance_annotation.json",
+      "masks": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "negative_limits_deg": [
+        [
+          0.0,
+          10.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ],
+      "positive_limits_deg": [
+        [
+          0.0,
+          10.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ]
+    },
+    {
+      "scene_id": "rotate_knob",
+      "task_id": "rotate_knob",
+      "runtime_scene": "Rotate Knob",
+      "runtime_task": "Rotate the knob clockwise 90 degrees",
+      "annotation_path": "datasets\\panda\\rotate_knob\\rotate_knob\\tolerance_annotation.json",
+      "masks": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "negative_limits_deg": [
+        [
+          0.0,
+          30.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "positive_limits_deg": [
+        [
+          0.0,
+          30.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "scene_id": "fruit_receptacles",
+      "task_id": "banana_to_plate",
+      "runtime_scene": "Fruit Receptacles",
+      "runtime_task": "Banana -> plate",
+      "annotation_path": "datasets\\panda\\fruit_receptacles_banana_plate\\tolerance_annotation.json",
+      "masks": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "negative_limits_deg": [
+        [
+          0.0,
+          30.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ],
+      "positive_limits_deg": [
+        [
+          0.0,
+          30.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          45.0
+        ]
+      ]
+    }
+  ],
+  "training_seed": 3653403231,
+  "validation_seeds": [
+    2735729615,
+    2195314465
+  ],
+  "kinematic_weights": {
+    "mean_joint_velocity_rad_s": 0.15,
+    "mean_joint_acceleration_rad_s2": 0.3,
+    "mean_joint_jerk_rad_s3": 0.3,
+    "mean_manipulability": 0.25
+  },
+  "minimum_stage_endpoint_release_retention": 0.8,
+  "tuned_weights": [
+    "acceleration_weight",
+    "jerk_weight",
+    "manipulability_weight",
+    "tolerance_weight"
+  ],
+  "round1": [
+    {
+      "candidate_id": "lhs_007",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.8210219099879261,
+        0.07609921544635408,
+        0.1,
+        0.2855546488608752,
+        0.01,
+        1.2190564347759818
+      ],
+      "multipliers": {
+        "acceleration_weight": 3.6420438199758522,
+        "jerk_weight": 0.25366405148784693,
+        "manipulability_weight": 0.2855546488608752,
+        "tolerance_weight": 1.2190564347759818
+      },
+      "feasible": true,
+      "q80_score": 0.9961290432776446,
+      "mean_score": 0.9954131840046165,
+      "minimum_release_retention": 0.9402702627572418,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_004",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.15587709375011352,
+        0.15866645571846894,
+        0.1,
+        0.8967458024476365,
+        0.01,
+        0.8004579926023542
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.31175418750022704,
+        "jerk_weight": 0.5288881857282298,
+        "manipulability_weight": 0.8967458024476365,
+        "tolerance_weight": 0.8004579926023542
+      },
+      "feasible": true,
+      "q80_score": 0.9999933149221283,
+      "mean_score": 0.9989490709707239,
+      "minimum_release_retention": 1.0426528449986698,
+      "failures": []
+    },
+    {
+      "candidate_id": "default",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.5,
+        0.3,
+        0.1,
+        1.0,
+        0.01,
+        1.0
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.0,
+        "jerk_weight": 1.0,
+        "manipulability_weight": 1.0,
+        "tolerance_weight": 1.0
+      },
+      "feasible": true,
+      "q80_score": 1.0,
+      "mean_score": 1.0,
+      "minimum_release_retention": 1.0,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_006",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.9702159408625972,
+        1.5754174930982916,
+        0.1,
+        1.7952980368689,
+        0.01,
+        0.6911265263974021
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.9404318817251944,
+        "jerk_weight": 5.251391643660972,
+        "manipulability_weight": 1.7952980368689,
+        "tolerance_weight": 0.6911265263974021
+      },
+      "feasible": true,
+      "q80_score": 1.0036914265789718,
+      "mean_score": 1.0034251717133467,
+      "minimum_release_retention": 0.9665279765801069,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_002",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.35558437047406366,
+        0.19248516543684116,
+        0.1,
+        2.964005762572819,
+        0.01,
+        0.2958458739078837
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.7111687409481273,
+        "jerk_weight": 0.6416172181228039,
+        "manipulability_weight": 2.964005762572819,
+        "tolerance_weight": 0.2958458739078837
+      },
+      "feasible": true,
+      "q80_score": 1.0118101255322798,
+      "mean_score": 1.0055736153816381,
+      "minimum_release_retention": 1.1333908201579421,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_001",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.1941028702567825,
+        0.536424735263013,
+        0.1,
+        1.2528638448818457,
+        0.01,
+        0.4812117973893217
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.388205740513565,
+        "jerk_weight": 1.7880824508767104,
+        "manipulability_weight": 1.2528638448818457,
+        "tolerance_weight": 0.4812117973893217
+      },
+      "feasible": true,
+      "q80_score": 1.0142725266747017,
+      "mean_score": 1.0104462457836256,
+      "minimum_release_retention": 1.1178815846916235,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_000",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.25357541127291,
+        0.7450216923675683,
+        0.1,
+        0.7024257651608902,
+        0.01,
+        1.5811066618404241
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.50715082254582,
+        "jerk_weight": 2.483405641225228,
+        "manipulability_weight": 0.7024257651608902,
+        "tolerance_weight": 1.5811066618404241
+      },
+      "feasible": true,
+      "q80_score": 1.014938218854638,
+      "mean_score": 1.0050245181633208,
+      "minimum_release_retention": 0.8879554111220221,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_003",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.2339790386108553,
+        0.3998473502125489,
+        0.1,
+        2.288592671694153,
+        0.01,
+        3.1798431683908754
+      ],
+      "multipliers": {
+        "acceleration_weight": 2.4679580772217107,
+        "jerk_weight": 1.3328245007084965,
+        "manipulability_weight": 2.288592671694153,
+        "tolerance_weight": 3.1798431683908754
+      },
+      "feasible": false,
+      "q80_score": 0.9986198191154807,
+      "mean_score": 0.9689894789272666,
+      "minimum_release_retention": 0.6397534574288063,
+      "failures": [
+        {
+          "task": "adjust_rectangular_bottle/adjust_rectangular_bottle",
+          "seed": 3653403231,
+          "success": true,
+          "retention": 0.6397534574288063,
+          "reason": "success"
+        }
+      ]
+    },
+    {
+      "candidate_id": "lhs_005",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.6627952275504874,
+        1.2118523374333179,
+        0.1,
+        0.49951675239350524,
+        0.01,
+        2.4574294773739753
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.3255904551009747,
+        "jerk_weight": 4.039507791444393,
+        "manipulability_weight": 0.49951675239350524,
+        "tolerance_weight": 2.4574294773739753
+      },
+      "feasible": false,
+      "q80_score": 1.0174377972912143,
+      "mean_score": 0.9882650364127559,
+      "minimum_release_retention": 0.7636584418088296,
+      "failures": [
+        {
+          "task": "adjust_rectangular_bottle/adjust_rectangular_bottle",
+          "seed": 3653403231,
+          "success": true,
+          "retention": 0.7636584418088296,
+          "reason": "success"
+        }
+      ]
+    }
+  ],
+  "round2": [
+    {
+      "candidate_id": "default",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.5,
+        0.3,
+        0.1,
+        1.0,
+        0.01,
+        1.0
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.0,
+        "jerk_weight": 1.0,
+        "manipulability_weight": 1.0,
+        "tolerance_weight": 1.0
+      },
+      "feasible": true,
+      "q80_score": 1.0,
+      "mean_score": 1.0,
+      "minimum_release_retention": 1.0,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_004",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.15587709375011352,
+        0.15866645571846894,
+        0.1,
+        0.8967458024476365,
+        0.01,
+        0.8004579926023542
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.31175418750022704,
+        "jerk_weight": 0.5288881857282298,
+        "manipulability_weight": 0.8967458024476365,
+        "tolerance_weight": 0.8004579926023542
+      },
+      "feasible": true,
+      "q80_score": 1.0008678609393882,
+      "mean_score": 0.9997030821234848,
+      "minimum_release_retention": 1.0426528449986698,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_007",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.8210219099879261,
+        0.07609921544635408,
+        0.1,
+        0.2855546488608752,
+        0.01,
+        1.2190564347759818
+      ],
+      "multipliers": {
+        "acceleration_weight": 3.6420438199758522,
+        "jerk_weight": 0.25366405148784693,
+        "manipulability_weight": 0.2855546488608752,
+        "tolerance_weight": 1.2190564347759818
+      },
+      "feasible": true,
+      "q80_score": 1.0009947145949043,
+      "mean_score": 0.9940614648236685,
+      "minimum_release_retention": 0.8312224553842086,
+      "failures": []
+    }
+  ],
+  "local_refinement": [
+    {
+      "candidate_id": "lhs_007",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.8210219099879261,
+        0.07609921544635408,
+        0.1,
+        0.2855546488608752,
+        0.01,
+        1.2190564347759818
+      ],
+      "multipliers": {
+        "acceleration_weight": 3.6420438199758522,
+        "jerk_weight": 0.25366405148784693,
+        "manipulability_weight": 0.2855546488608752,
+        "tolerance_weight": 1.2190564347759818
+      },
+      "feasible": true,
+      "q80_score": 0.9961290432776446,
+      "mean_score": 0.9954131840046165,
+      "minimum_release_retention": 0.9402702627572418,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_003",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.4600518315211066,
+        0.22799496380021506,
+        0.1,
+        1.6167714623012694,
+        0.01,
+        1.7689251158309374
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.9201036630422132,
+        "jerk_weight": 0.7599832126673836,
+        "manipulability_weight": 1.6167714623012694,
+        "tolerance_weight": 1.7689251158309374
+      },
+      "feasible": true,
+      "q80_score": 0.9986276213078288,
+      "mean_score": 0.9941784819507662,
+      "minimum_release_retention": 0.847437309759069,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_004",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.15587709375011352,
+        0.15866645571846894,
+        0.1,
+        0.8967458024476365,
+        0.01,
+        0.8004579926023542
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.31175418750022704,
+        "jerk_weight": 0.5288881857282298,
+        "manipulability_weight": 0.8967458024476365,
+        "tolerance_weight": 0.8004579926023542
+      },
+      "feasible": true,
+      "q80_score": 0.9999933149221283,
+      "mean_score": 0.9989490709707239,
+      "minimum_release_retention": 1.0426528449986698,
+      "failures": []
+    },
+    {
+      "candidate_id": "default",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.5,
+        0.3,
+        0.1,
+        1.0,
+        0.01,
+        1.0
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.0,
+        "jerk_weight": 1.0,
+        "manipulability_weight": 1.0,
+        "tolerance_weight": 1.0
+      },
+      "feasible": true,
+      "q80_score": 1.0,
+      "mean_score": 1.0,
+      "minimum_release_retention": 1.0,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_002",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.4277758563664733,
+        0.29615922842013903,
+        0.1,
+        1.6381559289120176,
+        0.01,
+        1.5091648830117057
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.8555517127329466,
+        "jerk_weight": 0.9871974280671301,
+        "manipulability_weight": 1.6381559289120176,
+        "tolerance_weight": 1.5091648830117057
+      },
+      "feasible": true,
+      "q80_score": 1.0005178123017533,
+      "mean_score": 0.9946088022997551,
+      "minimum_release_retention": 0.8935229601887785,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_000",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.7303987615032971,
+        0.3208364433382215,
+        0.1,
+        1.017023493771384,
+        0.01,
+        0.9991741149318478
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.4607975230065942,
+        "jerk_weight": 1.069454811127405,
+        "manipulability_weight": 1.017023493771384,
+        "tolerance_weight": 0.9991741149318478
+      },
+      "feasible": true,
+      "q80_score": 1.002576010724663,
+      "mean_score": 1.000583915642678,
+      "minimum_release_retention": 0.9842516134764148,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_001",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.363309130673716,
+        0.4290942962148025,
+        0.1,
+        0.790020033962066,
+        0.01,
+        0.9267926339990217
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.726618261347432,
+        "jerk_weight": 1.4303143207160083,
+        "manipulability_weight": 0.790020033962066,
+        "tolerance_weight": 0.9267926339990217
+      },
+      "feasible": true,
+      "q80_score": 1.0082878363558205,
+      "mean_score": 1.0000580097089922,
+      "minimum_release_retention": 1.0178387333417587,
+      "failures": []
+    }
+  ],
+  "training_finalists": [
+    {
+      "candidate_id": "lhs_007",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.8210219099879261,
+        0.07609921544635408,
+        0.1,
+        0.2855546488608752,
+        0.01,
+        1.2190564347759818
+      ],
+      "multipliers": {
+        "acceleration_weight": 3.6420438199758522,
+        "jerk_weight": 0.25366405148784693,
+        "manipulability_weight": 0.2855546488608752,
+        "tolerance_weight": 1.2190564347759818
+      },
+      "feasible": true,
+      "q80_score": 1.0009947145949043,
+      "mean_score": 0.9940614648236685,
+      "minimum_release_retention": 0.8312224553842086,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_003",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.4600518315211066,
+        0.22799496380021506,
+        0.1,
+        1.6167714623012694,
+        0.01,
+        1.7689251158309374
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.9201036630422132,
+        "jerk_weight": 0.7599832126673836,
+        "manipulability_weight": 1.6167714623012694,
+        "tolerance_weight": 1.7689251158309374
+      },
+      "feasible": false,
+      "q80_score": 0.9990497715167409,
+      "mean_score": 0.9927738341199867,
+      "minimum_release_retention": 0.7402157858368243,
+      "failures": [
+        {
+          "task": "fruit_receptacles/banana_to_plate",
+          "seed": 3653403231,
+          "success": true,
+          "retention": 0.7402157858368243,
+          "reason": "success"
+        }
+      ]
+    }
+  ],
+  "validation": [
+    {
+      "candidate_id": "default",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.5,
+        0.3,
+        0.1,
+        1.0,
+        0.01,
+        1.0
+      ],
+      "multipliers": {
+        "acceleration_weight": 1.0,
+        "jerk_weight": 1.0,
+        "manipulability_weight": 1.0,
+        "tolerance_weight": 1.0
+      },
+      "feasible": true,
+      "q80_score": 1.0,
+      "mean_score": 1.0,
+      "minimum_release_retention": 1.0,
+      "failures": []
+    },
+    {
+      "candidate_id": "lhs_007",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        1.8210219099879261,
+        0.07609921544635408,
+        0.1,
+        0.2855546488608752,
+        0.01,
+        1.2190564347759818
+      ],
+      "multipliers": {
+        "acceleration_weight": 3.6420438199758522,
+        "jerk_weight": 0.25366405148784693,
+        "manipulability_weight": 0.2855546488608752,
+        "tolerance_weight": 1.2190564347759818
+      },
+      "feasible": true,
+      "q80_score": 1.0009923082659884,
+      "mean_score": 0.9977656057855646,
+      "minimum_release_retention": 0.8161495614706239,
+      "failures": []
+    },
+    {
+      "candidate_id": "refine_003",
+      "weights": [
+        50.0,
+        10.0,
+        0.7,
+        0.4600518315211066,
+        0.22799496380021506,
+        0.1,
+        1.6167714623012694,
+        0.01,
+        1.7689251158309374
+      ],
+      "multipliers": {
+        "acceleration_weight": 0.9201036630422132,
+        "jerk_weight": 0.7599832126673836,
+        "manipulability_weight": 1.6167714623012694,
+        "tolerance_weight": 1.7689251158309374
+      },
+      "feasible": false,
+      "q80_score": 0.9992602011414707,
+      "mean_score": 0.9937363738647963,
+      "minimum_release_retention": 0.7571845589789331,
+      "failures": [
+        {
+          "task": "fruit_receptacles/banana_to_plate",
+          "seed": 2735729615,
+          "success": true,
+          "retention": 0.7571845589789331,
+          "reason": "success"
+        }
+      ]
+    }
+  ],
+  "best": {
+    "candidate_id": "default",
+    "weights": [
+      50.0,
+      10.0,
+      0.7,
+      0.5,
+      0.3,
+      0.1,
+      1.0,
+      0.01,
+      1.0
+    ],
+    "multipliers": {
+      "acceleration_weight": 1.0,
+      "jerk_weight": 1.0,
+      "manipulability_weight": 1.0,
+      "tolerance_weight": 1.0
+    },
+    "feasible": true,
+    "q80_score": 1.0,
+    "mean_score": 1.0,
+    "minimum_release_retention": 1.0,
+    "failures": []
+  }
+}

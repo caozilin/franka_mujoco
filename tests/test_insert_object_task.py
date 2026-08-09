@@ -287,8 +287,8 @@ def test_random_layout_activates_only_upward_holders() -> None:
         site = model.site(f"{container_name}_hole_site")
         normal = data.site_xmat[site.id].reshape(3, 3)[:, 2]
         assert mode == "up"
-        assert 0.61 <= position[0] <= 0.66
-        assert -0.20 <= position[1] <= 0.20
+        assert 0.568 <= position[0] <= 0.601
+        assert -0.16 <= position[1] <= 0.16
         np.testing.assert_allclose(normal, (0.0, 0.0, 1.0), atol=1e-8)
         np.testing.assert_allclose(
             object_axis,

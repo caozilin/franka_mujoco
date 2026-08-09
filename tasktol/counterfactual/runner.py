@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import math
 from pathlib import Path
 from typing import Any
@@ -19,11 +19,13 @@ from ..config import (
     TELEOP_DT,
 )
 from ..control.dls import TargetPose
+from ..control.joint_tracker import JointReferenceTracker
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
 from ..geometry import (
+    canonical_rotation_vector,
     rotation_error_in_frame,
     rotation_matrix,
     rotation_vector,
@@ -82,13 +84,24 @@ _STAGNATION_ROTATION_ERROR_RAD = 0.10
 _IK_FAILURE_WINDOW_FRAMES = 20
 _IK_FAILURE_GRADIENT_NORM = 1.0e-3
 _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N = 45.0
+_ROBOTIQ_RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N = 60.0
 _RELAXED_FINGER_COLLISION_MAX_PENETRATION_M = 0.0025
 _RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
     "robot_receptacle_collision",
     "robot_distractor_collision",
     "robot_table_collision",
 })
-COUNTERFACTUAL_CACHE_VERSION = 29
+# Offline annotation must be independent of worker count and host load.  The
+# UI keeps its real-time deadline, while counterfactual SQP always runs its
+# fixed iteration budget to completion.
+_COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
+    max_iterations=20,
+    max_time_s=float("inf"),
+)
+
+# Version 44 adds the common decoupled joint-reference tracking layer. Older
+# rollouts used raw kinematic references as actuator commands.
+COUNTERFACTUAL_CACHE_VERSION = 44
 
 
 @dataclass(frozen=True)
@@ -98,6 +111,7 @@ class CounterfactualTrialSpec:
     robot_uid: str = "panda"
     seed: int = 0
     stage: str = "pregrasp"
+    subtask_index: int = 0
     axis: str = "x"
     direction: int = 1
     angle_deg: int = 1
@@ -117,6 +131,18 @@ class CounterfactualTrialSpec:
     sqp_stage_positive_limits_deg: tuple[
         tuple[float, float, float], tuple[float, float, float]
     ] = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    sqp_subtask_stage_rotation_masks: tuple[
+        tuple[tuple[int, int, int], tuple[int, int, int]], ...
+    ] = ()
+    sqp_subtask_stage_negative_limits_deg: tuple[
+        tuple[tuple[float, float, float], tuple[float, float, float]], ...
+    ] = ()
+    sqp_subtask_stage_positive_limits_deg: tuple[
+        tuple[tuple[float, float, float], tuple[float, float, float]], ...
+    ] = ()
+    sqp_objective_weights: tuple[
+        float, float, float, float, float, float, float, float, float
+    ] = (50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01, 1.0)
 
 
 @dataclass(frozen=True)
@@ -145,7 +171,13 @@ class CounterfactualTrialResult:
 class _RelaxedFingerCollisionTracker:
     """Allow bounded finger contact while preserving serious collision failures."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        max_normal_force_n: float = (
+            _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
+        ),
+    ) -> None:
+        self.max_normal_force_n = float(max_normal_force_n)
         self._contacts: dict[tuple[int, int, str], dict[str, Any]] = {}
 
     def inspect(
@@ -212,7 +244,7 @@ class _RelaxedFingerCollisionTracker:
                 float(record["max_penetration_m"]), penetration,
             )
             if (
-                normal_force > _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
+                normal_force > self.max_normal_force_n
                 or penetration > _RELAXED_FINGER_COLLISION_MAX_PENETRATION_M
             ):
                 record["exceeded_budget"] = True
@@ -224,7 +256,7 @@ class _RelaxedFingerCollisionTracker:
         return {
             "enabled": True,
             "scope": "counterfactual_rollout_finger_environment_contacts_only",
-            "max_normal_force_n": _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N,
+            "max_normal_force_n": self.max_normal_force_n,
             "max_penetration_m": _RELAXED_FINGER_COLLISION_MAX_PENETRATION_M,
             "observed_contacts": contacts,
             "accepted_contact_count": sum(
@@ -232,6 +264,22 @@ class _RelaxedFingerCollisionTracker:
                 for contact in contacts
             ),
         }
+
+
+def _clear_accepted_evaluator_collision(
+    evaluator: Any,
+    collision_reason: str | None,
+) -> None:
+    """Clear an eager evaluator abort accepted by the bounded tracker."""
+    if collision_reason is not None:
+        return
+    collision = getattr(evaluator, "collision", None)
+    category = getattr(collision, "category", None)
+    if category not in _RELAXED_FINGER_COLLISION_CATEGORIES:
+        return
+    monitor = getattr(evaluator, "contacts", None)
+    if monitor is not None and hasattr(monitor, "collision"):
+        monitor.collision = None
 
 
 class _TrajectoryRecorder:
@@ -344,6 +392,7 @@ def _setup_trial(
     mujoco.MjData,
     Any,
     CounterfactualPlan,
+    PresetTaskExecutor,
 ]:
     robot = get_robot_spec(spec.robot_uid)
     model = load_scene_model(spec.scene, spec.robot_uid)
@@ -398,9 +447,13 @@ def _setup_trial(
     else:
         signed_angle = math.radians(spec.direction * spec.angle_deg)
         plan = build_counterfactual_plan(
-            executor.frames, spec.stage, spec.axis, signed_angle,
+            executor.frames,
+            spec.stage,
+            spec.axis,
+            signed_angle,
+            subtask_index=spec.subtask_index,
         )
-    return model, data, handles, plan
+    return model, data, handles, plan, executor
 
 
 def run_counterfactual_trial(
@@ -453,6 +506,18 @@ def run_counterfactual_trial(
     sqp_positive_deg = np.asarray(
         spec.sqp_stage_positive_limits_deg, dtype=float,
     )
+    subtask_sqp_masks = np.asarray(
+        spec.sqp_subtask_stage_rotation_masks, dtype=int,
+    )
+    subtask_sqp_negative_deg = np.asarray(
+        spec.sqp_subtask_stage_negative_limits_deg, dtype=float,
+    )
+    subtask_sqp_positive_deg = np.asarray(
+        spec.sqp_subtask_stage_positive_limits_deg, dtype=float,
+    )
+    sqp_objective_weights = np.asarray(
+        spec.sqp_objective_weights, dtype=float,
+    )
     if (
         sqp_limits_deg.shape != (3,)
         or not np.all(np.isfinite(sqp_limits_deg))
@@ -465,18 +530,48 @@ def run_counterfactual_trial(
         or not np.all(np.isfinite(sqp_positive_deg))
         or np.any(sqp_negative_deg < 0.0)
         or np.any(sqp_positive_deg < 0.0)
+        or spec.subtask_index < 0
+        or sqp_objective_weights.shape != (9,)
+        or not np.all(np.isfinite(sqp_objective_weights))
+        or np.any(sqp_objective_weights < 0.0)
     ):
         raise ValueError("Invalid SQP limits or stage masks")
+    has_subtask_release = subtask_sqp_masks.size > 0
+    if has_subtask_release:
+        if (
+            subtask_sqp_masks.ndim != 3
+            or subtask_sqp_masks.shape[1:] != (2, 3)
+            or np.any((subtask_sqp_masks != 0) & (subtask_sqp_masks != 1))
+            or subtask_sqp_negative_deg.shape != subtask_sqp_masks.shape
+            or subtask_sqp_positive_deg.shape != subtask_sqp_masks.shape
+            or not np.all(np.isfinite(subtask_sqp_negative_deg))
+            or not np.all(np.isfinite(subtask_sqp_positive_deg))
+            or np.any(subtask_sqp_negative_deg < 0.0)
+            or np.any(subtask_sqp_positive_deg < 0.0)
+        ):
+            raise ValueError("Invalid per-subtask SQP limits or stage masks")
+    elif (
+        subtask_sqp_negative_deg.size > 0
+        or subtask_sqp_positive_deg.size > 0
+    ):
+        raise ValueError("Per-subtask SQP bounds require per-subtask masks")
     if (
         spec.controller_mode in (
             "ranged_release", "sqp_release", "hybrid_stage_release",
         )
-        and not np.any(sqp_masks)
+        and not (
+            np.any(subtask_sqp_masks) if has_subtask_release
+            else np.any(sqp_masks)
+        )
     ):
         raise ValueError("SQP release mode requires at least one released axis")
 
     try:
-        model, data, handles, plan = _setup_trial(spec)
+        model, data, handles, plan, executor = _setup_trial(spec)
+        result_plan = plan
+        runtime_frames = list(plan.frames)
+        runtime_interventions = list(plan.interventions)
+        deferred_replan_index = executor.deferred_replan_index
         robot = handles.spec
         evaluator = create_task_evaluator(spec.scene, spec.task, model, data)
         recorder = (
@@ -504,14 +599,22 @@ def run_counterfactual_trial(
             sqp_ik = ConstrainedSQPIK(
                 model,
                 handles,
-                SQPSettings(max_iterations=20, max_time_s=0.095),
+                _COUNTERFACTUAL_SQP_SETTINGS,
                 ObjectiveSettings.reference_defaults(),
             )
+            sqp_ik.set_objective_weights(sqp_objective_weights)
         target = TargetPose(*ee_pose(data, handles))
         actions = compile_task_actions(
-            plan.frames, target.position, target.rotation,
+            runtime_frames, target.position, target.rotation,
         )
         joint_command = data.qpos[handles.qpos_ids].copy()
+        joint_tracker = JointReferenceTracker(
+            handles.joint_lower,
+            handles.joint_upper,
+        )
+        maximum_joint_tracking_error_rad = 0.0
+        maximum_joint_tracking_correction_rad = 0.0
+        joint_tracking_saturation_steps = 0
         gripper_ctrl = robot.gripper_open_ctrl
         gripper_closed = False
         gripper_speed = abs(
@@ -533,7 +636,11 @@ def run_counterfactual_trial(
             gripper_bodies.update(_body_subtree_ids(
                 model, int(model.jnt_bodyid[int(finger_joint_id)]),
             ))
-        relaxed_collision_tracker = _RelaxedFingerCollisionTracker()
+        relaxed_collision_tracker = _RelaxedFingerCollisionTracker(
+            _ROBOTIQ_RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
+            if robot.uid in ("ur5e", "xarm7")
+            else _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
+        )
         hard_failure_reasons: list[str] = []
         hard_failure_details: list[dict[str, Any]] = []
         joint_limit_diagnostics: dict[tuple[int, str], dict[str, Any]] = {}
@@ -544,7 +651,7 @@ def run_counterfactual_trial(
         release_complete = False
         target_errors_deg = {
             intervention.stage: float("inf")
-            for intervention in plan.interventions
+            for intervention in runtime_interventions
         }
         postgrasp_bias = np.zeros(3)
         intervention_delta = (
@@ -564,6 +671,33 @@ def run_counterfactual_trial(
         sqp_masks_array = np.asarray(
             spec.sqp_stage_rotation_masks, dtype=bool,
         )
+        if has_subtask_release:
+            sqp_subtask_masks_array = subtask_sqp_masks.astype(bool)
+            sqp_subtask_negative_rad = np.radians(
+                subtask_sqp_negative_deg,
+            )
+            sqp_subtask_positive_rad = np.radians(
+                subtask_sqp_positive_deg,
+            )
+        else:
+            sqp_subtask_masks_array = np.empty((0, 2, 3), dtype=bool)
+            sqp_subtask_negative_rad = np.empty((0, 2, 3), dtype=float)
+            sqp_subtask_positive_rad = np.empty((0, 2, 3), dtype=float)
+
+        def release_for_subtask(
+            subtask_index: int,
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            if not has_subtask_release:
+                return sqp_masks_array, sqp_negative_rad, sqp_positive_rad
+            index = min(
+                max(int(subtask_index), 0),
+                len(sqp_subtask_masks_array) - 1,
+            )
+            return (
+                sqp_subtask_masks_array[index],
+                sqp_subtask_negative_rad[index],
+                sqp_subtask_positive_rad[index],
+            )
         rotational_tolerance: RotationalToleranceState | None = None
         resolved_tolerance = None
         instantaneous_rotation_target = target.rotation.copy()
@@ -579,57 +713,142 @@ def run_counterfactual_trial(
                 target.position,
                 target.rotation,
             )
+            initial_masks, initial_negative, initial_positive = (
+                release_for_subtask(0)
+            )
             pre_limits = 0.5 * (
-                sqp_negative_rad[0] + sqp_positive_rad[0]
+                initial_negative[0] + initial_positive[0]
             )
             rotational_tolerance = RotationalToleranceState(
                 target=resolved_tolerance.pregrasp.target_rotation,
                 frame=resolved_tolerance.pregrasp.tolerance_frame,
                 limits=pre_limits,
-                negative_limits=sqp_negative_rad[0],
-                positive_limits=sqp_positive_rad[0],
+                negative_limits=initial_negative[0],
+                positive_limits=initial_positive[0],
             )
             rotational_tolerance.configure_stage(
                 int(ManipulationPhase.POSTGRASP),
                 resolved_tolerance.postgrasp.target_rotation,
                 resolved_tolerance.postgrasp.tolerance_frame,
-                0.5 * (sqp_negative_rad[1] + sqp_positive_rad[1]),
-                negative_limits=sqp_negative_rad[1],
-                positive_limits=sqp_positive_rad[1],
+                0.5 * (initial_negative[1] + initial_positive[1]),
+                negative_limits=initial_negative[1],
+                positive_limits=initial_positive[1],
             )
             rotational_tolerance.configure_stage(
                 int(ManipulationPhase.PREGRASP),
                 resolved_tolerance.pregrasp.target_rotation,
                 resolved_tolerance.pregrasp.tolerance_frame,
                 pre_limits,
-                negative_limits=sqp_negative_rad[0],
-                positive_limits=sqp_positive_rad[0],
+                negative_limits=initial_negative[0],
+                positive_limits=initial_positive[0],
             )
-            rotational_tolerance.ranged = sqp_masks_array[0].copy()
-        sqp_release_extrema = {
-            "pregrasp": np.zeros(3),
-            "postgrasp": np.zeros(3),
-        }
-        sqp_instantaneous_release_extrema = {
-            "pregrasp": np.zeros(3),
-            "postgrasp": np.zeros(3),
-        }
+            rotational_tolerance.ranged = initial_masks[0].copy()
         sqp_endpoint_release = {
             "pregrasp": np.zeros(3),
             "postgrasp": np.zeros(3),
         }
-
-        frame_count = min(
-            spec.maximum_frames,
-            len(plan.frames) + _FINAL_EVALUATION_HOLD_FRAMES,
+        release_subtask_count = max(
+            1,
+            len(sqp_subtask_masks_array),
         )
+        sqp_stage_release_extrema = [
+            {
+                stage: {
+                    "negative": np.zeros(3),
+                    "positive": np.zeros(3),
+                }
+                for stage in ("pregrasp", "postgrasp")
+            }
+            for _ in range(release_subtask_count)
+        ]
+
         executed_frames = 0
+        dynamic_replan_count = 0
         try:
-            for frame_index in range(frame_count):
+            for frame_index in range(spec.maximum_frames):
+                if frame_index >= (
+                    len(runtime_frames) + _FINAL_EVALUATION_HOLD_FRAMES
+                ):
+                    break
+                if (
+                    deferred_replan_index is not None
+                    and frame_index == deferred_replan_index
+                ):
+                    live_position, live_rotation = ee_pose(data, handles)
+                    replanned_frames = executor.replan_deferred_subtask(
+                        live_position, live_rotation,
+                    )
+                    signed_angle = math.radians(
+                        spec.direction * spec.angle_deg,
+                    )
+                    stage_vectors = {
+                        "pregrasp": np.radians(np.asarray(
+                            spec.pregrasp_rotation_vector_deg, dtype=float,
+                        )),
+                        "postgrasp": np.radians(np.asarray(
+                            spec.postgrasp_rotation_vector_deg, dtype=float,
+                        )),
+                    }
+                    nonzero_vectors = {
+                        stage: vector
+                        for stage, vector in stage_vectors.items()
+                        if np.linalg.norm(vector) > 1e-15
+                    }
+                    targets_replanned_subtask = spec.subtask_index == 1
+                    if targets_replanned_subtask and nonzero_vectors:
+                        replanned_plan = build_joint_counterfactual_plan(
+                            replanned_frames, nonzero_vectors,
+                        )
+                    else:
+                        replanned_plan = build_counterfactual_plan(
+                            replanned_frames,
+                            spec.stage,
+                            spec.axis,
+                            signed_angle if targets_replanned_subtask else 0.0,
+                            subtask_index=0,
+                        )
+                    runtime_frames[frame_index:] = replanned_plan.frames
+                    actions[frame_index:] = compile_task_actions(
+                        replanned_plan.frames,
+                        live_position,
+                        live_rotation,
+                    )
+                    # UI starts the new scripted increments at the measured
+                    # handoff pose.  Keeping the preview reference here would
+                    # apply the released ball orientation a second time.
+                    target.position = live_position.copy()
+                    target.rotation = live_rotation.copy()
+                    instantaneous_rotation_target = live_rotation.copy()
+                    if targets_replanned_subtask:
+                        result_plan = replanned_plan
+                        runtime_interventions = [
+                            intervention
+                            for intervention in runtime_interventions
+                            if intervention.verification_index
+                            < frame_index
+                        ]
+                        runtime_interventions.extend(
+                            replace(
+                                intervention,
+                                start_index=(
+                                    intervention.start_index + frame_index
+                                ),
+                                endpoint_index=(
+                                    intervention.endpoint_index + frame_index
+                                ),
+                                verification_index=(
+                                    intervention.verification_index
+                                    + frame_index
+                                ),
+                            )
+                            for intervention in replanned_plan.interventions
+                        )
+                    deferred_replan_index = None
+                    dynamic_replan_count += 1
                 frame = (
-                    plan.frames[frame_index]
-                    if frame_index < len(plan.frames)
-                    else plan.frames[-1]
+                    runtime_frames[frame_index]
+                    if frame_index < len(runtime_frames)
+                    else runtime_frames[-1]
                 )
                 if (
                     rotational_tolerance is not None
@@ -637,6 +856,13 @@ def run_counterfactual_trial(
                 ):
                     previous_ranged = rotational_tolerance.ranged.copy()
                     resolved_subtask = resolved_tolerance.subtask(
+                        phase_classifier.subtask_index,
+                    )
+                    (
+                        active_subtask_masks,
+                        active_subtask_negative,
+                        active_subtask_positive,
+                    ) = release_for_subtask(
                         phase_classifier.subtask_index,
                     )
                     if active_phase in (
@@ -658,15 +884,19 @@ def run_counterfactual_trial(
                             resolved_stage.target_rotation,
                             resolved_stage.tolerance_frame,
                             0.5 * (
-                                sqp_negative_rad[stage_index]
-                                + sqp_positive_rad[stage_index]
+                                active_subtask_negative[stage_index]
+                                + active_subtask_positive[stage_index]
                             ),
                             preserve_postgrasp_bias=True,
-                            negative_limits=sqp_negative_rad[stage_index],
-                            positive_limits=sqp_positive_rad[stage_index],
+                            negative_limits=(
+                                active_subtask_negative[stage_index]
+                            ),
+                            positive_limits=(
+                                active_subtask_positive[stage_index]
+                            ),
                         )
                         rotational_tolerance.ranged = (
-                            sqp_masks_array[stage_index].copy()
+                            active_subtask_masks[stage_index].copy()
                         )
                     else:
                         # UI semantics: Grasp and Release retain the adjacent
@@ -739,7 +969,7 @@ def run_counterfactual_trial(
                     if sqp_stage is not None and np.any(
                         rotational_tolerance.ranged,
                     ):
-                        instantaneous_rotation_target, release = (
+                        instantaneous_rotation_target, _ = (
                             project_rotation_cycle_target(
                                 rotational_tolerance,
                                 cycle_rotation_target,
@@ -747,9 +977,6 @@ def run_counterfactual_trial(
                                 rotation_tasks,
                             )
                         )
-                        extrema = sqp_instantaneous_release_extrema[sqp_stage]
-                        replace_axes = np.abs(release) > np.abs(extrema)
-                        extrema[replace_axes] = release[replace_axes]
                     else:
                         instantaneous_rotation_target = (
                             cycle_rotation_target.copy()
@@ -810,7 +1037,25 @@ def run_counterfactual_trial(
                         (1.0 - alpha) * interpolation_start
                         + alpha * joint_target
                     )
-                    data.ctrl[handles.actuator_ids] = joint_command
+                    actuator_command, tracking_diagnostics = (
+                        joint_tracker.update(
+                            joint_command,
+                            data.qpos[handles.qpos_ids],
+                            float(model.opt.timestep),
+                        )
+                    )
+                    data.ctrl[handles.actuator_ids] = actuator_command
+                    maximum_joint_tracking_error_rad = max(
+                        maximum_joint_tracking_error_rad,
+                        tracking_diagnostics.maximum_error_rad,
+                    )
+                    maximum_joint_tracking_correction_rad = max(
+                        maximum_joint_tracking_correction_rad,
+                        tracking_diagnostics.maximum_correction_rad,
+                    )
+                    joint_tracking_saturation_steps += int(
+                        tracking_diagnostics.saturated
+                    )
                     gripper_goal = (
                         robot.gripper_closed_ctrl
                         if gripper_closed
@@ -837,6 +1082,9 @@ def run_counterfactual_trial(
                         break
                     collision_reason = relaxed_collision_tracker.inspect(
                         model, data, evaluator,
+                    )
+                    _clear_accepted_evaluator_collision(
+                        evaluator, collision_reason,
                     )
                     if collision_reason is not None:
                         # robot_target_collision (non-finger robot body
@@ -885,11 +1133,21 @@ def run_counterfactual_trial(
                         cumulative_release[
                             ~rotational_tolerance.ranged
                         ] = 0.0
-                        extrema = sqp_release_extrema[sqp_stage]
-                        replace_axes = (
-                            np.abs(cumulative_release) > np.abs(extrema)
+                        release_subtask_index = min(
+                            max(int(phase_classifier.subtask_index), 0),
+                            release_subtask_count - 1,
                         )
-                        extrema[replace_axes] = cumulative_release[replace_axes]
+                        extrema = sqp_stage_release_extrema[
+                            release_subtask_index
+                        ][sqp_stage]
+                        extrema["negative"] = np.maximum(
+                            extrema["negative"],
+                            np.maximum(-cumulative_release, 0.0),
+                        )
+                        extrema["positive"] = np.maximum(
+                            extrema["positive"],
+                            np.maximum(cumulative_release, 0.0),
+                        )
                         endpoint_index = (
                             plan.pregrasp_endpoint_index
                             if sqp_stage == "pregrasp"
@@ -999,7 +1257,7 @@ def run_counterfactual_trial(
                             postgrasp_nominal,
                             postgrasp_frame,
                         )
-                for intervention in plan.interventions:
+                for intervention in runtime_interventions:
                     if frame_index == intervention.verification_index:
                         verification_rotation = (
                             intervention.counterfactual_target_rotation
@@ -1037,12 +1295,12 @@ def run_counterfactual_trial(
                 if (
                     isinstance(evaluator, PressDeviceEvaluator)
                     and evaluator.success
-                    and frame_index >= len(plan.frames) - 1
+                    and frame_index >= len(runtime_frames) - 1
                 ):
                     break
                 if (
                     release_complete
-                    and frame_index >= len(plan.frames) - 1
+                    and frame_index >= len(runtime_frames) - 1
                     and evaluator.success
                 ):
                     break
@@ -1050,7 +1308,7 @@ def run_counterfactual_trial(
             if recorder is not None:
                 recorder.close()
 
-        executor_finished = executed_frames >= len(plan.frames)
+        executor_finished = executed_frames >= len(runtime_frames)
         timed_out = (
             not executor_finished
             and not evaluator.should_abort
@@ -1073,7 +1331,7 @@ def run_counterfactual_trial(
             release_signs: dict[str, list[int]] = {}
             fallback_axes: dict[str, list[bool]] = {}
             for stage in ("pregrasp", "postgrasp"):
-                values = sqp_release_extrema[stage]
+                values = sqp_endpoint_release[stage]
                 fallback = np.abs(values) <= 1.0e-8
                 signs = np.where(fallback, 1, np.sign(values)).astype(int)
                 mask_index = 0 if stage == "pregrasp" else 1
@@ -1091,23 +1349,37 @@ def run_counterfactual_trial(
             evaluation["sqp_stage_positive_limits_deg"] = (
                 sqp_positive_deg.tolist()
             )
-            evaluation["sqp_release_extrema_deg"] = {
-                stage: np.degrees(values).tolist()
-                for stage, values in sqp_release_extrema.items()
-            }
-            evaluation["sqp_instantaneous_release_extrema_deg"] = {
-                stage: np.degrees(values).tolist()
-                for stage, values in (
-                    sqp_instantaneous_release_extrema.items()
-                )
-            }
-            evaluation["sqp_endpoint_release_deg"] = {
+            evaluation["sqp_stage_endpoint_release_deg"] = {
                 stage: np.degrees(values).tolist()
                 for stage, values in sqp_endpoint_release.items()
             }
+            evaluation["sqp_subtask_stage_release_extrema_deg"] = [
+                {
+                    "subtask_index": subtask_index,
+                    **{
+                        stage: {
+                            side: np.degrees(values).tolist()
+                            for side, values in sides.items()
+                        }
+                        for stage, sides in stages.items()
+                    },
+                }
+                for subtask_index, stages in enumerate(
+                    sqp_stage_release_extrema
+                )
+            ]
+            evaluation["sqp_stage_release_extrema_deg"] = {
+                stage: {
+                    side: np.degrees(values).tolist()
+                    for side, values in sides.items()
+                }
+                for stage, sides in sqp_stage_release_extrema[0].items()
+            }
             evaluation["sqp_release_measurement"] = (
-                "UI-equivalent bias-adjusted actual EE rotation relative "
-                "to the fixed stable-stage target"
+                "running positive and negative extrema of the UI-equivalent "
+                "bias-adjusted actual EE rotation error on every released "
+                "axis, sampled throughout each subtask stage relative to "
+                "that stage's fixed stable target"
             )
             evaluation["sqp_release_signs"] = release_signs
             evaluation["sqp_zero_release_fallback_axes"] = fallback_axes
@@ -1125,6 +1397,22 @@ def run_counterfactual_trial(
                 "RangedIK/SQP joint_target and its FK at 10 Hz"
             ),
         }
+        evaluation["joint_reference_tracking"] = {
+            "controller": "decoupled_bounded_pi_outer_loop",
+            "reference_source": (
+                "unmodified RangedIK/SQP joint reference"
+            ),
+            "maximum_error_rad": maximum_joint_tracking_error_rad,
+            "maximum_correction_rad": (
+                maximum_joint_tracking_correction_rad
+            ),
+            "saturation_steps": joint_tracking_saturation_steps,
+        }
+        evaluation["dynamic_replan_count"] = dynamic_replan_count
+        evaluation["dynamic_replan_policy"] = (
+            "subtask 2 is replanned from measured EE position and rotation "
+            "at the same deferred boundary used by UI"
+        )
         evaluation["rotation_error_metric"] = (
             "actual EE tracking residual to the UI-projected legal rotation "
             "target; legal fixed-stage tolerance release is excluded"
@@ -1174,17 +1462,17 @@ def run_counterfactual_trial(
             target_rotation_error_deg=target_error_deg,
             nominal_target_rotation_vector_base_rad=tuple(
                 float(x) for x in rotation_vector(
-                    plan.nominal_target_rotation,
+                    result_plan.nominal_target_rotation,
                 )
             ),
             counterfactual_target_rotation_vector_base_rad=tuple(
                 float(x) for x in rotation_vector(
-                    plan.counterfactual_target_rotation,
+                    result_plan.counterfactual_target_rotation,
                 )
             ),
             tolerance_frame_rotation_vector_base_rad=tuple(
-                float(x) for x in rotation_vector(
-                    plan.tolerance_frame_rotation,
+                float(x) for x in canonical_rotation_vector(
+                    result_plan.tolerance_frame_rotation,
                 )
             ),
             postgrasp_error_bias_rad=tuple(float(x) for x in postgrasp_bias),

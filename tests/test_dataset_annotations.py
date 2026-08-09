@@ -15,13 +15,37 @@ from tasktol.data.collector import (
 )
 from tasktol.data.instructions import TASK_INSTRUCTION_VARIANTS, TASK_LANGUAGE, validate_instructions
 from tasktol.data.seeding import sample_batch_seeds
+from tasktol.policies.base import PolicyStep
 from tasktol.simulation.randomization.routing import RandomizationSeedRouting
 from tasktol.geometry import (
+    canonical_rotation_vector,
     continuous_rotation_vector,
     rotation_matrix,
     rotation_vector,
 )
 from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+
+
+def test_fixed_rotation_labels_use_one_principal_branch() -> None:
+    source = np.radians((0.0, 0.0, -206.4))
+    canonical = canonical_rotation_vector(rotation_matrix(source))
+    np.testing.assert_allclose(np.degrees(canonical), (0.0, 0.0, 153.6), atol=1e-9)
+    assert np.linalg.norm(canonical) <= math.pi + 1.0e-12
+
+    negative_pi = canonical_rotation_vector(
+        rotation_matrix(np.array((-math.pi, 0.0, 0.0))),
+    )
+    np.testing.assert_allclose(negative_pi, (math.pi, 0.0, 0.0), atol=1e-10)
+
+    predicted = PolicyStep(
+        action=np.zeros(7),
+        tolerance_frame_rotation_vector_base_rad=source,
+    )
+    np.testing.assert_allclose(
+        predicted.tolerance_frame_rotation_vector_base_rad,
+        canonical,
+        atol=1e-12,
+    )
 
 
 def _frame(index: int, phase: str, yaw: float) -> dict[str, object]:
@@ -98,9 +122,12 @@ def run_checks() -> None:
         "datasets/ur5e/blocks_blue_block_to_plate"
     )
     assert metadata["schema_version"] == "7.0"
-    assert metadata["dataset_release_version"] == "4.0"
-    assert metadata["generator"]["version"] == "3.0.0"
+    assert metadata["dataset_release_version"] == "4.1"
+    assert metadata["generator"]["version"] == "3.1.4"
     assert metadata["generator"]["mujoco_version"]
+    assert metadata["rotation_representation"]["fixed_tolerance_frame_type"] == (
+        "canonical principal rotation vector"
+    )
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0
     assert metadata["robot"]["joint_state_dimension"] == 7

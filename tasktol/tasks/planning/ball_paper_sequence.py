@@ -1,4 +1,4 @@
-"""Long task: place the ball on the plate, then the block on paper."""
+"""Long task: place the ball on the plate, then the cube on paper."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from .pick_place import (
     PickSphere,
     PlaceOnPlate,
     append_blended_motion,
-    append_dwell,
     gripper_vertical_envelope,
 )
 from .types import MotionLimits, TaskFrame
@@ -28,7 +27,7 @@ class PlaceBallThenBlockOnPaper:
         self.model = model
         self.handles = handles
 
-    def plan(
+    def plan_first_subtask(
         self,
         data: mujoco.MjData,
         current_position: np.ndarray,
@@ -78,26 +77,40 @@ class PlaceBallThenBlockOnPaper:
             start_speed_m_s=0.0,
             end_speed_m_s=0.0,
         )
-        append_dwell(
-            ball_frames,
-            retreat,
-            released.rotation,
-            False,
-            "Ball placed on plate",
-            12,
-        )
+        return tuple(ball_frames)
 
-        paper_frames = PlaceBlockOnPaper(
+    def plan_second_subtask(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        return PlaceBlockOnPaper(
             self.model,
             self.handles,
-            object_label="rectangular block",
+            object_label="cube",
         ).plan(
             data,
-            retreat,
-            released.rotation,
+            current_position,
+            current_rotation,
             limits,
         )
-        return tuple((*ball_frames, *paper_frames))
+
+    def plan(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        first = self.plan_first_subtask(
+            data, current_position, current_rotation, limits,
+        )
+        second = self.plan_second_subtask(
+            data, first[-1].position, first[-1].rotation, limits,
+        )
+        return (*first, *second)
 
 
 __all__ = ("PlaceBallThenBlockOnPaper", "SCENE_NAME")

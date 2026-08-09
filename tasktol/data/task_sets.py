@@ -36,6 +36,8 @@ from ..simulation.scenes import (
 from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
     CLICK_BELL_TASK,
@@ -50,6 +52,7 @@ from ..tasks.catalog import (
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    STACK_COLORED_BLOCKS_TASK,
     STRAWBERRY_TO_BOWL_TASK,
     STRAWBERRY_TO_PLATE_TASK,
 )
@@ -163,6 +166,14 @@ TRAINING_DATASET_SCENES = (
         _geometry_task("geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the lying cylinder with the white region", orientation="lying"),
     )),
+    DatasetScene("ball_plate_then_block_paper", TRAINING_TASK_GROUP, "Ball + Paper Placement", (
+        DatasetTask(
+            "ball_plate_then_block_paper",
+            BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+            1,
+            ("Place the ball on the plate, then place the cube on the matching white region",),
+        ),
+    )),
     DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
         DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
                     VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
@@ -205,10 +216,24 @@ TRAINING_DATASET_SCENES = (
     )),
     DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
         DatasetTask("banana_to_plate", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
+        DatasetTask(
+            "banana_plate_then_pear_bowl",
+            BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+            1,
+            ("Place the banana on the plate, then place the pear in the bowl",),
+        ),
         DatasetTask("strawberry_to_plate", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
         DatasetTask("strawberry_to_bowl", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
         DatasetTask("pear_to_plate", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
         DatasetTask("pear_to_bowl", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
+    )),
+    DatasetScene("color_block_stack", TRAINING_TASK_GROUP, "Color Block Stack", (
+        DatasetTask(
+            "stack_colored_blocks",
+            STACK_COLORED_BLOCKS_TASK,
+            1,
+            ("Stack the red, green, and purple blocks in order on the white paper target",),
+        ),
     )),
 )
 

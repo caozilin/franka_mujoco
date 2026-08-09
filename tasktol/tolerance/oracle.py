@@ -14,7 +14,11 @@ from typing import Mapping
 import mujoco
 import numpy as np
 
-from ..geometry import continuous_rotation_vector, rotation_vector
+from ..geometry import (
+    canonical_rotation_vector,
+    continuous_rotation_vector,
+    rotation_vector,
+)
 from ..simulation.robot import RobotHandles, ee_pose
 from ..tasks.phases import ManipulationPhase
 from ..tasks.planning.presets import PresetTaskExecutor
@@ -142,9 +146,7 @@ def _stage(
 ) -> tuple[PlannedStageTolerance, np.ndarray, np.ndarray]:
     target_rotvec = continuous_rotation_vector(frame.rotation, target_reference)
     tolerance_rotation = box_tolerance_frame(frame.rotation)
-    tolerance_rotvec = continuous_rotation_vector(
-        tolerance_rotation, tolerance_reference,
-    )
+    tolerance_rotvec = canonical_rotation_vector(tolerance_rotation)
     specification = StageTolerance(
         phase=phase,
         target_rotation_vector_base_rad=target_rotvec,

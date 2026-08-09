@@ -19,6 +19,9 @@ from .types import MotionLimits, TaskFrame
 from ...simulation.robot import RobotHandles
 
 
+_SMALLEST_CUBE_GRASP_Z_ADJUSTMENT_M = -0.010
+
+
 def _required_id(
     model: mujoco.MjModel,
     object_type: mujoco.mjtObj,
@@ -216,11 +219,13 @@ class PlaceBlockOnPaper:
                 ),
                 approach_clearance_m=0.085,
                 lift_clearance_m=0.095,
-                # A 2 cm cube is shorter than the Panda fingertip collision
-                # envelope. Pinch its upper portion to retain table clearance.
-                grasp_height_bias_m=(
-                    0.010
-                    if object_kind == "cube" and size_name == "2"
+                gripper_offset_z_adjustment_m=(
+                    _SMALLEST_CUBE_GRASP_Z_ADJUSTMENT_M
+                    if (
+                        object_kind == "cube"
+                        and size_name == "2"
+                        and self.handles.spec.uid == "panda"
+                    )
                     else 0.0
                 ),
                 preclose_hold_frames=12,
@@ -341,7 +346,7 @@ class PlaceBlockOnPaper:
             above,
             placement_rotation,
             True,
-            "Move block above matching paper",
+            f"Move {self.object_label} above matching paper",
             transfer_limits,
             start_speed_m_s=lift_limits.linear_speed_m_s,
             end_speed_m_s=lower_limits.linear_speed_m_s,
@@ -353,7 +358,7 @@ class PlaceBlockOnPaper:
             place_position,
             placement_rotation,
             True,
-            "Lower block onto matching paper",
+            f"Lower {self.object_label} onto matching paper",
             lower_limits,
             start_speed_m_s=lower_limits.linear_speed_m_s,
             end_speed_m_s=0.0,
@@ -371,7 +376,7 @@ class PlaceBlockOnPaper:
             place_position,
             placement_rotation,
             False,
-            "Release block",
+            f"Release {self.object_label}",
             20,
         )
         retreat = place_position.copy()
@@ -393,7 +398,7 @@ class PlaceBlockOnPaper:
             retreat,
             placement_rotation,
             False,
-            "Block placed on paper",
+            f"{self.object_label.capitalize()} placed on paper",
             20,
         )
         return tuple(frames)

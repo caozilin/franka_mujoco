@@ -16,6 +16,7 @@ from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     POT_LID_TASKS,
@@ -43,6 +44,51 @@ _NON_GRASP_TASKS = {
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
 }
+
+_LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS = {
+    (BALL_PLATE_THEN_BLOCK_PAPER_TASK, "ball"): (
+        (1, 1, 1), (1, 1, 1),
+    ),
+    (BALL_PLATE_THEN_BLOCK_PAPER_TASK, "cube"): (
+        (0, 1, 0), (0, 0, 0),
+    ),
+    (BANANA_PLATE_THEN_PEAR_BOWL_TASK, "banana"): (
+        (1, 1, 0), (1, 1, 1),
+    ),
+    (BANANA_PLATE_THEN_PEAR_BOWL_TASK, "pear"): (
+        (1, 1, 1), (1, 1, 1),
+    ),
+    (STACK_COLORED_BLOCKS_TASK, "red cube"): (
+        (0, 1, 0), (0, 0, 0),
+    ),
+    (STACK_COLORED_BLOCKS_TASK, "green cube"): (
+        (0, 1, 0), (0, 0, 0),
+    ),
+    (STACK_COLORED_BLOCKS_TASK, "purple cube"): (
+        (0, 1, 0), (0, 0, 0),
+    ),
+}
+
+_LONG_TASK_SUBTASK_LABELS = {
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK: ("ball", "cube"),
+    BANANA_PLATE_THEN_PEAR_BOWL_TASK: ("banana", "pear"),
+    STACK_COLORED_BLOCKS_TASK: (
+        "red cube", "green cube", "purple cube",
+    ),
+}
+
+
+def long_task_subtask_stage_rotation_masks(
+    task: str,
+) -> tuple[
+    tuple[str, tuple[tuple[int, int, int], tuple[int, int, int]]], ...
+]:
+    """Return fixed ordered Pre/Post masks for a registered long task."""
+    labels = _LONG_TASK_SUBTASK_LABELS.get(str(task), ())
+    return tuple(
+        (label, _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS[(str(task), label)])
+        for label in labels
+    )
 
 
 def _active_adjust_bottle_variant(model: mujoco.MjModel) -> str | None:
@@ -139,6 +185,11 @@ def declared_stage_rotation_masks(
     subtask_label: str | None = None,
 ) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Return Pre/Post XYZ masks for the selected task and active objects."""
+    long_task_masks = _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS.get((
+        task, (subtask_label or "").strip().lower(),
+    ))
+    if long_task_masks is not None:
+        return long_task_masks
     static_masks = static_stage_rotation_masks(scene, task)
     if static_masks is not None:
         return static_masks
@@ -154,10 +205,7 @@ def declared_stage_rotation_masks(
         or task == CYLINDER_TO_PLATE_TASK
     ):
         return UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS
-    if task == BALL_TO_PLATE_TASK or (
-        task == BALL_PLATE_THEN_BLOCK_PAPER_TASK
-        and (subtask_label or "").strip().lower() == "ball"
-    ):
+    if task == BALL_TO_PLATE_TASK:
         return ((1, 1, 1), (1, 1, 1))
     if task == STACK_COLORED_BLOCKS_TASK:
         return ((0, 1, 0), (0, 0, 0))
@@ -265,5 +313,6 @@ __all__ = (
     "ResolvedTaskTolerance",
     "declared_stage_rotation_masks",
     "effective_rotation_specific_axes",
+    "long_task_subtask_stage_rotation_masks",
     "resolve_task_tolerance_context",
 )

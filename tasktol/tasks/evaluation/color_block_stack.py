@@ -12,9 +12,9 @@ from .types import CollisionEvent
 
 
 _COLORS = ("red", "green", "purple")
-_EDGE_M = 0.030
-_MAXIMUM_BASE_CENTER_OFFSET_M = 0.015
-_MAXIMUM_LAYER_CENTER_OFFSET_M = 0.022
+_EDGE_M = 0.040
+_MAXIMUM_BASE_CENTER_OFFSET_M = 0.020
+_MAXIMUM_LAYER_CENTER_OFFSET_M = 0.029
 
 
 def _required_id(
@@ -229,7 +229,7 @@ class ColorBlockStackEvaluator:
             color: abs(float(centers[color][2] - expected_z[color]))
             for color in _COLORS
         }
-        correct_heights = all(error <= 0.006 for error in height_errors.values())
+        correct_heights = all(error <= 0.008 for error in height_errors.values())
         upright_angles = {
             color: float(np.arccos(np.clip(
                 data.geom_xmat[self.block_geoms[color]].reshape(3, 3)[:, 2]

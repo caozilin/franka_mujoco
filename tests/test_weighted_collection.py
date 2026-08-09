@@ -3,16 +3,21 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from collect_dataset import _weighted_job_progress, curated_collection_plan
+from collect_dataset import (
+    _non_franka_task_allowed,
+    _prepare_curated_instructions,
+    _weighted_job_progress,
+    curated_collection_plan,
+)
 import tasktol.data.collector as collector
 from tasktol.data.collector import CollectionConfig
 
 
 def test_default_weighted_plan_is_five_franka_copies() -> None:
     jobs = curated_collection_plan()
-    assert len(jobs) == 25
+    assert len(jobs) == 28
     assert {job.robot_uid for job in jobs} == {"panda"}
-    assert sum(job.episode_count for job in jobs) == 165
+    assert sum(job.episode_count for job in jobs) == 180
     assert len({job.output_dir for job in jobs}) == len(jobs)
     assert all(job.output_dir.parts[:2] == ("datasets", "panda") for job in jobs)
 
@@ -22,13 +27,16 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     assert counts["adjust_cylindrical_bottle"] == 20
     assert counts["adjust_rectangular_bottle"] == 10
     assert counts["rotate_knob"] == 15
+    assert counts["ball_plate_then_block_paper"] == 5
+    assert counts["banana_plate_then_pear_bowl"] == 5
+    assert counts["stack_colored_blocks"] == 5
 
 
 def test_weighted_plan_scales_and_limits_registered_variants() -> None:
     jobs = curated_collection_plan(
         2, output_root=Path("custom_dataset"),
     )
-    assert sum(job.episode_count for job in jobs) == 66
+    assert sum(job.episode_count for job in jobs) == 72
     by_task = {job.task.task_id: job for job in jobs}
     assert by_task["press_power_strip"].variant_indices == (0, 1)
     assert by_task["adjust_cylindrical_bottle"].variant_indices == (0, 1)
@@ -51,6 +59,51 @@ def test_weighted_plan_scales_and_limits_registered_variants() -> None:
             variant_indices=job.variant_indices,
         )
         assert config.robot_uid == "panda"
+
+
+def test_non_franka_weighted_plans_only_include_11_geometry_tasks(
+    tmp_path: Path,
+) -> None:
+    for robot_uid in ("xarm7", "ur5e"):
+        jobs = curated_collection_plan(
+            5, robot_uid=robot_uid, output_root=tmp_path,
+        )
+        assert len(jobs) == 11
+        assert sum(job.episode_count for job in jobs) == 55
+        assert {job.robot_uid for job in jobs} == {robot_uid}
+        assert all(job.scene.scene_id.startswith("geometry_") for job in jobs)
+        assert all(job.task.weight == 1 for job in jobs)
+
+
+def test_non_franka_geometry_instructions_match_franka(
+    tmp_path: Path,
+) -> None:
+    panda = curated_collection_plan(
+        1, robot_uid="panda", output_root=tmp_path / "panda_source",
+    )[0]
+    xarm = curated_collection_plan(
+        1, robot_uid="xarm7", output_root=tmp_path / "xarm_source",
+    )[0]
+    assert (panda.scene.scene_id, panda.task.task_id) == (
+        xarm.scene.scene_id, xarm.task.task_id,
+    )
+    _prepare_curated_instructions(panda)
+    _prepare_curated_instructions(xarm)
+    panda_payload = json.loads(
+        (panda.output_dir / "instructions.json").read_text(encoding="utf-8"),
+    )
+    xarm_payload = json.loads(
+        (xarm.output_dir / "instructions.json").read_text(encoding="utf-8"),
+    )
+    assert xarm_payload == panda_payload
+
+
+def test_non_franka_single_task_guard_uses_registered_geometry_pairs() -> None:
+    geometry = curated_collection_plan(1, robot_uid="ur5e")[0]
+    assert _non_franka_task_allowed(
+        geometry.scene.runtime_scene, geometry.task.runtime_task,
+    )
+    assert not _non_franka_task_allowed("Click Bell", "Press the bell")
 
 
 def test_weighted_job_progress_resumes_to_target(

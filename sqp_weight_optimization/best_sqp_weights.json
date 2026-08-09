@@ -1,0 +1,36 @@
+{
+  "weights_order": [
+    "position",
+    "rotation",
+    "velocity",
+    "acceleration",
+    "jerk",
+    "joint_limit",
+    "manipulability",
+    "self_collision",
+    "tolerance"
+  ],
+  "candidate_id": "default",
+  "weights": [
+    50.0,
+    10.0,
+    0.7,
+    0.5,
+    0.3,
+    0.1,
+    1.0,
+    0.01,
+    1.0
+  ],
+  "multipliers": {
+    "acceleration_weight": 1.0,
+    "jerk_weight": 1.0,
+    "manipulability_weight": 1.0,
+    "tolerance_weight": 1.0
+  },
+  "feasible": true,
+  "q80_score": 1.0,
+  "mean_score": 1.0,
+  "minimum_release_retention": 1.0,
+  "failures": []
+}

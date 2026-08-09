@@ -9,7 +9,12 @@ from pathlib import Path
 
 from tasktol.data import CollectionConfig, collect_batch
 from tasktol.data.instructions import validate_instructions
-from tasktol.data.task_sets import DatasetScene, DatasetTask, weighted_training_plan
+from tasktol.data.task_sets import (
+    DatasetScene,
+    DatasetTask,
+    training_tasks,
+    weighted_training_plan,
+)
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
 from tasktol.simulation.robots import ROBOT_CHOICES
 from tasktol.simulation.scenes import SceneManager
@@ -18,6 +23,38 @@ from tasktol.simulation.scenes import SceneManager
 DEFAULT_ROBOT_RATIO = (1, 1, 1)
 DEFAULT_TRAINING_COPIES = 5
 DEFAULT_TRAINING_ROBOT = "panda"
+GEOMETRY_TRAINING_TASK_COUNT = 11
+
+
+def _is_geometry_training_scene(scene: DatasetScene) -> bool:
+    return scene.scene_id.startswith("geometry_")
+
+
+def _weighted_training_plan_for_robot(
+    copies: int,
+    robot_uid: str,
+) -> tuple[tuple[DatasetScene, DatasetTask, int], ...]:
+    plan = weighted_training_plan(copies)
+    if robot_uid == DEFAULT_TRAINING_ROBOT:
+        return plan
+    geometry = tuple(
+        item for item in plan if _is_geometry_training_scene(item[0])
+    )
+    if len(geometry) != GEOMETRY_TRAINING_TASK_COUNT:
+        raise RuntimeError(
+            "Expected exactly 11 registered geometry training tasks, "
+            f"found {len(geometry)}",
+        )
+    return geometry
+
+
+def _non_franka_task_allowed(scene: str, task: str) -> bool:
+    return any(
+        _is_geometry_training_scene(training_scene)
+        and training_scene.runtime_scene == scene
+        and training_task.runtime_task == task
+        for training_scene, training_task in training_tasks()
+    )
 
 
 @dataclass(frozen=True)
@@ -36,7 +73,7 @@ def curated_collection_plan(
     robot_uid: str = DEFAULT_TRAINING_ROBOT,
     output_root: Path = Path("datasets"),
 ) -> tuple[CuratedCollectionJob, ...]:
-    """Expand registered task weights into per-task Franka collection jobs."""
+    """Expand the robot-specific registered weighted collection plan."""
     if copies <= 0:
         raise ValueError("copies must be positive")
     if robot_uid not in ROBOT_CHOICES:
@@ -56,7 +93,9 @@ def curated_collection_plan(
                 if task.variants.object_names else None
             ),
         )
-        for scene, task, episode_count in weighted_training_plan(copies)
+        for scene, task, episode_count in _weighted_training_plan_for_robot(
+            copies, robot_uid,
+        )
     )
 
 
@@ -359,6 +398,18 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
 
 def _run_single_task(args: argparse.Namespace) -> list[Path]:
     plan = collection_plan(args.episodes, args.robot_ratio, args.robot)
+    unsupported = [
+        robot_uid for robot_uid, _ in plan
+        if robot_uid != DEFAULT_TRAINING_ROBOT
+        and not _non_franka_task_allowed(args.scene, args.task)
+    ]
+    if unsupported:
+        raise ValueError(
+            "xArm7 and UR5e dataset collection is restricted to the 11 "
+            "registered geometry training tasks; unsupported single-task "
+            f"request: scene={args.scene!r}, task={args.task!r}, "
+            f"robots={unsupported}",
+        )
     manifests: list[Path] = []
     for index, (robot_uid, episode_count) in enumerate(plan, start=1):
         output = args.output

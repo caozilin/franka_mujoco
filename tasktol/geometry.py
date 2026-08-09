@@ -28,6 +28,22 @@ def rotation_vector(rotation: np.ndarray) -> np.ndarray:
     return result
 
 
+def canonical_rotation_vector(rotation: np.ndarray) -> np.ndarray:
+    """Return one deterministic principal rotvec for a fixed orientation.
+
+    Fixed labels such as a tolerance frame must never use lifted 2*pi
+    branches.  At the otherwise ambiguous exact-pi boundary, choose the axis
+    sign whose first non-zero component is positive.
+    """
+    result = rotation_vector(rotation)
+    angle = float(np.linalg.norm(result))
+    if abs(angle - math.pi) <= 1.0e-9:
+        significant = np.flatnonzero(np.abs(result) > 1.0e-12)
+        if significant.size and result[int(significant[0])] < 0.0:
+            result = -result
+    return result
+
+
 def continuous_rotation_vector(
     rotation: np.ndarray,
     previous: np.ndarray,
