@@ -13,6 +13,7 @@ from tasktol.simulation.randomization.table import TableRandomizer
 def main() -> None:
     center = np.array((0.47, 0.0, 0.25))
     randomizer = TableRandomizer(center)
+    np.testing.assert_array_equal(TableRandomizer.MAX_OFFSET_M, (0.04, 0.05, 0.03))
 
     disabled = randomizer.sample(-1)
     np.testing.assert_array_equal(disabled.position, center)

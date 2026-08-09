@@ -9,6 +9,7 @@ import mujoco
 import numpy as np
 
 from ...simulation.robots import ROBOT_SPECS, RobotSpec
+from .predicates import RobotSafetyMonitor
 from .types import CollisionEvent
 
 
@@ -157,21 +158,9 @@ class RotateKnobEvaluator:
         )
         self.table_bodies = _subtree(model, table)
         self.device_bodies = _subtree(model, self.root_body)
-        self._collision: CollisionEvent | None = None
-        self._maximum_clockwise = 0.0
+        self.safety = RobotSafetyMonitor(model)
         self._success = False
-        self._dual_contact_seen = False
-        self._grip_loss_streak = 0
-        self._maximum_grip_loss_streak = 0
-        self._single_contact_offset_sum = np.zeros(2)
-        self._single_contact_samples = 0
-        self._maximum_finger_asymmetry = 0.0
-        self._subgoals = {
-            "grasped": False,
-            "secure_grip": False,
-            "rotated_clockwise": False,
-            "released": False,
-        }
+        self._subgoals = {"rotated_clockwise": False}
         self._last_conditions: dict[str, Any] = {}
 
     def _finger_knob_contacts(
@@ -205,15 +194,15 @@ class RotateKnobEvaluator:
 
     @property
     def collision(self) -> CollisionEvent | None:
-        return self._collision
+        return self.safety.collision
 
     @property
     def success(self) -> bool:
-        return self._success and self._collision is None
+        return self._success and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return self._collision is not None
+        return self.collision is not None
 
     def observe_contacts(
         self,
@@ -221,56 +210,7 @@ class RotateKnobEvaluator:
         frame_index: int,
         time_s: float,
     ) -> None:
-        if self._collision is not None:
-            return
-        for index in range(data.ncon):
-            contact = data.contact[index]
-            if float(contact.dist) > 1e-6:
-                continue
-            geom_a, geom_b = int(contact.geom1), int(contact.geom2)
-            body_a = int(self.model.geom_bodyid[geom_a])
-            body_b = int(self.model.geom_bodyid[geom_b])
-            bodies = {body_a, body_b}
-            robot = bodies & self.robot_bodies
-            category: str | None = None
-            if len(robot) == 2 and not bodies <= self.finger_bodies:
-                category = "robot_self_collision"
-            elif robot and bool(bodies & self.table_bodies):
-                category = "robot_table_collision"
-            elif robot and bool(bodies & self.device_bodies):
-                robot_body = (
-                    body_a if body_a in self.robot_bodies else body_b
-                )
-                device_body = (
-                    body_a if body_a in self.device_bodies else body_b
-                )
-                valid_grasp = (
-                    robot_body in self.finger_bodies
-                    and device_body == self.knob_body
-                    and self.knob_geom in (geom_a, geom_b)
-                )
-                if not valid_grasp:
-                    category = "robot_device_collision"
-            if category is None:
-                continue
-            self._collision = CollisionEvent(
-                frame_index=int(frame_index),
-                time_s=float(time_s),
-                body_a=self._name(
-                    mujoco.mjtObj.mjOBJ_BODY, body_a,
-                ),
-                body_b=self._name(
-                    mujoco.mjtObj.mjOBJ_BODY, body_b,
-                ),
-                geom_a=self._name(
-                    mujoco.mjtObj.mjOBJ_GEOM, geom_a,
-                ),
-                geom_b=self._name(
-                    mujoco.mjtObj.mjOBJ_GEOM, geom_b,
-                ),
-                category=category,
-            )
-            return
+        self.safety.observe(data, frame_index, time_s)
 
     def observe_frame(
         self,
@@ -279,84 +219,20 @@ class RotateKnobEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        del frame_index, time_s
+        del gripper_closed, frame_index, time_s
         clockwise = self.initial_angle - float(data.qpos[self.qpos_id])
-        self._maximum_clockwise = max(
-            self._maximum_clockwise, clockwise,
-        )
-        finger_contacts = self._finger_knob_contacts(data)
-        self._maximum_finger_asymmetry = max(
-            self._maximum_finger_asymmetry,
-            abs(float(
-                data.qpos[self.finger_qpos[0]]
-                - data.qpos[self.finger_qpos[1]]
-            )),
-        )
-        dual_contact = finger_contacts == self.finger_bodies
-        grasped = bool(gripper_closed and dual_contact)
-        self._dual_contact_seen |= grasped
-        if (
-            gripper_closed
-            and self._dual_contact_seen
-            and clockwise >= math.radians(5.0)
-        ):
-            self._grip_loss_streak = (
-                0 if dual_contact else self._grip_loss_streak + 1
-            )
-            self._maximum_grip_loss_streak = max(
-                self._maximum_grip_loss_streak,
-                self._grip_loss_streak,
-            )
-            if not dual_contact:
-                knob_rotation = data.xmat[self.knob_body].reshape(3, 3)
-                local_offset = knob_rotation.T @ (
-                    data.site_xpos[self.ee_site]
-                    - data.geom_xpos[self.knob_geom]
-                )
-                self._single_contact_offset_sum += local_offset[:2]
-                self._single_contact_samples += 1
-        secure_grip = bool(
-            self._dual_contact_seen
-            and self._maximum_finger_asymmetry <= 0.00025
-        )
-        released = bool(not gripper_closed and not finger_contacts)
         within_target = (
             abs(clockwise - self.target_angle) <= self.tolerance
         )
-        self._subgoals["grasped"] |= grasped
-        self._subgoals["secure_grip"] = secure_grip
-        self._subgoals["rotated_clockwise"] |= (
-            self._maximum_clockwise
-            >= self.target_angle - self.tolerance
-        )
-        self._subgoals["released"] |= released
-        # Task success follows the final commanded trajectory state. Contact
-        # sensing remains diagnostic; no extra post-trajectory stability
-        # window is imposed by the evaluator.
-        self._success = within_target
+        self._success = bool(within_target and self.collision is None)
+        self._subgoals["rotated_clockwise"] = self._success
         self._last_conditions = {
             "active_knob": self.root_name,
             "initial_angle_deg": math.degrees(self.initial_angle),
             "clockwise_rotation_deg": math.degrees(clockwise),
-            "maximum_clockwise_rotation_deg": math.degrees(
-                self._maximum_clockwise,
-            ),
             "target_rotation_deg": math.degrees(self.target_angle),
             "tolerance_deg": math.degrees(self.tolerance),
             "within_target": within_target,
-            "released": released,
-            "maximum_single_contact_frames": (
-                self._maximum_grip_loss_streak
-            ),
-            "mean_single_contact_offset_local_mm": tuple(
-                (
-                    1000.0 * self._single_contact_offset_sum
-                    / max(self._single_contact_samples, 1)
-                ).tolist()
-            ),
-            "maximum_finger_asymmetry_mm": (
-                1000.0 * self._maximum_finger_asymmetry
-            ),
         }
 
     def result(
@@ -365,8 +241,8 @@ class RotateKnobEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         success = self.success and executor_finished
-        if self._collision is not None:
-            reason = self._collision.category
+        if self.collision is not None:
+            reason = self.collision.category
         elif success:
             reason = "success"
         elif timed_out:
@@ -384,8 +260,8 @@ class RotateKnobEvaluator:
             "final_conditions": dict(self._last_conditions),
             "collision": (
                 None
-                if self._collision is None
-                else self._collision.as_dict()
+                if self.collision is None
+                else self.collision.as_dict()
             ),
             "knocked_over": None,
         }

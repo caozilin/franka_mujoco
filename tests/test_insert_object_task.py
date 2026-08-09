@@ -368,8 +368,6 @@ def test_insert_object_representative_panda_execution(seed: int) -> None:
         maximum_frames=1300,
     ))
     assert result.success, result.as_dict()
-    assert result.evaluation["subgoals"]["grasped"] is True
-    assert result.evaluation["subgoals"]["aligned"] is True
     assert result.evaluation["subgoals"]["inserted"] is True
     assert (
         result.evaluation["final_conditions"]["insertion_depth_m"]

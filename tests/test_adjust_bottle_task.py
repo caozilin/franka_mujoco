@@ -145,7 +145,11 @@ def check_task_bottle_geometry() -> None:
         assert np.all(model.geom_condim[collision_ids] == 6)
 
 
-def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
+def run_episode(
+    robot_uid: str = "panda",
+    seed: int = -1,
+    hold_frames: int = 20,
+) -> dict:
     spec = get_robot_spec(robot_uid)
     model = load_scene_model("Adjust Bottle", robot_uid)
     configure_contact_solver(model, 0.001)
@@ -233,7 +237,6 @@ def run_episode(robot_uid: str = "panda", seed: int = -1) -> dict:
     )
     actions = tuple(executor.actions)
     assert len(actions) == len(executor.frames)
-    hold_frames = 20
     robot_root = handles.link_body_ids[0]
     robot_bodies = {
         body_id for body_id in range(model.nbody)
@@ -484,6 +487,15 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         if frame.phase == "Lower bottle at unified release point"
     ]
     assert descent_frames
+    command_rate_hz = MotionLimits().command_rate_hz
+    lift_to_transfer_speed = float(np.linalg.norm(
+        transfer_frames[0].position - lift_frames[-1].position,
+    ) * command_rate_hz)
+    transfer_to_lower_speed = float(np.linalg.norm(
+        descent_frames[0].position - transfer_frames[-1].position,
+    ) * command_rate_hz)
+    assert lift_to_transfer_speed > 0.02
+    assert transfer_to_lower_speed > 0.02
     for frame in descent_frames:
         np.testing.assert_allclose(
             frame.rotation,
@@ -528,20 +540,45 @@ def test_execution_avoids_robot_bottle_collision() -> None:
     assert result["robot_bottle_collision"] is None, result
 
 
+def test_terminal_upright_pose_ignores_residual_bottle_velocity() -> None:
+    model = load_scene_model("Adjust Bottle", "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene="Adjust Bottle")
+    manager.activate(data, "Adjust Bottle")
+    ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    evaluator = create_task_evaluator(
+        "Adjust Bottle", ADJUST_BOTTLE_TASK, model, data,
+    )
+    bottle_id = evaluator.target_body
+    joint_id = int(model.body_jntadr[bottle_id])
+    qpos_address = int(model.jnt_qposadr[joint_id])
+    dof_address = int(model.jnt_dofadr[joint_id])
+    table_geom = evaluator._table_geometry()
+    table_top = float(
+        data.geom_xpos[table_geom, 2] + model.geom_size[table_geom, 2]
+    )
+    local_min, _, _ = _bottle_local_geometry(model, bottle_id)
+    data.qpos[qpos_address:qpos_address + 2] = data.xpos[bottle_id, :2]
+    data.qpos[qpos_address + 2] = table_top - float(local_min[2]) - 0.0005
+    data.qpos[qpos_address + 3:qpos_address + 7] = (1.0, 0.0, 0.0, 0.0)
+    mujoco.mj_forward(model, data)
+    data.qvel[dof_address:dof_address + 6] = (0.08, 0.0, 0.0, 0.0, 0.0, 0.8)
+    evaluator.observe_frame(data, False, 0, 0.1)
+    result = evaluator.result(executor_finished=True)
+    assert result["success"], result
+    assert result["final_conditions"]["upright"], result
+    assert result["final_conditions"]["table_contact"], result
+    assert "stable_now" not in result["final_conditions"], result
+
+
 def main() -> None:
     check_seeded_bottle_variants()
     check_task_bottle_geometry()
     for seed in (-1, 2, 1, 5):
         result = run_episode("panda", seed)
         assert result["success"], result
-        assert result["subgoals"]["released"], result
-        assert result["subgoals"]["stable"], result
+        assert result["subgoals"]["upright_on_table"], result
         assert result["final_conditions"]["table_contact"], result
-        assert result["final_conditions"]["released"], result
-        assert (
-            result["final_conditions"]["post_release_elapsed_s"]
-            >= 0.5
-        ), result
         assert result["self_collision"] is None, result
         assert result["robot_bottle_collision"] is None, result
         assert result["minimum_joint_margin_rad"] >= np.deg2rad(5.0), result

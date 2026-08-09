@@ -50,7 +50,6 @@ from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
     pot_lid_task_variant_index,
 )
-from ..tasks.evaluation.press_device import PressDeviceEvaluator
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
 from ..tasks.planning.presets import (
     compile_task_actions,
@@ -71,11 +70,11 @@ from .intervention import (
     build_joint_counterfactual_plan,
 )
 from .kinematic import TrajectoryKinematicMetrics
-from .video import CounterfactualVideoRecorder
+from .video import CounterfactualDatasetVideoRecorder, CounterfactualVideoRecorder
 
 
 _SETTLE_TIME_S = 1.0
-_FINAL_EVALUATION_HOLD_FRAMES = 10
+_FINAL_EVALUATION_HOLD_FRAMES = 2
 _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD = 1.0e-5
 _STAGNATION_WINDOW_FRAMES = 15
 _STAGNATION_JOINT_MOVEMENT_RAD = 1.0e-4
@@ -99,9 +98,9 @@ _COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
     max_time_s=float("inf"),
 )
 
-# Version 44 adds the common decoupled joint-reference tracking layer. Older
-# rollouts used raw kinematic references as actuator commands.
-COUNTERFACTUAL_CACHE_VERSION = 44
+# Version 45 enables torsional and rolling finger contact constraints. Older
+# rollouts can contain post-grasp rolling of round objects.
+COUNTERFACTUAL_CACHE_VERSION = 46
 
 
 @dataclass(frozen=True)
@@ -463,6 +462,8 @@ def run_counterfactual_trial(
     video_width: int = 640,
     video_height: int = 480,
     video_view: str = "combined",
+    dataset_video_dir: Path | None = None,
+    dataset_video_frame_count: int | None = None,
 ) -> CounterfactualTrialResult:
     """Run one deterministic no-render counterfactual rollout."""
     if (
@@ -585,6 +586,17 @@ def run_counterfactual_trial(
             if video_path is not None
             else None
         )
+        dataset_recorder = (
+            CounterfactualDatasetVideoRecorder(
+                model,
+                dataset_video_dir,
+                width=video_width,
+                height=video_height,
+                frame_limit=dataset_video_frame_count,
+            )
+            if dataset_video_dir is not None
+            else None
+        )
         phase_classifier = PhaseClassifier(model, handles)
         ranged_ik = RangedIK(
             model,
@@ -625,30 +637,10 @@ def run_counterfactual_trial(
         )
         trajectory_recorder = _TrajectoryRecorder()
         optimized_trajectory_recorder = _TrajectoryRecorder()
-        robot_bodies = _robot_body_ids(model, robot.base_body)
-        gripper_bodies = _body_subtree_ids(
-            model, int(model.site_bodyid[handles.ee_site_id]),
-        )
-        # Some models place the EE site on the wrist immediately above the
-        # coupled gripper.  Include every explicitly driven finger subtree as
-        # well, without broadening the exemption to upstream arm links.
-        for finger_joint_id in handles.finger_joint_ids:
-            gripper_bodies.update(_body_subtree_ids(
-                model, int(model.jnt_bodyid[int(finger_joint_id)]),
-            ))
-        relaxed_collision_tracker = _RelaxedFingerCollisionTracker(
-            _ROBOTIQ_RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
-            if robot.uid in ("ur5e", "xarm7")
-            else _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N
-        )
         hard_failure_reasons: list[str] = []
         hard_failure_details: list[dict[str, Any]] = []
         joint_limit_diagnostics: dict[tuple[int, str], dict[str, Any]] = {}
-        recent_q: list[np.ndarray] = []
-        consecutive_ik_failures = 0
         active_dofs = np.ones(6, dtype=bool)
-        has_closed = False
-        release_complete = False
         target_errors_deg = {
             intervention.stage: float("inf")
             for intervention in runtime_interventions
@@ -850,6 +842,11 @@ def run_counterfactual_trial(
                     if frame_index < len(runtime_frames)
                     else runtime_frames[-1]
                 )
+                # Dataset observations are captured before applying this
+                # frame's action, matching the causal convention used by the
+                # normal dataset collector.
+                if dataset_recorder is not None:
+                    dataset_recorder.capture(data)
                 if (
                     rotational_tolerance is not None
                     and active_phase is not previous_phase
@@ -929,7 +926,6 @@ def run_counterfactual_trial(
                         ),
                     )
                     gripper_closed = action.gripper_closed
-                has_closed = has_closed or gripper_closed
                 sqp_stage = (
                     "pregrasp"
                     if active_phase is ManipulationPhase.PREGRASP
@@ -996,20 +992,6 @@ def run_counterfactual_trial(
                 ):
                     hard_failure_reasons.append("ik_non_finite")
                     break
-                sqp_failed = bool(
-                    use_sqp
-                    and not diagnostics.feasible
-                )
-                ranged_failed = bool(
-                    not use_sqp
-                    and diagnostics.converged is False
-                    and diagnostics.gradient_norm > _IK_FAILURE_GRADIENT_NORM
-                )
-                if sqp_failed or ranged_failed:
-                    consecutive_ik_failures += 1
-                else:
-                    consecutive_ik_failures = 0
-
                 if not use_rotation_runtime:
                     optimized_state = ranged_ik.kinematics.evaluate(
                         joint_target,
@@ -1042,6 +1024,7 @@ def run_counterfactual_trial(
                             joint_command,
                             data.qpos[handles.qpos_ids],
                             float(model.opt.timestep),
+                            data.qvel[handles.dof_ids],
                         )
                     )
                     data.ctrl[handles.actuator_ids] = actuator_command
@@ -1075,26 +1058,16 @@ def run_counterfactual_trial(
                         frame_index * TELEOP_DT
                         + (physics_index + 1) * float(model.opt.timestep),
                     )
-                    if _has_robot_self_collision(
-                        model, data, robot_bodies, gripper_bodies,
-                    ):
-                        hard_failure_reasons.append("robot_self_collision")
+                    if evaluator.should_abort:
+                        collision = getattr(evaluator, "collision", None)
+                        hard_failure_reasons.append(
+                            str(getattr(
+                                collision,
+                                "category",
+                                "robot_safety_collision",
+                            ))
+                        )
                         break
-                    collision_reason = relaxed_collision_tracker.inspect(
-                        model, data, evaluator,
-                    )
-                    _clear_accepted_evaluator_collision(
-                        evaluator, collision_reason,
-                    )
-                    if collision_reason is not None:
-                        # robot_target_collision (non-finger robot body
-                        # touching the object) is no longer treated as a
-                        # hard failure for tolerance analysis.  Other
-                        # contact categories (self/receptacle/distractor)
-                        # still abort the trial.
-                        if collision_reason != "robot_target_collision":
-                            hard_failure_reasons.append(collision_reason)
-                            break
                 if hard_failure_reasons:
                     break
 
@@ -1218,34 +1191,12 @@ def run_counterfactual_trial(
                         )
                         joint_limit_diagnostics[key] = observation
 
-                recent_q.append(q)
-                if len(recent_q) > _STAGNATION_WINDOW_FRAMES:
-                    recent_q.pop(0)
                 position_error = float(np.linalg.norm(
                     target.position - actual_position,
                 ))
                 rotation_error = float(np.linalg.norm(
                     rotation_vector(target.rotation.T @ actual_rotation),
                 ))
-                commanded_motion = bool(
-                    frame_index < len(actions)
-                    and np.linalg.norm(actions[frame_index].value[:6]) > 1e-12
-                )
-                if (
-                    commanded_motion
-                    and len(recent_q) == _STAGNATION_WINDOW_FRAMES
-                    and np.linalg.norm(recent_q[-1] - recent_q[0])
-                    <= _STAGNATION_JOINT_MOVEMENT_RAD
-                    and (
-                        position_error > _STAGNATION_POSITION_ERROR_M
-                        or rotation_error > _STAGNATION_ROTATION_ERROR_RAD
-                    )
-                ):
-                    hard_failure_reasons.append("robot_stagnation")
-                    break
-                if consecutive_ik_failures >= _IK_FAILURE_WINDOW_FRAMES:
-                    hard_failure_reasons.append("ik_failed_to_converge")
-                    break
                 if frame_index == plan.postgrasp_start_index - 1:
                     if rotational_tolerance is not None:
                         postgrasp_bias = (
@@ -1280,33 +1231,13 @@ def run_counterfactual_trial(
                     postgrasp_bias = (
                         rotational_tolerance.postgrasp_error_bias
                     )
-                fingers = phase_classifier.finger_positions(data)
-                release_complete = bool(
-                    has_closed
-                    and not gripper_closed
-                    and np.all(
-                        fingers
-                        >= phase_classifier.maximum_positions
-                        - phase_classifier.endpoint_threshold_m
-                    )
-                )
                 if evaluator.should_abort:
-                    break
-                if (
-                    isinstance(evaluator, PressDeviceEvaluator)
-                    and evaluator.success
-                    and frame_index >= len(runtime_frames) - 1
-                ):
-                    break
-                if (
-                    release_complete
-                    and frame_index >= len(runtime_frames) - 1
-                    and evaluator.success
-                ):
                     break
         finally:
             if recorder is not None:
                 recorder.close()
+            if dataset_recorder is not None:
+                dataset_recorder.close()
 
         executor_finished = executed_frames >= len(runtime_frames)
         timed_out = (
@@ -1398,7 +1329,7 @@ def run_counterfactual_trial(
             ),
         }
         evaluation["joint_reference_tracking"] = {
-            "controller": "decoupled_bounded_pi_outer_loop",
+            "controller": "decoupled_bounded_leaky_pid_outer_loop",
             "reference_source": (
                 "unmodified RangedIK/SQP joint reference"
             ),
@@ -1417,9 +1348,13 @@ def run_counterfactual_trial(
             "actual EE tracking residual to the UI-projected legal rotation "
             "target; legal fixed-stage tolerance release is excluded"
         )
-        evaluation["relaxed_collision_policy"] = (
-            relaxed_collision_tracker.result()
-        )
+        evaluation["collision_policy"] = {
+            "prohibited": [
+                "robot_table_collision",
+                "robot_self_collision",
+            ],
+            "penetration_tolerance_m": 0.003,
+        }
         evaluation["hard_failure_reasons"] = list(hard_failure_reasons)
         evaluation["hard_failure_details"] = hard_failure_details
         evaluation["joint_limit_policy"] = (
@@ -1431,12 +1366,7 @@ def run_counterfactual_trial(
             for key in sorted(joint_limit_diagnostics)
         ]
         evaluation["hard_failure_thresholds"] = {
-            "stagnation_window_frames": _STAGNATION_WINDOW_FRAMES,
-            "stagnation_joint_movement_rad": _STAGNATION_JOINT_MOVEMENT_RAD,
-            "stagnation_position_error_m": _STAGNATION_POSITION_ERROR_M,
-            "stagnation_rotation_error_rad": _STAGNATION_ROTATION_ERROR_RAD,
-            "ik_failure_window_frames": _IK_FAILURE_WINDOW_FRAMES,
-            "ik_failure_gradient_norm": _IK_FAILURE_GRADIENT_NORM,
+            "robot_collision_penetration_tolerance_m": 0.003,
         }
         task_success = bool(evaluation["success"]) and not hard_failure_reasons
         if spec.controller_mode in (

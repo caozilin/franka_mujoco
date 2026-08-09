@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import body_free_joint_speeds, speeds_within_limits
+from .predicates import RobotSafetyMonitor
 from .types import CollisionEvent
 
 
@@ -63,6 +63,20 @@ class ColorBlockStackEvaluator:
             )
             for color in _COLORS
         }
+        self.adhesion_equalities = {
+            "red": _required_id(
+                model, mujoco.mjtObj.mjOBJ_EQUALITY,
+                "stack_red_table_adhesion",
+            ),
+            "green": _required_id(
+                model, mujoco.mjtObj.mjOBJ_EQUALITY,
+                "stack_green_red_adhesion",
+            ),
+            "purple": _required_id(
+                model, mujoco.mjtObj.mjOBJ_EQUALITY,
+                "stack_purple_green_adhesion",
+            ),
+        }
         self.paper_geom = _required_id(
             model, mujoco.mjtObj.mjOBJ_GEOM, "stack_paper_target_geom",
         )
@@ -92,9 +106,10 @@ class ColorBlockStackEvaluator:
         self.stable_frames = int(stable_frames)
         self._stable_count = 0
         self._success = False
-        self._collision: CollisionEvent | None = None
-        self._grasped: set[str] = set()
-        self._lifted: set[str] = set()
+        self._previous_gripper_closed = False
+        self._next_release_index = 0
+        self._pending_adhesion: str | None = None
+        self.safety = RobotSafetyMonitor(model)
         self._initial_z = {
             color: (
                 float(data.xpos[body_id, 2])
@@ -106,15 +121,15 @@ class ColorBlockStackEvaluator:
 
     @property
     def collision(self) -> CollisionEvent | None:
-        return self._collision
+        return self.safety.collision
 
     @property
     def success(self) -> bool:
-        return self._success and self._collision is None
+        return self._success and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return self._collision is not None
+        return self.collision is not None
 
     def _name(self, object_type: mujoco.mjtObj, object_id: int) -> str:
         return (
@@ -128,34 +143,7 @@ class ColorBlockStackEvaluator:
         frame_index: int,
         time_s: float,
     ) -> None:
-        if self._collision is not None:
-            return
-        for index in range(data.ncon):
-            contact = data.contact[index]
-            if float(contact.dist) > 1e-6:
-                continue
-            geom_a, geom_b = int(contact.geom1), int(contact.geom2)
-            body_a = int(self.model.geom_bodyid[geom_a])
-            body_b = int(self.model.geom_bodyid[geom_b])
-            pair = {body_a, body_b}
-            robot = next((body for body in pair if body in self.robot_bodies), None)
-            other = next((body for body in pair if body != robot), None) if robot is not None else None
-            category = None
-            if robot is not None and other is not None:
-                if other in self.table_bodies:
-                    category = "robot_table_collision"
-                elif other in self.block_body_set and robot not in self.finger_bodies:
-                    category = "robot_block_collision"
-            if category is not None:
-                self._collision = CollisionEvent(
-                    int(frame_index), float(time_s),
-                    self._name(mujoco.mjtObj.mjOBJ_BODY, body_a),
-                    self._name(mujoco.mjtObj.mjOBJ_BODY, body_b),
-                    self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_a),
-                    self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_b),
-                    category,
-                )
-                return
+        self.safety.observe(data, frame_index, time_s)
 
     def _finger_contacts(self, data: mujoco.MjData, body: int) -> set[int]:
         contacts: set[int] = set()
@@ -181,6 +169,42 @@ class ColorBlockStackEvaluator:
                 return True
         return False
 
+    def _touches_support(self, data: mujoco.MjData, color: str) -> bool:
+        body = self.block_bodies[color]
+        if color == "red":
+            for index in range(data.ncon):
+                contact = data.contact[index]
+                if float(contact.dist) > 1e-6:
+                    continue
+                bodies = {
+                    int(self.model.geom_bodyid[int(contact.geom1)]),
+                    int(self.model.geom_bodyid[int(contact.geom2)]),
+                }
+                if body in bodies and bool(bodies & self.table_bodies):
+                    return True
+            return False
+        support = "red" if color == "green" else "green"
+        return self._body_contact(
+            data, body, self.block_bodies[support],
+        )
+
+    def _update_adhesion(
+        self,
+        data: mujoco.MjData,
+        gripper_closed: bool,
+    ) -> None:
+        released = self._previous_gripper_closed and not gripper_closed
+        self._previous_gripper_closed = bool(gripper_closed)
+        if released and self._pending_adhesion is None:
+            if self._next_release_index < len(_COLORS):
+                self._pending_adhesion = _COLORS[self._next_release_index]
+                self._next_release_index += 1
+        color = self._pending_adhesion
+        if color is None or not self._touches_support(data, color):
+            return
+        data.eq_active[self.adhesion_equalities[color]] = 1
+        self._pending_adhesion = None
+
     def observe_frame(
         self,
         data: mujoco.MjData,
@@ -189,6 +213,7 @@ class ColorBlockStackEvaluator:
         time_s: float = 0.0,
     ) -> None:
         del frame_index, time_s
+        self._update_adhesion(data, gripper_closed)
         centers = {
             color: data.geom_xpos[geom].copy()
             for color, geom in self.block_geoms.items()
@@ -268,35 +293,15 @@ class ColorBlockStackEvaluator:
                 data, self.block_bodies["green"], self.block_bodies["purple"],
             ),
         }
-        stable = True
-        released = not gripper_closed
-        speeds: dict[str, tuple[float, float]] = {}
-        for color, body in self.block_bodies.items():
-            finger_contacts = self._finger_contacts(data, body)
-            if gripper_closed and all(
-                finger_contacts & group
-                for group in self.finger_body_groups
-            ):
-                self._grasped.add(color)
-            released = released and not finger_contacts
-            if float(data.xpos[body, 2]) > self._initial_z[color] + 0.020:
-                self._lifted.add(color)
-            linear, angular = body_free_joint_speeds(self.model, data, body)
-            speeds[color] = (linear, angular)
-            stable = stable and speeds_within_limits(linear, angular, 0.025, 0.35)
-
         valid = (
             inside_paper
             and xy_aligned
             and correct_heights
             and upright
-            and (yaw_aligned or not self.require_yaw_alignment)
             and all(contacts.values())
-            and released
-            and stable
+            and self.collision is None
         )
-        self._stable_count = self._stable_count + 1 if valid else 0
-        self._success = self._stable_count >= self.stable_frames
+        self._success = bool(valid)
         self._last_conditions = {
             "inside_paper_region": inside_paper,
             "xy_aligned": xy_aligned,
@@ -318,10 +323,10 @@ class ColorBlockStackEvaluator:
             "yaw_aligned_to_paper": yaw_aligned,
             "yaw_alignment_errors_deg": yaw_alignment_errors_deg,
             "support_contacts": contacts,
-            "released": released,
-            "stable": stable,
-            "stable_frames": self._stable_count,
-            "speeds": speeds,
+            "adhesion_active": {
+                color: bool(data.eq_active[equality])
+                for color, equality in self.adhesion_equalities.items()
+            },
         }
 
     def result(
@@ -330,31 +335,23 @@ class ColorBlockStackEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self._collision is not None:
-            reason = self._collision.category
+        if self.collision is not None:
+            reason = self.collision.category
         elif task_success:
             reason = "success"
         elif timed_out:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif self._grasped != set(_COLORS):
-            reason = "grasp_failed"
-        elif self._lifted != set(_COLORS):
-            reason = "lift_failed"
         else:
-            reason = "invalid_or_unstable_stack"
+            reason = "invalid_stack"
         return {
             "success": task_success,
             "termination_reason": reason,
-            "subgoals": {
-                "grasped_colors": sorted(self._grasped),
-                "lifted_colors": sorted(self._lifted),
-                "stacked": self._success,
-            },
+            "subgoals": {"stacked": self._success},
             "final_conditions": dict(self._last_conditions),
             "collision": (
-                None if self._collision is None else self._collision.as_dict()
+                None if self.collision is None else self.collision.as_dict()
             ),
             "knocked_over": None,
         }

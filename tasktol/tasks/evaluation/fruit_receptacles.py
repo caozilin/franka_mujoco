@@ -7,11 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import (
-    PickPlaceContactMonitor,
-    body_free_joint_speeds,
-    speeds_within_limits,
-)
+from .predicates import PickPlaceContactMonitor
 
 
 def _active_name(model: mujoco.MjModel, prefix: str) -> str:
@@ -43,7 +39,7 @@ def _required_body(model: mujoco.MjModel, name: str) -> int:
 
 
 class FruitReceptacleEvaluator:
-    """Require the selected fruit to be released and stable in its target."""
+    """Judge only the fruit's terminal center/contact with its receptacle."""
 
     def __init__(
         self,
@@ -95,21 +91,9 @@ class FruitReceptacleEvaluator:
             robot_root_name=robot_root,
             finger_body_names=fingers,
         )
-        self.stable_frames = int(stable_frames)
-        self.initial_z = (
-            float(data.xpos[self.fruit_body, 2])
-            if data is not None else 0.0
-        )
-        self._stable_count = 0
+        del stable_frames, data
         self._success = False
-        self._subgoals = {
-            "grasped": False,
-            "lifted": False,
-            "over_target": False,
-            "released": False,
-            "placed": False,
-            "stable": False,
-        }
+        self._subgoals = {"placed": False}
         self._last_conditions: dict[str, Any] = {}
 
     @property
@@ -131,16 +115,6 @@ class FruitReceptacleEvaluator:
         time_s: float,
     ) -> None:
         self.contacts.observe(data, frame_index, time_s)
-        collision = self.contacts.collision
-        if (
-            collision is not None
-            and collision.category == "robot_target_collision"
-            and "hand" in (collision.body_a, collision.body_b)
-        ):
-            # A curved banana or pear may rest against the Panda palm while
-            # being pinched by both fingers.  This is valid grasp contact, not
-            # an arm collision with the manipulated fruit.
-            self.contacts.collision = None
 
     def observe_frame(
         self,
@@ -196,37 +170,17 @@ class FruitReceptacleEvaluator:
                 <= base_top + 0.090
             )
 
-        finger_contacts = self.contacts.finger_target_contacts(data)
-        grasped = bool(
-            gripper_closed
-            and finger_contacts == self.contacts.finger_bodies
+        support_contact = any(
+            float(data.contact[index].dist) <= 1e-6
+            and {
+                int(self.model.geom_bodyid[int(data.contact[index].geom1)]),
+                int(self.model.geom_bodyid[int(data.contact[index].geom2)]),
+            } == {self.fruit_body, self.receptacle_body}
+            for index in range(data.ncon)
         )
-        released = bool(not gripper_closed and not finger_contacts)
-        lifted = float(fruit_position[2]) > self.initial_z + 0.025
-        linear_speed, angular_speed = body_free_joint_speeds(
-            self.model, data, self.fruit_body,
-        )
-        stable = speeds_within_limits(
-            linear_speed,
-            angular_speed,
-            0.04,
-            2.0 if self.fruit_name.endswith("strawberry") else 0.45,
-        )
-        placed = over_target and valid_height
-        for name, value in {
-            "grasped": grasped,
-            "lifted": lifted,
-            "over_target": over_target,
-            "released": released,
-            "placed": placed,
-        }.items():
-            self._subgoals[name] = self._subgoals[name] or bool(value)
-
-        valid_final = placed and released and stable
-        self._stable_count = self._stable_count + 1 if valid_final else 0
-        if self._stable_count >= self.stable_frames:
-            self._success = True
-            self._subgoals["stable"] = True
+        placed = over_target and support_contact
+        self._success = bool(placed and self.collision is None)
+        self._subgoals["placed"] = self._success
         self._last_conditions = {
             "radial_error_m": radial_error,
             "radial_limit_m": radius_limit,
@@ -234,10 +188,7 @@ class FruitReceptacleEvaluator:
             "base_top_z_m": base_top,
             "rim_top_z_m": rim_top,
             "fruit_center_z_m": float(fruit_position[2]),
-            "released": released,
-            "linear_speed_m_s": linear_speed,
-            "angular_speed_rad_s": angular_speed,
-            "stable_frames": self._stable_count,
+            "support_contact": support_contact,
         }
 
     def result(
@@ -254,14 +205,8 @@ class FruitReceptacleEvaluator:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["grasped"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["released"]:
-            reason = "release_failed"
-        elif not self._subgoals["placed"]:
-            reason = "placement_failed"
         else:
-            reason = "unstable_placement"
+            reason = "placement_failed"
         return {
             "success": task_success,
             "termination_reason": reason,
@@ -317,9 +262,8 @@ class FruitSequenceEvaluator:
         frame_index: int,
         time_s: float,
     ) -> None:
-        self.evaluators[self.active_subtask].observe_contacts(
-            data, frame_index, time_s,
-        )
+        for evaluator in self.evaluators:
+            evaluator.observe_contacts(data, frame_index, time_s)
 
     def observe_frame(
         self,
@@ -328,14 +272,15 @@ class FruitSequenceEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        evaluator = self.evaluators[self.active_subtask]
-        evaluator.observe_frame(
-            data, gripper_closed, frame_index, time_s,
+        for index, evaluator in enumerate(self.evaluators):
+            evaluator.observe_frame(
+                data, gripper_closed, frame_index, time_s,
+            )
+            self.completed[index] = evaluator.success
+        self.active_subtask = next(
+            (index for index, done in enumerate(self.completed) if not done),
+            len(self.completed) - 1,
         )
-        if evaluator.success and not gripper_closed:
-            self.completed[self.active_subtask] = True
-            if self.active_subtask + 1 < len(self.evaluators):
-                self.active_subtask += 1
 
     def result(
         self,

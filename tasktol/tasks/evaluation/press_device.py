@@ -7,6 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from .predicates import RobotSafetyMonitor
 from .types import CollisionEvent
 
 
@@ -117,11 +118,11 @@ class PressDeviceEvaluator:
         self.table_bodies = _subtree(model, table)
         self.maximum_press_m = 0.0
         self.pressed = False
-        self._collision: CollisionEvent | None = None
+        self.safety = RobotSafetyMonitor(model)
 
     @property
     def collision(self) -> CollisionEvent | None:
-        return self._collision
+        return self.safety.collision
 
     def _observe_press(self, data: mujoco.MjData) -> None:
         displacement = float(data.qpos[self.button_qpos])
@@ -147,45 +148,7 @@ class PressDeviceEvaluator:
         time_s: float,
     ) -> None:
         self._observe_press(data)
-        if self._collision is not None:
-            return
-        for contact_index in range(data.ncon):
-            contact = data.contact[contact_index]
-            if float(contact.dist) > 1e-6:
-                continue
-            geom_a = int(contact.geom1)
-            geom_b = int(contact.geom2)
-            body_a = int(self.model.geom_bodyid[geom_a])
-            body_b = int(self.model.geom_bodyid[geom_b])
-            bodies = {body_a, body_b}
-            robot = bodies & self.robot_bodies
-            device = bodies & self.device_bodies
-            category: str | None = None
-            if len(robot) == 2 and not bodies <= self.finger_bodies:
-                category = "robot_self_collision"
-            elif robot and device:
-                robot_body = (
-                    body_a if body_a in self.robot_bodies else body_b
-                )
-                # A fingertip may bear on the panel surrounding a small,
-                # nearly flush switch.  The articulated joint still has to
-                # reach its threshold, so panel contact alone cannot pass.
-                if robot_body not in self.finger_bodies:
-                    category = "robot_device_collision"
-            elif robot and bool(bodies & self.table_bodies):
-                category = "robot_table_collision"
-            if category is None:
-                continue
-            self._collision = CollisionEvent(
-                frame_index=int(frame_index),
-                time_s=float(time_s),
-                body_a=self._name(mujoco.mjtObj.mjOBJ_BODY, body_a),
-                body_b=self._name(mujoco.mjtObj.mjOBJ_BODY, body_b),
-                geom_a=self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_a),
-                geom_b=self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_b),
-                category=category,
-            )
-            return
+        self.safety.observe(data, frame_index, time_s)
 
     def observe_frame(
         self,
@@ -199,11 +162,11 @@ class PressDeviceEvaluator:
 
     @property
     def success(self) -> bool:
-        return self.pressed and self._collision is None
+        return self.pressed and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return self._collision is not None
+        return self.collision is not None
 
     def result(
         self,
@@ -211,8 +174,8 @@ class PressDeviceEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         success = self.success and executor_finished
-        if self._collision is not None:
-            reason = self._collision.category
+        if self.collision is not None:
+            reason = self.collision.category
         elif success:
             reason = "success"
         elif timed_out:
@@ -237,8 +200,8 @@ class PressDeviceEvaluator:
             },
             "collision": (
                 None
-                if self._collision is None
-                else self._collision.as_dict()
+                if self.collision is None
+                else self.collision.as_dict()
             ),
             "knocked_over": None,
         }

@@ -6,6 +6,10 @@ import mujoco
 import numpy as np
 
 from ...simulation.robot import RobotHandles
+from ...simulation.randomization.objects import (
+    body_planar_footprint,
+    polygon_distance,
+)
 from .pick_place import (
     _plan_top_pick,
     append_blended_motion,
@@ -19,6 +23,7 @@ _LID_RADIUS_M = 0.103
 _TRANSFER_CLEARANCE_M = 0.100
 _TABLE_RELEASE_CLEARANCE_M = 0.002
 _NON_PANDA_GRASP_BOTTOM_CLEARANCE_M = 0.002
+_POT_LID_PLANAR_CLEARANCE_M = 0.035
 
 
 def active_pot_lid_variant(model: mujoco.MjModel) -> tuple[str, str, str]:
@@ -82,20 +87,39 @@ def _table_bounds(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarra
 def _beside_pot_xy(
     model: mujoco.MjModel,
     data: mujoco.MjData,
+    pot_id: int,
     pot_xy: np.ndarray,
 ) -> np.ndarray:
     bounds, _ = _table_bounds(model, data)
-    offset = 2.0 * _LID_RADIUS_M + 0.035
-    candidates = pot_xy + offset * np.array((
-        (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0),
-    ))
     lower = bounds[0] + _LID_RADIUS_M + 0.010
     upper = bounds[1] - _LID_RADIUS_M - 0.010
-    feasible = [point for point in candidates if np.all(point >= lower) and np.all(point <= upper)]
+    pot_footprint = body_planar_footprint(model, data, pot_id)
+    angles = np.linspace(0.0, 2.0 * np.pi, 16, endpoint=False)
+    unit_directions = np.column_stack((np.cos(angles), np.sin(angles)))
+    lid_angles = np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False)
+    lid_footprint_local = _LID_RADIUS_M * np.column_stack((
+        np.cos(lid_angles), np.sin(lid_angles),
+    ))
+    feasible: list[tuple[float, np.ndarray]] = []
+    # Start near the former nominal displacement, then expand only when the
+    # full pot footprint (especially its long handle) blocks that ring.
+    for offset in np.arange(0.24, 0.381, 0.02):
+        for direction in unit_directions:
+            point = pot_xy + float(offset) * direction
+            if np.any(point < lower) or np.any(point > upper):
+                continue
+            lid_footprint = lid_footprint_local + point
+            if polygon_distance(lid_footprint, pot_footprint) < _POT_LID_PLANAR_CLEARANCE_M:
+                continue
+            feasible.append((float(offset), point))
+        if feasible:
+            break
     if not feasible:
-        raise RuntimeError("No tabletop position beside the pot can contain the lid")
-    table_center = np.mean(bounds, axis=0)
-    return max(feasible, key=lambda point: float(np.linalg.norm(point - table_center))).copy()
+        raise RuntimeError(
+            "No tabletop position beside the complete pot footprint can contain the lid",
+        )
+    # At equal transfer distance, prefer the point nearer the robot base.
+    return min(feasible, key=lambda item: (item[0], float(np.linalg.norm(item[1]))))[1].copy()
 
 
 class ManipulatePotLid:
@@ -178,7 +202,6 @@ class ManipulatePotLid:
             _TRANSFER_CLEARANCE_M,
             "pot lid",
             lid_id,
-            preclose_hold_frames=4,
             gripper_offset_z_m=grasp_offset,
         )
 
@@ -193,7 +216,7 @@ class ManipulatePotLid:
             final_phase = "Lower lid onto pot"
         else:
             destination_lid = np.array((
-                *_beside_pot_xy(self.model, data, pot_position[:2]),
+                *_beside_pot_xy(self.model, data, pot_id, pot_position[:2]),
                 table_top + 0.004 + _TABLE_RELEASE_CLEARANCE_M,
             ))
             final_phase = "Lower lid onto table"

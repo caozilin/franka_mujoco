@@ -8,8 +8,11 @@ import imageio_ffmpeg
 import mujoco
 import numpy as np
 
+from ..policies.openpi.clientlib import image_tools as openpi_image_tools
+
 
 VIDEO_VIEWS = ("combined", "main", "wrist")
+_DATASET_IMAGE_SIZE = 224
 
 
 class CounterfactualVideoRecorder:
@@ -95,3 +98,72 @@ class CounterfactualVideoRecorder:
 
     def __exit__(self, *_args: object) -> None:
         self.close()
+
+
+class CounterfactualDatasetVideoRecorder:
+    """Write the two synchronized 224x224 streams used by collected datasets."""
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        directory: Path,
+        *,
+        width: int = 640,
+        height: int = 480,
+        frame_limit: int | None = None,
+    ) -> None:
+        if width <= 0 or height <= 0 or width * 3 != height * 4:
+            raise ValueError("Source RGB streams must use a positive 4:3 resolution")
+        if frame_limit is not None and frame_limit <= 0:
+            raise ValueError("Dataset video frame limit must be positive")
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.frame_limit = frame_limit
+        self.main_renderer = mujoco.Renderer(model, height=height, width=width)
+        self.wrist_renderer = mujoco.Renderer(model, height=height, width=width)
+        self.main_writer = self._writer(self.directory / "main_rgb.mp4")
+        self.wrist_writer = self._writer(self.directory / "wrist_rgb.mp4")
+        self.frame_count = 0
+
+    @staticmethod
+    def _writer(path: Path):
+        writer = imageio_ffmpeg.write_frames(
+            str(path),
+            (_DATASET_IMAGE_SIZE, _DATASET_IMAGE_SIZE),
+            fps=10,
+            codec="libx264",
+            pix_fmt_in="rgb24",
+            pix_fmt_out="yuv420p",
+            quality=8,
+            macro_block_size=1,
+        )
+        writer.send(None)
+        return writer
+
+    @staticmethod
+    def _dataset_frame(image: np.ndarray) -> np.ndarray:
+        resized = openpi_image_tools.resize_with_pad(
+            np.asarray(image, dtype=np.uint8),
+            _DATASET_IMAGE_SIZE,
+            _DATASET_IMAGE_SIZE,
+        )
+        return np.ascontiguousarray(resized, dtype=np.uint8)
+
+    def capture(self, data: mujoco.MjData) -> None:
+        if self.frame_limit is not None and self.frame_count >= self.frame_limit:
+            return
+        main = CounterfactualVideoRecorder._render(
+            self.main_renderer, data, "front_view",
+        )
+        wrist = CounterfactualVideoRecorder._render(
+            self.wrist_renderer, data, "wrist_camera",
+        )
+        self.main_writer.send(self._dataset_frame(main))
+        self.wrist_writer.send(self._dataset_frame(wrist))
+        self.frame_count += 1
+
+    def close(self) -> None:
+        self.main_writer.close()
+        self.wrist_writer.close()
+        self.main_renderer.close()
+        self.wrist_renderer.close()

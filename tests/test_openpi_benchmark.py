@@ -25,7 +25,10 @@ def _task_json(root: Path) -> None:
         "task_id": BLOCK_TO_PLATE_TASK,
         "task_name": "Place the blue block on the white plate",
         "instruction_file": "instructions.json",
-        "video": {"resolution": [64, 48]},
+        "video": {
+            "resolution": [224, 224],
+            "source_render_resolution": [64, 48],
+        },
         "collection": {"maximum_frames_per_episode": 20},
         "annotation": {
             "rotation_tolerance_profiles_rad": {

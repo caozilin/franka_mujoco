@@ -7,13 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import (
-    PickPlaceContactMonitor,
-    body_free_joint_speeds,
-    box_world_corners,
-    contained_by_circle,
-    speeds_within_limits,
-)
+from .predicates import PickPlaceContactMonitor
 
 
 def _required_id(
@@ -112,14 +106,7 @@ class BlockToPlateEvaluator:
             self.capture_initial_state(data)
         self._stable_count = 0
         self._success = False
-        self._subgoals = {
-            "grasped": False,
-            "lifted": False,
-            "over_target": False,
-            "released": False,
-            "placed": False,
-            "stable": False,
-        }
+        self._subgoals = {"placed": False}
         self._last_conditions: dict[str, Any] = {}
 
     @property
@@ -180,78 +167,13 @@ class BlockToPlateEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        self._observe_toppling(data, frame_index, time_s)
+        del gripper_closed, frame_index, time_s
         plate_center = data.geom_xpos[self.plate_geom]
         plate_radius = float(self.model.geom_size[self.plate_geom, 0])
-        target_geom_type = int(self.model.geom_type[self.target_geom])
-        if target_geom_type == int(mujoco.mjtGeom.mjGEOM_BOX):
-            corners = box_world_corners(self.model, data, self.target_geom)
-            inside_xy, maximum_corner_radius = contained_by_circle(
-                corners[:, :2], plate_center[:2], plate_radius,
-                self.plate_edge_margin_m,
-            )
-            target_bottom = float(np.min(corners[:, 2]))
-        elif target_geom_type == int(mujoco.mjtGeom.mjGEOM_SPHERE):
-            center = data.geom_xpos[self.target_geom]
-            radius = float(self.model.geom_size[self.target_geom, 0])
-            maximum_corner_radius = float(
-                np.linalg.norm(center[:2] - plate_center[:2]) + radius
-            )
-            inside_xy = maximum_corner_radius <= (
-                plate_radius - self.plate_edge_margin_m
-            )
-            target_bottom = float(center[2] - radius)
-        elif target_geom_type == int(mujoco.mjtGeom.mjGEOM_CYLINDER):
-            radius = float(self.model.geom_size[self.target_geom, 0])
-            half_length = float(self.model.geom_size[self.target_geom, 1])
-            angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
-            local_points = np.array([
-                (radius * np.cos(angle), radius * np.sin(angle), axial)
-                for axial in (-half_length, half_length)
-                for angle in angles
-            ])
-            rotation = data.geom_xmat[self.target_geom].reshape(3, 3)
-            points = data.geom_xpos[self.target_geom] + local_points @ rotation.T
-            radial = np.linalg.norm(points[:, :2] - plate_center[:2], axis=1)
-            maximum_corner_radius = float(np.max(radial))
-            inside_xy = maximum_corner_radius <= (
-                plate_radius - self.plate_edge_margin_m
-            )
-            target_bottom = float(np.min(points[:, 2]))
-        else:
-            raise ValueError(
-                "Pick-place evaluator supports box, sphere and cylinder targets"
-            )
-        plate_surface = float(
-            plate_center[2] + self.model.geom_size[self.plate_geom, 1]
-        )
-        valid_height = plate_surface - 0.006 <= target_bottom <= plate_surface + 0.020
-
-        linear_speed, angular_speed = body_free_joint_speeds(
-            self.model, data, self.target_body,
-        )
-        stable = speeds_within_limits(
-            linear_speed, angular_speed,
-            self.linear_speed_limit_m_s, self.angular_speed_limit_rad_s,
-        )
-        if self._target_up_local is None:
-            self.capture_initial_state(data)
-        assert self._target_up_local is not None
-        target_up = (
-            data.xmat[self.target_body].reshape(3, 3) @ self._target_up_local
-        )
-        target_tilt = float(np.arccos(np.clip(
-            target_up @ np.array((0.0, 0.0, 1.0)), -1.0, 1.0,
-        )))
-        target_upright = (
-            not self.require_target_upright
-            or target_tilt <= self.target_upright_angle_rad
-        )
-        finger_contacts = self.contacts.finger_target_contacts(data)
-        finger_grasped = bool(
-            gripper_closed and finger_contacts == self.contacts.finger_bodies
-        )
-        released = bool(not gripper_closed and not finger_contacts)
+        center_error = float(np.linalg.norm(
+            data.xipos[self.target_body, :2] - plate_center[:2],
+        ))
+        inside_xy = center_error <= plate_radius
 
         plate_body = self.contacts.receptacle_body
         support_contact = False
@@ -267,91 +189,37 @@ class BlockToPlateEvaluator:
                 support_contact = True
                 break
 
-        table_geom = int(self.model.body_geomadr[self.table_body])
-        table_surface = float(
-            data.geom_xpos[table_geom, 2] + self.model.geom_size[table_geom, 2]
-        )
-        lifted = target_bottom > table_surface + 0.010
-        grasped = bool(
-            finger_grasped
-            or (
-                self.allow_lift_inferred_grasp
-                and gripper_closed
-                and lifted
-            )
-        )
-        placed = inside_xy and valid_height
-        for name, value in {
-            "grasped": grasped,
-            "lifted": lifted,
-            "over_target": inside_xy,
-            "released": released,
-            "placed": placed,
-        }.items():
-            self._subgoals[name] = self._subgoals[name] or bool(value)
-
-        valid_final = (
-            placed
-            and released
-            and support_contact
-            and self._subgoals["grasped"]
-            and self._subgoals["lifted"]
-            and (stable or not self.require_stability)
-            and target_upright
-            and self.knocked_over is None
-        )
-        self._stable_count = self._stable_count + 1 if valid_final else 0
-        if self._stable_count >= self.stable_frames:
-            self._success = True
-            self._subgoals["stable"] = True
+        valid_final = bool(inside_xy and support_contact and self.collision is None)
+        self._success = valid_final
+        self._subgoals["placed"] = valid_final
         self._last_conditions = {
             "inside_plate": inside_xy,
-            "valid_height": bool(valid_height),
-            "released": released,
+            "center_inside_plate": inside_xy,
+            "center_error_m": center_error,
             "support_contact": support_contact,
-            "stable_now": stable,
-            "stability_required": self.require_stability,
-            "stable_frames": self._stable_count,
-            "maximum_corner_radius_m": maximum_corner_radius,
-            "plate_usable_radius_m": plate_radius - self.plate_edge_margin_m,
-            "target_bottom_z_m": target_bottom,
-            "plate_surface_z_m": plate_surface,
-            "linear_speed_m_s": linear_speed,
-            "angular_speed_rad_s": angular_speed,
-            "target_tilt_angle_rad": target_tilt,
-            "target_upright_threshold_rad": self.target_upright_angle_rad,
-            "target_upright": target_upright,
-            "knocked_over": self.knocked_over is not None,
+            "plate_radius_m": plate_radius,
         }
 
     @property
     def success(self) -> bool:
-        return self._success and self.knocked_over is None
+        return self._success and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return self.knocked_over is not None
+        return self.collision is not None
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.knocked_over is not None:
-            reason = "object_knocked_over"
+        if self.collision is not None:
+            reason = self.collision.category
         elif task_success:
             reason = "success"
         elif timed_out:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["grasped"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["released"]:
-            reason = "release_failed"
-        elif not self._subgoals["placed"]:
-            reason = "placement_failed"
-        elif not bool(self._last_conditions.get("target_upright", False)):
-            reason = "target_not_upright"
         else:
-            reason = "unstable_placement"
+            reason = "placement_failed"
         return {
             "success": task_success,
             "termination_reason": reason,

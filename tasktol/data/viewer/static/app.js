@@ -16,7 +16,7 @@ const DEFAULT_SPATIAL_YAW_RAD = 15 * Math.PI / 180;
 const DEFAULT_SPATIAL_PITCH_RAD = 12 * Math.PI / 180;
 
 const state = {
-  datasets: [], dataset: null, episode: null, payload: null, frames: [], annotations: [],
+  datasets: [], folder: null, dataset: null, episode: null, payload: null, frames: [], annotations: [],
   frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false,
   view: {...FALLBACK_MAIN_CAMERA, zoom: 1.0, mode: "FRONT_VIEW"}, chartCache: null,
 };
@@ -189,8 +189,10 @@ async function loadDatasets() {
   try {
     const payload = await fetchJSON("/api/datasets");
     state.datasets = payload.datasets;
-    renderDatasetList();
     if (!state.datasets.length) {
+      state.folder = null;
+      renderFolderList();
+      renderDatasetList();
       $("#emptyState h2").textContent = "未发现 TaskTol 数据集";
       $("#emptyState p").textContent = "指定的目录中需要包含 manifest.json 与 task_metadata.json。";
       return;
@@ -201,20 +203,77 @@ async function loadDatasets() {
     const index = Math.max(0, state.datasets.findIndex(item => (
       item.relative_path === requested && item.source_type === requestedSource
     )));
+    state.folder = folderForDataset(state.datasets[index]);
+    renderFolderList();
     await selectDataset(index, query.get("episode"));
   } catch (error) { showError(error.message); }
+}
+
+function folderForDataset(dataset) {
+  const parts = String(dataset.relative_path || "").split("/").filter(Boolean);
+  const robot = String(dataset.robot || "other");
+  if (dataset.source_type === "dataset" && parts.length > 1) return parts[0];
+  if (dataset.source_type === "benchmark" && parts.length > 2
+      && (parts[0] === robot || parts[0].startsWith(`${robot}_`))) return parts[0];
+  return robot;
+}
+
+function datasetFolders() {
+  const folders = new Map();
+  state.datasets.forEach(dataset => {
+    const name = folderForDataset(dataset);
+    const entry = folders.get(name) || {name, datasets: 0, episodes: 0};
+    entry.datasets += 1;
+    entry.episodes += Number(dataset.episode_count || 0);
+    folders.set(name, entry);
+  });
+  return [...folders.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderFolderList() {
+  const container = $("#folderList");
+  container.innerHTML = "";
+  datasetFolders().forEach(folder => {
+    const button = document.createElement("button");
+    button.className = `folder-item${state.folder === folder.name ? " active" : ""}`;
+    button.innerHTML = `<strong></strong><span></span>`;
+    button.querySelector("strong").textContent = folder.name;
+    button.querySelector("strong").title = folder.name;
+    const itemLabel = `item${folder.datasets === 1 ? "" : "s"}`;
+    button.querySelector("span").textContent = `${folder.datasets} ${itemLabel} · ${folder.episodes} eps`;
+    button.addEventListener("click", () => selectFolder(folder.name));
+    container.appendChild(button);
+  });
+}
+
+async function selectFolder(folder) {
+  state.folder = folder;
+  state.dataset = null;
+  state.episode = null;
+  renderFolderList();
+  renderDatasetList();
+  renderEpisodeList();
+  const index = state.datasets.findIndex(dataset => folderForDataset(dataset) === folder);
+  if (index >= 0) await selectDataset(index);
 }
 
 function renderDatasetList() {
   const container = $("#datasetList");
   container.innerHTML = "";
   state.datasets.forEach((dataset, index) => {
+    if (folderForDataset(dataset) !== state.folder) return;
     const button = document.createElement("button");
     button.className = `dataset-item${state.dataset === dataset ? " active" : ""}`;
     button.innerHTML = `<strong></strong><span></span>`;
-    button.querySelector("strong").textContent = `${dataset.source_type === "benchmark" ? "ROLLOUT · " : "DATASET · "}${dataset.task_id}`;
-    const suffix = dataset.source_type === "benchmark" ? ` · ${dataset.tolerance_mode}` : "";
-    button.querySelector("span").textContent = `${dataset.scene} · ${dataset.episode_count} episodes${suffix}`;
+    const title = dataset.display_name || dataset.task_name || dataset.task_id;
+    const robotNames = {panda: "Franka", ur5e: "UR5e", xarm7: "xArm7"};
+    const robot = robotNames[dataset.robot] || dataset.robot;
+    const source = dataset.source_type === "benchmark" ? "rollout" : "dataset";
+    const count = `${dataset.episode_count} episode${dataset.episode_count === 1 ? "" : "s"}`;
+    button.querySelector("strong").textContent = title;
+    button.querySelector("strong").title = title;
+    button.querySelector("span").textContent = `${robot} ${source} · ${count}`
+      + (dataset.source_type === "benchmark" ? ` · ${dataset.tolerance_mode}` : "");
     button.addEventListener("click", () => selectDataset(index));
     container.appendChild(button);
   });
@@ -222,6 +281,8 @@ function renderDatasetList() {
 
 async function selectDataset(index, requestedEpisode = null) {
   state.dataset = state.datasets[index];
+  state.folder = folderForDataset(state.dataset);
+  renderFolderList();
   renderDatasetList();
   renderEpisodeList();
   const episodes = state.dataset.episodes || [];

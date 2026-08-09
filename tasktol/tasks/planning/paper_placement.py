@@ -8,6 +8,7 @@ import mujoco
 import numpy as np
 
 from .pick_place import (
+    _NARROW_FINGERTIP_CONTACT_HEIGHT_THRESHOLD_M,
     PickBox,
     _nearest_downward_rotation,
     _plan_top_pick,
@@ -39,19 +40,6 @@ def _limited(limits: MotionLimits, speed: float) -> MotionLimits:
         angular_speed_rad_s=limits.angular_speed_rad_s,
         command_rate_hz=limits.command_rate_hz,
     )
-
-
-def _upright_box_forward_bias_m(
-    handles: RobotHandles,
-    horizontal_half_extent_m: float,
-) -> float:
-    """Compensate tall-box slip toward the xArm base after closing."""
-    if handles.spec.uid == "xarm7":
-        narrow_extra = 1.1 * max(
-            0.0, 0.020 - float(horizontal_half_extent_m),
-        )
-        return 0.0065 + narrow_extra
-    return 0.0
 
 
 class PlaceBlockOnPaper:
@@ -153,9 +141,19 @@ class PlaceBlockOnPaper:
             "cylinder",
             body_id,
             grasp_height_bias_m=grasp_height_bias,
-            preclose_hold_frames=12,
             gripper_offset_z_m=(
-                envelope.upper_box_center_offset(half_length)
+                envelope.upper_box_center_offset(
+                    half_length,
+                    height_bias_m=(
+                        0.006
+                        if (
+                            upright
+                            and envelope.finger_contact_height_m
+                            >= _NARROW_FINGERTIP_CONTACT_HEIGHT_THRESHOLD_M
+                        )
+                        else 0.0
+                    ),
+                )
                 if upright else gripper_offset_z
             ),
         )
@@ -228,7 +226,6 @@ class PlaceBlockOnPaper:
                     )
                     else 0.0
                 ),
-                preclose_hold_frames=12,
                 object_label=self.object_label,
             ).plan(
                 data,
@@ -279,11 +276,16 @@ class PlaceBlockOnPaper:
             + self.model.geom_size[table_geom, 2]
         )
         desired_center = data.xpos[region_body].copy()
-        if upright and object_kind == "box":
-            desired_center[0] += _upright_box_forward_bias_m(
-                self.handles,
-                float(self.model.geom_size[block_geom, 0]),
-            )
+        if (
+            upright
+            and object_kind == "box"
+            and self.handles.spec.uid == "xarm7"
+            and float(self.model.geom_size[block_geom, 0]) <= 0.0151
+        ):
+            # The narrow upright box settles consistently away from the xArm
+            # tool axis after closure. Compensate the measured world-frame
+            # residual; wider variants do not exhibit this slip.
+            desired_center[:2] += (-0.004, -0.005)
         object_height = 2.0 * pick.object_vertical_half_extent
         release_clearance = (
             0.012

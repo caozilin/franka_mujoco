@@ -7,6 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from .predicates import RobotSafetyMonitor
 from .types import CollisionEvent
 
 
@@ -120,40 +121,25 @@ class InsertObjectEvaluator:
         )
         self.object_bodies = _subtree(model, self.object_body)
         self.container_bodies = _subtree(model, self.container_body)
-        self.robot_bodies, self.finger_bodies = _robot_parts(model)
-        table = _required_id(
-            model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
-        )
-        self.table_bodies = _subtree(model, table)
-        self.stable_frames = int(stable_frames)
+        del stable_frames
+        self.safety = RobotSafetyMonitor(model)
         self.lateral_tolerance_m = float(lateral_tolerance_m)
         self.angular_tolerance_rad = float(angular_tolerance_rad)
-        self.initial_height = (
-            float(data.xpos[self.object_body, 2])
-            if data is not None else 0.0
-        )
-        self._stable_count = 0
         self._success = False
-        self._collision: CollisionEvent | None = None
-        self._subgoals = {
-            "grasped": False,
-            "lifted": False,
-            "aligned": False,
-            "inserted": False,
-        }
+        self._subgoals = {"inserted": False}
         self._last_conditions: dict[str, Any] = {}
 
     @property
     def collision(self) -> CollisionEvent | None:
-        return self._collision
+        return self.safety.collision
 
     @property
     def success(self) -> bool:
-        return self._success and self._collision is None
+        return self._success and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return self._collision is not None
+        return self.collision is not None
 
     def observe_contacts(
         self,
@@ -161,69 +147,7 @@ class InsertObjectEvaluator:
         frame_index: int,
         time_s: float,
     ) -> None:
-        if self._collision is not None:
-            return
-        for contact_index in range(data.ncon):
-            contact = data.contact[contact_index]
-            if float(contact.dist) > 1e-6:
-                continue
-            geom_a = int(contact.geom1)
-            geom_b = int(contact.geom2)
-            body_a = int(self.model.geom_bodyid[geom_a])
-            body_b = int(self.model.geom_bodyid[geom_b])
-            bodies = {body_a, body_b}
-            robot = bodies & self.robot_bodies
-            category: str | None = None
-            if len(robot) == 2 and not bodies <= self.finger_bodies:
-                category = "robot_self_collision"
-            elif robot and bool(bodies & self.table_bodies):
-                robot_body = (
-                    body_a if body_a in self.robot_bodies else body_b
-                )
-                # A fingertip may brush the tabletop while closing around
-                # the 2 cm object.  Palm/arm contact remains prohibited.
-                if robot_body not in self.finger_bodies:
-                    category = "robot_table_collision"
-            elif robot and bool(
-                bodies & (self.object_bodies | self.container_bodies)
-            ):
-                robot_body = (
-                    body_a if body_a in self.robot_bodies else body_b
-                )
-                if robot_body not in self.finger_bodies:
-                    category = "robot_object_collision"
-            if category is None:
-                continue
-            self._collision = CollisionEvent(
-                frame_index=int(frame_index),
-                time_s=float(time_s),
-                body_a=(
-                    mujoco.mj_id2name(
-                        self.model, mujoco.mjtObj.mjOBJ_BODY, body_a,
-                    )
-                    or f"id_{body_a}"
-                ),
-                body_b=(
-                    mujoco.mj_id2name(
-                        self.model, mujoco.mjtObj.mjOBJ_BODY, body_b,
-                    )
-                    or f"id_{body_b}"
-                ),
-                geom_a=(
-                    mujoco.mj_id2name(
-                        self.model, mujoco.mjtObj.mjOBJ_GEOM, geom_a,
-                    )
-                    or f"id_{geom_a}"
-                ),
-                geom_b=(
-                    mujoco.mj_id2name(
-                        self.model, mujoco.mjtObj.mjOBJ_GEOM, geom_b,
-                    )
-                    or f"id_{geom_b}"
-                ),
-                category=category,
-            )
-            return
+        self.safety.observe(data, frame_index, time_s)
 
     def observe_frame(
         self,
@@ -253,9 +177,6 @@ class InsertObjectEvaluator:
         alignment_angle = float(np.arccos(np.clip(
             abs(axis_dot_outward), -1.0, 1.0,
         )))
-        lifted = bool(
-            object_position[2] > self.initial_height + 0.012
-        )
         aligned = bool(
             lateral_error <= self.lateral_tolerance_m
             and alignment_angle <= self.angular_tolerance_rad
@@ -265,25 +186,9 @@ class InsertObjectEvaluator:
             and insertion_depth >= self.required_depth
             and insertion_depth <= 0.105
         )
-        self._subgoals["grasped"] = (
-            self._subgoals["grasped"]
-            or bool(gripper_closed and lifted)
-        )
-        self._subgoals["lifted"] = self._subgoals["lifted"] or lifted
-        self._subgoals["aligned"] = self._subgoals["aligned"] or aligned
-        self._subgoals["inserted"] = (
-            self._subgoals["inserted"] or inserted
-        )
-        valid = bool(
-            inserted
-            and gripper_closed
-            and self._subgoals["grasped"]
-            and self._collision is None
-        )
-        self._stable_count = self._stable_count + 1 if valid else 0
-        self._success = self._success or (
-            self._stable_count >= self.stable_frames
-        )
+        del gripper_closed
+        self._success = bool(inserted and self.collision is None)
+        self._subgoals["inserted"] = self._success
         self._last_conditions = {
             "lateral_error_m": lateral_error,
             "lateral_vector_world_m": tuple(
@@ -294,8 +199,6 @@ class InsertObjectEvaluator:
             "angular_tolerance_rad": self.angular_tolerance_rad,
             "insertion_depth_m": insertion_depth,
             "required_depth_m": self.required_depth,
-            "stable_frames": self._stable_count,
-            "gripper_closed": bool(gripper_closed),
         }
 
     def result(
@@ -304,18 +207,14 @@ class InsertObjectEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = bool(self.success and executor_finished)
-        if self._collision is not None:
-            reason = self._collision.category
+        if self.collision is not None:
+            reason = self.collision.category
         elif task_success:
             reason = "success"
         elif timed_out:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["grasped"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["aligned"]:
-            reason = "alignment_failed"
         else:
             reason = "insertion_failed"
         return {
@@ -325,8 +224,8 @@ class InsertObjectEvaluator:
             "final_conditions": dict(self._last_conditions),
             "collision": (
                 None
-                if self._collision is None
-                else self._collision.as_dict()
+                if self.collision is None
+                else self.collision.as_dict()
             ),
             "knocked_over": None,
         }

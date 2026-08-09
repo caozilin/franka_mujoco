@@ -50,7 +50,14 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
         )
         if not instructions:
             raise ValueError(f"Task contains no language instructions: {instruction_path}")
-        resolution = metadata.get("video", {}).get("resolution", (640, 480))
+        video_metadata = metadata.get("video", {})
+        # OpenPI-ready dataset videos are letterboxed to 224x224. Benchmarks
+        # must still render at the source camera aspect ratio so the policy's
+        # own preprocessing sees the same pixels as collection did.
+        resolution = video_metadata.get(
+            "source_render_resolution",
+            video_metadata.get("resolution", (640, 480)),
+        )
         raw_profiles = metadata.get("annotation", {}).get(
             "rotation_tolerance_profiles_rad", {},
         )

@@ -32,6 +32,8 @@ from ..control.block_sqp import (
 from ..control.dls import IKDiagnostics, NullspaceIK, TargetPose
 from ..control.impedance import OperationalSpaceImpedance
 from ..control.joint_tracker import JointReferenceTracker
+from ..tasks import create_task_evaluator
+from ..tasks.evaluation.types import TaskEvaluator
 from ..tasks.phases import PhaseClassifier
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.cameras import set_wrist_camera_calibration
@@ -337,6 +339,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     )
     preset_evaluation_active = False
     preset_evaluation_remaining_s: float | None = None
+    preset_evaluator: TaskEvaluator | None = None
+    preset_evaluator_frame = 0
+    preset_result_status: str | None = None
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
     dls_previous_q = joint_target.copy()
@@ -386,13 +391,30 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_reference_start_rotation = rotation.copy()
         evaluation_reference_goal_rotation = rotation.copy()
 
-    def stop_preset_evaluation() -> None:
+    def stop_preset_evaluation(*, finalize_task: bool = False) -> None:
         nonlocal preset_evaluation_active
         nonlocal preset_evaluation_remaining_s
+        nonlocal preset_evaluator
+        nonlocal preset_result_status
         if preset_evaluation_active:
             evaluation_recorder.stop()
+        if finalize_task and preset_evaluator is not None:
+            result = preset_evaluator.result(True, timed_out=False)
+            preset_result_status = (
+                "success"
+                if bool(result.get("success"))
+                else f"failed: {result.get('failure_reason') or 'task_failed'}"
+            )
+        elif not finalize_task:
+            preset_result_status = None
+        preset_evaluator = None
         preset_evaluation_active = False
         preset_evaluation_remaining_s = None
+
+    def displayed_preset_status() -> str:
+        if not preset_task.active and preset_result_status is not None:
+            return preset_result_status
+        return preset_task.status
 
     def start_evaluation() -> None:
         evaluation_recorder.start()
@@ -427,6 +449,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal block_cached_plan, block_cached_index
         nonlocal block_cached_diagnostics
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
+        nonlocal preset_evaluator, preset_evaluator_frame
+        nonlocal preset_result_status
         nonlocal observed_dynamic_replans
         nonlocal live_tolerance_ema_weights
         pressed: set[str] = set()
@@ -769,6 +793,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         snapshot.preset_task_name, active_scene_name, data,
                         current_position, current_rotation,
                     )
+                    preset_evaluator = create_task_evaluator(
+                        active_scene_name,
+                        snapshot.preset_task_name,
+                        model,
+                        data,
+                    )
+                    preset_evaluator_frame = 0
+                    preset_result_status = None
                     gripper_phase_classifier.reset()
                     gripper_phase_accumulator = TELEOP_DT
                     panel.reset_tolerance_subtask()
@@ -805,7 +837,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             if preset_task.active:
                 gripper_closed = task_gripper_closed
             if ui_refreshed:
-                panel.preset_task_status(preset_task.status)
+                panel.preset_task_status(displayed_preset_status())
                 panel.recording_state(
                     evaluation_recorder.recording,
                     trajectory_recorder.recording,
@@ -1241,6 +1273,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 joint_command,
                 data.qpos[handles.qpos_ids],
                 physics_dt,
+                data.qvel[handles.dof_ids],
             )
             data.ctrl[handles.actuator_ids] = actuator_command
             data.qfrc_applied[handles.dof_ids] = 0.0
@@ -1254,19 +1287,38 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         gripper_ctrl += float(np.clip(gripper_target - gripper_ctrl, -max_step, max_step))
         data.ctrl[handles.gripper_id] = gripper_ctrl
         mujoco.mj_step(model, data)
+        if preset_evaluator is not None:
+            preset_evaluator.observe_contacts(
+                data,
+                preset_evaluator_frame,
+                float(data.time),
+            )
+            if preset_evaluator.should_abort:
+                collision = getattr(preset_evaluator, "collision", None)
+                reason = (
+                    collision.category
+                    if collision is not None
+                    else "robot_safety_collision"
+                )
+                preset_task.cancel(reason)
+                preset_result_status = f"failed: {reason}"
+                stop_preset_evaluation(finalize_task=True)
         evaluation_summary = evaluation_recorder.sample_physics(
             data,
             alpha,
             commanded=evaluation_commanded,
         )
-        if preset_evaluation_remaining_s is not None:
-            preset_evaluation_remaining_s -= physics_dt
-            if preset_evaluation_remaining_s <= 1e-12:
-                stop_preset_evaluation()
-
         gripper_phase_accumulator += physics_dt
         if gripper_phase_accumulator + 1e-12 >= TELEOP_DT:
             gripper_phase_accumulator %= TELEOP_DT
+            if preset_evaluator is not None:
+                preset_evaluator.observe_frame(
+                    data,
+                    gripper_closed,
+                    preset_evaluator_frame,
+                    float(data.time),
+                )
+                preset_evaluator_frame += 1
             phase_observation = gripper_phase_classifier.update_from_data(
                 data, gripper_closed,
             )
@@ -1278,6 +1330,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 clear_block_plan()
             if panel is not None:
                 panel.set_gripper_phase(phase_observation)
+
+        if preset_evaluation_remaining_s is not None:
+            preset_evaluation_remaining_s -= physics_dt
+            if preset_evaluation_remaining_s <= 1e-12:
+                stop_preset_evaluation(finalize_task=True)
 
         telemetry_accumulator += physics_dt
         if panel is not None and telemetry_accumulator + 1e-12 >= TELEOP_DT:
@@ -1315,7 +1372,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 evaluation_recorder.recording,
             )
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
-            panel.preset_task_status(preset_task.status)
+            panel.preset_task_status(displayed_preset_status())
             if wrist_renderer is not None:
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None

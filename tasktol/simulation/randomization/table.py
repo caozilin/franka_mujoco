@@ -17,7 +17,7 @@ class TableRandomizer:
     """Uniformly translate a table along forward, lateral and vertical axes."""
 
     # World X is forward/back, Y is left/right and Z is vertical.
-    MAX_OFFSET_M = np.array((0.08, 0.10, 0.06))
+    MAX_OFFSET_M = np.array((0.04, 0.05, 0.03))
     _RNG_STREAM_ID = 0x5441424C45  # "TABLE", independent of the camera stream.
 
     def __init__(self, center_position: np.ndarray) -> None:

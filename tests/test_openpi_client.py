@@ -14,6 +14,13 @@ from tasktol.policies.openpi.clientlib.base_policy import BasePolicy
 from tasktol.policies.openpi.clientlib.runtime.runtime import Runtime
 from tasktol.policies.openpi.clientlib.websocket_client_policy import WebsocketClientPolicy
 from tasktol.benchmark.runner import _policy_steps
+from tasktol.data.collector import (
+    OPENPI_IMAGE_HEIGHT,
+    OPENPI_IMAGE_WIDTH,
+    CollectionConfig,
+    _openpi_video_frame,
+    _task_metadata,
+)
 from tasktol.geometry import canonical_rotation_vector, rotation_matrix
 
 
@@ -44,6 +51,23 @@ def test_image_resize_and_numpy_messagepack() -> None:
     assert np.array_equal(restored["float"], source["float"], equal_nan=True)
     assert np.array_equal(restored["integer"], source["integer"])
     assert restored["scalar"] == source["scalar"]
+
+
+def test_collector_records_exact_openpi_letterboxed_frames() -> None:
+    source = np.full((480, 640, 3), (17, 83, 201), dtype=np.uint8)
+    frame = _openpi_video_frame(source)
+
+    assert frame.shape == (OPENPI_IMAGE_HEIGHT, OPENPI_IMAGE_WIDTH, 3)
+    assert frame.dtype == np.uint8
+    assert frame.flags.c_contiguous
+    np.testing.assert_array_equal(frame[:28], 0)
+    assert np.all(frame[28:196] == np.asarray((17, 83, 201), dtype=np.uint8))
+    np.testing.assert_array_equal(frame[196:], 0)
+
+    metadata = _task_metadata(CollectionConfig(), "instructions.json")
+    assert metadata["video"]["resolution"] == [224, 224]
+    assert metadata["video"]["source_render_resolution"] == [640, 480]
+    assert metadata["video"]["preprocessing"]["name"] == "openpi_resize_with_pad"
 
 
 def test_action_chunk_broker_and_public_imports() -> None:

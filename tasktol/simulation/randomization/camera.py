@@ -15,18 +15,18 @@ from ...geometry import axis_angle_matrix
 class CameraRandomizationLimits:
     """Hard truncation bounds and Gaussian standard deviations."""
 
-    lateral_m: float = 0.20
-    vertical_m: float = 0.15
-    depth_m: float = 0.22
-    lateral_std_m: float = 0.08
-    vertical_std_m: float = 0.06
-    depth_std_m: float = 0.09
-    tilt_x_deg: float = 7.0
-    tilt_y_deg: float = 7.0
-    roll_deg: float = 3.0
-    tilt_x_std_deg: float = 3.0
-    tilt_y_std_deg: float = 3.0
-    roll_std_deg: float = 1.2
+    lateral_m: float = 0.10
+    vertical_m: float = 0.075
+    depth_m: float = 0.11
+    lateral_std_m: float = 0.04
+    vertical_std_m: float = 0.03
+    depth_std_m: float = 0.045
+    tilt_x_deg: float = 3.5
+    tilt_y_deg: float = 3.5
+    roll_deg: float = 1.5
+    tilt_x_std_deg: float = 1.5
+    tilt_y_std_deg: float = 1.5
+    roll_std_deg: float = 0.6
 
 
 @dataclass(frozen=True)

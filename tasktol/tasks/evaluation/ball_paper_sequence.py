@@ -73,7 +73,7 @@ class BallPaperSequenceEvaluator:
 
     @property
     def success(self) -> bool:
-        return all(self.completed)
+        return all(evaluator.success for evaluator in self.evaluators)
 
     @property
     def should_abort(self) -> bool:
@@ -85,9 +85,8 @@ class BallPaperSequenceEvaluator:
         frame_index: int,
         time_s: float,
     ) -> None:
-        self.evaluators[self.active_subtask].observe_contacts(
-            data, frame_index, time_s,
-        )
+        for evaluator in self.evaluators:
+            evaluator.observe_contacts(data, frame_index, time_s)
 
     def observe_frame(
         self,
@@ -96,14 +95,15 @@ class BallPaperSequenceEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        evaluator = self.evaluators[self.active_subtask]
-        evaluator.observe_frame(
-            data, gripper_closed, frame_index, time_s,
+        for index, evaluator in enumerate(self.evaluators):
+            evaluator.observe_frame(
+                data, gripper_closed, frame_index, time_s,
+            )
+            self.completed[index] = evaluator.success
+        self.active_subtask = next(
+            (index for index, done in enumerate(self.completed) if not done),
+            len(self.completed) - 1,
         )
-        if evaluator.success and not gripper_closed:
-            self.completed[self.active_subtask] = True
-            if self.active_subtask + 1 < len(self.evaluators):
-                self.active_subtask += 1
 
     def result(
         self,

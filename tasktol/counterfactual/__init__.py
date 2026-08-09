@@ -1,4 +1,4 @@
-"""Task-level counterfactual rotation-tolerance annotation."""
+"""Task-level search with independent per-episode tolerance refinement."""
 
 from .intervention import (
     CounterfactualPlan,

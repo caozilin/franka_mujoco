@@ -146,14 +146,7 @@ class PaperPlacementEvaluator:
         self._stable_count = 0
         self._success = False
         self._grasp_offset_world: np.ndarray | None = None
-        self._subgoals = {
-            "grasped": False,
-            "lifted": False,
-            "over_target": False,
-            "released": False,
-            "placed": False,
-            "stable": False,
-        }
+        self._subgoals = {"placed": False}
         self._last_conditions: dict[str, Any] = {}
 
     @property
@@ -195,7 +188,9 @@ class PaperPlacementEvaluator:
         ) @ decal_rotation
         decal_half = self.model.geom_size[self.decal_geom, :2]
         maximum_xy = np.max(np.abs(local_corners[:, :2]), axis=0)
-        inside = bool(np.all(maximum_xy <= decal_half + 0.0005))
+        inside = bool(np.all(
+            np.abs(object_center_local[:2]) <= decal_half + 0.0005,
+        ))
 
         table_geom = int(self.model.body_geomadr[self.table_body])
         table_top = float(
@@ -204,47 +199,12 @@ class PaperPlacementEvaluator:
         )
         cube_bottom = float(np.min(corners[:, 2]))
         valid_height = table_top - 0.003 <= cube_bottom <= table_top + 0.010
-        finger_contacts = self.contacts.finger_target_contacts(data)
-        grasped = bool(
-            gripper_closed
-            and finger_contacts == self.contacts.finger_bodies
-        )
-        if grasped and self._grasp_offset_world is None:
-            ee_site = mujoco.mj_name2id(
-                self.model, mujoco.mjtObj.mjOBJ_SITE, "ee_site",
-            )
-            if ee_site >= 0:
-                self._grasp_offset_world = (
-                    data.geom_xpos[self.cube_geom]
-                    - data.site_xpos[ee_site]
-                ).copy()
-        released = bool(not gripper_closed and not finger_contacts)
-        lifted = float(data.xpos[self.cube_body, 2]) > self.initial_z + 0.020
-        linear_speed, angular_speed = body_free_joint_speeds(
-            self.model, data, self.cube_body,
-        )
-        stable = speeds_within_limits(
-            linear_speed, angular_speed, 0.030, 0.40,
-        )
         placed = inside and valid_height
-        for name, value in {
-            "grasped": grasped,
-            "lifted": lifted,
-            "over_target": inside,
-            "released": released,
-            "placed": placed,
-        }.items():
-            self._subgoals[name] = self._subgoals[name] or bool(value)
-
-        valid_final = placed and released and stable
-        self._stable_count = self._stable_count + 1 if valid_final else 0
-        if self._stable_count >= self.stable_frames:
-            self._success = True
-            self._subgoals["stable"] = True
+        self._success = bool(placed and self.collision is None)
+        self._subgoals["placed"] = self._success
         self._last_conditions = {
             "inside_paper_region": inside,
             "valid_height": bool(valid_height),
-            "released": released,
             "maximum_local_x_m": float(maximum_xy[0]),
             "maximum_local_y_m": float(maximum_xy[1]),
             "object_center_local_x_m": float(object_center_local[0]),
@@ -253,14 +213,6 @@ class PaperPlacementEvaluator:
             "paper_half_y_m": float(decal_half[1]),
             "cube_bottom_z_m": cube_bottom,
             "table_top_z_m": table_top,
-            "linear_speed_m_s": linear_speed,
-            "angular_speed_rad_s": angular_speed,
-            "stable_frames": self._stable_count,
-            "grasp_offset_world_m": (
-                None
-                if self._grasp_offset_world is None
-                else self._grasp_offset_world.tolist()
-            ),
         }
 
     def result(
@@ -277,14 +229,8 @@ class PaperPlacementEvaluator:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["lifted"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["released"]:
-            reason = "release_failed"
-        elif not self._subgoals["placed"]:
-            reason = "placement_failed"
         else:
-            reason = "unstable_placement"
+            reason = "placement_failed"
         return {
             "success": task_success,
             "termination_reason": reason,

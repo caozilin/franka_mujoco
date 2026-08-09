@@ -250,9 +250,6 @@ class PressDevice:
             self.root_prefix == "power_strip_"
             and self.handles.spec.uid != "panda"
         ):
-            # The power-strip surface, slide range and accepted press fraction
-            # are known before execution. Stop at the accepted stroke instead
-            # of driving the button into its mechanical lower limit.
             button_qpos = int(self.model.jnt_qposadr[joint_id])
             current_press = float(np.clip(
                 data.qpos[button_qpos], 0.0, travel,
@@ -283,6 +280,7 @@ class PressDevice:
                 if self.root_prefix in ("click_bell_", "power_strip_")
                 else precision_speed
             ),
+            use_smooth_speed_profile=False,
         )
         append_dwell(
             frames, approach, rotation, True, "Close gripper",
@@ -311,6 +309,7 @@ class PressDevice:
             precision_limits,
             start_speed_m_s=precision_speed,
             end_speed_m_s=0.0,
+            use_smooth_speed_profile=False,
         )
         append_blended_motion(
             frames,
@@ -323,6 +322,7 @@ class PressDevice:
             precision_limits,
             start_speed_m_s=0.0,
             end_speed_m_s=0.0,
+            use_smooth_speed_profile=False,
         )
         return tuple(frames)
 

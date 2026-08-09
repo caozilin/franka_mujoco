@@ -830,6 +830,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 self.joint_command,
                 self.data.qpos[self.handles.qpos_ids],
                 float(self.model.opt.timestep),
+                self.data.qvel[self.handles.dof_ids],
             )
             self.data.ctrl[self.handles.actuator_ids] = actuator_command
             spec = self.handles.spec
@@ -858,7 +859,10 @@ class MuJoCoVLABenchmarkEnvironment:
             self.data, self.gripper_closed,
             frame_index, (frame_index + 1) * TELEOP_DT,
         )
-        terminated = bool(self.evaluator.should_abort or self.evaluator.success)
+        # A transiently valid final state is not an episode boundary.  Run the
+        # policy through its configured horizon and judge the task at the end;
+        # only robot safety violations abort immediately.
+        terminated = bool(self.evaluator.should_abort)
         if terminated:
             return self._cached_observation, True
         return self._make_observation(), False

@@ -17,7 +17,7 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     jobs = curated_collection_plan()
     assert len(jobs) == 28
     assert {job.robot_uid for job in jobs} == {"panda"}
-    assert sum(job.episode_count for job in jobs) == 180
+    assert sum(job.episode_count for job in jobs) == 215
     assert len({job.output_dir for job in jobs}) == len(jobs)
     assert all(job.output_dir.parts[:2] == ("datasets", "panda") for job in jobs)
 
@@ -27,16 +27,16 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     assert counts["adjust_cylindrical_bottle"] == 20
     assert counts["adjust_rectangular_bottle"] == 10
     assert counts["rotate_knob"] == 15
-    assert counts["ball_plate_then_block_paper"] == 5
-    assert counts["banana_plate_then_pear_bowl"] == 5
-    assert counts["stack_colored_blocks"] == 5
+    assert counts["ball_plate_then_block_paper"] == 15
+    assert counts["banana_plate_then_pear_bowl"] == 15
+    assert counts["stack_colored_blocks"] == 20
 
 
 def test_weighted_plan_scales_and_limits_registered_variants() -> None:
     jobs = curated_collection_plan(
         2, output_root=Path("custom_dataset"),
     )
-    assert sum(job.episode_count for job in jobs) == 72
+    assert sum(job.episode_count for job in jobs) == 86
     by_task = {job.task.task_id: job for job in jobs}
     assert by_task["press_power_strip"].variant_indices == (0, 1)
     assert by_task["adjust_cylindrical_bottle"].variant_indices == (0, 1)
@@ -169,6 +169,11 @@ def test_worker_exception_is_archived_and_retried(
         },
     )
     output = tmp_path / "retry_dataset"
+    output.mkdir()
+    tolerance_annotation = output / "tolerance_annotation.json"
+    tolerance_annotation.write_text(
+        '{"task_level_single_axis_bounds": {}}', encoding="utf-8",
+    )
     manifest = collector.collect_batch(CollectionConfig(
         scene="Blocks",
         task="Blue block -> plate",
@@ -179,6 +184,9 @@ def test_worker_exception_is_archived_and_retried(
     ))
     assert attempts == 2
     assert manifest.exists()
+    assert tolerance_annotation.read_text(encoding="utf-8") == (
+        '{"task_level_single_axis_bounds": {}}'
+    )
     failures = list((output / "failed_episodes").glob("attempt_*"))
     assert len(failures) == 1
     assert (failures[0] / "failure.json").exists()

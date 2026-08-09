@@ -10,9 +10,12 @@ import numpy as np
 from ...geometry import axis_angle_matrix, rotation_vector
 from ...simulation.robot import RobotHandles
 from .pick_place import (
+    _append_coordinated_pregrasp,
+    _append_final_grasp_descent,
     append_blended_motion,
     append_dwell,
     gripper_close_dwell_ticks,
+    gripper_preclose_dwell_ticks,
     gripper_vertical_envelope,
 )
 from .types import MotionLimits, TaskFrame
@@ -85,8 +88,6 @@ class RotateKnobClockwise:
         )
         grasp_position = center.copy()
         grasp_position[2] += gripper_offset_z
-        above_position = grasp_position.copy()
-        above_position[2] += 0.090
         object_rotation = data.xmat[knob_body_id].reshape(3, 3)
         closing_axis = object_rotation[:, 1].copy()
         closing_axis[2] = 0.0
@@ -146,33 +147,27 @@ class RotateKnobClockwise:
         )
 
         frames: list[TaskFrame] = []
-        append_blended_motion(
+        handoff_position, handoff_speed = _append_coordinated_pregrasp(
             frames,
             current_position,
             current_rotation,
-            above_position,
-            grasp_rotation,
-            False,
-            "Move above knob",
-            approach_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=precision_limits.linear_speed_m_s,
-        )
-        append_blended_motion(
-            frames,
-            above_position,
-            grasp_rotation,
             grasp_position,
             grasp_rotation,
-            False,
-            "Descend to knob",
-            precision_limits,
-            start_speed_m_s=precision_limits.linear_speed_m_s,
-            end_speed_m_s=0.0,
+            "knob",
+            approach_limits,
+        )
+        _append_final_grasp_descent(
+            frames,
+            handoff_position,
+            grasp_position,
+            grasp_rotation,
+            "knob",
+            approach_limits,
+            handoff_speed,
         )
         append_dwell(
             frames, grasp_position, grasp_rotation,
-            False, "Align at knob", 2,
+            False, "Align at knob", gripper_preclose_dwell_ticks(limits),
         )
         append_dwell(
             frames, grasp_position, grasp_rotation,
@@ -190,6 +185,7 @@ class RotateKnobClockwise:
             start_speed_m_s=0.0,
             end_speed_m_s=0.0,
             fixed_duration_s=3.0,
+            use_smooth_speed_profile=False,
         )
         append_dwell(
             frames, grasp_position, clockwise_rotation,

@@ -125,7 +125,6 @@ class StackColoredBlocks:
                 # Pinch the upper-middle portion so the fingertip collision
                 # envelope remains above the supporting block or table.
                 grasp_height_bias_m=0.004,
-                preclose_hold_frames=6,
             ).plan(
                 data, start_position, start_rotation, limits,
             )

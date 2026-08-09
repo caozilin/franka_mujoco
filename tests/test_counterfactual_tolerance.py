@@ -27,9 +27,14 @@ from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
     run_counterfactual_trial,
 )
+from tasktol.counterfactual.video import CounterfactualDatasetVideoRecorder
+from tasktol.data.collector import _openpi_video_frame
 from tasktol.counterfactual.replay_cases import select_replay_cases
 from tasktol.counterfactual.search import (
+    _dataset_episode_records,
     _dataset_episode_seeds,
+    _dataset_tolerance_directory,
+    _export_dataset_tolerance_videos,
     _NUMERIC_WORKER_THREAD_ENV,
     _single_threaded_numeric_worker_environment,
     CounterfactualSearchConfig,
@@ -66,7 +71,115 @@ def test_optimizer_panel_uses_all_dataset_episode_seeds() -> None:
 
 def test_joint_optimizer_metric_limit_defaults_to_one_point_two() -> None:
     assert CounterfactualSearchConfig().maximum_soft_loss_ratio == 1.20
+    assert not CounterfactualSearchConfig().save_dataset_tolerance_videos
     assert math.isinf(_COUNTERFACTUAL_SQP_SETTINGS.max_time_s)
+
+
+def test_counterfactual_dataset_video_uses_collector_preprocessing() -> None:
+    source = np.arange(480 * 640 * 3, dtype=np.uint32).reshape(480, 640, 3)
+    source = np.asarray(source % 256, dtype=np.uint8)
+    np.testing.assert_array_equal(
+        CounterfactualDatasetVideoRecorder._dataset_frame(source),
+        _openpi_video_frame(source),
+    )
+
+
+def test_dataset_tolerance_video_export_mirrors_actions_and_replaces_videos() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        root = Path(temporary) / "datasets"
+        source = root / "panda" / "geometry_plate_box_upright" / "task"
+        episode = source / "episode_0000_seed_123"
+        episode.mkdir(parents=True)
+        trajectory = {
+            "episode": {"episode_index": 0, "seed": 123},
+            "trajectory": [
+                {"index": 0, "action": [1.0, 2.0, 3.0, 0.0, 0.0, 0.0, -1.0]},
+                {"index": 1, "action": [4.0, 5.0, 6.0, 0.0, 0.0, 0.0, 1.0]},
+            ],
+        }
+        trajectory_text = json.dumps(trajectory, indent=2)
+        (episode / "trajectory.json").write_text(
+            trajectory_text, encoding="utf-8",
+        )
+        (episode / "main_rgb.mp4").write_bytes(b"original-main")
+        (episode / "wrist_rgb.mp4").write_bytes(b"original-wrist")
+        (source / "task_metadata.json").write_text("{}", encoding="utf-8")
+        (source / "instructions.json").write_text("{}", encoding="utf-8")
+        manifest = {
+            "schema_version": "7.0",
+            "task_metadata_file": "task_metadata.json",
+            "instruction_file": "instructions.json",
+            "episode_count": 1,
+            "episodes": [{
+                "episode_index": 0,
+                "seed": 123,
+                "path": episode.name,
+                "frames": 2,
+                "success": True,
+            }],
+        }
+        manifest_text = json.dumps(manifest, indent=2)
+        (source / "manifest.json").write_text(
+            manifest_text, encoding="utf-8",
+        )
+        spec = CounterfactualTrialSpec(
+            scene="Geometry Plate - Upright Box",
+            task="Place the object on the plate",
+            seed=123,
+            angle_deg=0,
+            controller_mode="sqp_release",
+            sqp_stage_rotation_masks=((0, 1, 0), (0, 0, 1)),
+        )
+
+        def fake_video_trial(
+            trial_spec: CounterfactualTrialSpec,
+            *,
+            dataset_video_dir: Path,
+            dataset_video_frame_count: int,
+            **_kwargs: object,
+        ) -> CounterfactualTrialResult:
+            assert trial_spec.seed == 123
+            assert dataset_video_frame_count == 2
+            (dataset_video_dir / "main_rgb.mp4").write_bytes(b"tolerance-main")
+            (dataset_video_dir / "wrist_rgb.mp4").write_bytes(b"tolerance-wrist")
+            return CounterfactualTrialResult(
+                spec=trial_spec,
+                success=True,
+                task_success=True,
+                target_reached=True,
+                termination_reason="success",
+                target_rotation_error_deg=0.0,
+                nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+                evaluation={"success": True},
+            )
+
+        config = CounterfactualSearchConfig(
+            scene="geometry_plate_box_upright",
+            task="geometry_plate_box_upright",
+            output_dir=source,
+            save_dataset_tolerance_videos=True,
+        )
+        records = _dataset_episode_records(source)
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_video_trial,
+        ):
+            exported = _export_dataset_tolerance_videos(
+                config, records, [spec],
+            )
+
+        target = _dataset_tolerance_directory(source, "panda")
+        target_episode = target / episode.name
+        assert exported["saved_seeds"] == [123]
+        assert (target / "manifest.json").read_text(encoding="utf-8") == manifest_text
+        assert (
+            target_episode / "trajectory.json"
+        ).read_text(encoding="utf-8") == trajectory_text
+        assert (target_episode / "main_rgb.mp4").read_bytes() == b"tolerance-main"
+        assert (target_episode / "wrist_rgb.mp4").read_bytes() == b"tolerance-wrist"
 
 
 def test_ur5e_nominal_small_cube_clears_table() -> None:
@@ -79,9 +192,11 @@ def test_ur5e_nominal_small_cube_clears_table() -> None:
         controller_mode="sqp_specific",
     ))
     assert result.success, result.as_dict()
-    policy = result.evaluation["relaxed_collision_policy"]
-    assert policy["max_normal_force_n"] == 60.0
-    assert policy["accepted_contact_count"] == 0
+    policy = result.evaluation["collision_policy"]
+    assert policy["penetration_tolerance_m"] == 0.003
+    assert policy["prohibited"] == [
+        "robot_table_collision", "robot_self_collision",
+    ]
     assert result.evaluation["collision"] is None
 
 
@@ -155,12 +270,12 @@ def test_long_task_search_locks_later_stages_in_reverse_order() -> None:
             ))
 
         payload = json.loads(result_path.read_text(encoding="utf-8"))
-        assert payload["schema_version"] == "15.0"
+        assert payload["schema_version"] == "16.0"
         assert payload["search_order"] == [
             "subtask_3_postgrasp", "subtask_3_pregrasp",
             "subtask_2_postgrasp", "subtask_2_pregrasp",
             "subtask_1_postgrasp", "subtask_1_pregrasp",
-            "joint_all_episode_greedy_discrete_reduction",
+            "per_episode_greedy_discrete_refinement",
         ]
         searched = [
             spec for spec in seen_specs if spec.angle_deg > 0
@@ -192,7 +307,10 @@ def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
         output = Path(temporary)
         (output / "manifest.json").write_text(json.dumps({
-            "episodes": [{"episode_index": 0, "seed": 123}],
+            "episodes": [
+                {"episode_index": 0, "seed": 123},
+                {"episode_index": 1, "seed": 456},
+            ],
         }), encoding="utf-8")
 
         def fake_trial(spec: CounterfactualTrialSpec):
@@ -202,7 +320,9 @@ def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
                 *spec.sqp_stage_positive_limits_deg[0],
                 *spec.sqp_stage_positive_limits_deg[1],
             )
-            degraded = bool(limits and max(limits) > 1.0)
+            degraded = bool(
+                spec.seed == 123 and limits and max(limits) > 1.0
+            )
             metric_scale = 2.0 if degraded else 1.0
             metrics = TrajectoryKinematicMetrics(
                 samples=1,
@@ -247,20 +367,39 @@ def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
             ))
 
         payload = json.loads(result_path.read_text(encoding="utf-8"))
-        assert payload["search"]["sqp_evaluation_seeds"] == [123]
+        assert payload["search"]["sqp_evaluation_seeds"] == [123, 456]
         assert payload["search"]["sqp_evaluation_seed_source"] == (
             "all_successful_dataset_episodes"
         )
         assert payload["signed_boundaries_deg"]["pregrasp"]["y"] == {
-            "negative": 1,
-            "positive": 1,
+            "negative": 2,
+            "positive": 2,
         }
+        assert payload["task_level_single_axis_bounds_deg"] == (
+            payload["signed_boundaries_deg"]
+        )
         correction = payload["optimizer_simulations"][
             "joint_pregrasp_correction"
         ]["correction"]
         assert correction["applied"]
-        assert len(correction["history"]) == 3
-        assert correction["history"][-1]["maximum_D_kin"] <= 1.20
+        refinements = {
+            item["seed"]: item
+            for item in correction["episode_refinements"]
+        }
+        assert payload["episode_refinements"] == (
+            correction["episode_refinements"]
+        )
+        assert refinements[123]["refined_bounds_deg"]["pregrasp"]["y"] == {
+            "negative": 1,
+            "positive": 1,
+        }
+        assert refinements[456]["refined_bounds_deg"]["pregrasp"]["y"] == {
+            "negative": 2,
+            "positive": 2,
+        }
+        assert len(refinements[123]["history"]) == 3
+        assert len(refinements[456]["history"]) == 1
+        assert refinements[123]["maximum_D_kin"] <= 1.20
 
 
 def test_joint_validation_prunes_bounds_above_measured_release_peak() -> None:
@@ -334,7 +473,7 @@ def test_joint_validation_prunes_bounds_above_measured_release_peak() -> None:
         payload = json.loads(result_path.read_text(encoding="utf-8"))
         history = payload["optimizer_simulations"][
             "joint_pregrasp_correction"
-        ]["correction"]["history"]
+        ]["correction"]["episode_refinements"][0]["history"]
         assert history[1]["reduced_coordinate"] == [
             "pregrasp", "y", "negative",
         ]
@@ -862,7 +1001,7 @@ def run_checks() -> None:
             "pregrasp": [1, 1, 1],
             "postgrasp": [1, 1, 1],
         }
-        assert payload["schema_version"] == "15.0"
+        assert payload["schema_version"] == "16.0"
         assert payload["search"]["seed_panels_disjoint"]
         assert set(payload["search"]["case_seeds"]).isdisjoint(
             payload["search"]["sqp_evaluation_seeds"],
@@ -877,7 +1016,7 @@ def run_checks() -> None:
         assert not payload["single_axis_kinematic_metrics_in_pass_criterion"]
         assert payload["postgrasp_locked_during_pregrasp_search"]
         assert payload["optimizer_correction_default"] == (
-            "strict_all_episode_greedy_single_signed_axis_reduction"
+            "independent_per_episode_greedy_single_signed_axis_reduction"
         )
         simulations = payload["optimizer_simulations"]
         assert simulations["joint_pregrasp_correction"]["successes"] == 1

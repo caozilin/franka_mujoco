@@ -34,17 +34,40 @@ def test_stack_target_is_a_collision_free_trimmed_paper_decal() -> None:
             f"stack_cube_{color}_geom",
         )
         np.testing.assert_allclose(model.geom_size[cube_geom], (0.02,) * 3)
+        np.testing.assert_allclose(
+            model.geom_friction[cube_geom], (4.0, 0.03, 0.003),
+        )
+        np.testing.assert_allclose(model.geom_solref[cube_geom], (0.003, 1.0))
+        np.testing.assert_allclose(
+            model.geom_solimp[cube_geom, :3], (0.99, 0.999, 0.001),
+        )
         cube_body = int(model.geom_bodyid[cube_geom])
         assert model.body_mass[cube_body] == pytest.approx(0.18)
+        joint = int(model.body_jntadr[cube_body])
+        dof = int(model.jnt_dofadr[joint])
+        np.testing.assert_allclose(model.dof_damping[dof:dof + 6], 0.08)
+        np.testing.assert_allclose(
+            model.dof_frictionloss[dof:dof + 6], 0.02,
+        )
     geom = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_GEOM, "stack_paper_target_geom",
     )
     assert geom >= 0
     assert model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_PLANE
-    # The 40 mm cube gets a 45 mm square target: 5 mm wider overall.
-    np.testing.assert_allclose(model.geom_size[geom, :2], (0.0225, 0.0225))
+    # The former 45 mm target is enlarged by 10 mm in both dimensions.
+    np.testing.assert_allclose(model.geom_size[geom, :2], (0.0275, 0.0275))
     assert model.geom_contype[geom] == 0
     assert model.geom_conaffinity[geom] == 0
+    for name in (
+        "stack_red_table_adhesion",
+        "stack_green_red_adhesion",
+        "stack_purple_green_adhesion",
+    ):
+        equality = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_EQUALITY, name,
+        )
+        assert equality >= 0
+        assert not bool(model.eq_active0[equality])
 
 
 def test_cubes_are_free_in_left_region_and_fixed_yaw_target_stays_right() -> None:
@@ -188,7 +211,11 @@ def test_random_yaw_stack_remains_stable_after_release(
         "red_green": True,
         "green_purple": True,
     }
-    assert final["stable"] is True
+    assert final["adhesion_active"] == {
+        "red": True,
+        "green": True,
+        "purple": True,
+    }
     assert final["upright"] is True
     assert final["yaw_aligned_to_paper"] is True
     assert max(final["yaw_alignment_errors_deg"].values()) <= 5.0

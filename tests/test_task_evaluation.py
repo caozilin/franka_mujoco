@@ -24,19 +24,26 @@ def _body(model: mujoco.MjModel, name: str) -> int:
     return int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name))
 
 
-def test_contact_policy_distinguishes_grasp_from_collision() -> None:
+def test_contact_policy_only_prohibits_robot_table_and_self_collision() -> None:
     model = load_scene_model("Blocks")
     evaluator = BlockToPlateEvaluator(model)
     target = _body(model, "teleop_tall_block")
     assert evaluator.contacts.collision_category(_body(model, "left_finger"), target) is None
     assert evaluator.contacts.collision_category(_body(model, "right_finger"), target) is None
-    assert evaluator.contacts.collision_category(_body(model, "hand"), target) == "robot_target_collision"
+    assert evaluator.contacts.collision_category(_body(model, "hand"), target) is None
     assert evaluator.contacts.collision_category(
         _body(model, "left_finger"), _body(model, "teleop_plate"),
-    ) == "robot_receptacle_collision"
+    ) is None
     assert evaluator.contacts.collision_category(
         target, _body(model, "teleop_ball"),
-    ) == "target_distractor_collision"
+    ) is None
+    assert evaluator.contacts.collision_category(
+        _body(model, "hand"), _body(model, "work_surface"),
+    ) == "robot_table_collision"
+    assert evaluator.contacts.collision_category(
+        _body(model, "link3"), _body(model, "link7"),
+    ) == "robot_self_collision"
+    assert np.isclose(evaluator.contacts.penetration_tolerance_m, 0.003)
     assert ("Blocks", "Blue block -> plate") in registered_tasks()
     assert isinstance(
         create_task_evaluator("Blocks", "Blue block -> plate", model),
@@ -44,7 +51,7 @@ def test_contact_policy_distinguishes_grasp_from_collision() -> None:
     )
 
 
-def test_collision_is_diagnostic_but_toppling_aborts() -> None:
+def test_only_robot_safety_collision_aborts_and_toppling_does_not() -> None:
     model = load_scene_model("Blocks")
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -53,12 +60,14 @@ def test_collision_is_diagnostic_but_toppling_aborts() -> None:
         frame_index=0,
         time_s=0.01,
         body_a="hand",
-        body_b="teleop_plate",
+        body_b="work_surface",
         geom_a="hand_collision",
-        geom_b="teleop_plate_top",
-        category="robot_receptacle_collision",
+        geom_b="work_surface_geom",
+        category="robot_table_collision",
     )
-    assert evaluator.should_abort is False
+    assert evaluator.should_abort is True
+
+    evaluator = BlockToPlateEvaluator(model, data)
 
     cylinder = _body(model, "teleop_cylinder")
     joint_id = int(model.body_jntadr[cylinder])
@@ -69,15 +78,14 @@ def test_collision_is_diagnostic_but_toppling_aborts() -> None:
     )
     mujoco.mj_forward(model, data)
     evaluator.observe_frame(data, False, frame_index=1, time_s=0.1)
-    assert evaluator.should_abort is True
+    assert evaluator.should_abort is False
     result = evaluator.result(executor_finished=True)
     assert result["success"] is False
-    assert result["termination_reason"] == "object_knocked_over"
-    assert result["collision"]["category"] == "robot_receptacle_collision"
-    assert result["knocked_over"]["body"] == "teleop_cylinder"
+    assert result["termination_reason"] == "placement_failed"
+    assert result["collision"] is None
 
 
-def test_target_block_must_finish_upright_without_midflight_abort() -> None:
+def test_target_orientation_is_not_an_independent_success_gate() -> None:
     model = load_scene_model("Blocks")
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -95,10 +103,7 @@ def test_target_block_must_finish_upright_without_midflight_abort() -> None:
     result = evaluator.result(executor_finished=True)
     assert evaluator.should_abort is False
     assert result["success"] is False
-    assert result["final_conditions"]["target_upright"] is False
-    assert np.isclose(
-        result["final_conditions"]["target_tilt_angle_rad"], np.pi / 2.0,
-    )
+    assert "target_upright" not in result["final_conditions"]
 
 
 def test_ball_uses_high_friction_without_stability_requirement() -> None:
@@ -165,9 +170,9 @@ def test_failed_attempt_is_archived_and_replaced() -> None:
 
 
 if __name__ == "__main__":
-    test_contact_policy_distinguishes_grasp_from_collision()
-    test_collision_is_diagnostic_but_toppling_aborts()
-    test_target_block_must_finish_upright_without_midflight_abort()
+    test_contact_policy_only_prohibits_robot_table_and_self_collision()
+    test_only_robot_safety_collision_aborts_and_toppling_does_not()
+    test_target_orientation_is_not_an_independent_success_gate()
     test_ball_uses_high_friction_without_stability_requirement()
     test_failed_attempt_is_archived_and_replaced()
     print("Task evaluation and retry checks passed")

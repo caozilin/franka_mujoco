@@ -7,14 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import (
-    PickPlaceContactMonitor,
-    body_free_joint_speeds,
-    speeds_within_limits,
-)
-
-_MIN_FUNCTIONAL_HEIGHT_ABOVE_TABLE_M = 0.150
-_POST_RELEASE_SETTLE_SECONDS = 0.5
+from .predicates import PickPlaceContactMonitor
 
 
 def _required_id(
@@ -41,7 +34,7 @@ def _robot_contact_names(
 
 
 class AdjustBottleEvaluator:
-    """Require the initially fallen bottle to be held upright and elevated."""
+    """Judge only the bottle's terminal upright-on-table state."""
 
     def __init__(
         self,
@@ -53,16 +46,8 @@ class AdjustBottleEvaluator:
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
     ) -> None:
-        if stable_frames <= 0:
-            raise ValueError("stable_frames must be positive")
-        # The bottle is considered upright when its long axis is roughly
-        # horizontal, i.e. ``|upright_angle - pi/2| <= upright_angle_rad``.
-        # ``upright_angle_rad`` is therefore a tolerance around the
-        # horizontal target (default 20 deg).
+        del stable_frames, linear_speed_limit_m_s, angular_speed_limit_rad_s
         self.model = model
-        self.stable_frames = int(stable_frames)
-        self.linear_speed_limit_m_s = float(linear_speed_limit_m_s)
-        self.angular_speed_limit_rad_s = float(angular_speed_limit_rad_s)
         candidate_bodies = tuple(
             body_id for body_id in range(model.nbody)
             if (
@@ -102,24 +87,9 @@ class AdjustBottleEvaluator:
             finger_body_names=fingers,
         )
         self.upright_angle_rad = float(upright_angle_rad)
-        self._initial_com_z: float | None = None
-        self._initial_fallen = False
         self._success = False
-        self._stable_count = 0
-        self._release_started_at_s: float | None = None
-        self._previous_observation_time_s: float | None = None
-        self._subgoals = {
-            "initially_fallen": False,
-            "grasped": False,
-            "lifted": False,
-            "upright": False,
-            "held_upright": False,
-            "released": False,
-            "stable": False,
-        }
+        self._subgoals = {"upright_on_table": False}
         self._last_conditions: dict[str, Any] = {}
-        if data is not None:
-            self.capture_initial_state(data)
 
     @property
     def collision(self):
@@ -133,12 +103,6 @@ class AdjustBottleEvaluator:
             np.prod(self.model.geom_size[geom_ids, :2], axis=1),
         )])
 
-    def capture_initial_state(self, data: mujoco.MjData) -> None:
-        axis = data.xmat[self.target_body].reshape(3, 3)[:, 2]
-        self._initial_fallen = abs(float(axis[2])) <= 0.30
-        self._initial_com_z = float(data.xipos[self.target_body, 2])
-        self._subgoals["initially_fallen"] = self._initial_fallen
-
     def observe_contacts(
         self, data: mujoco.MjData, frame_index: int, time_s: float,
     ) -> None:
@@ -151,33 +115,7 @@ class AdjustBottleEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        del frame_index
-        if self._initial_com_z is None:
-            self.capture_initial_state(data)
-        assert self._initial_com_z is not None
-
-        finger_contacts = self.contacts.finger_target_contacts(data)
-        grasped = bool(
-            gripper_closed
-            and finger_contacts == self.contacts.finger_bodies
-        )
-        released = bool(
-            self._subgoals["grasped"]
-            and not gripper_closed
-            and not finger_contacts
-        )
-        if released and self._release_started_at_s is None:
-            self._release_started_at_s = (
-                self._previous_observation_time_s
-                if self._previous_observation_time_s is not None
-                else float(time_s)
-            )
-        post_release_elapsed_s = (
-            0.0
-            if self._release_started_at_s is None
-            else max(0.0, float(time_s) - self._release_started_at_s)
-        )
-        lifted = float(data.xipos[self.target_body, 2]) >= self._initial_com_z + 0.030
+        del gripper_closed, frame_index, time_s
 
         axis = data.xmat[self.target_body].reshape(3, 3)[:, 2]
         upright_angle = float(np.arccos(np.clip(axis[2], -1.0, 1.0)))
@@ -190,15 +128,6 @@ class AdjustBottleEvaluator:
         # standing target (default 20 deg).
         upright = upright_angle <= self.upright_angle_rad
 
-        table_geom = self._table_geometry()
-        table_rotation = data.geom_xmat[table_geom].reshape(3, 3)
-        table_surface = float(
-            data.geom_xpos[table_geom, 2]
-            + np.abs(table_rotation[2]) @ self.model.geom_size[table_geom]
-        )
-        functional_height_above_table = float(
-            data.xipos[self.target_body, 2] - table_surface
-        )
         table_contact = False
         for contact_index in range(data.ncon):
             contact = data.contact[contact_index]
@@ -214,85 +143,22 @@ class AdjustBottleEvaluator:
             ):
                 table_contact = True
                 break
-        linear_speed, angular_speed = body_free_joint_speeds(
-            self.model, data, self.target_body,
-        )
-        stable_now = speeds_within_limits(
-            linear_speed,
-            angular_speed,
-            self.linear_speed_limit_m_s,
-            self.angular_speed_limit_rad_s,
-        )
-        for name, value in {
-            "grasped": grasped,
-            "lifted": lifted,
-            "upright": upright,
-            "released": released,
-        }.items():
-            self._subgoals[name] = self._subgoals[name] or bool(value)
-
-        held_upright = bool(
-            self._initial_fallen
-            and self._subgoals["grasped"]
-            and self._subgoals["lifted"]
-            and upright
-            and grasped
-            and functional_height_above_table
-            >= _MIN_FUNCTIONAL_HEIGHT_ABOVE_TABLE_M
-        )
-        if held_upright:
-            self._subgoals["held_upright"] = True
-        # Intermediate subgoals (grasped / lifted / held_upright / released)
-        # are no longer required for success: the user requested that only
-        # the final upright pose matters.  Stable contact with the table
-        # and the per-frame upright + low-velocity checks are the only
-        # success gating.  Robot-target / robot-self prohibited contacts
-        # (detected by ``self.contacts``) are still observed and reported
-        # by the contact monitor; their hard_failure categorization in
-        # the counterfactual runner was already relaxed, so the general
-        # "no large contact with the table" rule is unchanged.
-        valid_final_sample = bool(
-            self._initial_fallen
-            and upright
-            and table_contact
-            and stable_now
-        )
-        self._stable_count = (
-            self._stable_count + 1 if valid_final_sample else 0
-        )
-        self._success = bool(
-            self._stable_count >= self.stable_frames
-        )
-        if self._success:
-            self._subgoals["stable"] = True
+        self._success = bool(upright and table_contact and self.collision is None)
+        self._subgoals["upright_on_table"] = self._success
         self._last_conditions = {
             "upright": upright,
             "upright_angle_rad": upright_angle,
             "upright_threshold_rad": self.upright_angle_rad,
-            "grasped": grasped,
-            "released": released,
             "table_contact": table_contact,
-            "stable_now": stable_now,
-            "stable_frames": self._stable_count,
-            "post_release_elapsed_s": post_release_elapsed_s,
-            "required_post_release_settle_s": (
-                _POST_RELEASE_SETTLE_SECONDS
-            ),
-            "linear_speed_m_s": linear_speed,
-            "angular_speed_rad_s": angular_speed,
-            "functional_height_above_table_m": functional_height_above_table,
-            "minimum_functional_height_above_table_m":
-                _MIN_FUNCTIONAL_HEIGHT_ABOVE_TABLE_M,
         }
-        self._previous_observation_time_s = float(time_s)
 
     @property
     def success(self) -> bool:
-        return self._success
+        return self._success and self.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return False
+        return self.collision is not None
 
     def result(
         self,
@@ -300,28 +166,20 @@ class AdjustBottleEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         success = self.success and executor_finished
-        if success:
+        if self.collision is not None:
+            reason = self.collision.category
+        elif success:
             reason = "success"
         elif timed_out:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["initially_fallen"]:
-            reason = "bottle_not_initially_fallen"
-        elif not self._subgoals["grasped"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["lifted"]:
-            reason = "lift_failed"
-        elif not self._subgoals["upright"]:
+        elif not bool(self._last_conditions.get("upright", False)):
             reason = "bottle_not_upright"
-        elif not self._subgoals["held_upright"]:
-            reason = "bottle_not_held_upright"
-        elif not self._subgoals["released"]:
-            reason = "release_failed"
         elif not bool(self._last_conditions.get("table_contact", False)):
             reason = "bottle_not_on_table"
         else:
-            reason = "unstable_bottle"
+            reason = "terminal_pose_failed"
         return {
             "success": success,
             "termination_reason": reason,

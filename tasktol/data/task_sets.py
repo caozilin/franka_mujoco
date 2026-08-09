@@ -170,7 +170,7 @@ TRAINING_DATASET_SCENES = (
         DatasetTask(
             "ball_plate_then_block_paper",
             BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-            1,
+            3,
             ("Place the ball on the plate, then place the cube on the matching white region",),
         ),
     )),
@@ -219,7 +219,7 @@ TRAINING_DATASET_SCENES = (
         DatasetTask(
             "banana_plate_then_pear_bowl",
             BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-            1,
+            3,
             ("Place the banana on the plate, then place the pear in the bowl",),
         ),
         DatasetTask("strawberry_to_plate", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
@@ -231,7 +231,7 @@ TRAINING_DATASET_SCENES = (
         DatasetTask(
             "stack_colored_blocks",
             STACK_COLORED_BLOCKS_TASK,
-            1,
+            4,
             ("Stack the red, green, and purple blocks in order on the white paper target",),
         ),
     )),

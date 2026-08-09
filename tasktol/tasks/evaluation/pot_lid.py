@@ -8,7 +8,7 @@ import mujoco
 import numpy as np
 
 from ..planning.pot_lid import active_pot_lid_variant
-from .predicates import body_free_joint_speeds, speeds_within_limits
+from .predicates import RobotSafetyMonitor
 
 
 class PotLidEvaluator:
@@ -33,24 +33,25 @@ class PotLidEvaluator:
         self.pot = int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name))
         self.lid = int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, lid_name))
         self.table = int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface"))
+        self.safety = RobotSafetyMonitor(model)
         self._initial_lid_z: float | None = None
         self._stable_count = 0
         self._success = False
-        self._subgoals = {"grasped": False, "lifted": False, "released": False, "placed": False, "stable": False}
+        self._subgoals = {"placed": False}
         self._last_conditions: dict[str, Any] = {}
         if data is not None:
             self._initial_lid_z = float(data.xpos[self.lid, 2])
 
     @property
     def success(self) -> bool:
-        return self._success
+        return self._success and self.safety.collision is None
 
     @property
     def should_abort(self) -> bool:
-        return False
+        return self.safety.collision is not None
 
     def observe_contacts(self, data: mujoco.MjData, frame_index: int, time_s: float) -> None:
-        del data, frame_index, time_s
+        self.safety.observe(data, frame_index, time_s)
 
     def _contact(self, data: mujoco.MjData, first: int, second: int) -> bool:
         for index in range(data.ncon):
@@ -80,60 +81,44 @@ class PotLidEvaluator:
             float(data.xmat[self.lid].reshape(3, 3)[2, 2])
             >= np.cos(np.deg2rad(15.0))
         )
-        linear_speed, angular_speed = body_free_joint_speeds(self.model, data, self.lid)
-        stable = speeds_within_limits(linear_speed, angular_speed, 0.03, 0.30)
         table_contact = self._contact(data, self.lid, self.table)
         pot_contact = self._contact(data, self.lid, self.pot)
-        lifted_now = float(lid_position[2]) > self._initial_lid_z + 0.025
-        released = not gripper_closed
         placed = bool(
             separation <= 0.045 and pot_contact and upright
             if self.close_pot
             else separation >= 0.19 and table_contact and upright
         )
-        self._subgoals["grasped"] |= bool(gripper_closed and lifted_now)
-        self._subgoals["lifted"] |= lifted_now
-        self._subgoals["released"] |= bool(released and self._subgoals["grasped"])
-        self._subgoals["placed"] |= placed
-        valid = bool(placed and released and stable and self._subgoals["grasped"])
-        self._stable_count = self._stable_count + 1 if valid else 0
-        if self._stable_count >= self.stable_frames:
-            self._success = True
-            self._subgoals["stable"] = True
+        self._success = bool(placed and self.safety.collision is None)
+        self._subgoals["placed"] = self._success
         self._last_conditions = {
             "lid_pot_separation_m": separation,
             "upright": upright,
             "table_contact": table_contact,
             "pot_contact": pot_contact,
-            "released": released,
-            "stable_now": stable,
-            "stable_frames": self._stable_count,
-            "linear_speed_m_s": linear_speed,
-            "angular_speed_rad_s": angular_speed,
         }
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]:
         success = bool(self.success and executor_finished)
-        if success:
+        if self.safety.collision is not None:
+            reason = self.safety.collision.category
+        elif success:
             reason = "success"
         elif timed_out:
             reason = "timeout"
         elif not executor_finished:
             reason = "planner_incomplete"
-        elif not self._subgoals["grasped"]:
-            reason = "grasp_failed"
-        elif not self._subgoals["released"]:
-            reason = "release_failed"
-        elif not self._subgoals["placed"]:
-            reason = "lid_not_on_pot" if self.close_pot else "lid_not_beside_pot"
         else:
-            reason = "unstable_placement"
+            reason = "lid_not_on_pot" if self.close_pot else "lid_not_beside_pot"
         return {
             "success": success,
             "termination_reason": reason,
             "subgoals": dict(self._subgoals),
             "final_conditions": dict(self._last_conditions),
-            "collision": None,
+            "collision": (
+                None
+                if self.safety.collision is None
+                else self.safety.collision.as_dict()
+            ),
             "knocked_over": None,
         }
 

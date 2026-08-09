@@ -34,7 +34,7 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
     assert len(TRAINING_DATASET_SCENES) == 23
     assert len(registrations) == 28
-    assert sum(count for _, _, count in weighted_training_plan()) == 36
+    assert sum(count for _, _, count in weighted_training_plan()) == 43
 
     geometry = [
         task for _, task in registrations
@@ -50,9 +50,9 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert weights["adjust_cylindrical_bottle"] == 4
     assert weights["adjust_rectangular_bottle"] == 2
     assert weights["rotate_knob"] == 3
-    assert weights["ball_plate_then_block_paper"] == 1
-    assert weights["banana_plate_then_pear_bowl"] == 1
-    assert weights["stack_colored_blocks"] == 1
+    assert weights["ball_plate_then_block_paper"] == 3
+    assert weights["banana_plate_then_pear_bowl"] == 3
+    assert weights["stack_colored_blocks"] == 4
 
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:

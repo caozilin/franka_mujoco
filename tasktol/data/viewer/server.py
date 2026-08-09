@@ -20,6 +20,33 @@ import webbrowser
 STATIC_ROOT = Path(__file__).with_name("static")
 MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
 
+_GEOMETRY_OBJECT_LABELS = {
+    "Upright Box": "Upright rectangular block",
+    "Lying Box": "Lying rectangular block",
+    "Cube": "Cube",
+    "Ball": "Ball",
+    "Upright Cylinder": "Upright cylinder",
+    "Lying Cylinder": "Lying cylinder",
+}
+
+
+def dataset_display_name(scene: str, task_id: str, task_name: str) -> str:
+    """Build a concise, unambiguous title for the viewer sidebar."""
+    for prefix, target in (
+        ("Geometry Plate - ", "plate"),
+        ("Geometry Region - ", "white region"),
+    ):
+        if scene.startswith(prefix):
+            variant = scene.removeprefix(prefix)
+            object_label = _GEOMETRY_OBJECT_LABELS.get(variant, variant)
+            return f"{object_label} → {target}"
+    if scene == "Adjust Cylindrical Bottle":
+        return "Cylindrical water bottle → upright"
+    if scene == "Adjust Rectangular Bottle":
+        return "Rectangular water bottle → upright"
+    candidate = task_id if "->" in task_id else task_name
+    return candidate.replace("->", "→").strip() or scene
+
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -68,13 +95,17 @@ class DatasetRecord:
 
     def as_index_entry(self) -> dict[str, Any]:
         episodes = self.manifest.get("episodes", [])
+        scene = str(self.metadata.get("scene", "Unknown scene"))
+        task_id = str(self.metadata.get("task_id", self.relative_path))
+        task_name = str(self.metadata.get("task_name", task_id))
         return {
             "source_type": "dataset",
             "relative_path": self.relative_path,
-            "scene": self.metadata.get("scene", "Unknown scene"),
+            "scene": scene,
             "robot": self.metadata.get("robot", {}).get("uid", "panda"),
-            "task_id": self.metadata.get("task_id", self.relative_path),
-            "task_name": self.metadata.get("task_name", self.metadata.get("task_id", self.relative_path)),
+            "task_id": task_id,
+            "task_name": task_name,
+            "display_name": dataset_display_name(scene, task_id, task_name),
             "frequency_hz": self.metadata.get("frequency_hz", 10.0),
             "episode_count": len(episodes),
             "episodes": episodes,
@@ -89,13 +120,17 @@ class BenchmarkRecord:
     def as_index_entry(self) -> dict[str, Any]:
         task = self.summary.get("task", {})
         episodes = self.summary.get("episodes", [])
+        scene = str(task.get("scene", "Unknown scene"))
+        task_id = str(task.get("task_id", self.relative_path))
+        task_name = str(task.get("task_name", task_id))
         return {
             "source_type": "benchmark",
             "relative_path": self.relative_path,
-            "scene": task.get("scene", "Unknown scene"),
+            "scene": scene,
             "robot": self.summary.get("configuration", {}).get("robot", {}).get("uid", "panda"),
-            "task_id": task.get("task_id", self.relative_path),
-            "task_name": task.get("task_name", task.get("task_id", self.relative_path)),
+            "task_id": task_id,
+            "task_name": task_name,
+            "display_name": dataset_display_name(scene, task_id, task_name),
             "frequency_hz": self.summary.get("configuration", {}).get("frequency_hz", 10.0),
             "episode_count": len(episodes),
             "episodes": episodes,

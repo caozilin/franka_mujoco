@@ -1,4 +1,4 @@
-"""Search task-level rotational tolerances with counterfactual rollouts."""
+"""Search task-level tolerances, then refine them per dataset episode."""
 
 from __future__ import annotations
 
@@ -83,6 +83,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target-error-deg", type=float, default=3.0)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument(
+        "--save-dataset-tolerance-videos",
+        action="store_true",
+        help=(
+            "for dataset-backed per-episode validation, mirror successful "
+            "final SQP rollout videos under datasets/<robot>_tolerance; "
+            "disabled by default"
+        ),
+    )
+    parser.add_argument(
         "--restart", action="store_true",
         help=(
             "compatibility alias for the default behavior: discard existing "
@@ -140,6 +149,7 @@ def main() -> None:
         maximum_soft_loss_ratio=args.max_soft_loss_ratio,
         kinematic_weights=tuple(args.kinematic_weights),
         output_dir=args.output,
+        save_dataset_tolerance_videos=args.save_dataset_tolerance_videos,
     )
     if args.restart or not args.reuse_cache:
         _discard_cached_outputs(config.output_dir)

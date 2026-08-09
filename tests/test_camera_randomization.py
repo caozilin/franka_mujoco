@@ -26,6 +26,20 @@ def main() -> None:
         float(model.body_pos[work_surface_id, 0]),
     )
     limits = CameraRandomizationLimits()
+    assert limits == CameraRandomizationLimits(
+        lateral_m=0.10,
+        vertical_m=0.075,
+        depth_m=0.11,
+        lateral_std_m=0.04,
+        vertical_std_m=0.03,
+        depth_std_m=0.045,
+        tilt_x_deg=3.5,
+        tilt_y_deg=3.5,
+        roll_deg=1.5,
+        tilt_x_std_deg=1.5,
+        tilt_y_std_deg=1.5,
+        roll_std_deg=0.6,
+    )
     randomizer = FrontCameraRandomizer(center_position, center_quaternion, focus, limits)
 
     disabled = randomizer.sample(-1)
@@ -61,7 +75,10 @@ def main() -> None:
     translations = np.array([pose.local_translation for pose in poses])
     angles = np.array([pose.local_angles_deg for pose in poses])
     assert np.all(np.ptp(translations, axis=0) > 0.5 * scales)
-    assert np.all(np.ptp(angles, axis=0) > np.array((2.0, 2.0, 3.0)))
+    assert np.all(
+        np.ptp(angles, axis=0)
+        > 0.5 * np.array((limits.tilt_x_deg, limits.tilt_y_deg, limits.roll_deg))
+    )
 
     # The truncated Gaussian should remain centered and put most samples near
     # the calibrated pose rather than spreading them uniformly to the bounds.

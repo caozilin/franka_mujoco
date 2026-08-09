@@ -7,7 +7,11 @@ import numpy as np
 
 from tasktol.counterfactual.search import CounterfactualSearchConfig
 from tasktol.simulation.loader import load_scene_model
-from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.randomization.objects import (
+    ObjectLayoutRandomizer,
+    body_planar_footprint,
+    polygon_distance,
+)
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import get_robot_spec
 from tasktol.simulation.scenes import SceneManager
@@ -68,6 +72,44 @@ def test_open_and_close_have_opposite_initial_lid_placement() -> None:
         close_pot, close_lid = close_objects.values()
         assert np.linalg.norm(close_pot.position[:2] - close_lid.position[:2]) > 0.20
         assert close_lid.position[2] < close_pot.position[2] + 0.010
+
+
+def test_close_initial_lid_has_clear_vertical_access_past_complete_pot() -> None:
+    for task in (CLOSE_CYLINDRICAL_POT_LID_TASK, CLOSE_HANDLE_POT_LID_TASK):
+        for seed in (-1, 0, 7, 19):
+            model, data, _, manager = _case("Close Pot Lid", task, seed)
+            objects = {item.body_name: item for item in manager.layout_objects(data)}
+            pot_name = next(name for name in objects if not name.endswith("lid"))
+            lid_name = next(name for name in objects if name.endswith("lid"))
+            pot_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
+            lid_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, lid_name)
+            assert polygon_distance(
+                body_planar_footprint(model, data, pot_id),
+                body_planar_footprint(model, data, lid_id),
+            ) >= 0.049
+
+
+def test_open_plan_places_lid_clear_of_pot_handle() -> None:
+    for task in (OPEN_CYLINDRICAL_POT_LID_TASK, OPEN_HANDLE_POT_LID_TASK):
+        for seed in (-1, 0, 7, 19):
+            model, data, handles, _ = _case("Open Pot Lid", task, seed)
+            position, rotation = ee_pose(data, handles)
+            executor = PresetTaskExecutor(model, handles)
+            executor.start(task, "Open Pot Lid", data, position, rotation)
+            lower = next(
+                frame for frame in executor.frames
+                if frame.phase == "Lower lid onto table"
+            )
+            _, pot_name, _ = active_pot_lid_variant(model)
+            pot_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
+            angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
+            destination_lid = lower.position[:2] + 0.103 * np.column_stack((
+                np.cos(angles), np.sin(angles),
+            ))
+            assert polygon_distance(
+                destination_lid,
+                body_planar_footprint(model, data, pot_id),
+            ) >= 0.034
 
 
 def test_both_variants_generate_complete_open_and_close_plans() -> None:

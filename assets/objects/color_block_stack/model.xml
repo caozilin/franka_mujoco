@@ -8,32 +8,64 @@
   <default>
     <default class="stack_cube_contact">
       <geom type="box" size="0.020 0.020 0.020" mass="0.180"
-            condim="6" friction="4.0 0.008 0.0005"
-            solref="0.012 1" solimp="0.95 0.995 0.001"/>
+            condim="6" friction="4.0 0.03 0.003"
+            solref="0.003 1" solimp="0.99 0.999 0.001"/>
     </default>
   </default>
   <worldbody>
     <body name="stack_cube_red" pos="0.40 0.10 0.295">
-      <joint name="stack_cube_red_free" type="free" damping="0.02"/>
+      <joint name="stack_cube_red_free" type="free"
+             damping="0.08" frictionloss="0.02"/>
       <geom name="stack_cube_red_geom" class="stack_cube_contact"
             rgba="0.88 0.12 0.10 1"/>
+      <site name="stack_cube_red_bottom_glue" pos="0 0 -0.020"
+            size="0.001" rgba="0 0 0 0"/>
+      <site name="stack_cube_red_top_glue" pos="0 0 0.020"
+            size="0.001" rgba="0 0 0 0"/>
     </body>
     <body name="stack_cube_green" pos="0.475 0.10 0.295">
-      <joint name="stack_cube_green_free" type="free" damping="0.02"/>
+      <joint name="stack_cube_green_free" type="free"
+             damping="0.08" frictionloss="0.02"/>
       <geom name="stack_cube_green_geom" class="stack_cube_contact"
             rgba="0.12 0.62 0.20 1"/>
+      <site name="stack_cube_green_bottom_glue" pos="0 0 -0.020"
+            size="0.001" rgba="0 0 0 0"/>
+      <site name="stack_cube_green_top_glue" pos="0 0 0.020"
+            size="0.001" rgba="0 0 0 0"/>
     </body>
     <body name="stack_cube_purple" pos="0.55 0.10 0.295">
-      <joint name="stack_cube_purple_free" type="free" damping="0.02"/>
+      <joint name="stack_cube_purple_free" type="free"
+             damping="0.08" frictionloss="0.02"/>
       <geom name="stack_cube_purple_geom" class="stack_cube_contact"
             rgba="0.55 0.18 0.72 1"/>
+      <site name="stack_cube_purple_bottom_glue" pos="0 0 -0.020"
+            size="0.001" rgba="0 0 0 0"/>
     </body>
 
-    <!-- A 45 mm square, visual-only white paper texture pasted onto the table. -->
+    <!-- A 55 mm square, visual-only white paper texture pasted onto the table. -->
     <body name="stack_paper_target" pos="0.50 -0.10 0.27535">
       <geom name="stack_paper_target_geom" type="plane"
-            material="stack_paper_material" size="0.0225 0.0225 0.0001"
+            material="stack_paper_material" size="0.0275 0.0275 0.0001"
             contype="0" conaffinity="0" group="1"/>
+      <site name="stack_paper_target_glue" pos="0 0 -0.00035" size="0.001"
+            rgba="0 0 0 0"/>
     </body>
   </worldbody>
+  <equality>
+    <weld name="stack_red_table_adhesion"
+          site1="stack_cube_red_bottom_glue"
+          site2="stack_paper_target_glue"
+          active="false" solref="0.003 1"
+          solimp="0.99 0.999 0.001"/>
+    <weld name="stack_green_red_adhesion"
+          site1="stack_cube_green_bottom_glue"
+          site2="stack_cube_red_top_glue"
+          active="false" solref="0.003 1"
+          solimp="0.99 0.999 0.001"/>
+    <weld name="stack_purple_green_adhesion"
+          site1="stack_cube_purple_bottom_glue"
+          site2="stack_cube_green_top_glue"
+          active="false" solref="0.003 1"
+          solimp="0.99 0.999 0.001"/>
+  </equality>
 </mujoco>

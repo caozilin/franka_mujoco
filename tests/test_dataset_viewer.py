@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from tasktol.data.viewer import DatasetCatalog, create_server
+from tasktol.data.viewer.server import dataset_display_name
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -104,6 +105,19 @@ def _benchmark_fixture(root: Path) -> tuple[str, str]:
     return relative, episode_name
 
 
+def test_dataset_display_names_are_specific_and_unambiguous() -> None:
+    assert dataset_display_name(
+        "Geometry Plate - Lying Box", "Blue block -> plate", "Place the block",
+    ) == "Lying rectangular block → plate"
+    assert dataset_display_name(
+        "Geometry Region - Upright Cylinder", "Place the object on the paper",
+        "Place the object on the white region",
+    ) == "Upright cylinder → white region"
+    assert dataset_display_name(
+        "Blocks", "Blue block -> plate", "Place the block",
+    ) == "Blue block → plate"
+
+
 def test_catalog_and_http_range() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -159,6 +173,7 @@ def test_catalog_and_http_range() -> None:
                 sources = json.load(response)["datasets"]
                 assert len(sources) == 2
                 assert all(item["task_id"] == "Blue block -> plate" for item in sources)
+                assert all(item["display_name"] == "Blue block → plate" for item in sources)
             episode_query = urlencode({
                 "dataset": dataset_name, "episode": episode_name,
             })

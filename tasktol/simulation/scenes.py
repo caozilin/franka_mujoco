@@ -311,7 +311,7 @@ class SceneManager:
         _ObjectState("teleop_ball", "Blocks", (0.48, -0.14, 0.295, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState(
             "teleop_ball", "Ball + Paper Placement",
-            (0.48, -0.14, 0.295, 1.0, 0.0, 0.0, 0.0),
+            (0.40, -0.14, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState("teleop_plate", "Ball + Paper Placement"),
         _ObjectState("teleop_cylinder", "Blocks", (0.45, 0.17, 0.315, 1.0, 0.0, 0.0, 0.0)),
@@ -328,9 +328,9 @@ class SceneManager:
         _ObjectState("teleop_pot_lift", "Open Pot Lid"),
         _ObjectState("teleop_pot_lift_lid", "Open Pot Lid", (0.53, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot", "Close Pot Lid"),
-        _ObjectState("teleop_pot_lid", "Close Pot Lid", (0.53, 0.18, 0.279, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lid", "Close Pot Lid", (0.53, 0.30, 0.279, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Close Pot Lid"),
-        _ObjectState("teleop_pot_lift_lid", "Close Pot Lid", (0.53, -0.05, 0.279, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift_lid", "Close Pot Lid", (0.53, -0.17, 0.279, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_nongfu_550", "Water bottles", (0.56, -0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_cestbon_555", "Water bottles", (0.56, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("water_ganten_570", "Water bottles", (0.56, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
@@ -462,7 +462,7 @@ class SceneManager:
         ),
         _ObjectState(
             "fruit_task_banana", "Fruit Receptacles",
-            (0.38, -0.15, 0.275, 1.0, 0.0, 0.0, 0.0),
+            (0.30, -0.15, 0.275, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "fruit_task_strawberry", "Fruit Receptacles",
@@ -575,15 +575,15 @@ class SceneManager:
         ),
         _ObjectState(
             "stack_cube_red", "Color Block Stack",
-            (0.40, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
+            (0.35, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "stack_cube_green", "Color Block Stack",
-            (0.475, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
+            (0.49, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "stack_cube_purple", "Color Block Stack",
-            (0.55, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
+            (0.63, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState("stack_paper_target", "Color Block Stack"),
     )

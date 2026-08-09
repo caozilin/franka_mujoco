@@ -134,67 +134,66 @@
             size="0.020 0.045" density="600"/>
     </body>
 
-    <!-- The cut paper extends 5 mm beyond the object silhouette on every
-         side, forming a visible 5 mm border. -->
+    <!-- Every white target region is 1 cm wider and longer than before. -->
     <body name="paper_decal_cube_2" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_2_geom" class="paper_decal_visual"
-            size="0.015 0.015 0.0001"/>
+            size="0.020 0.020 0.0001"/>
     </body>
     <body name="paper_decal_cube_3" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_3_geom" class="paper_decal_visual"
-            size="0.020 0.020 0.0001"/>
+            size="0.025 0.025 0.0001"/>
     </body>
     <body name="paper_decal_cube_4" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_4_geom" class="paper_decal_visual"
-            size="0.025 0.025 0.0001"/>
+            size="0.030 0.030 0.0001"/>
     </body>
     <body name="paper_decal_box_medium" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_medium_geom" class="paper_decal_visual"
-            size="0.045 0.020 0.0001"/>
+            size="0.050 0.025 0.0001"/>
     </body>
     <body name="paper_decal_box_large" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_large_geom" class="paper_decal_visual"
-            size="0.055 0.030 0.0001"/>
+            size="0.060 0.035 0.0001"/>
     </body>
     <body name="paper_decal_box_small" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_small_geom" class="paper_decal_visual"
-            size="0.050 0.025 0.0001"/>
+            size="0.055 0.030 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_medium" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_medium_geom" class="paper_decal_visual"
-            size="0.045 0.020 0.0001"/>
+            size="0.050 0.025 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_large" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_large_geom" class="paper_decal_visual"
-            size="0.055 0.030 0.0001"/>
+            size="0.060 0.035 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_small" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_small_geom" class="paper_decal_visual"
-            size="0.050 0.025 0.0001"/>
+            size="0.055 0.030 0.0001"/>
     </body>
     <body name="paper_decal_box_medium_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_medium_upright_geom"
-            class="paper_decal_visual" size="0.020 0.020 0.0001"/>
+            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
     </body>
     <body name="paper_decal_box_large_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_large_upright_geom"
-            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
+            class="paper_decal_visual" size="0.035 0.035 0.0001"/>
     </body>
     <body name="paper_decal_box_small_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_small_upright_geom"
-            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
+            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_medium_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_medium_upright_geom"
-            class="paper_decal_visual" size="0.020 0.020 0.0001"/>
+            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_large_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_large_upright_geom"
-            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
+            class="paper_decal_visual" size="0.035 0.035 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_small_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_small_upright_geom"
-            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
+            class="paper_decal_visual" size="0.030 0.030 0.0001"/>
     </body>
   </worldbody>
 </mujoco>

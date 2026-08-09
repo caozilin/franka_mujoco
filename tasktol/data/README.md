@@ -171,6 +171,12 @@ resolved `instruction` text.
 Append preserves and rereads this file.
 
 Both H.264 MP4 streams and state/action records are synchronized at 10 Hz.
+Every RGB frame is rendered at the configured 4:3 source resolution and then
+passed through OpenPI's aspect-preserving PIL bilinear `resize_with_pad` before
+encoding. The stored videos are therefore directly model-ready 224x224 RGB:
+for the default 640x480 render, the image occupies 224x168 pixels with 28 black
+rows above and below it. `task_metadata.json` records both the stored
+`video.resolution` and `video.source_render_resolution`.
 Trajectory record `N` has `video_frame_index=N` and corresponds exactly to
 frame `N` in both videos. Actions contain
 base-frame translation deltas, base-frame rotation-vector deltas, and a gripper

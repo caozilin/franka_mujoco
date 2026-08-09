@@ -1,4 +1,4 @@
-"""Executable task-tolerance annotation from full closed-loop trajectories."""
+"""Task-level tolerance search with per-episode closed-loop refinement."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import re
 from pathlib import Path
+import shutil
 import tempfile
 from typing import Callable
 
@@ -108,6 +109,7 @@ class CounterfactualSearchConfig:
         0.15, 0.30, 0.30, 0.25,
     )
     output_dir: Path | None = None
+    save_dataset_tolerance_videos: bool = False
     training_scene_id: str = field(init=False)
     training_task_id: str = field(init=False)
     subtask_stage_rotation_masks: tuple[
@@ -291,10 +293,19 @@ def _sqp_evaluation_seeds(
 _EPISODE_DIRECTORY_PATTERN = re.compile(r"^episode_\d+_seed_(-?\d+)$")
 
 
-def _dataset_episode_seeds(output_dir: Path) -> tuple[int, ...]:
-    """Return every successful dataset episode seed in episode order."""
+@dataclass(frozen=True)
+class _DatasetEpisodeRecord:
+    episode_index: int
+    seed: int
+    path: str
+    frames: int
+    manifest_entry: dict[str, object]
+
+
+def _dataset_episode_records(output_dir: Path) -> tuple[_DatasetEpisodeRecord, ...]:
+    """Return complete successful dataset records in episode order."""
     manifest_path = output_dir / "manifest.json"
-    records: list[tuple[int, int]] = []
+    records: list[_DatasetEpisodeRecord] = []
     if manifest_path.is_file():
         try:
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -303,9 +314,26 @@ def _dataset_episode_seeds(output_dir: Path) -> tuple[int, ...]:
                 for fallback_index, episode in enumerate(episodes):
                     if not isinstance(episode, dict) or "seed" not in episode:
                         continue
-                    records.append((
-                        int(episode.get("episode_index", fallback_index)),
-                        int(episode["seed"]),
+                    episode_index = int(episode.get("episode_index", fallback_index))
+                    seed = int(episode["seed"])
+                    episode_path = str(
+                        episode.get(
+                            "path", f"episode_{episode_index:04d}_seed_{seed}",
+                        )
+                    )
+                    trajectory_path = output_dir / episode_path / "trajectory.json"
+                    if not trajectory_path.is_file():
+                        continue
+                    frames = int(episode.get("frames", 0))
+                    if frames <= 0:
+                        trajectory = json.loads(
+                            trajectory_path.read_text(encoding="utf-8")
+                        )
+                        frames = len(trajectory.get("trajectory", ()))
+                    if frames <= 0:
+                        continue
+                    records.append(_DatasetEpisodeRecord(
+                        episode_index, seed, episode_path, frames, dict(episode),
                     ))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             records = []
@@ -315,17 +343,182 @@ def _dataset_episode_seeds(output_dir: Path) -> tuple[int, ...]:
         )):
             match = _EPISODE_DIRECTORY_PATTERN.fullmatch(directory.name)
             if match is not None:
-                records.append((fallback_index, int(match.group(1))))
+                trajectory_path = directory / "trajectory.json"
+                if not trajectory_path.is_file():
+                    continue
+                try:
+                    trajectory = json.loads(
+                        trajectory_path.read_text(encoding="utf-8")
+                    )
+                    episode = trajectory.get("episode", {})
+                    frames = len(trajectory.get("trajectory", ()))
+                    seed = int(episode.get("seed", match.group(1)))
+                    episode_index = int(
+                        episode.get("episode_index", fallback_index)
+                    )
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    continue
+                if frames <= 0:
+                    continue
+                records.append(_DatasetEpisodeRecord(
+                    episode_index,
+                    seed,
+                    directory.name,
+                    frames,
+                    {
+                        "episode_index": episode_index,
+                        "seed": seed,
+                        "path": directory.name,
+                        "frames": frames,
+                        "success": True,
+                    },
+                ))
     # Dataset collection guarantees unique seeds. Preserve episode order but
     # defensively de-duplicate malformed legacy manifests because rollout
     # cache keys are seed based.
+    ordered: list[_DatasetEpisodeRecord] = []
+    seen: set[int] = set()
+    for record in sorted(records, key=lambda item: item.episode_index):
+        if record.seed not in seen:
+            seen.add(record.seed)
+            ordered.append(record)
+    return tuple(ordered)
+
+
+def _dataset_episode_seeds(output_dir: Path) -> tuple[int, ...]:
+    """Return every successful dataset episode seed in episode order."""
+    manifest_path = output_dir / "manifest.json"
+    indexed: list[tuple[int, int]] = []
+    if manifest_path.is_file():
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            episodes = payload.get("episodes", ())
+            if isinstance(episodes, list):
+                indexed = [
+                    (
+                        int(episode.get("episode_index", fallback_index)),
+                        int(episode["seed"]),
+                    )
+                    for fallback_index, episode in enumerate(episodes)
+                    if isinstance(episode, dict) and "seed" in episode
+                ]
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            indexed = []
+    if not indexed and output_dir.is_dir():
+        for fallback_index, directory in enumerate(sorted(
+            path for path in output_dir.iterdir() if path.is_dir()
+        )):
+            match = _EPISODE_DIRECTORY_PATTERN.fullmatch(directory.name)
+            if match is not None:
+                indexed.append((fallback_index, int(match.group(1))))
     ordered: list[int] = []
     seen: set[int] = set()
-    for _, seed in sorted(records):
+    for _, seed in sorted(indexed):
         if seed not in seen:
             seen.add(seed)
             ordered.append(seed)
     return tuple(ordered)
+
+
+def _dataset_tolerance_directory(dataset_dir: Path, robot_uid: str) -> Path:
+    """Mirror ``datasets/<robot>/<scene>/<task>`` below ``<robot>_tolerance``."""
+    robot_dir = dataset_dir.parent.parent
+    if robot_dir.name != robot_uid:
+        raise ValueError(
+            "Dataset tolerance video export requires the standard "
+            f"<root>/{robot_uid}/<scene>/<task> dataset layout: {dataset_dir}"
+        )
+    return (
+        robot_dir.parent
+        / f"{robot_uid}_tolerance"
+        / dataset_dir.parent.name
+        / dataset_dir.name
+    )
+
+
+def _export_dataset_tolerance_videos(
+    config: CounterfactualSearchConfig,
+    records: tuple[_DatasetEpisodeRecord, ...],
+    specs: list[CounterfactualTrialSpec],
+) -> dict[str, object]:
+    """Clone dataset metadata/actions and replace RGB with final SQP rollouts."""
+    assert config.output_dir is not None
+    source = config.output_dir
+    target = _dataset_tolerance_directory(source, config.robot_uid)
+    spec_by_seed = {spec.seed: spec for spec in specs}
+    selected = [record for record in records if record.seed in spec_by_seed]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(
+        prefix=f".{target.name}.render-", dir=target.parent,
+    ))
+    exported: list[_DatasetEpisodeRecord] = []
+    try:
+        manifest_path = source / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        top_level_files = {
+            str(manifest.get("task_metadata_file", "task_metadata.json")),
+            str(manifest.get("instruction_file", "instructions.json")),
+            "collection_registration.json",
+        }
+        for name in top_level_files:
+            path = source / name
+            if path.is_file():
+                shutil.copy2(path, staging / name)
+
+        for completed, record in enumerate(selected, start=1):
+            source_episode = source / record.path
+            target_episode = staging / record.path
+            shutil.copytree(
+                source_episode,
+                target_episode,
+                ignore=shutil.ignore_patterns("main_rgb.mp4", "wrist_rgb.mp4"),
+            )
+            result = run_counterfactual_trial(
+                spec_by_seed[record.seed],
+                dataset_video_dir=target_episode,
+                dataset_video_frame_count=record.frames,
+            )
+            videos_complete = all(
+                (target_episode / name).is_file()
+                and (target_episode / name).stat().st_size > 0
+                for name in ("main_rgb.mp4", "wrist_rgb.mp4")
+            )
+            if result.success and videos_complete:
+                exported.append(record)
+            else:
+                shutil.rmtree(target_episode)
+            print(
+                "  tolerance video "
+                f"{completed}/{len(selected)}: seed={record.seed} "
+                f"saved={result.success and videos_complete}",
+                flush=True,
+            )
+
+        if len(exported) == len(records):
+            shutil.copy2(manifest_path, staging / "manifest.json")
+        else:
+            filtered_manifest = dict(manifest)
+            filtered_manifest["episodes"] = [
+                record.manifest_entry for record in exported
+            ]
+            filtered_manifest["episode_count"] = len(exported)
+            _atomic_json(staging / "manifest.json", filtered_manifest)
+
+        if target.exists():
+            shutil.rmtree(target)
+        staging.replace(target)
+    except BaseException:
+        if staging.exists():
+            shutil.rmtree(staging)
+        raise
+    return {
+        "enabled": True,
+        "source": str(source),
+        "output": str(target),
+        "requested_episodes": len(selected),
+        "saved_episodes": len(exported),
+        "saved_seeds": [record.seed for record in exported],
+    }
 
 
 def _trial_key(spec: CounterfactualTrialSpec) -> str:
@@ -428,6 +621,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     result_path = output / "tolerance_annotation.json"
     cache = _load_trial_cache(trials_path)
     seeds = _case_seeds(config)
+    dataset_episode_records = _dataset_episode_records(output)
     dataset_episode_seeds = _dataset_episode_seeds(output)
     sqp_evaluation_seeds = (
         dataset_episode_seeds
@@ -760,156 +954,188 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         object, list[CounterfactualTrialSpec], bool, int, float,
         list[dict[str, object]],
     ]:
-        """Greedily lower one signed axis bound until every episode passes."""
-        current = copy.deepcopy(initial_bounds)
-        history: list[dict[str, object]] = []
+        """Independently refine a copy of task bounds for each episode."""
+        final_specs: list[CounterfactualTrialSpec] = []
+        episode_refinements: list[dict[str, object]] = []
+        all_passed = True
+        total_successes = 0
+        maximum_ratio = 0.0
 
-        def evaluate(
-            bounds: object,
-            iteration_label: str,
-        ) -> tuple[list[CounterfactualTrialSpec], bool, int, float]:
-            specs = specs_for_bounds(bounds)
-            passed, successes, worst_ratio = execute_specs(
-                specs,
-                iteration_label,
-                strict_panel=True,
-                comparison_baseline_by_seed=comparison_baseline,
-            )
-            return specs, passed, successes, worst_ratio
+        for seed in comparison_baseline:
+            current = copy.deepcopy(initial_bounds)
+            history: list[dict[str, object]] = []
 
-        specs, passed, successes, worst_ratio = evaluate(
-            current, f"{label} initial joint validation",
-        )
-        history.append({
-            "iteration": 0,
-            "reduced_coordinate": None,
-            "passed": passed,
-            "successes": successes,
-            "trials": len(specs),
-            "maximum_D_kin": worst_ratio,
-            "bounds_deg": copy.deepcopy(current),
-        })
-        iteration = 0
-        while not passed:
-            candidate_inputs = []
-            candidate_filter: list[dict[str, object]] = []
-            reduction_depth = 0
-            # Normally test the immediately lower rung.  If every measured
-            # release peak is below that rung, none of those simulations can
-            # change the trajectory, so inspect the second lower rung, then
-            # deeper rungs, until at least one effective candidate exists.
-            for depth in range(1, 6):
-                depth_inputs = []
-                depth_filter: list[dict[str, object]] = []
-                any_lower_bound = False
-                for coordinate in coordinates:
-                    value = value_at(current, coordinate)
-                    axis = str(coordinate[-2])
-                    lowered = lower_discrete_bound(axis, value, depth)
-                    if lowered is None:
-                        continue
-                    any_lower_bound = True
-                    peak = measured_release_peak_deg(specs, coordinate)
-                    effective = bool(
-                        peak is None or peak + 1.0e-9 >= lowered
+            def episode_specs(bounds: object) -> list[CounterfactualTrialSpec]:
+                selected = [
+                    spec for spec in specs_for_bounds(bounds)
+                    if spec.seed == seed
+                ]
+                if len(selected) != 1:
+                    raise RuntimeError(
+                        f"{label} expected one optimizer spec for seed {seed}, "
+                        f"found {len(selected)}",
                     )
-                    depth_filter.append({
-                        "reduction_depth": depth,
-                        "coordinate": list(coordinate),
-                        "current_deg": value,
-                        "candidate_deg": lowered,
-                        "measured_peak_deg": peak,
-                        "eligible": effective,
-                    })
-                    if not effective:
-                        continue
-                    candidate = copy.deepcopy(current)
-                    replace_value(candidate, coordinate, lowered)
-                    candidate_specs = specs_for_bounds(candidate)
-                    depth_inputs.append((
-                        coordinate, value, lowered, candidate,
-                        candidate_specs,
-                    ))
-                candidate_filter.extend(depth_filter)
-                if depth_inputs:
-                    candidate_inputs = depth_inputs
-                    reduction_depth = depth
-                    break
-                if not any_lower_bound:
-                    break
-            if not candidate_inputs:
-                raise RuntimeError(
-                    f"{label} still fails after all tolerance bounds reached "
-                    "zero; the nominal optimizer panel is not reproducible",
+                return selected
+
+            def evaluate(
+                bounds: object,
+                iteration_label: str,
+            ) -> tuple[list[CounterfactualTrialSpec], bool, int, float]:
+                specs = episode_specs(bounds)
+                passed, successes, ratio = execute_specs(
+                    specs,
+                    iteration_label,
+                    strict_panel=True,
+                    comparison_baseline_by_seed=comparison_baseline,
                 )
-            # Launch every one-step alternative as one process-pool batch.
-            # This preserves deterministic per-rollout SQP behavior while
-            # avoiding one worker-pool startup for each candidate axis.
-            run_missing([
-                spec
-                for *_, candidate_specs in candidate_inputs
-                for spec in candidate_specs
-            ])
-            alternatives = []
-            for (
-                coordinate, value, lowered, candidate, candidate_specs,
-            ) in candidate_inputs:
-                candidate_passed, candidate_successes, candidate_ratio = (
-                    execute_specs(
-                        candidate_specs,
-                        f"{label} candidate lower "
-                        f"{'/'.join(map(str, coordinate))} "
-                        f"{value}->{lowered}deg",
-                        strict_panel=True,
-                        comparison_baseline_by_seed=comparison_baseline,
-                    )
-                )
-                alternatives.append((
-                    candidate_passed,
-                    candidate_successes,
-                    candidate_ratio,
-                    coordinate,
-                    value,
-                    lowered,
-                    candidate,
-                    candidate_specs,
-                ))
-            # First restore task success across as many episodes as possible;
-            # among equally successful candidates choose the largest metric
-            # improvement, represented by the lowest worst-case loss ratio.
-            selected = max(
-                alternatives,
-                key=lambda item: (
-                    int(item[0]), item[1], -item[2],
-                ),
+                return specs, passed, successes, ratio
+
+            specs, passed, successes, worst_ratio = evaluate(
+                current, f"{label} episode {seed} initial validation",
             )
-            (
-                passed, successes, worst_ratio, coordinate, previous,
-                lowered, current, specs,
-            ) = selected
-            iteration += 1
             history.append({
-                "iteration": iteration,
-                "reduced_coordinate": list(coordinate),
-                "previous_deg": previous,
-                "selected_deg": lowered,
+                "iteration": 0,
+                "reduced_coordinate": None,
                 "passed": passed,
                 "successes": successes,
-                "trials": len(specs),
+                "trials": 1,
                 "maximum_D_kin": worst_ratio,
-                "release_filter_depth": reduction_depth,
-                "release_candidate_filter": candidate_filter,
                 "bounds_deg": copy.deepcopy(current),
             })
-            print(
-                f"{label} correction {iteration}: lowered "
-                f"{'/'.join(map(str, coordinate))} "
-                f"{previous}->{lowered}deg; accepted="
-                f"{successes}/{len(specs)}, MAX(D_kin)={worst_ratio:.4f}",
-                flush=True,
-            )
+            iteration = 0
+            while not passed:
+                candidate_inputs = []
+                candidate_filter: list[dict[str, object]] = []
+                reduction_depth = 0
+                for depth in range(1, 6):
+                    depth_inputs = []
+                    depth_filter: list[dict[str, object]] = []
+                    any_lower_bound = False
+                    for coordinate in coordinates:
+                        value = value_at(current, coordinate)
+                        axis = str(coordinate[-2])
+                        lowered = lower_discrete_bound(axis, value, depth)
+                        if lowered is None:
+                            continue
+                        any_lower_bound = True
+                        peak = measured_release_peak_deg(specs, coordinate)
+                        effective = bool(
+                            peak is None or peak + 1.0e-9 >= lowered
+                        )
+                        depth_filter.append({
+                            "reduction_depth": depth,
+                            "coordinate": list(coordinate),
+                            "current_deg": value,
+                            "candidate_deg": lowered,
+                            "measured_peak_deg": peak,
+                            "eligible": effective,
+                        })
+                        if not effective:
+                            continue
+                        candidate = copy.deepcopy(current)
+                        replace_value(candidate, coordinate, lowered)
+                        depth_inputs.append((
+                            coordinate,
+                            value,
+                            lowered,
+                            candidate,
+                            episode_specs(candidate),
+                        ))
+                    candidate_filter.extend(depth_filter)
+                    if depth_inputs:
+                        candidate_inputs = depth_inputs
+                        reduction_depth = depth
+                        break
+                    if not any_lower_bound:
+                        break
+                if not candidate_inputs:
+                    raise RuntimeError(
+                        f"{label} episode {seed} still fails after all "
+                        "tolerance bounds reached zero",
+                    )
+                run_missing([
+                    spec
+                    for *_, candidate_specs in candidate_inputs
+                    for spec in candidate_specs
+                ])
+                alternatives = []
+                for (
+                    coordinate, value, lowered, candidate, candidate_specs,
+                ) in candidate_inputs:
+                    candidate_passed, candidate_successes, candidate_ratio = (
+                        execute_specs(
+                            candidate_specs,
+                            f"{label} episode {seed} candidate lower "
+                            f"{'/'.join(map(str, coordinate))} "
+                            f"{value}->{lowered}deg",
+                            strict_panel=True,
+                            comparison_baseline_by_seed=comparison_baseline,
+                        )
+                    )
+                    alternatives.append((
+                        candidate_passed,
+                        candidate_successes,
+                        candidate_ratio,
+                        coordinate,
+                        value,
+                        lowered,
+                        candidate,
+                        candidate_specs,
+                    ))
+                selected = max(
+                    alternatives,
+                    key=lambda item: (int(item[0]), item[1], -item[2]),
+                )
+                (
+                    passed, successes, worst_ratio, coordinate, previous,
+                    lowered, current, specs,
+                ) = selected
+                iteration += 1
+                history.append({
+                    "iteration": iteration,
+                    "reduced_coordinate": list(coordinate),
+                    "previous_deg": previous,
+                    "selected_deg": lowered,
+                    "passed": passed,
+                    "successes": successes,
+                    "trials": 1,
+                    "maximum_D_kin": worst_ratio,
+                    "release_filter_depth": reduction_depth,
+                    "release_candidate_filter": candidate_filter,
+                    "bounds_deg": copy.deepcopy(current),
+                })
+                print(
+                    f"{label} episode {seed} correction {iteration}: lowered "
+                    f"{'/'.join(map(str, coordinate))} "
+                    f"{previous}->{lowered}deg; MAX(D_kin)={worst_ratio:.4f}",
+                    flush=True,
+                )
+
+            final_specs.extend(specs)
+            all_passed = all_passed and passed
+            total_successes += successes
+            maximum_ratio = max(maximum_ratio, worst_ratio)
+            episode_refinements.append({
+                "seed": seed,
+                "episode_index": next((
+                    record.episode_index
+                    for record in dataset_episode_records
+                    if record.seed == seed
+                ), None),
+                "passed": passed,
+                "maximum_D_kin": worst_ratio,
+                "task_level_initial_bounds_deg": copy.deepcopy(initial_bounds),
+                "refined_bounds_deg": copy.deepcopy(current),
+                "history": history,
+            })
+
         return (
-            current, specs, passed, successes, worst_ratio, history,
+            copy.deepcopy(initial_bounds),
+            final_specs,
+            all_passed,
+            total_successes,
+            maximum_ratio,
+            episode_refinements,
         )
 
     baseline_specs = [
@@ -1337,15 +1563,24 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 },
             })
 
+        dataset_tolerance_export = (
+            _export_dataset_tolerance_videos(
+                config, dataset_episode_records, release_specs,
+            )
+            if config.save_dataset_tolerance_videos
+            and dataset_episode_records
+            else None
+        )
         payload = {
-            "schema_version": "15.0",
-            "method": "reverse_stage_locked_long_task_counterfactual_annotation",
+            "schema_version": "16.0",
+            "method": "task_single_axis_with_per_episode_refinement",
             "definition": (
                 "search each long-task stage in reverse temporal order; "
                 "during the current single-axis search, every later stage "
                 "uses its already locked per-subtask SQP tolerance release; "
-                "afterward jointly validate all dataset episodes and lower "
-                "one signed stage-axis bound per correction iteration"
+                "afterward independently refine a copy of those task-level "
+                "bounds for each dataset episode without changing the "
+                "task-level single-axis result or any other episode"
             ),
             "tolerance_release_measurement": (
                 "running positive and negative XYZ maxima sampled throughout "
@@ -1374,10 +1609,12 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             ],
             "search_order": [
                 *search_order,
-                "joint_all_episode_greedy_discrete_reduction",
+                "per_episode_greedy_discrete_refinement",
             ],
             "subtasks": subtask_annotations,
             "subtask_signed_boundaries_deg": subtask_bounds,
+            "task_level_single_axis_bounds_deg": subtask_bounds,
+            "episode_refinements": joint_correction_history,
             "sqp_subtask_stage_rotation_masks": final_masks,
             "sqp_subtask_stage_negative_limits_deg": negative_limits,
             "sqp_subtask_stage_positive_limits_deg": positive_limits,
@@ -1399,15 +1636,22 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                     ),
                     "correction": {
                         "mode": (
-                            "greedy_single_signed_axis_discrete_reduction"
+                            "independent_per_episode_greedy_signed_axis_reduction"
                         ),
-                        "applied": len(joint_correction_history) > 1,
-                        "history": joint_correction_history,
+                        "applied": any(
+                            len(item["history"]) > 1
+                            for item in joint_correction_history
+                        ),
+                        "episode_refinements": joint_correction_history,
                     },
                 },
             },
             "evaluation_log": evaluation_log,
             "raw_trials_file": trials_path.name,
+            **(
+                {"dataset_tolerance_video_export": dataset_tolerance_export}
+                if dataset_tolerance_export is not None else {}
+            ),
         }
         _atomic_json(result_path, payload)
         print(
@@ -1727,6 +1971,14 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             for spec in specs
         ]
 
+    dataset_tolerance_export = (
+        _export_dataset_tolerance_videos(
+            config, dataset_episode_records, joint_optimizer_specs,
+        )
+        if config.save_dataset_tolerance_videos
+        and dataset_episode_records
+        else None
+    )
     optimizer_simulations = {
         "baseline": {
             "passed": sqp_specific_passed,
@@ -1734,14 +1986,19 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "trials": len(sqp_specific_specs),
             "rollouts": rollout_log(sqp_specific_specs),
         },
-        "joint_pregrasp_correction": {
-            "correction": {
-                "mode": "greedy_single_signed_axis_discrete_reduction",
-                "applied": len(joint_correction_history) > 1,
-                "input_bounds_deg": corrected_bounds,
-                "output_bounds_deg": signed_bounds,
-                "history": joint_correction_history,
-            },
+            "joint_pregrasp_correction": {
+                "correction": {
+                    "mode": (
+                        "independent_per_episode_greedy_signed_axis_reduction"
+                    ),
+                    "applied": any(
+                        len(item["history"]) > 1
+                        for item in joint_correction_history
+                    ),
+                    "input_bounds_deg": corrected_bounds,
+                    "task_level_output_bounds_deg": signed_bounds,
+                    "episode_refinements": joint_correction_history,
+                },
             "postgrasp_bounds_locked_deg": corrected_postgrasp,
             "passed": joint_optimizer_passed,
             "successes": joint_optimizer_successes,
@@ -1752,15 +2009,15 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     }
 
     payload: dict[str, object] = {
-        "schema_version": "15.0",
+        "schema_version": "16.0",
         "method": (
-            "postgrasp_first_locked_dependency_counterfactual_annotation"
+            "task_single_axis_with_per_episode_refinement"
         ),
         "definition": (
             "search Post-grasp single-axis bounds first, lock those bounds "
-            "while searching Pre-grasp, then jointly validate every dataset "
-            "episode and greedily lower one signed axis by one discrete level "
-            "until task success and the 1.2x optimizer metric gate both pass"
+            "while searching Pre-grasp, then independently validate every "
+            "dataset episode and greedily lower only that episode's copied "
+            "bounds until task success and the 1.2x optimizer metric gate pass"
         ),
         "rotation_intervention": (
             "gripper end-effector target rotation vector is expressed in each "
@@ -1815,10 +2072,9 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             },
         },
         "hard_failure_policy": [
-            "IK non-finite or persistent non-convergence",
-            "robot self-collision",
-            "prohibited robot/environment collision from the task evaluator",
-            "robot stagnation while Cartesian error remains",
+            "IK non-finite (rollout cannot continue)",
+            "robot-table penetration beyond 3 mm",
+            "robot self-collision penetration beyond 3 mm",
         ],
         "joint_limit_policy": (
             "diagnostic_only; joint-limit contact or small constraint "
@@ -1836,10 +2092,12 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         "search_order": [
             "postgrasp_single_axis",
             "pregrasp_single_axis_with_locked_postgrasp_release",
-            "joint_all_episode_greedy_discrete_reduction",
+            "per_episode_greedy_discrete_refinement",
         ],
         "single_axis_searched_boundaries_deg": searched_bounds,
         "signed_boundaries_deg": signed_bounds,
+        "task_level_single_axis_bounds_deg": signed_bounds,
+        "episode_refinements": joint_correction_history,
         "rotation_tolerance_bounds_order": [
             "rx_negative", "rx_positive",
             "ry_negative", "ry_positive",
@@ -1865,7 +2123,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         ),
         "postgrasp_locked_during_pregrasp_search": True,
         "optimizer_correction_default": (
-            "strict_all_episode_greedy_single_signed_axis_reduction"
+            "independent_per_episode_greedy_single_signed_axis_reduction"
         ),
         "sqp_release_interval": (
             "full bilateral signed boundary interval on each released axis"
@@ -1880,6 +2138,10 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             for stage, values in symmetric.items()
         },
         "raw_trials_file": trials_path.name,
+        **(
+            {"dataset_tolerance_video_export": dataset_tolerance_export}
+            if dataset_tolerance_export is not None else {}
+        ),
     }
     _atomic_json(result_path, payload)
     print(

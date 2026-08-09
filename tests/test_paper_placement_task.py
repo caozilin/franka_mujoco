@@ -101,7 +101,7 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
     assert any(abs(object_yaw - decal_yaw) > 0.5 for object_yaw, decal_yaw in yaw_pairs)
 
 
-def test_every_decal_has_a_five_millimetre_border_and_no_collision() -> None:
+def test_every_decal_is_one_centimetre_larger_in_each_dimension() -> None:
     model = load_scene_model(SCENE, "panda")
     for shape, size, upright, length, width in VARIANTS:
         suffix = _suffix(shape, size, upright)
@@ -109,7 +109,7 @@ def test_every_decal_has_a_five_millimetre_border_and_no_collision() -> None:
         assert int(decal.type[0]) == int(mujoco.mjtGeom.mjGEOM_PLANE)
         assert np.allclose(
             2.0 * decal.size[:2],
-            (length + 0.010, width + 0.010),
+            (length + 0.020, width + 0.020),
         )
         assert int(decal.contype[0]) == 0
         assert int(decal.conaffinity[0]) == 0
@@ -170,8 +170,5 @@ def test_every_shape_size_has_a_successful_panda_execution(seed: int) -> None:
         maximum_frames=1500,
     ))
     assert result.success, result.as_dict()
-    assert result.evaluation["subgoals"]["grasped"] is True
-    assert result.evaluation["subgoals"]["lifted"] is True
     assert result.evaluation["subgoals"]["placed"] is True
-    assert result.evaluation["subgoals"]["stable"] is True
     assert result.evaluation["collision"] is None

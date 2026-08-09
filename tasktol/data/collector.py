@@ -36,6 +36,7 @@ from ..control.joint_tracker import (
     JointReferenceTracker,
     JointReferenceTrackerSettings,
 )
+from ..policies.openpi.clientlib import image_tools as openpi_image_tools
 from ..simulation.randomization.light import LightRandomizer
 from ..geometry import (
     continuous_rotation_vector,
@@ -91,6 +92,8 @@ DATASET_SCHEMA_VERSION = "7.0"
 DATASET_RELEASE_VERSION = "4.2"
 GENERATOR_VERSION = "3.2.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
+OPENPI_IMAGE_WIDTH = 224
+OPENPI_IMAGE_HEIGHT = 224
 _OPEN_POT_LID_SCENES = {
     "Open Pot Lid",
     OPEN_CYLINDRICAL_POT_LID_SCENE,
@@ -438,11 +441,19 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
         },
         "video": {
-            "resolution": [config.width, config.height],
+            "resolution": [OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT],
+            "source_render_resolution": [config.width, config.height],
             "streams": {"main_rgb": "main_rgb.mp4", "wrist_rgb": "wrist_rgb.mp4"},
             "codec": "H.264",
             "pixel_format": "yuv420p",
             "fps": 10.0,
+            "preprocessing": {
+                "name": "openpi_resize_with_pad",
+                "target_size": [OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT],
+                "preserve_aspect_ratio": True,
+                "interpolation": "PIL bilinear",
+                "padding": "centered black RGB zeros",
+            },
         },
         "camera_calibration": _camera_calibration(config),
         "controller": {
@@ -460,12 +471,22 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "self_collision": weights.self_collision_weight,
             },
             "joint_reference_tracker": {
-                "method": "decoupled bounded PI outer loop",
+                "method": "decoupled bounded leaky PID outer loop",
                 "proportional_gain": tracker.proportional_gain,
                 "integral_gain_s": tracker.integral_gain_s,
+                "velocity_gain_s": tracker.velocity_gain_s,
                 "maximum_correction_rad": tracker.maximum_correction_rad,
                 "integration_error_limit_rad": (
                     tracker.integration_error_limit_rad
+                ),
+                "integral_time_constant_s": (
+                    tracker.integral_time_constant_s
+                ),
+                "stationary_integral_time_constant_s": (
+                    tracker.stationary_integral_time_constant_s
+                ),
+                "stationary_velocity_threshold_rad_s": (
+                    tracker.stationary_velocity_threshold_rad_s
                 ),
             },
         },
@@ -527,12 +548,13 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "success_evaluation": {
             "source": "MuJoCo privileged state and physics contacts",
-            "required_stable_frames": (
-                0 if config.task == ROTATE_KNOB_TASK else 5
-            ),
-            "linear_speed_limit_m_s": 0.03,
-            "angular_speed_limit_rad_s": 0.30,
-            "target_upright_angle_limit_rad": float(np.deg2rad(15.0)),
+            "required_stable_frames": 0,
+            "intermediate_action_requirements": [],
+            "prohibited_collisions": [
+                "robot_table_collision",
+                "robot_self_collision",
+            ],
+            "collision_penetration_tolerance_m": 0.003,
             **(
                 {
                     "placement": (
@@ -566,6 +588,24 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
 def _render_rgb(renderer: mujoco.Renderer, data: mujoco.MjData, camera: str) -> np.ndarray:
     renderer.update_scene(data, camera=camera)
     return np.ascontiguousarray(renderer.render(), dtype=np.uint8)
+
+
+def _openpi_video_frame(image: np.ndarray) -> np.ndarray:
+    """Return the exact uint8 RGB image shape consumed by OpenPI."""
+    frame = np.asarray(
+        openpi_image_tools.resize_with_pad(
+            np.asarray(image, dtype=np.uint8),
+            OPENPI_IMAGE_HEIGHT,
+            OPENPI_IMAGE_WIDTH,
+        ),
+        dtype=np.uint8,
+    )
+    expected_shape = (OPENPI_IMAGE_HEIGHT, OPENPI_IMAGE_WIDTH, 3)
+    if frame.shape != expected_shape:
+        raise ValueError(
+            f"OpenPI video frame must have shape {expected_shape}, got {frame.shape}"
+        )
+    return np.ascontiguousarray(frame)
 
 
 def _episode_directory(root: Path, episode_index: int, seed: int) -> Path:
@@ -780,12 +820,12 @@ def _collect_episode(
     main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
     wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
     main_writer = imageio_ffmpeg.write_frames(
-        str(main_video_path), (config.width, config.height), fps=10,
+        str(main_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
         codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
         quality=8, macro_block_size=1,
     )
     wrist_writer = imageio_ffmpeg.write_frames(
-        str(wrist_video_path), (config.width, config.height), fps=10,
+        str(wrist_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
         codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
         quality=8, macro_block_size=1,
     )
@@ -838,8 +878,12 @@ def _collect_episode(
             )
             previous_nominal_rotvec = nominal_rotvec
             previous_actual_rotvec = actual_rotvec
-            main_writer.send(_render_rgb(main_renderer, data, "front_view"))
-            wrist_writer.send(_render_rgb(wrist_renderer, data, "wrist_camera"))
+            main_writer.send(_openpi_video_frame(
+                _render_rgb(main_renderer, data, "front_view"),
+            ))
+            wrist_writer.send(_openpi_video_frame(
+                _render_rgb(wrist_renderer, data, "wrist_camera"),
+            ))
             finger_positions = phase_classifier.finger_positions(data)
             frames.append({
                 "index": frame_index,
@@ -878,6 +922,7 @@ def _collect_episode(
                     joint_command,
                     data.qpos[handles.qpos_ids],
                     float(model.opt.timestep),
+                    data.qvel[handles.dof_ids],
                 )
                 data.ctrl[handles.actuator_ids] = actuator_command
                 gripper_goal = (
@@ -1002,9 +1047,13 @@ def collect_batch(config: CollectionConfig) -> Path:
         # file is removable.
         config.output_dir.mkdir(parents=True, exist_ok=True)
         for child in config.output_dir.iterdir():
-            # Instructions are task-level annotations and may be curated by
-            # hand. Overwriting demonstrations must never discard them.
-            if child.name == "instructions.json":
+            # Task-level sidecars are independent of raw demonstrations.
+            # Overwriting episodes must never discard curated language or
+            # the final counterfactual tolerance annotation.
+            if child.name in {
+                "instructions.json",
+                "tolerance_annotation.json",
+            }:
                 continue
             if child.is_dir() and not child.is_symlink():
                 shutil.rmtree(child)

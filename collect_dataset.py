@@ -246,8 +246,14 @@ def parse_args() -> argparse.Namespace:
             "weighted default: datasets"
         ),
     )
-    parser.add_argument("--width", type=int, default=640)
-    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument(
+        "--width", type=int, default=640,
+        help="source render width before OpenPI resize-with-pad (default: 640)",
+    )
+    parser.add_argument(
+        "--height", type=int, default=480,
+        help="source render height before OpenPI resize-with-pad (default: 480)",
+    )
     parser.add_argument("--max-frames", type=int, default=600)
     parser.add_argument(
         "--placement-difficulty", type=float, default=0.0,

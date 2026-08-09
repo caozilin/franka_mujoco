@@ -16,6 +16,7 @@ from .pick_place import (
     append_blended_motion,
     append_dwell,
     gripper_close_dwell_ticks,
+    gripper_preclose_dwell_ticks,
     gripper_vertical_envelope,
 )
 from .types import MotionLimits, TaskFrame
@@ -44,6 +45,11 @@ _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
 _GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
 _CANDIDATE_MIN_JOINT_MARGIN_RAD = math.radians(15.0)
 _CANDIDATE_JOINT_MARGIN_BAND_RAD = math.radians(5.0)
+_BOTTLE_TRANSFER_SPEED_M_S = 0.100
+_BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
+_BOTTLE_ACCELERATION_TIME_S = 0.500
+_BOTTLE_TRANSFER_DECELERATION_TIME_S = 1.000
+_BOTTLE_LOWER_DECELERATION_TIME_S = 2.000
 
 
 def _is_allowed_final_body_rotation(
@@ -1076,8 +1082,10 @@ class StandFallenBottle:
         frames: list[TaskFrame],
         candidate: _PlacementCandidate,
         limits: MotionLimits,
+        start_speed_m_s: float,
+        end_speed_m_s: float,
     ) -> None:
-        """Translate the bottle while moving it to an absolute base-frame pose."""
+        """Translate/turn the bottle with nonzero smooth boundary speeds."""
         goal_body_position = (
             candidate.transfer_position
             + candidate.transfer_rotation
@@ -1099,17 +1107,95 @@ class StandFallenBottle:
         arc_radius = float(np.linalg.norm(
             candidate.branch.body_offset_in_gripper,
         ))
+        effective_distance = body_travel + arc_radius * rotation_angle
+        speed_limit = min(
+            _BOTTLE_TRANSFER_SPEED_M_S,
+            limits.linear_speed_m_s,
+        )
+        start_speed = min(max(float(start_speed_m_s), 0.0), speed_limit)
+        end_speed = min(max(float(end_speed_m_s), 0.0), speed_limit)
+        peak_speed = speed_limit
+        acceleration_time = (
+            _BOTTLE_ACCELERATION_TIME_S
+            if peak_speed > start_speed + 1e-12 else 0.0
+        )
+        deceleration_time = (
+            _BOTTLE_TRANSFER_DECELERATION_TIME_S
+            if peak_speed > end_speed + 1e-12 else 0.0
+        )
+        acceleration_distance = (
+            0.5 * (start_speed + peak_speed) * acceleration_time
+        )
+        deceleration_distance = (
+            0.5 * (peak_speed + end_speed) * deceleration_time
+        )
+        if acceleration_distance + deceleration_distance > effective_distance:
+            scale = effective_distance / max(
+                acceleration_distance + deceleration_distance, 1e-12,
+            )
+            acceleration_time *= scale
+            deceleration_time *= scale
+            acceleration_distance *= scale
+            deceleration_distance *= scale
+        cruise_distance = max(
+            effective_distance
+            - acceleration_distance
+            - deceleration_distance,
+            0.0,
+        )
+        cruise_time = cruise_distance / peak_speed
+        translation_duration = (
+            acceleration_time + cruise_time + deceleration_time
+        )
         duration = max(
+            translation_duration,
             rotation_angle / limits.angular_speed_rad_s,
-            (
-                body_travel + arc_radius * rotation_angle
-            ) / limits.linear_speed_m_s,
         )
         steps = max(1, int(math.ceil(duration * limits.command_rate_hz)))
+        sampled_duration = steps / limits.command_rate_hz
+        time_scale = translation_duration / sampled_duration
+        cruise_end_time = acceleration_time + cruise_time
+
+        def ramp_integral(elapsed: float, ramp_duration: float) -> float:
+            if ramp_duration <= 0.0:
+                return elapsed
+            return (
+                0.5 * elapsed
+                - ramp_duration / (2.0 * math.pi)
+                * math.sin(math.pi * elapsed / ramp_duration)
+        )
+
         direction = "left" if candidate.final_base_yaw > 0.0 else "right"
         for step in range(1, steps + 1):
-            u = step / steps
-            fraction = u * u * (3.0 - 2.0 * u)
+            elapsed = min(
+                step / limits.command_rate_hz * time_scale,
+                translation_duration,
+            )
+            if elapsed <= acceleration_time:
+                travelled = (
+                    start_speed * elapsed
+                    + (peak_speed - start_speed)
+                    * ramp_integral(elapsed, acceleration_time)
+                )
+            elif elapsed <= cruise_end_time:
+                travelled = (
+                    acceleration_distance
+                    + peak_speed * (elapsed - acceleration_time)
+                )
+            else:
+                deceleration_elapsed = elapsed - cruise_end_time
+                travelled = (
+                    acceleration_distance
+                    + cruise_distance
+                    + peak_speed * deceleration_elapsed
+                    + (end_speed - peak_speed)
+                    * ramp_integral(
+                        deceleration_elapsed, deceleration_time,
+                    )
+                )
+            fraction = float(np.clip(
+                travelled / max(effective_distance, 1e-12), 0.0, 1.0,
+            ))
             rotation = (
                 candidate.branch.grasp_rotation
                 @ rotation_matrix(relative_rotation_vector * fraction)
@@ -1295,6 +1381,14 @@ class StandFallenBottle:
             frames,
             candidate.branch.grasp_position,
             candidate.branch.grasp_rotation,
+            False,
+            "Align at bottle",
+            gripper_preclose_dwell_ticks(limits),
+        )
+        append_dwell(
+            frames,
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
             True,
             "Close gripper on bottle",
             gripper_close_dwell_ticks(limits),
@@ -1309,9 +1403,15 @@ class StandFallenBottle:
             "Lift bottle without rotation",
             limits,
             start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
+            end_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
         )
-        self._append_transfer_and_turn(frames, candidate, transfer_limits)
+        self._append_transfer_and_turn(
+            frames,
+            candidate,
+            transfer_limits,
+            start_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
+            end_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
+        )
         append_blended_motion(
             frames,
             candidate.rotated_position,
@@ -1321,8 +1421,9 @@ class StandFallenBottle:
             True,
             "Lower bottle at unified release point",
             precision_limits,
-            start_speed_m_s=0.0,
+            start_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
             end_speed_m_s=0.0,
+            deceleration_time_s=_BOTTLE_LOWER_DECELERATION_TIME_S,
         )
         append_dwell(
             frames,

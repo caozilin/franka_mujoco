@@ -142,6 +142,25 @@ def test_knob_uses_robot_morphology_for_shallow_grasp(
     close_frame = next(
         frame for frame in frames if frame.phase == "Close gripper on knob"
     )
+    descent_frames = [
+        frame for frame in frames if frame.phase == "Descend to knob"
+    ]
+    align_frames = [
+        frame for frame in frames if frame.phase == "Align at knob"
+    ]
+    descent_start = next(
+        index for index, frame in enumerate(frames)
+        if frame.phase == "Descend to knob"
+    )
+    assert len(descent_frames) == 20
+    descent_distance = (
+        frames[descent_start - 1].position[2] - close_frame.position[2]
+    )
+    assert 0.0 < descent_distance <= 0.050 + 1e-9
+    assert descent_frames[-1].position[2] == pytest.approx(
+        close_frame.position[2],
+    )
+    assert len(align_frames) == 5
     assert sum(
         frame.phase == "Close gripper on knob" for frame in frames
     ) == 12

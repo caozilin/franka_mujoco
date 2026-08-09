@@ -29,6 +29,20 @@ _ROBOT_INCLUDES = {
     "assets/mujoco_menagerie/ufactory_xarm7/xarm7.xml",
     "assets/mujoco_menagerie/universal_robots_ur5e/ur5e.xml",
 }
+_ROUND_GRASP_PAD_GEOMS = {
+    "xarm7": (
+        "left_finger_pad_1",
+        "left_finger_pad_2",
+        "right_finger_pad_1",
+        "right_finger_pad_2",
+    ),
+    "ur5e": (
+        "rb_left_pad1",
+        "rb_left_pad2",
+        "rb_right_pad1",
+        "rb_right_pad2",
+    ),
+}
 _SCENE_INCLUDES = {
     **{
         scene_name: "assets/objects/paper_placement/model.xml"
@@ -247,6 +261,37 @@ def _add_fill_light(root: ET.Element) -> None:
         }))
 
 
+def _add_round_grasp_contact_pairs(
+    root: ET.Element,
+    spec: RobotSpec,
+    active_names: set[str],
+) -> None:
+    """Enable rolling resistance only between pads and round task objects."""
+    pad_geoms = _ROUND_GRASP_PAD_GEOMS.get(spec.uid)
+    cylinder_bodies = tuple(sorted(
+        name
+        for name in active_names
+        if name.startswith("paper_object_cylinder_")
+    ))
+    if not pad_geoms or not cylinder_bodies:
+        return
+    contact = root.find("contact")
+    if contact is None:
+        contact = ET.SubElement(root, "contact")
+    for body_name in cylinder_bodies:
+        cylinder_geom = f"{body_name}_geom"
+        for pad_geom in pad_geoms:
+            ET.SubElement(contact, "pair", {
+                "name": f"round_grasp__{body_name}__{pad_geom}",
+                "geom1": cylinder_geom,
+                "geom2": pad_geom,
+                "condim": "6",
+                "friction": "3 3 0.05 0.01 0.01",
+                "solref": "0.004 1",
+                "solimp": "0.95 0.99 0.001",
+            })
+
+
 def _prefix_robotiq(root: ET.Element) -> None:
     """Namespace the standalone 2F-85 before merging it into UR5e."""
     for mesh in root.findall("./asset/mesh"):
@@ -371,6 +416,7 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     active_names = set(SceneManager.body_names(scene_name))
     known_names = set(SceneManager.body_names())
     _remove_inactive_bodies(root, active_names, known_names)
+    _add_round_grasp_contact_pairs(root, spec, active_names)
     include_elements = [
         (include, include.get("file", "").replace("\\", "/"))
         for include in root.findall("include")
