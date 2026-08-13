@@ -74,6 +74,21 @@ INDEPENDENT_POT_LID_SCENES = (
 ADJUST_CYLINDRICAL_BOTTLE_SCENE = "Adjust Cylindrical Bottle"
 ADJUST_RECTANGULAR_BOTTLE_SCENE = "Adjust Rectangular Bottle"
 
+UNSEEN_FRUIT_RECEPTACLES_SCENE = "Unseen Objects - Apple and Lemon"
+UNSEEN_SPORTS_BALL_PLATE_SCENE = "Unseen Objects - Sports Ball to Plate"
+UNSEEN_BOX_PLATE_SCENE = "Unseen Objects - Upright Box to Plate"
+UNSEEN_BOX_REGION_SCENE = "Unseen Objects - Upright Box to White Region"
+UNSEEN_BUTTON_SCENE = "Unseen Objects - Press Button"
+UNSEEN_POWER_STRIP_SCENE = "Unseen Objects - Four-slot Power Strip"
+UNSEEN_OBJECT_SCENES = (
+    UNSEEN_FRUIT_RECEPTACLES_SCENE,
+    UNSEEN_SPORTS_BALL_PLATE_SCENE,
+    UNSEEN_BOX_PLATE_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
+    UNSEEN_BUTTON_SCENE,
+    UNSEEN_POWER_STRIP_SCENE,
+)
+
 _POT_LID_SCENE_SPECS = {
     OPEN_CYLINDRICAL_POT_LID_SCENE: (
         "Open Pot Lid", ("teleop_pot", "teleop_pot_lid"), 0,
@@ -151,6 +166,31 @@ _COMPOSED_SCENE_VARIANTS = {
     ADJUST_RECTANGULAR_BOTTLE_SCENE: (
         ("adjust_bottle_ganten",),
     ),
+    # The fruit scene intentionally keeps both held-out fruits and both
+    # receptacles visible for every one of its four language tasks.
+    UNSEEN_FRUIT_RECEPTACLES_SCENE: (
+        ("fruit_apple", "fruit_lemon", "ycb_plate_white", "ycb_bowl_white"),
+    ),
+    # Exactly one sports ball is selected per rollout; the plate is shared.
+    UNSEEN_SPORTS_BALL_PLATE_SCENE: (
+        ("ycb_baseball", "ycb_plate_white"),
+        ("ycb_tennis_ball", "ycb_plate_white"),
+        ("ycb_golf_ball", "ycb_plate_white"),
+    ),
+    UNSEEN_BOX_PLATE_SCENE: (
+        ("ycb_sugar_box", "ycb_plate_white"),
+    ),
+    UNSEEN_BOX_REGION_SCENE: (
+        ("ycb_sugar_box", "unseen_box_white_region"),
+    ),
+    UNSEEN_BUTTON_SCENE: (
+        ("press_button_yellow_red",),
+        ("press_button_white_red",),
+        ("press_button_white_green",),
+    ),
+    UNSEEN_POWER_STRIP_SCENE: (
+        ("power_strip_5225",),
+    ),
 }
 _GEOMETRY_COLORS = np.array((
     (0.88, 0.12, 0.10, 1.0),
@@ -203,6 +243,7 @@ class SceneManager:
         "Close Pot Lid",
         *GEOMETRY_TRAINING_SCENES,
         *INDEPENDENT_POT_LID_SCENES,
+        *UNSEEN_OBJECT_SCENES,
         EMPTY_SCENE,
     )
     UI_NAMES = tuple(name for name in NAMES if name != "Insert Object")
@@ -303,6 +344,28 @@ class SceneManager:
             ("teleop_pot_lift", "teleop_pot_lift_lid"),
         ),
     }
+
+    _COMPOSED_POSE_OVERRIDES = {
+        UNSEEN_FRUIT_RECEPTACLES_SCENE: {
+            "fruit_apple": (0.34, -0.12, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "fruit_lemon": (0.34, 0.12, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_plate_white": (0.63, -0.20, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_bowl_white": (0.63, 0.20, 0.275, 1.0, 0.0, 0.0, 0.0),
+        },
+        UNSEEN_SPORTS_BALL_PLATE_SCENE: {
+            "ycb_baseball": (0.36, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_tennis_ball": (0.36, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_golf_ball": (0.36, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_plate_white": (0.63, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+        },
+        UNSEEN_BOX_PLATE_SCENE: {
+            "ycb_sugar_box": (0.36, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+            "ycb_plate_white": (0.63, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+        },
+        UNSEEN_BOX_REGION_SCENE: {
+            "ycb_sugar_box": (0.36, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+        },
+    }
     _VARIANT_STREAM_ID = 0x424F54544C455641  # "BOTTLEVA"
     _OBJECTS = (
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
@@ -348,6 +411,7 @@ class SceneManager:
         _ObjectState("ycb_master_chef_can", "Packaged food", (0.42, -0.16, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_cracker_box", "Packaged food", (0.51, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_sugar_box", "Packaged food", (0.60, 0.18, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("unseen_box_white_region", "Packaged food"),
         _ObjectState("ycb_bowl_white", "Tableware", (0.62, -0.25, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_bowl_red", "Tableware", (0.62, 0.25, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("ycb_mug_white", "Tableware", (0.61, -0.075, 0.275, 1.0, 0.0, 0.0, 0.0)),
@@ -610,6 +674,7 @@ class SceneManager:
             _POT_LID_SCENE_SPECS[scene_name][0]
             if scene_name in _POT_LID_SCENE_SPECS else None
         )
+        pose_overrides = cls._COMPOSED_POSE_OVERRIDES.get(scene_name, {})
         result: list[_ObjectState] = []
         seen: set[str] = set()
         for state in cls._OBJECTS:
@@ -618,7 +683,12 @@ class SceneManager:
                 and state.body_name not in seen
                 and (source_scene is None or state.scene_name == source_scene)
             ):
-                result.append(state)
+                override = pose_overrides.get(state.body_name)
+                result.append(
+                    _ObjectState(state.body_name, state.scene_name, override)
+                    if override is not None and state.qpos is not None
+                    else state
+                )
                 seen.add(state.body_name)
         missing = required - seen
         if missing:

@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 
 import numpy as np
 
 from ..tolerance.specification import rotation_tolerance_bounds
+from ..data.task_sets import unseen_object_tasks
 
 
 _BENCHMARK_SEED_STREAM = 0x42454E43484D4152  # "BENCHMAR"
+_BENCHMARK_CONTROL_HZ = 10.0
+_ROLLOUT_TIME_MARGIN_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -24,8 +28,11 @@ class DatasetTaskSpec:
     width: int
     height: int
     maximum_steps: int
+    maximum_demonstration_duration_s: float
     rotation_tolerance_profiles_rad: dict[str, tuple[float, ...]]
     robot_uid: str = "panda"
+    benchmark_only: bool = False
+    reference_task_directory: str | None = None
 
 
 def _read_json(path: Path) -> dict:
@@ -35,10 +42,42 @@ def _read_json(path: Path) -> dict:
     return value
 
 
+def _demonstration_durations_s(
+    task_directory: Path,
+    metadata: dict,
+) -> tuple[float, ...]:
+    """Read successful demonstration durations from the task manifest."""
+    manifest_path = task_directory / "manifest.json"
+    if not manifest_path.is_file():
+        return ()
+    manifest = _read_json(manifest_path)
+    frequency_hz = float(metadata.get("frequency_hz", _BENCHMARK_CONTROL_HZ))
+    if not math.isfinite(frequency_hz) or frequency_hz <= 0.0:
+        raise ValueError(f"Invalid dataset frequency_hz: {task_directory}")
+    durations = []
+    for episode in manifest.get("episodes", ()):
+        if not isinstance(episode, dict) or not bool(episode.get("success", True)):
+            continue
+        frames = int(episode.get("frames", 0))
+        if frames > 0:
+            durations.append(frames / frequency_hz)
+    return tuple(durations)
+
+
 def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
     """Read benchmark tasks exclusively from task-level dataset JSON."""
-    tasks: list[DatasetTaskSpec] = []
-    for metadata_path in sorted(dataset_root.glob("*/task_metadata.json")):
+    records: list[
+        tuple[
+            Path,
+            dict,
+            tuple[str, ...],
+            int,
+            int,
+            dict[str, tuple[float, ...]],
+            tuple[float, ...],
+        ]
+    ] = []
+    for metadata_path in sorted(dataset_root.rglob("task_metadata.json")):
         metadata = _read_json(metadata_path)
         instruction_path = metadata_path.parent / str(
             metadata.get("instruction_file", "instructions.json")
@@ -70,17 +109,76 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
                     f"Invalid {name!r} tolerance profile: {metadata_path}"
                 ) from error
             profiles[str(name)] = tuple(float(item) for item in vector)
+        records.append((
+            metadata_path,
+            metadata,
+            instructions,
+            int(resolution[0]),
+            int(resolution[1]),
+            profiles,
+            _demonstration_durations_s(metadata_path.parent, metadata),
+        ))
+
+    # A task uses one deadline on every robot. Directory name is part of the
+    # dataset's public task identity and distinguishes variants that share a
+    # runtime task_id (for example upright and lying geometry tasks).
+    grouped_durations: dict[tuple[str, str, str], list[float]] = {}
+    for metadata_path, metadata, *_, durations in records:
+        key = (
+            metadata_path.parent.name,
+            str(metadata["scene"]),
+            str(metadata["task_id"]),
+        )
+        grouped_durations.setdefault(key, []).extend(durations)
+
+    tasks: list[DatasetTaskSpec] = []
+    for (
+        metadata_path,
+        metadata,
+        instructions,
+        width,
+        height,
+        profiles,
+        durations,
+    ) in records:
+        key = (
+            metadata_path.parent.name,
+            str(metadata["scene"]),
+            str(metadata["task_id"]),
+        )
+        shared_durations = grouped_durations[key]
+        if shared_durations:
+            maximum_demo_duration_s = max(shared_durations)
+            maximum_steps = int(math.ceil(
+                (maximum_demo_duration_s + _ROLLOUT_TIME_MARGIN_S)
+                * _BENCHMARK_CONTROL_HZ
+                - 1e-12
+            ))
+        else:
+            # Keep metadata-only catalogues usable for development. Released
+            # benchmark datasets have manifests, so their normal path always
+            # uses the measured demonstration duration above.
+            metadata_maximum_steps = int(
+                metadata.get("collection", {}).get(
+                    "maximum_frames_per_episode", 600,
+                )
+            )
+            maximum_demo_duration_s = (
+                metadata_maximum_steps / _BENCHMARK_CONTROL_HZ
+            )
+            maximum_steps = metadata_maximum_steps + int(round(
+                _ROLLOUT_TIME_MARGIN_S * _BENCHMARK_CONTROL_HZ
+            ))
         tasks.append(DatasetTaskSpec(
             directory=metadata_path.parent,
             scene=str(metadata["scene"]),
             task_id=str(metadata["task_id"]),
             task_name=str(metadata["task_name"]),
             instructions=instructions,
-            width=int(resolution[0]),
-            height=int(resolution[1]),
-            maximum_steps=int(
-                metadata.get("collection", {}).get("maximum_frames_per_episode", 600)
-            ),
+            width=width,
+            height=height,
+            maximum_steps=maximum_steps,
+            maximum_demonstration_duration_s=maximum_demo_duration_s,
             rotation_tolerance_profiles_rad=profiles,
             robot_uid=str(metadata.get("robot", {}).get("uid", "panda")),
         ))
@@ -90,19 +188,100 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
 def resolve_dataset_task(
     dataset_root: Path, requested: str, robot_uid: str | None = None,
 ) -> DatasetTaskSpec:
-    tasks = discover_dataset_tasks(dataset_root)
+    tasks = (
+        *discover_dataset_tasks(dataset_root),
+        *benchmark_only_tasks_for_robot(dataset_root, robot_uid or "panda"),
+    )
     normalized = requested.strip().casefold()
     matches = [
         task for task in tasks
-        if normalized in {task.task_id.casefold(), task.task_name.casefold()}
-        and (robot_uid is None or task.robot_uid == robot_uid)
+        if normalized in {
+            task.task_id.casefold(),
+            task.task_name.casefold(),
+            task.directory.name.casefold(),
+        }
     ]
+    if robot_uid is not None:
+        robot_matches = [task for task in matches if task.robot_uid == robot_uid]
+        # Prefer metadata collected for the execution robot. If it has no such
+        # task, permit an explicitly selected task from another robot because
+        # the MuJoCo runtime supports the same registered scenes and tasks.
+        if robot_matches:
+            matches = robot_matches
     if len(matches) == 1:
         return matches[0]
-    available = ", ".join(sorted({f"{task.task_name} [{task.robot_uid}]" for task in tasks})) or "<none>"
+    available = ", ".join(sorted({
+        f"{task.directory.name} ({task.task_name}) [{task.robot_uid}]"
+        for task in tasks
+    })) or "<none>"
     if not matches:
         raise ValueError(f"Unknown dataset task {requested!r}; available: {available}")
-    raise ValueError(f"Ambiguous dataset task {requested!r}; available: {available}")
+    candidates = ", ".join(
+        f"{task.directory.name} [{task.robot_uid}]" for task in matches
+    )
+    raise ValueError(
+        f"Ambiguous dataset task {requested!r}; use a task-directory name: "
+        f"{candidates}"
+    )
+
+
+def dataset_tasks_for_robot(
+    dataset_root: Path,
+    robot_uid: str,
+) -> tuple[DatasetTaskSpec, ...]:
+    """Return every dataset-backed training task available for one robot."""
+    return tuple(
+        task for task in discover_dataset_tasks(dataset_root)
+        if task.robot_uid == robot_uid
+    )
+
+
+_UNSEEN_REFERENCE_TASKS = {
+    "unseen_apple_to_plate": "pear_to_plate",
+    "unseen_apple_to_bowl": "pear_to_bowl",
+    "unseen_lemon_to_plate": "pear_to_plate",
+    "unseen_lemon_to_bowl": "pear_to_bowl",
+    "unseen_sports_ball_to_plate": "geometry_plate_ball",
+    "unseen_upright_box_to_plate": "geometry_plate_box_upright",
+    "unseen_upright_box_to_region": "geometry_region_box_upright",
+    "unseen_press_button": "click_bell",
+    "unseen_press_four_slot_power_strip": "press_power_strip",
+}
+
+
+def benchmark_only_tasks_for_robot(
+    dataset_root: Path,
+    robot_uid: str,
+) -> tuple[DatasetTaskSpec, ...]:
+    """Build metadata-only held-out tasks from their seen-task deadlines."""
+    dataset_tasks = dataset_tasks_for_robot(dataset_root, robot_uid)
+    by_directory = {task.directory.name: task for task in dataset_tasks}
+    result: list[DatasetTaskSpec] = []
+    for scene, task in unseen_object_tasks():
+        reference_name = _UNSEEN_REFERENCE_TASKS[task.task_id]
+        reference = by_directory.get(reference_name)
+        if reference is None:
+            continue
+        result.append(DatasetTaskSpec(
+            directory=(
+                dataset_root / "benchmark_only" / robot_uid / task.task_id
+            ),
+            scene=scene.runtime_scene,
+            task_id=task.runtime_task,
+            task_name=task.instructions[0],
+            instructions=task.instructions,
+            width=reference.width,
+            height=reference.height,
+            maximum_steps=reference.maximum_steps,
+            maximum_demonstration_duration_s=(
+                reference.maximum_demonstration_duration_s
+            ),
+            rotation_tolerance_profiles_rad={},
+            robot_uid=robot_uid,
+            benchmark_only=True,
+            reference_task_directory=reference_name,
+        ))
+    return tuple(result)
 
 
 def benchmark_seed_plan(count: int, initial_seed: int) -> tuple[int, ...]:

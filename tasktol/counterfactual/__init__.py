@@ -10,11 +10,16 @@ from .kinematic import (
     TrajectoryKinematicMetrics,
     compare_trajectory_kinematics,
 )
-from .search import CounterfactualSearchConfig, search_task_tolerance
+from .search import (
+    ENVIRONMENT_ROUTING_ANNOTATION_VERSION,
+    CounterfactualSearchConfig,
+    search_task_tolerance,
+)
 
 __all__ = (
     "CounterfactualPlan",
     "CounterfactualSearchConfig",
+    "ENVIRONMENT_ROUTING_ANNOTATION_VERSION",
     "KinematicDegradation",
     "TrajectoryKinematicMetrics",
     "build_counterfactual_plan",

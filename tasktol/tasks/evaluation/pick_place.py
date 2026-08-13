@@ -49,6 +49,8 @@ class BlockToPlateEvaluator:
         require_target_upright: bool = True,
         require_stability: bool = True,
         allow_lift_inferred_grasp: bool = True,
+        plate_body_name: str = "teleop_plate",
+        plate_geom_name: str = "teleop_plate_top",
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
@@ -71,7 +73,7 @@ class BlockToPlateEvaluator:
             model, mujoco.mjtObj.mjOBJ_GEOM, target_geom_name,
         )
         self.plate_geom = _required_id(
-            model, mujoco.mjtObj.mjOBJ_GEOM, "teleop_plate_top",
+            model, mujoco.mjtObj.mjOBJ_GEOM, plate_geom_name,
         )
         self.table_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
@@ -87,7 +89,7 @@ class BlockToPlateEvaluator:
         self.contacts = PickPlaceContactMonitor(
             model,
             target_body_name=target_body_name,
-            receptacle_body_name="teleop_plate",
+            receptacle_body_name=plate_body_name,
             distractor_body_names=distractor_body_names,
             robot_root_name=robot_root,
             finger_body_names=fingers,

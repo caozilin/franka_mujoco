@@ -19,9 +19,12 @@ from typing import Callable
 import numpy as np
 
 from ..simulation.robots import get_robot_spec
+from ..simulation.randomization.routing import RandomizationSeedRouting
 from ..data.task_sets import resolve_training_task
 from ..tasks import registered_tasks
 from ..tasks.catalog import (
+    OPEN_CYLINDRICAL_POT_LID_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
     POT_LID_TASKS,
     ROTATE_KNOB_TASK,
     pot_lid_task_spec,
@@ -52,6 +55,8 @@ DEFAULT_DISCRETE_ANGLES_DEG = (
     (15, 30, 45),
 )
 
+ENVIRONMENT_ROUTING_ANNOTATION_VERSION = 1
+
 _NUMERIC_WORKER_THREAD_ENV = {
     "OMP_NUM_THREADS": "1",
     "OPENBLAS_NUM_THREADS": "1",
@@ -60,6 +65,12 @@ _NUMERIC_WORKER_THREAD_ENV = {
     "NUMEXPR_NUM_THREADS": "1",
 }
 
+_PANDA_Q7_SAFETY_SCENES = frozenset({
+    "Geometry Plate - Lying Box",
+    "Geometry Plate - Lying Cylinder",
+    "Geometry Region - Lying Box",
+    "Geometry Region - Lying Cylinder",
+})
 
 @contextmanager
 def _single_threaded_numeric_worker_environment():
@@ -110,6 +121,10 @@ class CounterfactualSearchConfig:
     )
     output_dir: Path | None = None
     save_dataset_tolerance_videos: bool = False
+    dataset_tolerance_output_dir: Path | None = None
+    single_axis_only: tuple[str, ...] | None = None
+    post_bounds_path: Path | None = None
+    annotation_filename: str = "tolerance_annotation.json"
     training_scene_id: str = field(init=False)
     training_task_id: str = field(init=False)
     subtask_stage_rotation_masks: tuple[
@@ -235,6 +250,16 @@ class CounterfactualSearchConfig:
             )
         else:
             object.__setattr__(self, "output_dir", Path(self.output_dir))
+        if self.dataset_tolerance_output_dir is not None:
+            object.__setattr__(
+                self,
+                "dataset_tolerance_output_dir",
+                Path(self.dataset_tolerance_output_dir),
+            )
+            # An explicit rollout destination is also the enable switch.  The
+            # legacy boolean remains supported for callers that want the old
+            # automatically-derived ``<robot>_tolerance`` destination.
+            object.__setattr__(self, "save_dataset_tolerance_videos", True)
 
     @property
     def weight_mapping(self) -> dict[str, float]:
@@ -243,6 +268,18 @@ class CounterfactualSearchConfig:
             self.kinematic_weights,
             strict=True,
         ))
+
+
+def _search_config_record(config: CounterfactualSearchConfig) -> dict[str, object]:
+    """Return the JSON-safe search configuration stored in annotations."""
+    payload = asdict(config)
+    payload["output_dir"] = str(config.output_dir)
+    payload["dataset_tolerance_output_dir"] = (
+        None
+        if config.dataset_tolerance_output_dir is None
+        else str(config.dataset_tolerance_output_dir)
+    )
+    return payload
 
 
 def integer_boundary_search(
@@ -420,6 +457,35 @@ def _dataset_episode_seeds(output_dir: Path) -> tuple[int, ...]:
     return tuple(ordered)
 
 
+def _dataset_environment_randomization_probability(output_dir: Path) -> float:
+    """Read the environment routing probability used to collect a dataset."""
+    metadata_path = output_dir / "task_metadata.json"
+    manifest_path = output_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            metadata_path = output_dir / str(
+                manifest.get("task_metadata_file", "task_metadata.json"),
+            )
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            pass
+    if not metadata_path.is_file():
+        return 0.0
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        collection = metadata.get("collection", {})
+        probability = float(collection.get(
+            "environment_randomization_probability", 0.0,
+        ))
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return 0.0
+    if not 0.0 <= probability <= 1.0:
+        raise ValueError(
+            "Dataset environment_randomization_probability must be in [0, 1]"
+        )
+    return probability
+
+
 def _dataset_tolerance_directory(dataset_dir: Path, robot_uid: str) -> Path:
     """Mirror ``datasets/<robot>/<scene>/<task>`` below ``<robot>_tolerance``."""
     robot_dir = dataset_dir.parent.parent
@@ -436,6 +502,39 @@ def _dataset_tolerance_directory(dataset_dir: Path, robot_uid: str) -> Path:
     )
 
 
+def _render_dataset_tolerance_episode(
+    job: tuple[
+        Path,
+        Path,
+        _DatasetEpisodeRecord,
+        CounterfactualTrialSpec,
+    ],
+) -> tuple[int, bool]:
+    """Render one isolated rollout episode inside a worker process."""
+    source, staging, record, spec = job
+    source_episode = source / record.path
+    target_episode = staging / record.path
+    shutil.copytree(
+        source_episode,
+        target_episode,
+        ignore=shutil.ignore_patterns("main_rgb.mp4", "wrist_rgb.mp4"),
+    )
+    result = run_counterfactual_trial(
+        spec,
+        dataset_video_dir=target_episode,
+        dataset_video_frame_count=record.frames,
+    )
+    videos_complete = all(
+        (target_episode / name).is_file()
+        and (target_episode / name).stat().st_size > 0
+        for name in ("main_rgb.mp4", "wrist_rgb.mp4")
+    )
+    saved = bool(result.success and videos_complete)
+    if not saved:
+        shutil.rmtree(target_episode, ignore_errors=True)
+    return record.seed, saved
+
+
 def _export_dataset_tolerance_videos(
     config: CounterfactualSearchConfig,
     records: tuple[_DatasetEpisodeRecord, ...],
@@ -444,7 +543,11 @@ def _export_dataset_tolerance_videos(
     """Clone dataset metadata/actions and replace RGB with final SQP rollouts."""
     assert config.output_dir is not None
     source = config.output_dir
-    target = _dataset_tolerance_directory(source, config.robot_uid)
+    target = (
+        config.dataset_tolerance_output_dir
+        if config.dataset_tolerance_output_dir is not None
+        else _dataset_tolerance_directory(source, config.robot_uid)
+    )
     spec_by_seed = {spec.seed: spec for spec in specs}
     selected = [record for record in records if record.seed in spec_by_seed]
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -465,34 +568,57 @@ def _export_dataset_tolerance_videos(
             if path.is_file():
                 shutil.copy2(path, staging / name)
 
-        for completed, record in enumerate(selected, start=1):
-            source_episode = source / record.path
-            target_episode = staging / record.path
-            shutil.copytree(
-                source_episode,
-                target_episode,
-                ignore=shutil.ignore_patterns("main_rgb.mp4", "wrist_rgb.mp4"),
-            )
-            result = run_counterfactual_trial(
-                spec_by_seed[record.seed],
-                dataset_video_dir=target_episode,
-                dataset_video_frame_count=record.frames,
-            )
-            videos_complete = all(
-                (target_episode / name).is_file()
-                and (target_episode / name).stat().st_size > 0
-                for name in ("main_rgb.mp4", "wrist_rgb.mp4")
-            )
-            if result.success and videos_complete:
-                exported.append(record)
-            else:
-                shutil.rmtree(target_episode)
-            print(
-                "  tolerance video "
-                f"{completed}/{len(selected)}: seed={record.seed} "
-                f"saved={result.success and videos_complete}",
-                flush=True,
-            )
+        jobs = [
+            (source, staging, record, spec_by_seed[record.seed])
+            for record in selected
+        ]
+        record_by_seed = {record.seed: record for record in selected}
+        worker_count = min(
+            config.workers,
+            len(jobs),
+            os.cpu_count() or 1,
+        )
+        print(
+            f"  rendering {len(jobs)} tolerance video rollout(s) "
+            f"with up to {worker_count} single-threaded worker(s)",
+            flush=True,
+        )
+        if worker_count <= 1:
+            results = map(_render_dataset_tolerance_episode, jobs)
+            for completed, (seed, saved) in enumerate(results, start=1):
+                if saved:
+                    exported.append(record_by_seed[seed])
+                print(
+                    "  tolerance video "
+                    f"{completed}/{len(selected)}: seed={seed} saved={saved}",
+                    flush=True,
+                )
+        else:
+            context = multiprocessing.get_context("spawn")
+            with _single_threaded_numeric_worker_environment():
+                with ProcessPoolExecutor(
+                    max_workers=worker_count,
+                    mp_context=context,
+                ) as executor:
+                    futures = {
+                        executor.submit(
+                            _render_dataset_tolerance_episode, job,
+                        ): job[2]
+                        for job in jobs
+                    }
+                    for completed, future in enumerate(
+                        as_completed(futures), start=1,
+                    ):
+                        seed, saved = future.result()
+                        if saved:
+                            exported.append(record_by_seed[seed])
+                        print(
+                            "  tolerance video "
+                            f"{completed}/{len(selected)}: "
+                            f"seed={seed} saved={saved}",
+                            flush=True,
+                        )
+        exported.sort(key=lambda record: record.episode_index)
 
         if len(exported) == len(records):
             shutil.copy2(manifest_path, staging / "manifest.json")
@@ -518,6 +644,7 @@ def _export_dataset_tolerance_videos(
         "requested_episodes": len(selected),
         "saved_episodes": len(exported),
         "saved_seeds": [record.seed for record in exported],
+        "workers": worker_count,
     }
 
 
@@ -580,6 +707,52 @@ def _load_trial_cache(path: Path) -> dict[str, CounterfactualTrialResult]:
         if "trajectory_kinematics" not in payload:
             continue
         result = _result_from_payload(payload)
+        has_nonzero_intervention = bool(
+            result.spec.angle_deg > 0
+            or any(abs(value) > 1.0e-12 for value in (
+                *result.spec.pregrasp_rotation_vector_deg,
+                *result.spec.postgrasp_rotation_vector_deg,
+            ))
+        )
+        intervention_record = result.evaluation.get(
+            "counterfactual_intervention", {},
+        )
+        stale_persistent_frame_intervention = bool(
+            has_nonzero_intervention
+            and (
+                not isinstance(intervention_record, dict)
+                or intervention_record.get("mode")
+                != "stage_local_action_injection"
+            )
+        )
+        if stale_persistent_frame_intervention:
+            # Keep schema/cache version 16/46 and preserve every compatible
+            # baseline. Only non-zero trials generated with the old
+            # all-future-frame rotation semantics must be recomputed.
+            continue
+        stale_panda_q7_trajectory = bool(
+            result.spec.robot_uid == "panda"
+            and result.spec.scene in _PANDA_Q7_SAFETY_SCENES
+            and "joint_position_extrema_deg" not in result.evaluation
+        )
+        if stale_panda_q7_trajectory:
+            # Only these trajectories changed. Preserve all unrelated v46
+            # work while forcing the four lying-object tasks to use the new
+            # full-path q7 validation and controller reference bounds.
+            continue
+        final = result.evaluation.get("final_conditions", {})
+        sticky_cube_release_failure = bool(
+            result.spec.scene == "Geometry Plate - Cube"
+            and result.termination_reason == "placement_failed"
+            and isinstance(final, dict)
+            and final.get("inside_plate") is True
+            and final.get("support_contact") is False
+        )
+        if sticky_cube_release_failure:
+            # Preserve every unaffected v46 rollout.  Only the exact failure
+            # signature produced by the fixed high-friction cube/finger bug
+            # is stale and must be recomputed under the corrected contact.
+            continue
         cache[_trial_key(result.spec)] = result
     return cache
 
@@ -613,8 +786,443 @@ def _higher_quantile(values: list[float], quantile: float) -> float:
     return float(np.quantile(np.asarray(values), quantile, method="higher"))
 
 
+def _read_post_bounds_from_json(
+    post_bounds_path: Path,
+) -> dict[str, dict[str, int]]:
+    """Read post-grasp signed bounds from an existing tolerance_annotation.json."""
+    data = json.loads(post_bounds_path.read_text(encoding="utf-8"))
+    sb = data.get("signed_boundaries_deg")
+    if sb is not None:
+        post = sb.get("postgrasp", {})
+    else:
+        bounds = data.get("rotation_tolerance_bounds_deg", {})
+        post_vals = bounds.get("postgrasp", [0.0] * 6)
+        post = {
+            "x": {"negative": int(post_vals[0]), "positive": int(post_vals[1])},
+            "y": {"negative": int(post_vals[2]), "positive": int(post_vals[3])},
+            "z": {"negative": int(post_vals[4]), "positive": int(post_vals[5])},
+        }
+    return {
+        axis: {"negative": int(post.get(axis, {}).get("negative", 0)),
+               "positive": int(post.get(axis, {}).get("positive", 0))}
+        for axis in ROTATION_AXES
+    }
+
+
+def _search_single_axis_only(
+    config: CounterfactualSearchConfig,
+) -> Path:
+    """Fast path: skip baseline and joint validation, only search specified
+    pre-grasp axes with post-grasp bounds locked from an existing JSON."""
+    assert config.output_dir is not None
+    assert config.single_axis_only is not None
+    assert config.post_bounds_path is not None
+    output = config.output_dir
+    trials_path = output / "counterfactual_trials.jsonl"
+    result_path = output / config.annotation_filename
+    cache = _load_trial_cache(trials_path)
+    seeds = _case_seeds(config)
+    environment_randomization_probability = (
+        _dataset_environment_randomization_probability(output)
+    )
+
+    def trial_spec(
+        *, seed: int, **kwargs: object,
+    ) -> CounterfactualTrialSpec:
+        routing = RandomizationSeedRouting(
+            seed, environment_randomization_probability,
+        )
+        return CounterfactualTrialSpec(
+            seed=seed,
+            environment_seed=routing.environment_seed,
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    required_successes = math.ceil(
+        config.minimum_success_rate * config.trials_per_value,
+    )
+    stage_masks = {
+        stage: tuple(int(value) for value in mask)
+        for stage, mask in zip(
+            COUNTERFACTUAL_STAGES,
+            config.stage_rotation_masks,
+            strict=True,
+        )
+    }
+    evaluation_log: list[dict[str, object]] = []
+
+    def run_missing(specs: list[CounterfactualTrialSpec]) -> None:
+        missing = [spec for spec in specs if _trial_key(spec) not in cache]
+        if not missing:
+            print(
+                f"  rollout cache hit: {len(specs)}/{len(specs)}",
+                flush=True,
+            )
+            return
+        worker_count = min(
+            config.workers,
+            len(missing),
+            os.cpu_count() or 1,
+        )
+        print(
+            f"  launching {len(missing)} rollout(s) "
+            f"with up to {worker_count} single-threaded worker(s)",
+            flush=True,
+        )
+        if worker_count == 1:
+            results = map(run_counterfactual_trial, missing)
+        else:
+            context = multiprocessing.get_context("spawn")
+            with _single_threaded_numeric_worker_environment():
+                with ProcessPoolExecutor(
+                    max_workers=worker_count,
+                    mp_context=context,
+                ) as executor:
+                    futures = {
+                        executor.submit(run_counterfactual_trial, spec): spec
+                        for spec in missing
+                    }
+                    for completed, future in enumerate(
+                        as_completed(futures), start=1,
+                    ):
+                        result = future.result()
+                        cache[_trial_key(result.spec)] = result
+                        _append_trial(trials_path, result)
+                        print(
+                            f"  rollout {completed}/{len(missing)} complete: "
+                            f"seed={result.spec.seed} success={result.success}",
+                            flush=True,
+                        )
+            return
+        for completed, result in enumerate(results, start=1):
+            cache[_trial_key(result.spec)] = result
+            _append_trial(trials_path, result)
+            print(
+                f"  rollout {completed}/{len(missing)} complete: "
+                f"seed={result.spec.seed} success={result.success}",
+                flush=True,
+            )
+
+    def execute_specs(
+        specs: list[CounterfactualTrialSpec],
+        label: str,
+        *,
+        task_success_only: bool = False,
+    ) -> tuple[bool, int, float]:
+        panel_trials = len(specs)
+        panel_required_successes = math.ceil(
+            config.minimum_success_rate * panel_trials,
+        )
+        run_missing(specs)
+        selected = [cache[_trial_key(spec)] for spec in specs]
+        accepted_successes = 0
+        for result in selected:
+            accepted = bool(
+                result.task_success
+                if task_success_only
+                else result.success
+            )
+            accepted_successes += int(accepted)
+        passed = accepted_successes >= panel_required_successes
+        evaluation_log.append({
+            "label": label,
+            "passed": passed,
+            "accepted": accepted_successes,
+            "trials": panel_trials,
+            "required": panel_required_successes,
+            "criterion": "task_success_only" if task_success_only else "success",
+        })
+        print(
+            f"  {label}: {accepted_successes}/{panel_trials} "
+            f"passed={passed}",
+            flush=True,
+        )
+        return passed, accepted_successes, 0.0
+
+    # Read and lock post-grasp bounds from external JSON
+    locked_postgrasp = _read_post_bounds_from_json(config.post_bounds_path)
+    print(
+        f"Post-grasp bounds loaded from {config.post_bounds_path}: "
+        f"x=({locked_postgrasp['x']['negative']},{locked_postgrasp['x']['positive']}), "
+        f"y=({locked_postgrasp['y']['negative']},{locked_postgrasp['y']['positive']}), "
+        f"z=({locked_postgrasp['z']['negative']},{locked_postgrasp['z']['positive']})",
+        flush=True,
+    )
+
+    # Build the single-axis search entries for pre-grasp only
+    target_axes = set(config.single_axis_only)
+    entries: list[tuple[int, str, int, tuple[int, int, int]]] = []
+    for axis_index, axis in enumerate(ROTATION_AXES):
+        if axis not in target_axes:
+            continue
+        if not stage_masks["pregrasp"][axis_index]:
+            print(
+                f"Warning: axis {axis} is masked (0) in pregrasp stage masks, "
+                f"skipping",
+                flush=True,
+            )
+            continue
+        candidates = tuple(
+            int(value)
+            for value in config.axis_candidate_angles_deg[axis_index]
+        )
+        for direction in (-1, 1):
+            entries.append((axis_index, axis, direction, candidates))
+
+    if not entries:
+        raise ValueError(
+            f"No valid search entries for axes {config.single_axis_only} "
+            f"with pregrasp mask {stage_masks['pregrasp']}"
+        )
+    print(
+        f"Single-axis search: {len(entries)} entry(s) across "
+        f"axes {sorted(target_axes)}, {config.trials_per_value} trial(s) each",
+        flush=True,
+    )
+
+    # Build locked post-grasp bounds for hybrid_stage_release
+    staged_bounds = {
+        stage: {
+            axis: {"negative": 0, "positive": 0}
+            for axis in ROTATION_AXES
+        }
+        for stage in COUNTERFACTUAL_STAGES
+    }
+    staged_bounds["postgrasp"] = locked_postgrasp
+    locked_negative: tuple[tuple[float, float, float], tuple[float, float, float]] = (
+        (0.0, 0.0, 0.0),
+        tuple(float(locked_postgrasp[axis]["negative"]) for axis in ROTATION_AXES),
+    )
+    locked_positive: tuple[tuple[float, float, float], tuple[float, float, float]] = (
+        (0.0, 0.0, 0.0),
+        tuple(float(locked_postgrasp[axis]["positive"]) for axis in ROTATION_AXES),
+    )
+    locked_masks = (
+        (0, 0, 0),
+        tuple(
+            int(bool(stage_masks["postgrasp"][i]) and (
+                locked_negative[1][i] > 0 or locked_positive[1][i] > 0
+            ))
+            for i in range(3)
+        ),
+    )  # type: ignore[assignment]
+    release_locked_post = any(locked_masks[1])
+
+    def specs(axis: str, direction: int, angle: int) -> list[CounterfactualTrialSpec]:
+        return [
+            trial_spec(
+                scene=config.scene,
+                task=config.task,
+                robot_uid=config.robot_uid,
+                seed=seed,
+                stage="pregrasp",
+                axis=axis,
+                direction=direction,
+                angle_deg=angle,
+                maximum_frames=config.maximum_frames,
+                target_rotation_tolerance_deg=(
+                    config.target_rotation_tolerance_deg
+                ),
+                controller_mode=(
+                    "hybrid_stage_release"
+                    if release_locked_post else "sqp_specific"
+                ),
+                sqp_stage_rotation_masks=(
+                    locked_masks
+                    if release_locked_post else ((0, 0, 0), (0, 0, 0))
+                ),
+                sqp_stage_negative_limits_deg=(
+                    locked_negative
+                    if release_locked_post else ((0.0, 0.0, 0.0),) * 2
+                ),
+                sqp_stage_positive_limits_deg=(
+                    locked_positive
+                    if release_locked_post else ((0.0, 0.0, 0.0),) * 2
+                ),
+            )
+            for seed in seeds
+        ]
+
+    # Run middle-candidate batch
+    run_missing([
+        spec
+        for _, axis, direction, candidates in entries
+        for spec in specs(axis, direction, candidates[1])
+    ])
+    middle_passed: dict[tuple[str, int], bool] = {}
+    for _, axis, direction, candidates in entries:
+        passed, _, _ = execute_specs(
+            specs(axis, direction, candidates[1]),
+            f"single pregrasp {axis} {direction:+d} {candidates[1]}deg",
+            task_success_only=True,
+        )
+        middle_passed[(axis, direction)] = passed
+
+    second_angles = {
+        (axis, direction): (
+            candidates[2]
+            if middle_passed[(axis, direction)] else candidates[0]
+        )
+        for _, axis, direction, candidates in entries
+    }
+    run_missing([
+        spec
+        for _, axis, direction, _ in entries
+        for spec in specs(axis, direction, second_angles[(axis, direction)])
+    ])
+
+    result = {
+        axis: {"negative": 0, "positive": 0}
+        for axis in ROTATION_AXES
+    }
+    for completed, (_, axis, direction, candidates) in enumerate(
+        entries, start=1,
+    ):
+        second_angle = second_angles[(axis, direction)]
+        second_passed, _, _ = execute_specs(
+            specs(axis, direction, second_angle),
+            f"single pregrasp {axis} {direction:+d} {second_angle}deg",
+            task_success_only=True,
+        )
+        if middle_passed[(axis, direction)]:
+            boundary = candidates[2] if second_passed else candidates[1]
+        elif second_passed:
+            boundary = candidates[0]
+        else:
+            fallback_passed, _, _ = execute_specs(
+                specs(axis, direction, 5),
+                f"single pregrasp {axis} {direction:+d} 5deg fallback",
+                task_success_only=True,
+            )
+            boundary = 5 if fallback_passed else 0
+        side = "negative" if direction < 0 else "positive"
+        result[axis][side] = boundary
+        print(
+            f"Discrete signed axis {completed}/{len(entries)}: "
+            f"pregrasp {axis} {direction:+d} -> {boundary}deg",
+            flush=True,
+        )
+
+    # Build output
+    signed_bounds = {
+        "pregrasp": result,
+        "postgrasp": locked_postgrasp,
+    }
+    directional_bounds = {
+        stage: [
+            float(signed_bounds[stage][axis][side])
+            for axis in ROTATION_AXES
+            for side in ("negative", "positive")
+        ]
+        for stage in COUNTERFACTUAL_STAGES
+    }
+    symmetric = {
+        stage: [
+            float(min(
+                signed_bounds[stage][axis]["negative"],
+                signed_bounds[stage][axis]["positive"],
+            ))
+            for axis in ROTATION_AXES
+        ]
+        for stage in COUNTERFACTUAL_STAGES
+    }
+
+    payload: dict[str, object] = {
+        "schema_version": "16.0",
+        "method": "single_axis_only_search",
+        "definition": (
+            "single-axis pre-grasp search with post-grasp bounds locked "
+            "from an existing tolerance annotation; no baseline, joint "
+            "validation, or per-episode refinement"
+        ),
+        "rotation_intervention": (
+            "gripper end-effector target rotation vector is expressed in each "
+            "fixed tolerance frame and injected only into that stage's "
+            "precompiled actions through the SO(3) exponential map; all "
+            "later nominal base-frame increments remain unchanged and the "
+            "object pose is not directly rotated"
+        ),
+        "orientation_reference": {
+            "default_for_new_rollouts": "zero_tolerance_shadow",
+            "legacy_cache_compatibility": (
+                "existing records without orientation_reference telemetry "
+                "remain readable and retain their original cache keys"
+            ),
+            "definition": (
+                "propagate a zero-tolerance orientation reference beside the "
+                "optimized SQP reference and retain historical optimizer bias "
+                "only on the currently released rotation axes"
+            ),
+        },
+        "training_scene_id": config.training_scene_id,
+        "training_task_id": config.training_task_id,
+        "scene": config.scene,
+        "task": config.task,
+        "robot_uid": config.robot_uid,
+        "robot_independent_annotation": True,
+        "search": {
+            "scene": config.scene,
+            "task": config.task,
+            "robot_uid": config.robot_uid,
+            "trials_per_value": config.trials_per_value,
+            "minimum_success_rate": config.minimum_success_rate,
+            "axis_candidate_angles_deg": [
+                list(v) for v in config.axis_candidate_angles_deg
+            ],
+            "stage_rotation_masks": [
+                list(m) for m in config.stage_rotation_masks
+            ],
+            "search_seed": config.search_seed,
+            "workers": config.workers,
+            "maximum_frames": config.maximum_frames,
+            "target_rotation_tolerance_deg": config.target_rotation_tolerance_deg,
+            "output_dir": str(config.output_dir),
+            "training_scene_id": config.training_scene_id,
+            "training_task_id": config.training_task_id,
+            "single_axis_only": list(config.single_axis_only),
+            "post_bounds_source": str(config.post_bounds_path),
+            "environment_randomization_probability": (
+                environment_randomization_probability
+            ),
+            "case_seeds": list(seeds),
+            "required_successes_per_value": required_successes,
+        },
+        "hard_failure_policy": [
+            "IK non-finite (rollout cannot continue)",
+            "robot-table penetration beyond 3 mm",
+            "robot self-collision penetration beyond 3 mm",
+        ],
+        "stage_rotation_masks": stage_masks,
+        "postgrasp_bounds_locked_deg": locked_postgrasp,
+        "signed_boundaries_deg": signed_bounds,
+        "rotation_tolerance_bounds_order": [
+            "rx_negative", "rx_positive",
+            "ry_negative", "ry_positive",
+            "rz_negative", "rz_positive",
+        ],
+        "rotation_tolerance_bounds_deg": directional_bounds,
+        "rotation_tolerance_bounds_rad": {
+            stage: np.radians(values).tolist()
+            for stage, values in directional_bounds.items()
+        },
+        "single_axis_symmetric_rotation_tolerance_deg": symmetric,
+        "single_axis_pass_criterion": "task_success_only",
+        "evaluation_log": evaluation_log,
+        "raw_trials_file": trials_path.name,
+    }
+    _atomic_json(result_path, payload)
+    print(
+        f"Single-axis tolerance annotation complete: {result_path}",
+        flush=True,
+    )
+    return result_path
+
+
 def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     """Search Post first, lock it for Pre search, and log optimizer simulations."""
+    if config.single_axis_only is not None:
+        return _search_single_axis_only(config)
+
     assert config.output_dir is not None
     output = config.output_dir
     trials_path = output / "counterfactual_trials.jsonl"
@@ -623,6 +1231,30 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     seeds = _case_seeds(config)
     dataset_episode_records = _dataset_episode_records(output)
     dataset_episode_seeds = _dataset_episode_seeds(output)
+    environment_randomization_probability = (
+        _dataset_environment_randomization_probability(output)
+    )
+
+    def trial_spec(
+        *, seed: int, **kwargs: object,
+    ) -> CounterfactualTrialSpec:
+        routing = RandomizationSeedRouting(
+            seed, environment_randomization_probability,
+        )
+        return CounterfactualTrialSpec(
+            seed=seed,
+            environment_seed=routing.environment_seed,
+            trajectory_revision=(
+                1
+                if kwargs.get("task") in (
+                    OPEN_CYLINDRICAL_POT_LID_TASK,
+                    OPEN_HANDLE_POT_LID_TASK,
+                )
+                else 0
+            ),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
     sqp_evaluation_seeds = (
         dataset_episode_seeds
         if dataset_episode_seeds
@@ -725,6 +1357,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         success_only: bool = False,
         task_success_only: bool = False,
         strict_panel: bool = False,
+        require_nominal_success: bool = True,
         comparison_baseline_by_seed: (
             dict[int, CounterfactualTrialResult] | None
         ) = None,
@@ -759,7 +1392,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 result.task_success
                 if task_success_only
                 else (
-                    nominal_ok
+                    (nominal_ok or not require_nominal_success)
                     and result.success
                     and (
                         success_only
@@ -775,6 +1408,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 "stage": result.spec.stage,
                 "axis": result.spec.axis,
                 "nominal_success": nominal_ok,
+                "nominal_success_required": require_nominal_success,
                 "task_success": result.task_success,
                 "target_reached": result.target_reached,
                 "accepted": accepted,
@@ -844,9 +1478,17 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "task_success_only"
             if task_success_only
             else (
-                "nominal_and_trial_success"
+                (
+                    "nominal_and_trial_success"
+                    if require_nominal_success
+                    else "trial_success"
+                )
                 if success_only
-                else "nominal_and_trial_success_with_kinematic_gate"
+                else (
+                    "nominal_and_trial_success_with_kinematic_gate"
+                    if require_nominal_success
+                    else "trial_success_with_kinematic_gate"
+                )
             )
         )
         print(
@@ -961,6 +1603,26 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         total_successes = 0
         maximum_ratio = 0.0
 
+        # Every episode starts from the same task-level bounds. Submit that
+        # independent panel in one batch so ``--bs`` can parallelize the
+        # expensive initial optimizer validation. The per-episode loop below
+        # then reads these results from the cache and only performs dependent
+        # refinements for episodes that fail.
+        initial_specs = specs_for_bounds(initial_bounds)
+        initial_by_seed = {spec.seed: spec for spec in initial_specs}
+        missing_initial_seeds = [
+            seed for seed in comparison_baseline
+            if seed not in initial_by_seed
+        ]
+        if missing_initial_seeds:
+            raise RuntimeError(
+                f"{label} initial optimizer panel is missing seed(s): "
+                f"{missing_initial_seeds}"
+            )
+        run_missing([
+            initial_by_seed[seed] for seed in comparison_baseline
+        ])
+
         for seed in comparison_baseline:
             current = copy.deepcopy(initial_bounds)
             history: list[dict[str, object]] = []
@@ -986,6 +1648,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                     specs,
                     iteration_label,
                     strict_panel=True,
+                    require_nominal_success=False,
                     comparison_baseline_by_seed=comparison_baseline,
                 )
                 return specs, passed, successes, ratio
@@ -1069,6 +1732,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                             f"{'/'.join(map(str, coordinate))} "
                             f"{value}->{lowered}deg",
                             strict_panel=True,
+                            require_nominal_success=False,
                             comparison_baseline_by_seed=comparison_baseline,
                         )
                     )
@@ -1139,7 +1803,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         )
 
     baseline_specs = [
-        CounterfactualTrialSpec(
+        trial_spec(
             scene=config.scene,
             task=config.task,
             robot_uid=config.robot_uid,
@@ -1293,7 +1957,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 angle: int,
             ) -> list[CounterfactualTrialSpec]:
                 return [
-                    CounterfactualTrialSpec(
+                    trial_spec(
                         scene=config.scene,
                         task=config.task,
                         robot_uid=config.robot_uid,
@@ -1381,7 +2045,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             return result
 
         sqp_specific_specs = [
-            CounterfactualTrialSpec(
+            trial_spec(
                 scene=config.scene,
                 task=config.task,
                 robot_uid=config.robot_uid,
@@ -1462,7 +2126,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 for stage_mask in subtask for value in stage_mask
             )
             return [
-                CounterfactualTrialSpec(
+                trial_spec(
                     scene=config.scene,
                     task=config.task,
                     robot_uid=config.robot_uid,
@@ -1594,8 +2258,13 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "robot_uid": config.robot_uid,
             "robot_independent_annotation": True,
             "search": {
-                **asdict(config),
-                "output_dir": str(output),
+                **_search_config_record(config),
+                "environment_randomization_probability": (
+                    environment_randomization_probability
+                ),
+                "environment_routing_annotation_version": (
+                    ENVIRONMENT_ROUTING_ANNOTATION_VERSION
+                ),
                 "case_seeds": list(seeds),
                 "sqp_evaluation_seeds": list(sqp_evaluation_seeds),
                 "sqp_evaluation_seed_source": sqp_evaluation_seed_source,
@@ -1697,7 +2366,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
 
         def specs(axis: str, direction: int, angle: int) -> list[CounterfactualTrialSpec]:
             return [
-                CounterfactualTrialSpec(
+                trial_spec(
                     scene=config.scene,
                     task=config.task,
                     robot_uid=config.robot_uid,
@@ -1802,7 +2471,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
     searched_bounds["postgrasp"] = search_stage("postgrasp")
 
     sqp_specific_specs = [
-        CounterfactualTrialSpec(
+        trial_spec(
             scene=config.scene,
             task=config.task,
             robot_uid=config.robot_uid,
@@ -1860,7 +2529,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         masks = effective_masks(negative, positive)
         has_release = any(any(mask) for mask in masks)
         return [
-            CounterfactualTrialSpec(
+            trial_spec(
                 scene=config.scene,
                 task=config.task,
                 robot_uid=config.robot_uid,
@@ -2021,9 +2690,23 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         ),
         "rotation_intervention": (
             "gripper end-effector target rotation vector is expressed in each "
-            "fixed tolerance frame and applied once through the SO(3) "
-            "exponential map; object pose is not directly rotated"
+            "fixed tolerance frame and injected only into that stage's "
+            "precompiled actions through the SO(3) exponential map; all "
+            "later nominal base-frame increments remain unchanged and the "
+            "object pose is not directly rotated"
         ),
+        "orientation_reference": {
+            "default_for_new_rollouts": "zero_tolerance_shadow",
+            "legacy_cache_compatibility": (
+                "existing records without orientation_reference telemetry "
+                "remain readable and retain their original cache keys"
+            ),
+            "definition": (
+                "propagate a zero-tolerance orientation reference beside the "
+                "optimized SQP reference and retain historical optimizer bias "
+                "only on the currently released rotation axes"
+            ),
+        },
         "tolerance_release_measurement": (
             "running positive and negative XYZ maxima sampled throughout "
             "every stage; joint correction skips reductions whose new bound "
@@ -2036,8 +2719,13 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         "robot_uid": config.robot_uid,
         "robot_independent_annotation": True,
         "search": {
-            **asdict(config),
-            "output_dir": str(output),
+            **_search_config_record(config),
+            "environment_randomization_probability": (
+                environment_randomization_probability
+            ),
+            "environment_routing_annotation_version": (
+                ENVIRONMENT_ROUTING_ANNOTATION_VERSION
+            ),
             "case_seeds": list(seeds),
             "sqp_evaluation_seeds": list(sqp_evaluation_seeds),
             "sqp_evaluation_seed_source": sqp_evaluation_seed_source,
@@ -2065,6 +2753,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "optimizer_reference": {
                 "sqp_max_iterations": 20,
                 "sqp_wall_clock_deadline": None,
+                "orientation_reference_mode": "zero_tolerance_shadow",
                 "ui_equivalent_arguments": [
                     "--sqp-max-iterations", "20",
                     "--sqp-max-time", "0",

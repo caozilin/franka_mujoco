@@ -11,6 +11,16 @@
             solref="0.008 1" solimp="0.95 0.99 0.002"
             rgba="0.88 0.12 0.10 1"/>
     </default>
+    <!-- Small cubes can remain statically stuck to one opened Panda finger
+         when the generic friction=3 contact is mixed at equal priority.  A
+         cube-specific, higher-priority contact keeps ample table traction
+         while making release physical; stack cubes use a separate asset and
+         their high-friction/weld stability policy is unaffected. -->
+    <default class="paper_cube_contact">
+      <geom condim="6" friction="1.0 0.010 0.001" priority="1"
+            solref="0.008 1" solimp="0.95 0.99 0.002"
+            rgba="0.88 0.12 0.10 1"/>
+    </default>
     <default class="paper_decal_visual">
       <!-- Finite, textured planes appear pasted onto the table and never
            participate in collision detection. -->
@@ -22,17 +32,17 @@
     <!-- Cubes: edge lengths 2, 3 and 4 cm. -->
     <body name="paper_object_cube_2" pos="0.40 -0.08 0.285">
       <freejoint/>
-      <geom name="paper_object_cube_2_geom" class="paper_object_contact"
+      <geom name="paper_object_cube_2_geom" class="paper_cube_contact"
             type="box" size="0.010 0.010 0.010" mass="0.035"/>
     </body>
     <body name="paper_object_cube_3" pos="0.40 -0.08 0.290">
       <freejoint/>
-      <geom name="paper_object_cube_3_geom" class="paper_object_contact"
+      <geom name="paper_object_cube_3_geom" class="paper_cube_contact"
             type="box" size="0.015 0.015 0.015" mass="0.075"/>
     </body>
     <body name="paper_object_cube_4" pos="0.40 -0.08 0.295">
       <freejoint/>
-      <geom name="paper_object_cube_4_geom" class="paper_object_contact"
+      <geom name="paper_object_cube_4_geom" class="paper_cube_contact"
             type="box" size="0.020 0.020 0.020" mass="0.135"/>
     </body>
 

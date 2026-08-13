@@ -53,9 +53,17 @@ from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.runtime import (
     advance_reference_pose,
+    advance_shadow_orientation_reference,
     project_rotation_cycle_target,
 )
-from tasktol.tolerance.state import RotationalToleranceState, stage_handoff_target
+from tasktol.tolerance.state import (
+    ORIENTATION_REFERENCE_BASELINE,
+    ORIENTATION_REFERENCE_MODES,
+    ORIENTATION_REFERENCE_SHADOW,
+    RotationalToleranceState,
+    ZeroToleranceOrientationState,
+    stage_handoff_target,
+)
 
 
 _SETTLE_TIME_S = 1.0
@@ -71,6 +79,7 @@ class Case:
     seed: int
     controller: str
     tolerance: bool
+    orientation_reference_mode: str
     max_frames: int
     pregrasp_tolerance_deg: tuple[float, float, float] | None = None
     postgrasp_tolerance_deg: tuple[float, float, float] | None = None
@@ -168,6 +177,7 @@ def _run(case: Case) -> dict[str, Any]:
         model, handles, SQPSettings(max_iterations=20, max_time_s=0.095), objective,
     )
     tolerance = RotationalToleranceState(target=initial_rotation, frame=initial_rotation)
+    shadow = ZeroToleranceOrientationState(initial_rotation)
     active_dofs = np.ones(6, dtype=bool)
     target = TargetPose(initial_position.copy(), initial_rotation.copy())
     instantaneous_rotation = initial_rotation.copy()
@@ -187,6 +197,8 @@ def _run(case: Case) -> dict[str, Any]:
     self_collision = False
     solver_times: list[float] = []
     solver_iterations: list[int] = []
+    maximum_raw_non_tolerance_history_rad = 0.0
+    maximum_applied_non_tolerance_history_rad = 0.0
     previous_phase = ManipulationPhase.PREGRASP
     executed = 0
 
@@ -196,8 +208,10 @@ def _run(case: Case) -> dict[str, Any]:
         evaluation_start_rotation = instantaneous_rotation.copy()
         action = actions[tick] if tick < len(actions) else actions[-1]
         commanded_closed = action.gripper_closed if tick < len(actions) else actions[-1].gripper_closed
-        phase = phase_classifier.update_from_data(data, commanded_closed).phase
-        measured_position, measured_rotation = ee_pose(data, handles)
+        phase_observation = phase_classifier.update_from_data(
+            data, commanded_closed,
+        )
+        phase = phase_observation.phase
         previous_ranged_axes = tolerance.ranged.copy()
 
         if phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
@@ -218,11 +232,17 @@ def _run(case: Case) -> dict[str, Any]:
         else:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
+        semantic_key = (
+            int(phase),
+            int(phase_observation.subtask_index),
+            tuple(
+                float(value)
+                for value in np.round(tolerance.target.reshape(-1), 12)
+            ),
+        )
         if phase != previous_phase:
-            # Match the live UI: the sole command reference is propagated
-            # from the previous optimized reference. A phase label must not
-            # collapse a released ranged orientation back to the old nominal
-            # target when this frame's scripted/VLA increment is zero.
+            # Both reference modes hand off the previous optimized trajectory;
+            # physical FK tracking error is not a controller reference.
             target.rotation = stage_handoff_target(
                 target.rotation,
                 instantaneous_rotation,
@@ -230,6 +250,16 @@ def _run(case: Case) -> dict[str, Any]:
                 stage_changed=True,
             )
             instantaneous_rotation = target.rotation.copy()
+            if (
+                case.orientation_reference_mode
+                == ORIENTATION_REFERENCE_SHADOW
+            ):
+                shadow.reset(
+                    instantaneous_rotation,
+                    semantic_key=semantic_key,
+                    ranged_axes=tolerance.ranged,
+                    tolerance_frame=tolerance.frame,
+                )
             tolerance.handle_phase_transition(
                 int(previous_phase),
                 int(phase),
@@ -238,14 +268,59 @@ def _run(case: Case) -> dict[str, Any]:
             )
             previous_phase = phase
 
+        previous_optimized_rotation = target.rotation.copy()
         if tick < len(actions):
-            target.position, target.rotation = advance_reference_pose(
-                target.position,
-                target.rotation,
-                action.value,
-                tolerance=tolerance,
-                dt=TELEOP_DT,
-            )
+            if (
+                case.orientation_reference_mode
+                == ORIENTATION_REFERENCE_SHADOW
+            ):
+                tolerance.update_intent(action.value[3:6], TELEOP_DT)
+                target.position = target.position + action.value[:3]
+                (
+                    target.rotation,
+                    shadow_diagnostics,
+                ) = advance_shadow_orientation_reference(
+                    tolerance,
+                    shadow,
+                    previous_optimized_rotation,
+                    action.value[3:6],
+                    semantic_key=semantic_key,
+                )
+            else:
+                target.position, target.rotation = advance_reference_pose(
+                    target.position,
+                    target.rotation,
+                    action.value,
+                    tolerance=tolerance,
+                    dt=TELEOP_DT,
+                )
+                _, shadow_diagnostics = advance_shadow_orientation_reference(
+                    tolerance,
+                    shadow,
+                    previous_optimized_rotation,
+                    action.value[3:6],
+                    semantic_key=semantic_key,
+                )
+            non_tolerance = ~tolerance.ranged
+            if np.any(non_tolerance):
+                maximum_raw_non_tolerance_history_rad = max(
+                    maximum_raw_non_tolerance_history_rad,
+                    float(np.max(np.abs(
+                        shadow_diagnostics.raw_bias_tolerance_frame[
+                            non_tolerance
+                        ],
+                    ))),
+                )
+                applied = (
+                    shadow_diagnostics.corrected_bias_tolerance_frame
+                    if case.orientation_reference_mode
+                    == ORIENTATION_REFERENCE_SHADOW
+                    else shadow_diagnostics.raw_bias_tolerance_frame
+                )
+                maximum_applied_non_tolerance_history_rad = max(
+                    maximum_applied_non_tolerance_history_rad,
+                    float(np.max(np.abs(applied[non_tolerance]))),
+                )
 
         active_dofs[:] = True
         active_dofs[3:] = ~tolerance.ranged
@@ -358,6 +433,13 @@ def _run(case: Case) -> dict[str, Any]:
         "seed": case.seed,
         "controller": case.controller,
         "tolerance": case.tolerance,
+        "orientation_reference_mode": case.orientation_reference_mode,
+        "maximum_raw_non_tolerance_history_rad": (
+            maximum_raw_non_tolerance_history_rad
+        ),
+        "maximum_applied_non_tolerance_history_rad": (
+            maximum_applied_non_tolerance_history_rad
+        ),
         "success": success,
         "termination_reason": evaluation.get("termination_reason", "unknown"),
         "final_conditions": evaluation.get("final_conditions"),
@@ -390,12 +472,26 @@ def _aggregate(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "mean_joint_movement_rad",
         "total_joint_movement_rad",
     )
-    keys = sorted({(row["controller"], row["tolerance"]) for row in rows})
-    for controller, tolerance in keys:
-        selected = [row for row in rows if row["controller"] == controller and row["tolerance"] == tolerance]
+    keys = sorted({
+        (
+            row["controller"], row["tolerance"],
+            row["orientation_reference_mode"],
+        )
+        for row in rows
+    })
+    for controller, tolerance, reference_mode in keys:
+        selected = [
+            row for row in rows
+            if (
+                row["controller"] == controller
+                and row["tolerance"] == tolerance
+                and row["orientation_reference_mode"] == reference_mode
+            )
+        ]
         item: dict[str, Any] = {
             "controller": controller,
             "tolerance": tolerance,
+            "orientation_reference_mode": reference_mode,
             "episodes": len(selected),
             "success_rate": float(np.mean([row["success"] for row in selected])),
             "collision_rate": float(np.mean([
@@ -437,22 +533,50 @@ def main() -> None:
         help="Override annotation with symmetric Post-grasp tolerances",
     )
     parser.add_argument("--controller", action="append", choices=_CONTROLLERS, default=[])
+    parser.add_argument(
+        "--tolerance-only",
+        action="store_true",
+        help="Run only the maximum annotated tolerance condition",
+    )
+    parser.add_argument(
+        "--orientation-reference",
+        action="append",
+        choices=tuple(sorted(ORIENTATION_REFERENCE_MODES)),
+        default=[],
+        help=(
+            "Reference propagation to benchmark; repeat to select modes. "
+            "The default runs the old baseline and zero-tolerance shadow."
+        ),
+    )
     parser.add_argument("--task", action="append", default=[], help="Exact task label; repeatable")
+    parser.add_argument(
+        "--scene", action="append", default=[],
+        help="Exact scene label; repeatable",
+    )
+    parser.add_argument(
+        "--dataset-root",
+        type=Path,
+        default=PROJECT_ROOT / "datasets" / "v1" / "panda",
+        help="Panda dataset root containing scene/task annotation folders",
+    )
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
-    annotations = sorted((PROJECT_ROOT / "datasets" / "panda").glob("*/tolerance_annotation.json"))
+    annotations = sorted(args.dataset_root.glob("*/*/tolerance_annotation.json"))
     discovered: dict[tuple[str, str], tuple[Path, list[int], bool]] = {}
     for path in annotations:
         _, payload = _annotation(str(path))
         task = str(payload["task"])
         if args.task and task not in args.task:
             continue
+        scene = str(payload["scene"])
+        if args.scene and scene not in args.scene:
+            continue
         seeds = [int(value) for value in payload.get("search", {}).get("case_seeds", [])]
         if args.seed_value:
             seeds = [int(value) for value in args.seed_value]
         if not seeds:
             seeds = [-1]
-        key = (str(payload["scene"]), task)
+        key = (scene, task)
         has_metadata = (path.parent / "task_metadata.json").is_file()
         previous = discovered.get(key)
         if previous is None or (has_metadata and not previous[2]):
@@ -464,9 +588,15 @@ def main() -> None:
     if not task_specs:
         raise ValueError("No matching annotated Panda tasks")
     controllers = tuple(args.controller) or _CONTROLLERS
+    reference_modes = tuple(args.orientation_reference) or (
+        ORIENTATION_REFERENCE_BASELINE,
+        ORIENTATION_REFERENCE_SHADOW,
+    )
+    tolerance_conditions = (True,) if args.tolerance_only else (False, True)
     cases = [
         Case(
             scene, task, str(path), seed, controller, tolerance,
+            reference_mode,
             args.max_frames,
             (
                 None
@@ -482,7 +612,8 @@ def main() -> None:
         for scene, task, path, seeds in task_specs
         for seed in seeds
         for controller in controllers
-        for tolerance in (False, True)
+        for tolerance in tolerance_conditions
+        for reference_mode in reference_modes
     ]
     rows: list[dict[str, Any]] = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
@@ -500,6 +631,7 @@ def main() -> None:
             print(
                 f"[{index:02d}/{len(cases)}] {case.task} seed={case.seed} "
                 f"{case.controller} tol={'on' if case.tolerance else 'off'} "
+                f"ref={case.orientation_reference_mode} "
                 f"success={row['success']}", flush=True,
             )
     valid = [row for row in rows if "trajectory" in row]
@@ -508,6 +640,7 @@ def main() -> None:
         "robot": "panda",
         "controller_hz": 1.0 / TELEOP_DT,
         "workers": args.workers,
+        "orientation_reference_modes": list(reference_modes),
         "tasks": [task for _, task, _, _ in task_specs],
         "episodes": rows,
         "aggregate": _aggregate(valid),

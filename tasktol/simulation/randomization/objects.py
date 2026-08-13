@@ -13,6 +13,8 @@ from ...config import WORKCELL_ELEVATION_M
 from ..scenes import (
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
+    UNSEEN_FRUIT_RECEPTACLES_SCENE,
     LayoutObject,
     SceneManager,
 )
@@ -602,14 +604,18 @@ class ObjectLayoutRandomizer:
             item.body_name: item
             for item in self.scene_manager.layout_objects(data)
         }
-        object_name = next(
-            name for name in objects
-            if name.startswith("paper_object_")
-        )
-        decal_name = next(
-            name for name in objects
-            if name.startswith("paper_decal_")
-        )
+        if self.scene_manager.current_name == UNSEEN_BOX_REGION_SCENE:
+            object_name = "ycb_sugar_box"
+            decal_name = "unseen_box_white_region"
+        else:
+            object_name = next(
+                name for name in objects
+                if name.startswith("paper_object_")
+            )
+            decal_name = next(
+                name for name in objects
+                if name.startswith("paper_decal_")
+            )
         manipulated = objects[object_name]
         decal = objects[decal_name]
         scene_stream = zlib.crc32(b"Paper Placement layout")
@@ -704,6 +710,7 @@ class ObjectLayoutRandomizer:
             if (
                 is_ball_cube_sequence
                 or object_name.endswith("_upright")
+                or self.scene_manager.current_name == UNSEEN_BOX_REGION_SCENE
             )
             else float(rng.uniform(-np.pi, np.pi))
         )
@@ -849,12 +856,12 @@ class ObjectLayoutRandomizer:
             for group in self._groups(data)
             if len(group.members) == 1
         }
-        fruit_regions = {
+        training_regions = {
             "fruit_task_banana": np.array(((0.30, 0.35), (-0.23, -0.17))),
             "fruit_task_strawberry": np.array(((0.36, 0.43), (-0.035, 0.035))),
             "fruit_task_pear": np.array(((0.27, 0.34), (0.15, 0.22))),
         }
-        yaw_limits = {
+        training_yaw_limits = {
             # The long curved banana is later tilted into the bowl.  Keeping
             # its initial yaw within 60 degrees avoids a wrist-wrap joint
             # limit while retaining substantial seeded direction variation.
@@ -862,6 +869,21 @@ class ObjectLayoutRandomizer:
             "fruit_task_strawberry": np.pi,
             "fruit_task_pear": np.pi,
         }
+        if self.scene_manager.current_name == UNSEEN_FRUIT_RECEPTACLES_SCENE:
+            # Reuse the two outside pickup lanes from the training task; only
+            # the body names differ for the held-out fruit models.
+            fruit_regions = {
+                "fruit_apple": training_regions["fruit_task_banana"],
+                "fruit_lemon": training_regions["fruit_task_pear"],
+            }
+            yaw_limits = {name: np.pi for name in fruit_regions}
+            plate_prefix = "ycb_plate_"
+            bowl_prefix = "ycb_bowl_"
+        else:
+            fruit_regions = training_regions
+            yaw_limits = training_yaw_limits
+            plate_prefix = "fruit_task_plate_"
+            bowl_prefix = "fruit_task_bowl_"
         missing = set(fruit_regions) - templates.keys()
         if missing:
             raise RuntimeError(
@@ -875,11 +897,11 @@ class ObjectLayoutRandomizer:
 
         plate_name = next(
             name for name in templates
-            if name.startswith("fruit_task_plate_")
+            if name.startswith(plate_prefix)
         )
         bowl_name = next(
             name for name in templates
-            if name.startswith("fruit_task_bowl_")
+            if name.startswith(bowl_prefix)
         )
         receptacle_names = (plate_name, bowl_name)
         receptacle_slots = tuple(
@@ -1253,7 +1275,9 @@ class ObjectLayoutRandomizer:
                     preferred_center, position_std,
                 ),
             )
-        if self.scene_manager.current_name == "Fruit Receptacles":
+        if self.scene_manager.current_name in (
+            "Fruit Receptacles", UNSEEN_FRUIT_RECEPTACLES_SCENE,
+        ):
             return self._validate_initial_clearance(
                 data,
                 self._apply_fruit_receptacle_layout(
@@ -1263,6 +1287,7 @@ class ObjectLayoutRandomizer:
             )
         if self.scene_manager.current_name in (
             "Paper Placement", "Ball + Paper Placement",
+            UNSEEN_BOX_REGION_SCENE,
         ) or self.scene_manager.current_name.startswith("Geometry Region -"):
             return self._validate_initial_clearance(
                 data,

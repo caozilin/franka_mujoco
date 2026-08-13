@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Hashable
 
 import numpy as np
 
@@ -36,6 +37,203 @@ _CONFIDENCE_RELEASE_S = 0.80
 _ACTIVITY_LOW = 0.05 * _NOMINAL_ACTION_STEP_RAD
 _ACTIVITY_HIGH = 0.35 * _NOMINAL_ACTION_STEP_RAD
 _INSTANT_PREFERENCE_FLOOR = 0.15
+
+
+ORIENTATION_REFERENCE_BASELINE = "baseline"
+ORIENTATION_REFERENCE_SHADOW = "zero_tolerance_shadow"
+ORIENTATION_REFERENCE_MODES = frozenset((
+    ORIENTATION_REFERENCE_BASELINE,
+    ORIENTATION_REFERENCE_SHADOW,
+))
+
+
+@dataclass(frozen=True)
+class ShadowOrientationDiagnostics:
+    """One step of historical tolerance-bias projection telemetry."""
+
+    raw_bias_tolerance_frame: np.ndarray
+    kept_bias_tolerance_frame: np.ndarray
+    corrected_bias_tolerance_frame: np.ndarray
+    non_tolerance_residual_rad: float
+    anchor_reset: bool
+
+
+def project_historical_tolerance_bias(
+    raw_rotation: np.ndarray,
+    shadow_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+    ranged_axes: np.ndarray,
+) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
+    """Remove only non-tolerant components of propagated SQP history.
+
+    The relative rotation ``raw @ shadow.T`` is the complete optimizer-induced
+    rotational history for the real closed-loop action sequence.  Its SO(3)
+    logarithm is expressed in the current tolerance frame, multiplied by the
+    boolean mask, and reconstructed without consulting tolerance magnitudes.
+    """
+    raw = np.asarray(raw_rotation, dtype=float)
+    shadow = np.asarray(shadow_rotation, dtype=float)
+    frame = np.asarray(tolerance_frame, dtype=float)
+    mask = np.asarray(ranged_axes, dtype=bool)
+    if (
+        raw.shape != (3, 3)
+        or shadow.shape != (3, 3)
+        or frame.shape != (3, 3)
+        or mask.shape != (3,)
+        or not np.all(np.isfinite(raw))
+        or not np.all(np.isfinite(shadow))
+        or not np.all(np.isfinite(frame))
+    ):
+        raise ValueError("Invalid zero-tolerance shadow projection state")
+
+    raw_bias = raw @ shadow.T
+    raw_coordinates = rotation_vector(frame.T @ raw_bias @ frame)
+    kept_coordinates = mask.astype(float) * raw_coordinates
+    kept_bias = frame @ rotation_matrix(kept_coordinates) @ frame.T
+    corrected = kept_bias @ shadow
+    corrected_coordinates = rotation_vector(
+        frame.T @ (corrected @ shadow.T) @ frame,
+    )
+    residual = float(np.max(np.abs(corrected_coordinates[~mask]))) if np.any(
+        ~mask
+    ) else 0.0
+    # This is an invariant of the mask-only reconstruction, not a tolerance
+    # magnitude check. Keep it explicit so any frame/order regression is seen
+    # at the reference boundary before it reaches SQP.
+    if residual > 1.0e-9:
+        raise AssertionError(
+            "Zero-tolerance shadow retained a non-tolerance component: "
+            f"{residual:.3e} rad",
+        )
+    return corrected, ShadowOrientationDiagnostics(
+        raw_bias_tolerance_frame=raw_coordinates.copy(),
+        kept_bias_tolerance_frame=kept_coordinates.copy(),
+        corrected_bias_tolerance_frame=corrected_coordinates.copy(),
+        non_tolerance_residual_rad=residual,
+        anchor_reset=False,
+    )
+
+
+@dataclass
+class ZeroToleranceOrientationState:
+    """Propagate the optimized reference without tolerance-history leakage."""
+
+    shadow_rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
+    _initialized: bool = field(default=False, init=False, repr=False)
+    _semantic_key: Hashable | None = field(default=None, init=False, repr=False)
+    _ranged_axes: np.ndarray = field(
+        default_factory=lambda: np.zeros(3, dtype=bool),
+        init=False,
+        repr=False,
+    )
+    _tolerance_frame: np.ndarray = field(
+        default_factory=lambda: np.eye(3),
+        init=False,
+        repr=False,
+    )
+
+    def __post_init__(self) -> None:
+        rotation = np.asarray(self.shadow_rotation, dtype=float)
+        if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
+            raise ValueError("Shadow orientation must be a finite 3x3 matrix")
+        self.shadow_rotation = rotation.copy()
+
+    def reset(
+        self,
+        optimized_rotation: np.ndarray,
+        *,
+        semantic_key: Hashable,
+        ranged_axes: np.ndarray,
+        tolerance_frame: np.ndarray,
+    ) -> None:
+        """Anchor a new task-stage context at the optimized orientation."""
+        optimized = np.asarray(optimized_rotation, dtype=float)
+        mask = np.asarray(ranged_axes, dtype=bool)
+        frame = np.asarray(tolerance_frame, dtype=float)
+        if (
+            optimized.shape != (3, 3)
+            or mask.shape != (3,)
+            or frame.shape != (3, 3)
+            or not np.all(np.isfinite(optimized))
+            or not np.all(np.isfinite(frame))
+        ):
+            raise ValueError("Invalid zero-tolerance shadow anchor")
+        self.shadow_rotation = optimized.copy()
+        self._semantic_key = semantic_key
+        self._ranged_axes = mask.copy()
+        self._tolerance_frame = frame.copy()
+        self._initialized = True
+
+    def _ensure_context(
+        self,
+        optimized_rotation: np.ndarray,
+        *,
+        semantic_key: Hashable,
+        ranged_axes: np.ndarray,
+        tolerance_frame: np.ndarray,
+    ) -> bool:
+        mask = np.asarray(ranged_axes, dtype=bool)
+        frame = np.asarray(tolerance_frame, dtype=float)
+        changed = (
+            not self._initialized
+            or semantic_key != self._semantic_key
+            or not np.array_equal(mask, self._ranged_axes)
+            or not np.allclose(frame, self._tolerance_frame, atol=1.0e-10)
+        )
+        if changed:
+            self.reset(
+                optimized_rotation,
+                semantic_key=semantic_key,
+                ranged_axes=mask,
+                tolerance_frame=frame,
+            )
+        return changed
+
+    def advance(
+        self,
+        optimized_rotation: np.ndarray,
+        rotation_action: np.ndarray,
+        tolerance_frame: np.ndarray,
+        ranged_axes: np.ndarray,
+        *,
+        semantic_key: Hashable,
+    ) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
+        """Advance raw and shadow proposals with the same base-left action."""
+        optimized = np.asarray(optimized_rotation, dtype=float)
+        action = np.asarray(rotation_action, dtype=float)
+        if optimized.shape != (3, 3) or action.shape != (3,):
+            raise ValueError("Shadow propagation requires a 3x3 pose and 3-vector")
+        anchor_reset = self._ensure_context(
+            optimized,
+            semantic_key=semantic_key,
+            ranged_axes=ranged_axes,
+            tolerance_frame=tolerance_frame,
+        )
+        increment = rotation_matrix(action)
+        raw_proposal = increment @ optimized
+        shadow_proposal = increment @ self.shadow_rotation
+        corrected, diagnostics = project_historical_tolerance_bias(
+            raw_proposal,
+            shadow_proposal,
+            tolerance_frame,
+            ranged_axes,
+        )
+        self.shadow_rotation = shadow_proposal
+        return corrected, ShadowOrientationDiagnostics(
+            raw_bias_tolerance_frame=(
+                diagnostics.raw_bias_tolerance_frame.copy()
+            ),
+            kept_bias_tolerance_frame=(
+                diagnostics.kept_bias_tolerance_frame.copy()
+            ),
+            corrected_bias_tolerance_frame=(
+                diagnostics.corrected_bias_tolerance_frame.copy()
+            ),
+            non_tolerance_residual_rad=(
+                diagnostics.non_tolerance_residual_rad
+            ),
+            anchor_reset=anchor_reset,
+        )
 
 
 def counterfactual_release_target(

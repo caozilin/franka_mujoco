@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from concurrent.futures import Future
 from itertools import product
 import json
 import math
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 
 from tasktol.counterfactual.intervention import (
+    apply_counterfactual_action_interventions,
     build_counterfactual_plan,
     build_joint_counterfactual_plan,
 )
@@ -31,10 +34,13 @@ from tasktol.counterfactual.video import CounterfactualDatasetVideoRecorder
 from tasktol.data.collector import _openpi_video_frame
 from tasktol.counterfactual.replay_cases import select_replay_cases
 from tasktol.counterfactual.search import (
+    _dataset_environment_randomization_probability,
     _dataset_episode_records,
+    _DatasetEpisodeRecord,
     _dataset_episode_seeds,
     _dataset_tolerance_directory,
     _export_dataset_tolerance_videos,
+    _load_trial_cache,
     _NUMERIC_WORKER_THREAD_ENV,
     _single_threaded_numeric_worker_environment,
     CounterfactualSearchConfig,
@@ -46,6 +52,7 @@ from tasktol.tasks.catalog import (
     ADJUST_BOTTLE_TASK,
 )
 from tasktol.tasks.planning.types import TaskFrame
+from tasktol.tasks.planning.presets import compile_task_actions
 
 
 def _frame(closed: bool, phase: str) -> TaskFrame:
@@ -67,6 +74,57 @@ def test_optimizer_panel_uses_all_dataset_episode_seeds() -> None:
             ],
         }), encoding="utf-8")
         assert _dataset_episode_seeds(root) == (-1, 22, 33)
+
+
+def test_counterfactual_search_reads_dataset_environment_probability() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        root = Path(temporary)
+        (root / "manifest.json").write_text(json.dumps({
+            "task_metadata_file": "metadata.json",
+        }), encoding="utf-8")
+        (root / "metadata.json").write_text(json.dumps({
+            "collection": {
+                "environment_randomization_probability": 0.5,
+            },
+        }), encoding="utf-8")
+        assert _dataset_environment_randomization_probability(root) == 0.5
+
+
+def test_legacy_trial_spec_defaults_to_nominal_environment() -> None:
+    payload = asdict(CounterfactualTrialSpec(seed=123))
+    payload.pop("environment_seed")
+    restored = CounterfactualTrialSpec(**payload)
+    assert restored.seed == 123
+    assert restored.environment_seed == -1
+
+
+def test_cache_keeps_legacy_baseline_but_recomputes_old_nonzero_intervention() -> None:
+    def result(angle: int) -> CounterfactualTrialResult:
+        return CounterfactualTrialResult(
+            spec=CounterfactualTrialSpec(angle_deg=angle),
+            success=True,
+            task_success=True,
+            target_reached=True,
+            termination_reason="success",
+            target_rotation_error_deg=0.0,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+            evaluation={"success": True},
+        )
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        path = Path(temporary) / "counterfactual_trials.jsonl"
+        path.write_text(
+            "\n".join(json.dumps(result(angle).as_dict()) for angle in (0, 20))
+            + "\n",
+            encoding="utf-8",
+        )
+        cache = _load_trial_cache(path)
+
+    assert len(cache) == 1
+    assert next(iter(cache.values())).spec.angle_deg == 0
 
 
 def test_joint_optimizer_metric_limit_defaults_to_one_point_two() -> None:
@@ -182,6 +240,96 @@ def test_dataset_tolerance_video_export_mirrors_actions_and_replaces_videos() ->
         assert (target_episode / "wrist_rgb.mp4").read_bytes() == b"tolerance-wrist"
 
 
+def test_dataset_tolerance_video_export_uses_requested_workers() -> None:
+    class ImmediateExecutor:
+        def __init__(self, *, max_workers: int, **_kwargs: object) -> None:
+            self.max_workers = max_workers
+
+        def __enter__(self) -> "ImmediateExecutor":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def submit(self, function, *args: object) -> Future:
+            future: Future = Future()
+            try:
+                future.set_result(function(*args))
+            except BaseException as error:
+                future.set_exception(error)
+            return future
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        source = Path(temporary) / "panda" / "geometry_plate_box_upright" / "task"
+        source.mkdir(parents=True)
+        records = tuple(
+            _DatasetEpisodeRecord(
+                index,
+                seed,
+                f"episode_{index:04d}_seed_{seed}",
+                2,
+                {
+                    "episode_index": index,
+                    "seed": seed,
+                    "path": f"episode_{index:04d}_seed_{seed}",
+                    "frames": 2,
+                },
+            )
+            for index, seed in enumerate((101, 202))
+        )
+        for record in records:
+            episode = source / record.path
+            episode.mkdir()
+            (episode / "trajectory.json").write_text("{}", encoding="utf-8")
+        (source / "manifest.json").write_text(json.dumps({
+            "episode_count": 2,
+            "episodes": [record.manifest_entry for record in records],
+        }), encoding="utf-8")
+        specs = [
+            CounterfactualTrialSpec(
+                scene="Geometry Plate - Upright Box",
+                task="Place the object on the plate",
+                seed=record.seed,
+                angle_deg=0,
+            )
+            for record in records
+        ]
+        observed_workers: list[int] = []
+
+        def executor_factory(**kwargs: object) -> ImmediateExecutor:
+            executor = ImmediateExecutor(**kwargs)
+            observed_workers.append(executor.max_workers)
+            return executor
+
+        def fake_render(job) -> tuple[int, bool]:
+            _source, staging, record, _spec = job
+            (staging / record.path).mkdir()
+            return record.seed, True
+
+        config = CounterfactualSearchConfig(
+            scene="geometry_plate_box_upright",
+            task="geometry_plate_box_upright",
+            output_dir=source,
+            dataset_tolerance_output_dir=Path(temporary) / "rollouts",
+            workers=2,
+        )
+        with (
+            patch(
+                "tasktol.counterfactual.search.ProcessPoolExecutor",
+                side_effect=executor_factory,
+            ),
+            patch(
+                "tasktol.counterfactual.search._render_dataset_tolerance_episode",
+                side_effect=fake_render,
+            ),
+        ):
+            exported = _export_dataset_tolerance_videos(config, records, specs)
+
+        assert observed_workers == [2]
+        assert exported["workers"] == 2
+        assert exported["saved_seeds"] == [101, 202]
+
+
 def test_ur5e_nominal_small_cube_clears_table() -> None:
     result = run_counterfactual_trial(CounterfactualTrialSpec(
         scene="Geometry Region - Cube",
@@ -198,6 +346,16 @@ def test_ur5e_nominal_small_cube_clears_table() -> None:
         "robot_table_collision", "robot_self_collision",
     ]
     assert result.evaluation["collision"] is None
+    orientation_reference = result.evaluation["orientation_reference"]
+    assert orientation_reference["mode"] == "zero_tolerance_shadow"
+    assert orientation_reference["shadow_anchor_resets"] > 0
+    assert orientation_reference[
+        "shadow_maximum_non_tolerance_residual_rad"
+    ] <= 1.0e-9
+    assert result.evaluation["counterfactual_intervention"] == {
+        "mode": "stage_local_action_injection",
+        "nominal_actions_preserved_outside_stage": True,
+    }
 
 
 def test_counterfactual_plan_targets_one_long_task_stage() -> None:
@@ -218,9 +376,24 @@ def test_counterfactual_plan_targets_one_long_task_stage() -> None:
     )
     assert plan.pregrasp_endpoint_index == 6
     assert plan.postgrasp_endpoint_index == 8
-    for index in range(5):
-        np.testing.assert_allclose(plan.frames[index].rotation, np.eye(3))
-    assert not np.allclose(plan.frames[6].rotation, np.eye(3))
+    assert all(
+        np.allclose(frame.rotation, source.rotation)
+        for frame, source in zip(plan.frames, frames, strict=True)
+    )
+    nominal = compile_task_actions(frames, np.zeros(3), np.eye(3))
+    modified, interventions = apply_counterfactual_action_interventions(
+        nominal, np.eye(3), plan.interventions,
+    )
+    assert not np.allclose(
+        modified[plan.pregrasp_endpoint_index].value[3:6],
+        nominal[plan.pregrasp_endpoint_index].value[3:6],
+    )
+    for index in range(plan.pregrasp_endpoint_index + 1, len(nominal)):
+        np.testing.assert_allclose(modified[index].value, nominal[index].value)
+    np.testing.assert_allclose(
+        interventions[0].counterfactual_target_rotation,
+        plan.counterfactual_target_rotation,
+    )
 
 
 def test_long_task_search_locks_later_stages_in_reverse_order() -> None:
@@ -252,9 +425,26 @@ def test_long_task_search_locks_later_stages_in_reverse_order() -> None:
                 trajectory_kinematics=metrics,
             )
 
-        with patch(
-            "tasktol.counterfactual.search.run_counterfactual_trial",
-            side_effect=fake_trial,
+        with (
+            patch(
+                "tasktol.counterfactual.search.resolve_training_task",
+                return_value=(
+                    SimpleNamespace(
+                        scene_id="color_block_stack",
+                        runtime_scene="Color Block Stack",
+                    ),
+                    SimpleNamespace(
+                        task_id="stack_colored_blocks",
+                        runtime_task=(
+                            "Stack the red, green, and purple blocks"
+                        ),
+                    ),
+                ),
+            ),
+            patch(
+                "tasktol.counterfactual.search.run_counterfactual_trial",
+                side_effect=fake_trial,
+            ),
         ):
             result_path = search_task_tolerance(CounterfactualSearchConfig(
                 scene="color_block_stack",
@@ -400,6 +590,82 @@ def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
         assert len(refinements[123]["history"]) == 3
         assert len(refinements[456]["history"]) == 1
         assert refinements[123]["maximum_D_kin"] <= 1.20
+
+
+def test_episode_refinement_accepts_successful_release_when_specific_baseline_fails() -> None:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
+        output = Path(temporary)
+        (output / "manifest.json").write_text(json.dumps({
+            "episodes": [{"episode_index": 0, "seed": 722124}],
+        }), encoding="utf-8")
+
+        metrics = TrajectoryKinematicMetrics(
+            samples=1,
+            mean_joint_velocity_rad_s=1.0,
+            mean_joint_acceleration_rad_s2=1.0,
+            mean_joint_jerk_rad_s3=1.0,
+            mean_manipulability=0.5,
+        ).as_dict()
+
+        def fake_trial(spec: CounterfactualTrialSpec):
+            successful_release = bool(
+                spec.controller_mode != "sqp_specific"
+                or spec.seed != 722124
+            )
+            return CounterfactualTrialResult(
+                spec=spec,
+                success=successful_release,
+                task_success=successful_release,
+                target_reached=True,
+                termination_reason=(
+                    "success" if successful_release else "subtask_failed"
+                ),
+                target_rotation_error_deg=0.0,
+                nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
+                evaluation={
+                    "success": successful_release,
+                    "optimized_10hz_trajectory_kinematics": metrics,
+                },
+                trajectory_kinematics=metrics,
+            )
+
+        with patch(
+            "tasktol.counterfactual.search.run_counterfactual_trial",
+            side_effect=fake_trial,
+        ):
+            result_path = search_task_tolerance(CounterfactualSearchConfig(
+                scene="rotate_knob",
+                task="rotate_knob",
+                trials_per_value=1,
+                sqp_evaluation_trials=1,
+                minimum_success_rate=0.5,
+                axis_candidate_angles_deg=(
+                    (1, 2, 3), (1, 2, 3), (1, 2, 3),
+                ),
+                workers=1,
+                output_dir=output,
+            ))
+
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        refinement = payload["episode_refinements"][0]
+        assert refinement["seed"] == 722124
+        assert refinement["passed"] is True
+        assert len(refinement["history"]) == 1
+        matching_logs = [
+            item for item in payload["evaluation_log"]
+            if "episode 722124 initial validation" in item["label"]
+        ]
+        assert matching_logs
+        assert matching_logs[-1]["pass_criterion"] == (
+            "trial_success_with_kinematic_gate"
+        )
+        detail = matching_logs[-1]["trials_detail"][0]
+        assert detail["nominal_success"] is False
+        assert detail["nominal_success_required"] is False
+        assert detail["accepted"] is True
 
 
 def test_joint_validation_prunes_bounds_above_measured_release_peak() -> None:
@@ -837,13 +1103,25 @@ def run_checks() -> None:
     pre = build_counterfactual_plan(
         frames, "pregrasp", "y", math.radians(30.0),
     )
-    np.testing.assert_allclose(pre.frames[0].rotation, np.eye(3))
-    for index in range(pre.pregrasp_endpoint_index, len(frames)):
+    assert all(
+        np.allclose(frame.rotation, source.rotation)
+        for frame, source in zip(pre.frames, frames, strict=True)
+    )
+    nominal_actions = compile_task_actions(frames, np.zeros(3), np.eye(3))
+    pre_actions, pre_interventions = apply_counterfactual_action_interventions(
+        nominal_actions, np.eye(3), pre.interventions,
+    )
+    for index in range(pre.pregrasp_endpoint_index + 1, len(frames)):
         np.testing.assert_allclose(
-            pre.frames[index].rotation,
-            pre.counterfactual_target_rotation,
-            atol=1e-12,
+            pre_actions[index].value, nominal_actions[index].value,
         )
+    pre = replace(
+        pre,
+        counterfactual_target_rotation=(
+            pre_interventions[0].counterfactual_target_rotation
+        ),
+        interventions=pre_interventions,
+    )
     pre_error = rotation_error_in_frame(
         pre.counterfactual_target_rotation,
         pre.nominal_target_rotation,
@@ -855,15 +1133,23 @@ def run_checks() -> None:
     post = build_counterfactual_plan(
         frames, "postgrasp", "z", math.radians(-45.0),
     )
-    for index in range(post.postgrasp_start_index + 1):
-        np.testing.assert_allclose(post.frames[index].rotation, np.eye(3))
-    np.testing.assert_allclose(
-        post.frames[post.postgrasp_endpoint_index].rotation,
-        post.counterfactual_target_rotation,
+    post_actions, post_interventions = apply_counterfactual_action_interventions(
+        nominal_actions, np.eye(3), post.interventions,
     )
-    np.testing.assert_allclose(
-        post.frames[-1].rotation,
-        post.counterfactual_target_rotation,
+    for index in range(post.postgrasp_start_index):
+        np.testing.assert_allclose(
+            post_actions[index].value, nominal_actions[index].value,
+        )
+    for index in range(post.postgrasp_endpoint_index + 1, len(frames)):
+        np.testing.assert_allclose(
+            post_actions[index].value, nominal_actions[index].value,
+        )
+    post = replace(
+        post,
+        counterfactual_target_rotation=(
+            post_interventions[0].counterfactual_target_rotation
+        ),
+        interventions=post_interventions,
     )
     post_error = rotation_error_in_frame(
         post.counterfactual_target_rotation,
@@ -881,12 +1167,12 @@ def run_checks() -> None:
     )
     assert joint.stage == "joint"
     assert len(joint.interventions) == 2
-    for intervention in joint.interventions:
-        np.testing.assert_allclose(
-            joint.frames[intervention.endpoint_index].rotation,
-            intervention.counterfactual_target_rotation,
-            atol=1e-12,
-        )
+    joint_actions, joint_interventions = apply_counterfactual_action_interventions(
+        nominal_actions, np.eye(3), joint.interventions,
+    )
+    assert len(joint_actions) == len(nominal_actions)
+    for intervention in joint_interventions:
+        assert np.all(np.isfinite(intervention.counterfactual_target_rotation))
 
     evaluated: list[int] = []
 

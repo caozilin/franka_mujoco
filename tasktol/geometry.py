@@ -101,6 +101,37 @@ def rotation_matrix(vector: np.ndarray) -> np.ndarray:
     return axis_angle_matrix(vector / angle, angle)
 
 
+def rotation_6d_to_matrix(value: np.ndarray, name: str = "rotation 6D") -> np.ndarray:
+    """Restore Zhou et al.'s two-column 6D representation to SO(3)."""
+    value = np.asarray(value, dtype=float)
+    if value.shape != (6,) or not np.all(np.isfinite(value)):
+        raise ValueError(f"{name} must contain six finite values")
+    first, second = value[:3], value[3:]
+    first_norm = float(np.linalg.norm(first))
+    if first_norm <= 1e-8:
+        raise ValueError(f"{name} first vector is degenerate")
+    b1 = first / first_norm
+    second_orthogonal = second - float(b1 @ second) * b1
+    second_norm = float(np.linalg.norm(second_orthogonal))
+    if second_norm <= 1e-8:
+        raise ValueError(f"{name} second vector is degenerate")
+    b2 = second_orthogonal / second_norm
+    return np.column_stack((b1, b2, np.cross(b1, b2)))
+
+
+def project_to_rotation_matrix(value: np.ndarray) -> np.ndarray:
+    """Project a finite 3x3 matrix onto the nearest proper rotation."""
+    matrix = np.asarray(value, dtype=float)
+    if matrix.shape != (3, 3) or not np.all(np.isfinite(matrix)):
+        raise ValueError("Rotation projection requires a finite 3x3 matrix")
+    left, _, right = np.linalg.svd(matrix)
+    rotation = left @ right
+    if np.linalg.det(rotation) < 0.0:
+        left[:, -1] *= -1.0
+        rotation = left @ right
+    return rotation
+
+
 def project_rotation_target(rotation: np.ndarray, tolerance_rotation: np.ndarray, active_rotations: np.ndarray) -> np.ndarray:
     """Remove released fixed-tolerance-frame components from an absolute target."""
     relative = rotation_vector(tolerance_rotation.T @ rotation)

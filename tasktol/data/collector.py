@@ -17,6 +17,7 @@ import mujoco
 import numpy as np
 import imageio_ffmpeg
 
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -58,6 +59,7 @@ from ..tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tasks.joint_safety import trajectory_controller_handles
 from ..tolerance.runtime import advance_reference_pose
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
@@ -92,6 +94,16 @@ DATASET_SCHEMA_VERSION = "7.0"
 DATASET_RELEASE_VERSION = "4.2"
 GENERATOR_VERSION = "3.2.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
+_DATASET_SQP_SETTINGS = SQPSettings(
+    max_iterations=20,
+    max_time_s=float("inf"),
+)
+
+
+def _uses_sqp_dataset_controller(task: str) -> bool:
+    """Use strict SQP for every newly collected demonstration task."""
+    del task
+    return True
 OPENPI_IMAGE_WIDTH = 224
 OPENPI_IMAGE_HEIGHT = 224
 _OPEN_POT_LID_SCENES = {
@@ -457,8 +469,16 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "camera_calibration": _camera_calibration(config),
         "controller": {
-            "method": "RangedIK with all six Cartesian axes Specific",
-            "max_iterations": 24,
+            "method": (
+                "ConstrainedSQPIK with all six Cartesian axes Specific"
+                if _uses_sqp_dataset_controller(config.task)
+                else "RangedIK with all six Cartesian axes Specific"
+            ),
+            "max_iterations": (
+                _DATASET_SQP_SETTINGS.max_iterations
+                if _uses_sqp_dataset_controller(config.task)
+                else 24
+            ),
             "max_time_s": None,
             "objective_weights": {
                 "position": weights.position_weight,
@@ -469,6 +489,11 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "joint_limits": weights.joint_limit_weight,
                 "manipulability": weights.manipulability_weight,
                 "self_collision": weights.self_collision_weight,
+                **(
+                    {"tolerance": weights.tolerance_weight}
+                    if _uses_sqp_dataset_controller(config.task)
+                    else {}
+                ),
             },
             "joint_reference_tracker": {
                 "method": "decoupled bounded leaky PID outer loop",
@@ -788,19 +813,29 @@ def _collect_episode(
     target = TargetPose(position.copy(), rotation.copy())
     previous_nominal_rotvec = home_rotation_vector.copy()
     previous_actual_rotvec = home_rotation_vector.copy()
-    # Dataset demonstrations use the same complete optimization framework as
-    # the ranged controller, with all six Cartesian axes kept Specific. This
-    # makes tolerance release the only method-level change in later studies.
-    ik = RangedIK(
-        model, handles,
-        OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
-        ObjectiveSettings.reference_defaults(),
-    )
+    # Every newly collected demonstration uses the same strict SQP-specific
+    # baseline as counterfactual annotation. Existing RangedIK datasets remain
+    # readable; append metadata validation deliberately prevents mixing the
+    # two controller families inside one task directory.
+    controller_handles = trajectory_controller_handles(handles, config.scene)
+    if _uses_sqp_dataset_controller(config.task):
+        ik = ConstrainedSQPIK(
+            model,
+            controller_handles,
+            _DATASET_SQP_SETTINGS,
+            ObjectiveSettings.reference_defaults(),
+        )
+    else:
+        ik = RangedIK(
+            model, controller_handles,
+            OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
+            ObjectiveSettings.reference_defaults(),
+        )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
     joint_tracker = JointReferenceTracker(
-        handles.joint_lower,
-        handles.joint_upper,
+        controller_handles.joint_lower,
+        controller_handles.joint_upper,
     )
     gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
@@ -1047,12 +1082,13 @@ def collect_batch(config: CollectionConfig) -> Path:
         # file is removable.
         config.output_dir.mkdir(parents=True, exist_ok=True)
         for child in config.output_dir.iterdir():
-            # Task-level sidecars are independent of raw demonstrations.
-            # Overwriting episodes must never discard curated language or
-            # the final counterfactual tolerance annotation.
+            # Task-level language, tolerance values, and trial simulations are
+            # independent sidecars explicitly retained across raw episode
+            # recollection.
             if child.name in {
                 "instructions.json",
                 "tolerance_annotation.json",
+                "counterfactual_trials.jsonl",
             }:
                 continue
             if child.is_dir() and not child.is_symlink():

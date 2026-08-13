@@ -120,12 +120,13 @@ class KeyboardPanel:
     )
     CONTROLLER_CHOICES = {
         "RangedIK (PANOC)": "ranged",
-        "SQP (shared objective)": "sqp",
+        "SQP + shadow reference": "sqp",
+        "SQP baseline (original)": "sqp_baseline",
         "Block SQP (10-step)": "block_sqp",
         "Traditional DLS": "dls",
         "Op-space impedance": "impedance",
     }
-    DEFAULT_CONTROLLER_LABEL = "SQP (shared objective)"
+    DEFAULT_CONTROLLER_LABEL = "SQP + shadow reference"
     def __init__(
         self,
         initial_weights: np.ndarray,

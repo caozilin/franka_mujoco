@@ -164,6 +164,61 @@ def test_catalog_and_http_range() -> None:
         assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][3] == 0.52
         assert rollout_payload["dataset"]["source_type"] == "benchmark"
 
+        # New joint19 rollout schema is rendered through one dynamic
+        # annotation per frame. In tolerance-off mode the prediction remains
+        # visible instead of being zeroed by runtime ranged_axes.
+        rollout = json.loads(rollout_path.read_text(encoding="utf-8"))
+        first = rollout["rollout"][0]
+        first["tolerance"] = {
+            "mode": "off",
+            "ranged_axes": [False, False, False],
+        }
+        first["task_tolerance_ground_truth"] = {
+            "phase": "pregrasp",
+            "subtask_index": 0,
+            "stage_target_pose": {
+                "position_m": [0.55, 0.05, 0.82],
+                "rotation_matrix": [
+                    [1.0, 0.0, 0.0],
+                    [0.0, -1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                ],
+                "rotation_vector_base_rad": [3.141592653589793, 0.0, 0.0],
+            },
+            "rotation_tolerance_rad": [0.0, 0.0, 0.52, 0.52, 0.0, 0.0],
+        }
+        first["policy_task_tolerance_prediction"] = {
+            "ema": {
+                "stage_target_rotation_matrix": [
+                    [1.0, 0.0, 0.0],
+                    [0.0, -1.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                ],
+                "rotation_tolerance_rad": [0.01, 0.02, 0.3, 0.4, 0.05, 0.06],
+            },
+        }
+        _write_json(rollout_path, rollout)
+        dynamic_payload = catalog.episode(
+            benchmark_name, benchmark_episode, "benchmark",
+        )
+        dynamic = dynamic_payload["trajectory"][0][
+            "viewer_tolerance_annotation"
+        ]
+        assert dynamic["stage_target_pose"]["position_m"] == [0.55, 0.05, 0.82]
+        np.testing.assert_allclose(
+            dynamic["stage_target_pose"]["rotation_vector_base_rad"],
+            (np.pi, 0.0, 0.0), atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            dynamic["rotation_tolerance_rad"],
+            (0.01, 0.02, 0.3, 0.4, 0.05, 0.06),
+        )
+        assert dynamic["viewer_parameter_source"] == {
+            "stage_target_pose": "joint19_ema_not_applied",
+            "rotation_tolerance": "joint19_ema_not_applied",
+        }
+        assert dynamic["viewer_respect_runtime_ranged_axes"] is False
+
         server = create_server(root, port=0, benchmark_root=benchmark_root)
         thread = threading.Thread(target=server.serve_forever)
         thread.start()

@@ -66,9 +66,11 @@ from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from ..tolerance.state import (
     RotationalToleranceState,
+    ZeroToleranceOrientationState,
 )
 from ..tolerance.runtime import (
     advance_reference_pose,
+    advance_shadow_orientation_reference,
     configure_rotation_axis_tasks,
     handoff_rotation_phase,
     project_rotation_cycle_target,
@@ -249,6 +251,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     rotational_tolerance = RotationalToleranceState(
         target=home_rotation, frame=home_rotation,
     )
+    zero_tolerance_shadow = ZeroToleranceOrientationState(home_rotation)
     dls_ik = NullspaceIK(model, handles)
     impedance = OperationalSpaceImpedance(model, handles)
     # Full author-reference task weights are the single default experiment.
@@ -390,6 +393,25 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_reference_goal_position = position.copy()
         evaluation_reference_start_rotation = rotation.copy()
         evaluation_reference_goal_rotation = rotation.copy()
+
+    def reset_zero_tolerance_shadow(rotation: np.ndarray) -> None:
+        """Anchor the shadow reference to the current task context."""
+        zero_tolerance_shadow.reset(
+            rotation,
+            semantic_key=(
+                active_scene_choice,
+                int(rotational_tolerance.active_stage),
+                int(observed_dynamic_replans),
+                tuple(
+                    float(value)
+                    for value in np.round(
+                        rotational_tolerance.target.reshape(-1), 12,
+                    )
+                ),
+            ),
+            ranged_axes=rotational_tolerance.ranged,
+            tolerance_frame=rotational_tolerance.frame,
+        )
 
     def stop_preset_evaluation(*, finalize_task: bool = False) -> None:
         nonlocal preset_evaluation_active
@@ -770,6 +792,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 joint_tracker.reset()
                 clear_block_plan()
                 home_hold = False
+                if (
+                    controller_mode in ("sqp", "sqp_baseline")
+                    and previous_controller_mode
+                    in ("sqp", "sqp_baseline")
+                ):
+                    # Preserve the same optimized trajectory reference across
+                    # a live baseline/shadow switch. Physical tracking error
+                    # must not change the comparison condition.
+                    instantaneous_rotation_target = target.rotation.copy()
+                    reset_zero_tolerance_shadow(target.rotation)
+                    rebase_evaluation_reference(
+                        target.position, target.rotation,
+                    )
                 previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
                 if preset_task.active or preset_evaluation_active:
@@ -784,6 +819,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 target.position = position
                 target.rotation = rotation
                 instantaneous_rotation_target = rotation.copy()
+                reset_zero_tolerance_shadow(rotation)
                 rebase_evaluation_reference(position, rotation)
                 trajectory_recorder.start_playback()
             if snapshot.execute_preset_task:
@@ -812,6 +848,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     task_gripper_closed = False
                     observed_dynamic_replans = 0
+                    reset_zero_tolerance_shadow(current_rotation)
                     home_hold = False
                     trajectory_recorder.playing = False
                     current_q = data.qpos[handles.qpos_ids].copy()
@@ -895,6 +932,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 home_rotation.copy(),
             )
             instantaneous_rotation_target = target.rotation.copy()
+            reset_zero_tolerance_shadow(target.rotation)
             rebase_evaluation_reference(target.position, target.rotation)
             joint_target = robot_spec.home_q.copy()
             joint_command = robot_spec.home_q.copy()
@@ -927,6 +965,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 home_hold = False
                 target.position, target.rotation = home_position.copy(), home_rotation.copy()
                 instantaneous_rotation_target = target.rotation.copy()
+                reset_zero_tolerance_shadow(target.rotation)
                 evaluation_reference_start_position = (
                     evaluation_reference_goal_position.copy()
                 )
@@ -943,6 +982,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 home_hold = True
                 target.position, target.rotation = home_position.copy(), home_rotation.copy()
                 instantaneous_rotation_target = target.rotation.copy()
+                reset_zero_tolerance_shadow(target.rotation)
                 evaluation_reference_start_position = (
                     evaluation_reference_goal_position.copy()
                 )
@@ -974,6 +1014,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             target.position = position
             target.rotation = rotation
             instantaneous_rotation_target = rotation.copy()
+            reset_zero_tolerance_shadow(rotation)
             rebase_evaluation_reference(position, rotation)
             joint_tracker.reset()
             teleop_accumulator = TELEOP_DT
@@ -988,6 +1029,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             teleop_accumulator = 0.0
         else:
             while teleop_accumulator + 1e-12 >= TELEOP_DT:
+                previous_optimized_rotation = target.rotation.copy()
+                rotation_action = np.zeros(3)
                 evaluation_reference_start_position = (
                     evaluation_reference_goal_position.copy()
                 )
@@ -1038,6 +1081,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         tolerance=rotational_tolerance,
                         dt=TELEOP_DT,
                     )
+                    rotation_action = np.asarray(
+                        task_action.value[3:6], dtype=float,
+                    )
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
                     # Keep the persistent UI command aligned with the last
@@ -1055,6 +1101,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         target, replay_step.action, active_dofs,
                         rotational_tolerance,
                     )
+                    rotation_action = np.asarray(
+                        replay_step.action[3:6], dtype=float,
+                    )
                     gripper_closed = replay_step.gripper_closed
                     evaluation_commanded = True
                 else:
@@ -1066,11 +1115,27 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         target, raw_action, active_dofs,
                         rotational_tolerance,
                     )
+                    rotation_action = raw_action[3:6].copy()
                     evaluation_commanded = bool(np.any(raw_action))
                     current_q = data.qpos[handles.qpos_ids]
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
+                if controller_mode == "sqp":
+                    target.rotation, _ = advance_shadow_orientation_reference(
+                        rotational_tolerance,
+                        zero_tolerance_shadow,
+                        previous_optimized_rotation,
+                        rotation_action,
+                        semantic_key=(
+                            active_scene_choice,
+                            int(rotational_tolerance.active_stage),
+                            int(observed_dynamic_replans),
+                            tuple(float(value) for value in np.round(
+                                rotational_tolerance.target.reshape(-1), 12,
+                            )),
+                        ),
+                    )
                 # The preset supplies only the Cartesian increment.
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
@@ -1107,7 +1172,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     dls_previous_q2 = dls_previous_q.copy()
                     dls_previous_q = joint_target.copy()
-                elif controller_mode == "sqp":
+                elif controller_mode in ("sqp", "sqp_baseline"):
                     joint_target, diagnostics = constrained_sqp.solve(
                         data,
                         target,
@@ -1215,7 +1280,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     if (
                         controller_mode in (
-                            "dls", "sqp", "block_sqp", "ranged",
+                            "dls", "sqp", "sqp_baseline", "block_sqp", "ranged",
                         )
                         and np.any(rotational_tolerance.ranged)
                     ):

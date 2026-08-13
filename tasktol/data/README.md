@@ -116,6 +116,34 @@ uv run python annotate_tolerance.py --list-training-tasks
 uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda --trials 5 --success-rate 0.8 --bs 5
 ```
 
+To annotate every registered task that is actually present in a collected
+dataset, pass the collection root and select the robot. The annotation and
+trial cache remain in each source task directory:
+
+```powershell
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --trials 20 --bs 10
+```
+
+Passing a rollout output root automatically enables final per-episode SQP
+rollout export. The source layout `datasets/v1/panda/<scene>/<task>` is
+mirrored as `datasets/v1_tolerance/panda/<scene>/<task>`; source episodes are
+not modified. `--bs` controls both counterfactual simulation and final video
+rollout rendering; each render worker writes only its own episode directory,
+while the parent process writes the manifest and atomically publishes the
+completed task:
+
+```powershell
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 20 --bs 10
+```
+
+Batch annotation resumes at task granularity. A task is skipped when its final
+`tolerance_annotation.json` exists and, when rollout export was requested, its
+mirrored final `manifest.json` also exists. Hidden `.render-*` directories are
+atomic export staging areas and never count as completion. Incomplete tasks
+automatically reuse every compatible completed rollout in their trial cache;
+`--restart` explicitly forces all tasks to be recomputed. `--reuse-cache` is
+only needed by the legacy single-task interface.
+
 `--scene` and `--task` accept only the canonical IDs from the curated training
 registry. The annotator resolves their runtime scene, runtime task, variants,
 and tolerance mask from that single registration; generic runtime scenes such

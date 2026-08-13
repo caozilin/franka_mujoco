@@ -61,19 +61,35 @@ from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator
 from ..tasks.catalog import pot_lid_task_variant_index
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
+from ..tasks.joint_safety import trajectory_controller_handles
 from ..tolerance.oracle import (
+    PlannedTaskTolerance,
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
     TOLERANCE_MODES,
-    PlannedTaskTolerance,
     precompute_dataset_oracle_tolerance,
 )
 from ..tolerance.runtime import (
     advance_reference_pose,
+    advance_shadow_orientation_reference,
     project_rotation_cycle_target,
 )
-from ..tolerance.state import RotationalToleranceState, stage_handoff_target
+from ..tolerance.annotations import box_tolerance_frame
+from ..tolerance.prediction import (
+    FilteredStagePrediction,
+    StagePredictionEMA,
+    ground_truth_tolerance_bounds_rad,
+)
+from ..tolerance.state import (
+    ORIENTATION_REFERENCE_BASELINE,
+    ORIENTATION_REFERENCE_MODES,
+    ORIENTATION_REFERENCE_SHADOW,
+    RotationalToleranceState,
+    ShadowOrientationDiagnostics,
+    ZeroToleranceOrientationState,
+    stage_handoff_target,
+)
 from .metrics import (
     BenchmarkEpisodeResult,
     MultiRateEvaluationRecorder,
@@ -86,6 +102,18 @@ _SETTLE_TIME_S = 1.0
 
 def _array(value: Any) -> list[Any]:
     return np.asarray(value).tolist()
+
+
+def _orientation_semantic_key(
+    phase: ManipulationPhase,
+    subtask_index: int,
+    tolerance: RotationalToleranceState,
+) -> tuple[int, int, tuple[float, ...]]:
+    """Identify the task-stage constraint that owns one shadow anchor."""
+    target_key = tuple(
+        float(value) for value in np.round(tolerance.target.reshape(-1), 12)
+    )
+    return int(phase), int(subtask_index), target_key
 
 
 def _render(renderer: mujoco.Renderer, data: mujoco.MjData, camera: str) -> np.ndarray:
@@ -118,9 +146,10 @@ class BenchmarkEnvironmentConfig:
     height: int = 480
     object_clearance_m: float = 0.05
     tolerance_mode: str = TOLERANCE_MODE_OFF
-    rotation_tolerance_profiles_rad: dict[str, tuple[float, ...]] | None = None
+    dataset_task_id: str | None = None
     environment_randomization: bool = True
     controller_mode: str = "ranged"
+    orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
 
@@ -136,13 +165,18 @@ class BenchmarkEnvironmentConfig:
             raise ValueError(
                 f"Unknown benchmark controller: {self.controller_mode}",
             )
+        if self.orientation_reference_mode not in ORIENTATION_REFERENCE_MODES:
+            raise ValueError(
+                "Unknown SQP orientation-reference mode: "
+                f"{self.orientation_reference_mode}",
+            )
         if not 0.0 <= self.placement_difficulty <= 1.0:
             raise ValueError("placement_difficulty must be in [0, 1]")
         if (
             self.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
-            and not self.rotation_tolerance_profiles_rad
+            and not self.dataset_task_id
         ):
-            raise ValueError("dataset-oracle mode requires task tolerance profiles")
+            raise ValueError("ground-truth tolerance mode requires dataset_task_id")
 
 
 class MuJoCoVLABenchmarkEnvironment:
@@ -166,7 +200,6 @@ class MuJoCoVLABenchmarkEnvironment:
         self._domain_randomization: dict[str, Any] = {}
         self._cached_observation: dict[str, Any] | None = None
         self._cached_raw: dict[str, Any] | None = None
-        self._oracle_tolerance: PlannedTaskTolerance | None = None
         self._rotational_tolerance: RotationalToleranceState | None = None
         self._active_phase: ManipulationPhase | None = None
         self._active_subtask_index = 0
@@ -174,6 +207,15 @@ class MuJoCoVLABenchmarkEnvironment:
         self._block_joint_plan: np.ndarray | None = None
         self._block_plan_index = 0
         self._block_diagnostics: Any = None
+        self._zero_tolerance_shadow = ZeroToleranceOrientationState()
+        self._shadow_diagnostics: ShadowOrientationDiagnostics | None = None
+        self._prediction_filter = StagePredictionEMA()
+        self._filtered_prediction: FilteredStagePrediction | None = None
+        self._ground_truth_stage_plan: PlannedTaskTolerance | None = None
+        self._ground_truth_tolerance_bounds: dict[
+            ManipulationPhase, np.ndarray
+        ] = {}
+        self._ground_truth_unavailable_reason: str | None = None
 
     def reset(self, case: BenchmarkCase) -> dict[str, Any]:
         if self.case is not None:
@@ -193,6 +235,7 @@ class MuJoCoVLABenchmarkEnvironment:
         set_home(model, data, handles)
         home_rotation_vector = rotation_vector(ee_pose(data, handles)[1])
         scene_manager = SceneManager(model, loaded_scene=case.scene)
+        scene_manager.select_seeded_variant(case.seed)
         scene_manager.activate(data, case.scene)
 
         table_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
@@ -253,23 +296,21 @@ class MuJoCoVLABenchmarkEnvironment:
         self.phase_classifier = PhaseClassifier(model, handles)
         self.evaluator = create_task_evaluator(case.scene, case.task, model, data)
         position, rotation = ee_pose(data, handles)
-        if self.config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE:
-            assert self.config.rotation_tolerance_profiles_rad is not None
-            self._oracle_tolerance = precompute_dataset_oracle_tolerance(
-                model, data, handles,
-                scene=case.scene,
-                task=case.task,
-                profiles_rad=self.config.rotation_tolerance_profiles_rad,
-                initial_rotation_vector=home_rotation_vector,
-            )
-            self._rotational_tolerance = RotationalToleranceState()
-            self._configure_stable_tolerance(ManipulationPhase.PREGRASP)
-        elif self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
+        self._prepare_task_tolerance_ground_truth(
+            home_rotation_vector=home_rotation_vector,
+        )
+        if self.config.tolerance_mode in (
+            TOLERANCE_MODE_DATASET_ORACLE,
+            TOLERANCE_MODE_POLICY_PREDICTED,
+        ):
             self._rotational_tolerance = RotationalToleranceState()
         self.target = TargetPose(position.copy(), rotation.copy())
         self._instantaneous_rotation_target = rotation.copy()
+        controller_handles = trajectory_controller_handles(
+            handles, case.scene,
+        )
         self.ik = RangedIK(
-            model, handles,
+            model, controller_handles,
             OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
             ObjectiveSettings.reference_defaults(),
         )
@@ -334,38 +375,172 @@ class MuJoCoVLABenchmarkEnvironment:
         }
         return self._make_observation()
 
-    def _configure_stable_tolerance(self, phase: ManipulationPhase) -> None:
-        assert self._oracle_tolerance is not None
-        assert self._rotational_tolerance is not None
-        planned = self._oracle_tolerance.stable_stage(
-            phase, self._active_subtask_index,
-        ).rotation
-        stage = int(phase)
-        self._rotational_tolerance.configure_stage(
-            stage,
-            rotation_matrix(planned.target_rotation_vector_base_rad),
-            rotation_matrix(planned.tolerance_frame_rotation_vector_base_rad),
-            planned.maximum_limits_rad,
-            negative_limits=planned.negative_limits_rad,
-            positive_limits=planned.positive_limits_rad,
+    def _prepare_task_tolerance_ground_truth(
+        self,
+        *,
+        home_rotation_vector: np.ndarray,
+    ) -> None:
+        """Recreate the seeded preset endpoints and attach hard-coded bounds."""
+        assert self.case is not None
+        assert self.model is not None and self.data is not None
+        assert self.handles is not None
+        self._ground_truth_stage_plan = None
+        self._ground_truth_tolerance_bounds = {}
+        self._ground_truth_unavailable_reason = None
+
+        dataset_task_id = self.config.dataset_task_id
+        if not dataset_task_id:
+            self._ground_truth_unavailable_reason = "dataset_task_id is unavailable"
+            return
+        try:
+            for phase in (
+                ManipulationPhase.PREGRASP,
+                ManipulationPhase.POSTGRASP,
+            ):
+                self._ground_truth_tolerance_bounds[phase] = (
+                    ground_truth_tolerance_bounds_rad(
+                        self.config.robot_uid,
+                        str(dataset_task_id),
+                        phase,
+                    )
+                )
+        except KeyError as error:
+            self._ground_truth_tolerance_bounds = {}
+            self._ground_truth_unavailable_reason = str(error)
+
+        # The tolerance values do not affect preset endpoint generation. Zero
+        # placeholders let target-pose telemetry remain available for tasks
+        # that do not have an entry in the hard-coded v2 tolerance table.
+        profiles = {
+            phase.key: self._ground_truth_tolerance_bounds.get(
+                phase, np.zeros(6, dtype=float),
+            )
+            for phase in (
+                ManipulationPhase.PREGRASP,
+                ManipulationPhase.POSTGRASP,
+            )
+        }
+        try:
+            self._ground_truth_stage_plan = precompute_dataset_oracle_tolerance(
+                self.model,
+                self.data,
+                self.handles,
+                scene=self.case.scene,
+                task=self.case.task,
+                profiles_rad=profiles,
+                initial_rotation_vector=home_rotation_vector,
+            )
+        except (RuntimeError, ValueError) as error:
+            reason = f"{type(error).__name__}: {error}"
+            self._ground_truth_unavailable_reason = (
+                reason
+                if self._ground_truth_unavailable_reason is None
+                else f"{self._ground_truth_unavailable_reason}; {reason}"
+            )
+
+    def _task_tolerance_ground_truth_record(
+        self,
+        phase: ManipulationPhase,
+    ) -> dict[str, Any] | None:
+        """Return truth aligned with one valid Pre/Post policy frame."""
+        if phase not in (
+            ManipulationPhase.PREGRASP,
+            ManipulationPhase.POSTGRASP,
+        ):
+            return None
+        plan = self._ground_truth_stage_plan
+        if plan is None:
+            return None
+        if plan.subtasks:
+            if not 0 <= self._active_subtask_index < len(plan.subtasks):
+                return None
+            subtask = plan.subtasks[self._active_subtask_index]
+            stage = (
+                subtask.pregrasp
+                if phase is ManipulationPhase.PREGRASP
+                else subtask.postgrasp
+            )
+        else:
+            if self._active_subtask_index != 0:
+                return None
+            stage = plan.stable_stage(phase)
+
+        target_rotation = rotation_matrix(
+            stage.rotation.target_rotation_vector_base_rad,
         )
+        target_rotation_6d = np.concatenate((
+            target_rotation[:, 0], target_rotation[:, 1],
+        ))
+        bounds = self._ground_truth_tolerance_bounds.get(phase)
+        return {
+            "phase": phase.key,
+            "subtask_index": int(self._active_subtask_index),
+            "stage_target_pose": {
+                "position_m": _array(stage.target_position_m),
+                "rotation_6d": _array(target_rotation_6d),
+                "rotation_matrix": _array(target_rotation),
+                "rotation_vector_base_rad": _array(
+                    stage.rotation.target_rotation_vector_base_rad,
+                ),
+            },
+            "rotation_tolerance_rad": (
+                None if bounds is None else _array(bounds)
+            ),
+            "sources": {
+                "stage_target_pose": "seeded_preset_demonstration_endpoint",
+                "rotation_tolerance": (
+                    None
+                    if bounds is None
+                    else "hard_coded_v1_tolerance_summary_v2"
+                ),
+            },
+        }
+
+    def _filter_policy_prediction(
+        self,
+        phase: ManipulationPhase,
+        policy_step: PolicyStep,
+    ) -> FilteredStagePrediction | None:
+        """Convert and filter joint19 output only during Pre/Post stages."""
+        self._filtered_prediction = None
+        if not policy_step.has_predicted_tolerance:
+            return None
+        if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+            return None
+        assert policy_step.stage_target_rotation_6d is not None
+        assert policy_step.rotation_tolerance_rad is not None
+        self._filtered_prediction = self._prediction_filter.update(
+            phase,
+            self._active_subtask_index,
+            policy_step.stage_target_rotation_6d,
+            policy_step.rotation_tolerance_rad,
+        )
+        return self._filtered_prediction
 
     def _activate_tolerance_phase(
         self,
         phase: ManipulationPhase,
-        policy_step: PolicyStep,
+        filtered_prediction: FilteredStagePrediction | None,
+        *,
+        semantic_changed: bool = False,
     ) -> None:
         """Mirror the four-stage state transition used by interactive main."""
         state = self._rotational_tolerance
         if state is None:
             return
         previous_ranged_axes = state.ranged.copy()
-        if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
-            if not policy_step.has_predicted_tolerance:
+        if self.config.tolerance_mode in (
+            TOLERANCE_MODE_POLICY_PREDICTED,
+            TOLERANCE_MODE_DATASET_ORACLE,
+        ):
+            if filtered_prediction is None and phase in (
+                ManipulationPhase.PREGRASP,
+                ManipulationPhase.POSTGRASP,
+            ):
                 raise RuntimeError(
-                    "policy-predicted tolerance mode requires stage_target_pose, "
-                    "tolerance_frame and rotation_tolerance from OpenPI; start "
-                    "the server with --policy.config=pi05_franka_mujoco_joint16"
+                    "tolerance modes require stage_target_pose and "
+                    "rotation_tolerance from OpenPI; start "
+                    "the server with --policy.config=pi05_franka_mujoco_joint19"
                 )
             previous_stage = state.active_stage
             stage = int(phase)
@@ -373,27 +548,32 @@ class MuJoCoVLABenchmarkEnvironment:
                 state.active_stage = stage
                 state.ranged[:] = False
             else:
+                assert filtered_prediction is not None
+                bounds = (
+                    filtered_prediction.tolerance_bounds_rad
+                    if self.config.tolerance_mode
+                    == TOLERANCE_MODE_POLICY_PREDICTED
+                    else ground_truth_tolerance_bounds_rad(
+                        self.config.robot_uid,
+                        str(self.config.dataset_task_id),
+                        phase,
+                    )
+                )
+                target_rotation = filtered_prediction.target_rotation
+                tolerance_frame = box_tolerance_frame(target_rotation)
                 state.configure_stage(
                     stage,
-                    rotation_matrix(
-                        policy_step.stage_target_rotation_vector_base_rad,
-                    ),
-                    rotation_matrix(
-                        policy_step.tolerance_frame_rotation_vector_base_rad,
-                    ),
-                    np.maximum(
-                        policy_step.rotation_tolerance_rad[0::2],
-                        policy_step.rotation_tolerance_rad[1::2],
-                    ),
+                    target_rotation,
+                    tolerance_frame,
+                    np.maximum(bounds[0::2], bounds[1::2]),
                     preserve_postgrasp_bias=True,
-                    negative_limits=policy_step.rotation_tolerance_rad[0::2],
-                    positive_limits=policy_step.rotation_tolerance_rad[1::2],
+                    negative_limits=bounds[0::2],
+                    positive_limits=bounds[1::2],
                 )
                 state.ranged = (
-                    (policy_step.rotation_tolerance_rad[0::2] > 0.0)
-                    | (policy_step.rotation_tolerance_rad[1::2] > 0.0)
+                    (bounds[0::2] > 0.0) | (bounds[1::2] > 0.0)
                 )
-            if phase is not self._active_phase:
+            if phase is not self._active_phase or semantic_changed:
                 self.target.rotation = stage_handoff_target(
                     self.target.rotation,
                     self._instantaneous_rotation_target,
@@ -411,32 +591,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
             self._active_phase = phase
             return
-        if phase is self._active_phase:
-            return
-        previous_stage = state.active_stage
-        if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
-            state.active_stage = int(phase)
-            state.ranged[:] = False
-        else:
-            self._configure_stable_tolerance(phase)
-            planned = self._oracle_tolerance.stable_stage(
-                phase, self._active_subtask_index,
-            ).rotation
-            state.ranged = planned.ranged_axes.copy()
-        self.target.rotation = stage_handoff_target(
-            self.target.rotation,
-            self._instantaneous_rotation_target,
-            previous_ranged_axes,
-            stage_changed=True,
-        )
-        self._instantaneous_rotation_target = self.target.rotation.copy()
-        state.handle_phase_transition(
-            previous_stage,
-            state.active_stage,
-            self._instantaneous_rotation_target,
-            self.target.rotation,
-        )
-        self._active_phase = phase
+        raise AssertionError("Unexpected tolerance mode")
 
     def _tolerance_frame_record(
         self,
@@ -452,9 +607,17 @@ class MuJoCoVLABenchmarkEnvironment:
         state = self._rotational_tolerance
         return {
             "mode": self.config.tolerance_mode,
+            "parameter_source": (
+                "joint19_ema"
+                if self.config.tolerance_mode
+                == TOLERANCE_MODE_POLICY_PREDICTED
+                else "hard_coded_v1_tolerance_summary_v2"
+            ),
             "active_stage": state.active_stage,
             "phase": phase.key,
             "ranged_axes": state.ranged.tolist(),
+            "stage_target_rotation_matrix": state.target.tolist(),
+            "tolerance_frame_rotation_matrix": state.frame.tolist(),
             "rotation_tolerance_rad": np.column_stack((
                 state.negative_limits, state.positive_limits,
             )).reshape(6).tolist(),
@@ -539,7 +702,15 @@ class MuJoCoVLABenchmarkEnvironment:
             self._active_subtask_index = phase_observation.subtask_index
         phase = phase_observation.phase
         measured_rotation = np.asarray(raw["rotation"], dtype=float)
-        self._activate_tolerance_phase(phase, policy_step)
+        filtered_prediction = self._filter_policy_prediction(
+            phase, policy_step,
+        )
+        self._activate_tolerance_phase(
+            phase,
+            filtered_prediction,
+            semantic_changed=phase_observation.subtask_changed,
+        )
+        previous_optimized_rotation = self.target.rotation.copy()
         if self._rotational_tolerance is None:
             self.target.position, self.target.rotation = advance_reference_pose(
                 self.target.position, self.target.rotation, action,
@@ -548,13 +719,45 @@ class MuJoCoVLABenchmarkEnvironment:
             self.active_dofs[:] = True
         else:
             state = self._rotational_tolerance
-            self.target.position, self.target.rotation = advance_reference_pose(
-                self.target.position,
-                self.target.rotation,
-                action,
-                tolerance=state,
-                dt=TELEOP_DT,
-            )
+            if (
+                self.config.orientation_reference_mode
+                == ORIENTATION_REFERENCE_SHADOW
+            ):
+                state.update_intent(action[3:6], TELEOP_DT)
+                self.target.position = self.target.position + action[:3]
+                (
+                    self.target.rotation,
+                    self._shadow_diagnostics,
+                ) = advance_shadow_orientation_reference(
+                    state,
+                    self._zero_tolerance_shadow,
+                    previous_optimized_rotation,
+                    action[3:6],
+                    semantic_key=_orientation_semantic_key(
+                        phase, self._active_subtask_index, state,
+                    ),
+                )
+            else:
+                self.target.position, self.target.rotation = advance_reference_pose(
+                    self.target.position,
+                    self.target.rotation,
+                    action,
+                    tolerance=state,
+                    dt=TELEOP_DT,
+                )
+                # Passive shadow telemetry makes the unchanged baseline
+                # directly comparable without altering its controller target.
+                _, self._shadow_diagnostics = (
+                    advance_shadow_orientation_reference(
+                        state,
+                        self._zero_tolerance_shadow,
+                        previous_optimized_rotation,
+                        action[3:6],
+                        semantic_key=_orientation_semantic_key(
+                            phase, self._active_subtask_index, state,
+                        ),
+                    )
+                )
             self.active_dofs[:3] = True
             self.active_dofs[3:] = ~state.ranged
             tolerance_rotation = state.frame
@@ -574,6 +777,12 @@ class MuJoCoVLABenchmarkEnvironment:
         nominal_target_rotation = self.target.rotation.copy()
         if self.config.controller_mode == "block_sqp":
             if (
+                (
+                    self._rotational_tolerance is None
+                    or self.config.orientation_reference_mode
+                    != ORIENTATION_REFERENCE_SHADOW
+                )
+                and
                 self._block_joint_plan is not None
                 and self._block_plan_index
                 < len(self._block_joint_plan)
@@ -634,28 +843,9 @@ class MuJoCoVLABenchmarkEnvironment:
                         else current_ranged
                     )
                     future_frame = tolerance_rotation
-                    if (
-                        not crossed_gripper_boundary
-                        and self.config.tolerance_mode
-                        == TOLERANCE_MODE_POLICY_PREDICTED
-                        and future_step.has_predicted_tolerance
-                    ):
-                        assert (
-                            future_step.rotation_tolerance_rad is not None
-                        )
-                        future_ranged = (
-                            (future_step.rotation_tolerance_rad[0::2] > 0.0)
-                            | (future_step.rotation_tolerance_rad[1::2] > 0.0)
-                        )
-                        assert (
-                            future_step
-                            .tolerance_frame_rotation_vector_base_rad
-                            is not None
-                        )
-                        future_frame = rotation_matrix(
-                            future_step
-                            .tolerance_frame_rotation_vector_base_rad
-                        )
+                    # Future chunk rows are not allowed to advance the live
+                    # stage EMA. Until a row is actually executed, BlockSQP
+                    # plans it with the current filtered stage parameters.
                     future_position, future_rotation = advance_reference_pose(
                         future_position,
                         future_rotation,
@@ -752,18 +942,51 @@ class MuJoCoVLABenchmarkEnvironment:
             "action": _array(action),
             "policy_task_tolerance_prediction": (
                 None if not policy_step.has_predicted_tolerance else {
+                    "stage_target_rotation_6d_raw": _array(
+                        policy_step.stage_target_rotation_6d,
+                    ),
+                    "stage_target_rotation_matrix_raw": _array(
+                        rotation_matrix(
+                            policy_step.stage_target_rotation_vector_base_rad,
+                        ),
+                    ),
                     "stage_target_rotation_vector_base_rad": _array(
                         policy_step.stage_target_rotation_vector_base_rad,
                     ),
-                    "tolerance_frame_rotation_vector_base_rad": _array(
-                        canonical_rotation_vector(rotation_matrix(
-                            policy_step.tolerance_frame_rotation_vector_base_rad,
-                        )),
-                    ),
-                    "rotation_tolerance_rad": _array(
+                    "rotation_tolerance_rad_raw": _array(
                         policy_step.rotation_tolerance_rad,
                     ),
+                    "rotation_tolerance_rad_clipped": (
+                        None
+                        if filtered_prediction is None
+                        else _array(
+                            filtered_prediction.clipped_tolerance_bounds_rad,
+                        )
+                    ),
+                    "ema": (
+                        None
+                        if filtered_prediction is None
+                        else {
+                            "new_weight": 0.25,
+                            "old_weight": 0.75,
+                            "initialized": filtered_prediction.initialized,
+                            "stage_target_rotation_matrix": _array(
+                                filtered_prediction.target_rotation,
+                            ),
+                            "stage_target_rotation_vector_base_rad": _array(
+                                canonical_rotation_vector(
+                                    filtered_prediction.target_rotation,
+                                ),
+                            ),
+                            "rotation_tolerance_rad": _array(
+                                filtered_prediction.tolerance_bounds_rad,
+                            ),
+                        }
+                    ),
                 }
+            ),
+            "task_tolerance_ground_truth": (
+                self._task_tolerance_ground_truth_record(phase)
             ),
             "phase": phase.key,
             "subtask_index": int(self._active_subtask_index),
@@ -811,6 +1034,50 @@ class MuJoCoVLABenchmarkEnvironment:
             "tolerance": self._tolerance_frame_record(
                 phase, measured_rotation, release_rotation_vector,
             ),
+            "orientation_reference": {
+                "mode": self.config.orientation_reference_mode,
+                "shadow_anchor_reset": (
+                    False
+                    if self._shadow_diagnostics is None
+                    else self._shadow_diagnostics.anchor_reset
+                ),
+                "raw_historical_bias_tolerance_frame_rad": (
+                    [0.0, 0.0, 0.0]
+                    if self._shadow_diagnostics is None
+                    else self._shadow_diagnostics
+                    .raw_bias_tolerance_frame.tolist()
+                ),
+                "kept_historical_bias_tolerance_frame_rad": (
+                    [0.0, 0.0, 0.0]
+                    if self._shadow_diagnostics is None
+                    else self._shadow_diagnostics
+                    .kept_bias_tolerance_frame.tolist()
+                ),
+                "non_tolerance_residual_rad": (
+                    0.0
+                    if self._shadow_diagnostics is None
+                    else self._shadow_diagnostics
+                    .non_tolerance_residual_rad
+                ),
+                "applied_non_tolerance_residual_rad": (
+                    0.0
+                    if (
+                        self._shadow_diagnostics is None
+                        or self._rotational_tolerance is None
+                        or not np.any(~self._rotational_tolerance.ranged)
+                    )
+                    else float(np.max(np.abs(
+                        (
+                            self._shadow_diagnostics
+                            .raw_bias_tolerance_frame
+                            if self.config.orientation_reference_mode
+                            == ORIENTATION_REFERENCE_BASELINE
+                            else self._shadow_diagnostics
+                            .corrected_bias_tolerance_frame
+                        )[~self._rotational_tolerance.ranged]
+                    )))
+                ),
+            },
         })
 
         interpolation_start = self.joint_command.copy()
@@ -859,10 +1126,13 @@ class MuJoCoVLABenchmarkEnvironment:
             self.data, self.gripper_closed,
             frame_index, (frame_index + 1) * TELEOP_DT,
         )
-        # A transiently valid final state is not an episode boundary.  Run the
-        # policy through its configured horizon and judge the task at the end;
-        # only robot safety violations abort immediately.
-        terminated = bool(self.evaluator.should_abort)
+        # Task evaluators own both stable success semantics and the existing
+        # early-failure policy (for example prohibited robot collisions).
+        # Stop as soon as either terminal condition becomes true so a VLA is
+        # not asked for actions after the task has already finished.
+        terminated = bool(
+            self.evaluator.success or self.evaluator.should_abort
+        )
         if terminated:
             return self._cached_observation, True
         return self._make_observation(), False
@@ -932,15 +1202,33 @@ class MuJoCoVLABenchmarkEnvironment:
                         else (
                             "TaskTol RangedIK with policy-predicted rotation tolerance"
                             if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
-                            else "TaskTol RangedIK with dataset-oracle rotation tolerance"
+                            else "TaskTol RangedIK with hard-coded v2 ground-truth tolerance"
                         )
                     )
                 ),
                 "tolerance_mode": self.config.tolerance_mode,
-                "oracle_tolerance": (
-                    None if self._oracle_tolerance is None
-                    else self._oracle_tolerance.as_dict()
+                "ground_truth_tolerance_source": (
+                    "hard_coded_v1_tolerance_summary_v2"
+                    if (
+                        self.config.tolerance_mode
+                        == TOLERANCE_MODE_DATASET_ORACLE
+                        and self._ground_truth_tolerance_bounds
+                    )
+                    else None
                 ),
+                "task_tolerance_ground_truth": {
+                    "stage_target_pose_source": (
+                        "seeded_preset_demonstration_endpoint"
+                        if self._ground_truth_stage_plan is not None
+                        else None
+                    ),
+                    "rotation_tolerance_source": (
+                        "hard_coded_v1_tolerance_summary_v2"
+                        if self._ground_truth_tolerance_bounds
+                        else None
+                    ),
+                    "unavailable_reason": self._ground_truth_unavailable_reason,
+                },
                 "domain_randomization": self._domain_randomization,
                 "result": evaluation,
                 "policy_timing": {

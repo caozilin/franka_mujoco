@@ -29,15 +29,21 @@ from ..simulation.scenes import (
     GEOMETRY_TRAINING_SCENES,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
+    UNSEEN_BOX_PLATE_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
+    UNSEEN_BUTTON_SCENE,
+    UNSEEN_FRUIT_RECEPTACLES_SCENE,
+    UNSEEN_POWER_STRIP_SCENE,
+    UNSEEN_SPORTS_BALL_PLATE_SCENE,
     CLOSE_CYLINDRICAL_POT_LID_SCENE,
     CLOSE_HANDLE_POT_LID_SCENE,
     SceneManager,
 )
 from ..tasks.catalog import (
     ADJUST_BOTTLE_TASK,
+    APPLE_TO_BOWL_TASK,
+    APPLE_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
-    BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
     CLICK_BELL_TASK,
@@ -45,16 +51,21 @@ from ..tasks.catalog import (
     CLOSE_HANDLE_POT_LID_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    LEMON_TO_BOWL_TASK,
+    LEMON_TO_PLATE_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
+    PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
-    STACK_COLORED_BLOCKS_TASK,
+    SPORTS_BALL_TO_PLATE_TASK,
     STRAWBERRY_TO_BOWL_TASK,
     STRAWBERRY_TO_PLATE_TASK,
+    UPRIGHT_BOX_TO_PLATE_TASK,
+    UPRIGHT_BOX_TO_REGION_TASK,
 )
 
 
@@ -166,14 +177,6 @@ TRAINING_DATASET_SCENES = (
         _geometry_task("geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the lying cylinder with the white region", orientation="lying"),
     )),
-    DatasetScene("ball_plate_then_block_paper", TRAINING_TASK_GROUP, "Ball + Paper Placement", (
-        DatasetTask(
-            "ball_plate_then_block_paper",
-            BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-            3,
-            ("Place the ball on the plate, then place the cube on the matching white region",),
-        ),
-    )),
     DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
         DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
                     VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
@@ -216,48 +219,90 @@ TRAINING_DATASET_SCENES = (
     )),
     DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
         DatasetTask("banana_to_plate", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
-        DatasetTask(
-            "banana_plate_then_pear_bowl",
-            BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-            3,
-            ("Place the banana on the plate, then place the pear in the bowl",),
-        ),
         DatasetTask("strawberry_to_plate", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
         DatasetTask("strawberry_to_bowl", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
         DatasetTask("pear_to_plate", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
         DatasetTask("pear_to_bowl", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
     )),
-    DatasetScene("color_block_stack", TRAINING_TASK_GROUP, "Color Block Stack", (
-        DatasetTask(
-            "stack_colored_blocks",
-            STACK_COLORED_BLOCKS_TASK,
-            4,
-            ("Stack the red, green, and purple blocks in order on the white paper target",),
-        ),
-    )),
 )
 
 
-def _unseen_scenes() -> tuple[DatasetScene, ...]:
-    """Expose existing held-out assets without registering expert tasks."""
-    sources = (
-        "Cylindrical containers",
-        "Rectangular objects",
-        "RoboCasa saucepans",
-        "RoboTwin bottles",
-    )
-    return tuple(
-        DatasetScene(
-            f"unseen_{source.lower().replace(' ', '_')}",
-            UNSEEN_OBJECT_GROUP,
-            source,
-            object_names=SceneManager.body_names(source),
-        )
-        for source in sources
-    )
-
-
-UNSEEN_DATASET_SCENES = _unseen_scenes()
+UNSEEN_DATASET_SCENES = (
+    DatasetScene(
+        "unseen_fruit_receptacles",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_FRUIT_RECEPTACLES_SCENE,
+        (
+            DatasetTask("unseen_apple_to_plate", APPLE_TO_PLATE_TASK, 1,
+                        ("Place the apple on the plate",)),
+            DatasetTask("unseen_apple_to_bowl", APPLE_TO_BOWL_TASK, 1,
+                        ("Place the apple in the bowl",)),
+            DatasetTask("unseen_lemon_to_plate", LEMON_TO_PLATE_TASK, 1,
+                        ("Place the lemon on the plate",)),
+            DatasetTask("unseen_lemon_to_bowl", LEMON_TO_BOWL_TASK, 1,
+                        ("Place the lemon in the bowl",)),
+        ),
+        ("fruit_apple", "fruit_lemon", "ycb_plate_white", "ycb_bowl_white"),
+    ),
+    DatasetScene(
+        "unseen_sports_ball_to_plate",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_SPORTS_BALL_PLATE_SCENE,
+        (DatasetTask(
+            "unseen_sports_ball_to_plate",
+            SPORTS_BALL_TO_PLATE_TASK,
+            1,
+            ("Place the sports ball on the plate",),
+            VariantContract(object_names=(
+                "ycb_baseball", "ycb_tennis_ball", "ycb_golf_ball",
+            )),
+        ),),
+    ),
+    DatasetScene(
+        "unseen_upright_box_to_plate",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_BOX_PLATE_SCENE,
+        (DatasetTask(
+            "unseen_upright_box_to_plate", UPRIGHT_BOX_TO_PLATE_TASK, 1,
+            ("Place the upright box on the plate",),
+            VariantContract(object_names=("ycb_sugar_box",), orientation="upright"),
+        ),),
+    ),
+    DatasetScene(
+        "unseen_upright_box_to_region",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_BOX_REGION_SCENE,
+        (DatasetTask(
+            "unseen_upright_box_to_region", UPRIGHT_BOX_TO_REGION_TASK, 1,
+            ("Align the upright box with the white region",),
+            VariantContract(object_names=("ycb_sugar_box",), orientation="upright"),
+        ),),
+    ),
+    DatasetScene(
+        "unseen_press_button",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_BUTTON_SCENE,
+        (DatasetTask(
+            "unseen_press_button", PRESS_BUTTON_TASK, 1,
+            ("Press the button",),
+            VariantContract(object_names=(
+                "press_button_yellow_red",
+                "press_button_white_red",
+                "press_button_white_green",
+            )),
+        ),),
+    ),
+    DatasetScene(
+        "unseen_press_four_slot_power_strip",
+        UNSEEN_OBJECT_GROUP,
+        UNSEEN_POWER_STRIP_SCENE,
+        (DatasetTask(
+            "unseen_press_four_slot_power_strip", PRESS_POWER_STRIP_TASK, 1,
+            ("Press the switch on the four-slot power strip",),
+            VariantContract(object_names=("power_strip_5225",)),
+        ),),
+    ),
+)
 DATASET_SCENES = (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES)
 
 
@@ -322,6 +367,15 @@ def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     return tuple(
         (scene, task)
         for scene in TRAINING_DATASET_SCENES
+        for task in scene.tasks
+    )
+
+
+def unseen_object_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    """Return benchmark-only tasks that intentionally have no demonstrations."""
+    return tuple(
+        (scene, task)
+        for scene in UNSEEN_DATASET_SCENES
         for task in scene.tasks
     )
 
@@ -467,6 +521,7 @@ __all__ = (
     "seeded_task_selection",
     "task_instruction_record",
     "training_tasks",
+    "unseen_object_tasks",
     "tasks_for_runtime_scene",
     "tasks_for_scene_choice",
     "weighted_training_plan",

@@ -1,7 +1,14 @@
 """Task-conditioned orientation-tolerance representation and runtime state."""
 
 from .specification import StageTolerance, TaskTolerance
-from .state import RotationalToleranceState
+from .state import (
+    ORIENTATION_REFERENCE_BASELINE,
+    ORIENTATION_REFERENCE_MODES,
+    ORIENTATION_REFERENCE_SHADOW,
+    RotationalToleranceState,
+    ZeroToleranceOrientationState,
+    project_historical_tolerance_bias,
+)
 from .oracle import (
     PlannedSubtaskTolerance,
     PlannedTaskTolerance,
@@ -29,6 +36,11 @@ __all__ = (
     "PlannedTaskTolerance",
     "PlannedSubtaskTolerance",
     "RotationalToleranceState",
+    "ZeroToleranceOrientationState",
+    "project_historical_tolerance_bias",
+    "ORIENTATION_REFERENCE_BASELINE",
+    "ORIENTATION_REFERENCE_SHADOW",
+    "ORIENTATION_REFERENCE_MODES",
     "StageTolerance",
     "TaskTolerance",
     "TOLERANCE_MODE_DATASET_ORACLE",

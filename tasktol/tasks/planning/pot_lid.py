@@ -24,6 +24,10 @@ _TRANSFER_CLEARANCE_M = 0.100
 _TABLE_RELEASE_CLEARANCE_M = 0.002
 _NON_PANDA_GRASP_BOTTOM_CLEARANCE_M = 0.002
 _POT_LID_PLANAR_CLEARANCE_M = 0.035
+# Avoid the folded inner workspace where a Cartesian target can be nominally
+# solvable but poorly tracked while carrying the large lid.  This radius is
+# comfortably inside all three supported arms' tabletop workspaces.
+_PREFERRED_RELEASE_RADIUS_M = 0.58
 
 
 def active_pot_lid_variant(model: mujoco.MjModel) -> tuple[str, str, str]:
@@ -89,6 +93,7 @@ def _beside_pot_xy(
     data: mujoco.MjData,
     pot_id: int,
     pot_xy: np.ndarray,
+    robot_base_xy: np.ndarray,
 ) -> np.ndarray:
     bounds, _ = _table_bounds(model, data)
     lower = bounds[0] + _LID_RADIUS_M + 0.010
@@ -118,8 +123,15 @@ def _beside_pot_xy(
         raise RuntimeError(
             "No tabletop position beside the complete pot footprint can contain the lid",
         )
-    # At equal transfer distance, prefer the point nearer the robot base.
-    return min(feasible, key=lambda item: (item[0], float(np.linalg.norm(item[1]))))[1].copy()
+    # At equal pot clearance, prefer the arm's well-conditioned middle
+    # workspace.  The former nearest-to-base rule selected folded-arm poses
+    # that SQP could not track reliably while carrying the lid.
+    return min(feasible, key=lambda item: (
+        item[0],
+        abs(float(np.linalg.norm(item[1] - robot_base_xy))
+            - _PREFERRED_RELEASE_RADIUS_M),
+        abs(float(item[1][1] - robot_base_xy[1])),
+    ))[1].copy()
 
 
 class ManipulatePotLid:
@@ -215,8 +227,17 @@ class ManipulatePotLid:
             destination_lid = np.array((pot_position[0], pot_position[1], pot_position[2] + 0.090))
             final_phase = "Lower lid onto pot"
         else:
+            robot_root = int(
+                self.model.body_rootid[int(self.handles.link_body_ids[0])]
+            )
             destination_lid = np.array((
-                *_beside_pot_xy(self.model, data, pot_id, pot_position[:2]),
+                *_beside_pot_xy(
+                    self.model,
+                    data,
+                    pot_id,
+                    pot_position[:2],
+                    data.xpos[robot_root, :2],
+                ),
                 table_top + 0.004 + _TABLE_RELEASE_CLEARANCE_M,
             ))
             final_phase = "Lower lid onto table"

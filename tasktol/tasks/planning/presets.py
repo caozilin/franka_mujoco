@@ -531,6 +531,7 @@ class PresetTaskExecutor:
             GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
             GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
         }
+        place = None
         if scene_name in geometry_plate_scenes:
             active_objects = tuple(
                 name for name in SceneManager.body_names(scene_name)
@@ -557,15 +558,43 @@ class PresetTaskExecutor:
                     lift_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
                     gripper_envelope=self.gripper_envelope,
                 ).plan(data, current_position, current_rotation, motion_limits)
-            elif scene_name == GEOMETRY_PLATE_CYLINDER_LYING_SCENE:
+            elif scene_name in (
+                GEOMETRY_PLATE_BOX_LYING_SCENE,
+                GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+            ):
                 if self.handles is None:
-                    raise RuntimeError("Lying cylinder task requires explicit robot handles")
-                pick = PlaceBlockOnPaper(
-                    self.model, self.handles, object_label="cylinder",
-                )._pick_cylinder(
-                    data, object_body, object_geom,
-                    current_position, current_rotation, motion_limits,
-                    upright=False,
+                    raise RuntimeError("Lying-object task requires explicit robot handles")
+                object_kind = (
+                    "cylinder"
+                    if scene_name == GEOMETRY_PLATE_CYLINDER_LYING_SCENE
+                    else "box"
+                )
+                selector = PlaceBlockOnPaper(
+                    self.model, self.handles, object_label=object_kind,
+                )
+                picks = selector._lying_pick_candidates(
+                    data,
+                    object_body,
+                    object_geom,
+                    object_kind,
+                    current_position,
+                    current_rotation,
+                    motion_limits,
+                )
+                plate_planner = PlaceOnPlate(
+                    self.model,
+                    body_name="teleop_plate",
+                    bottom_geom_name="teleop_plate_bottom",
+                    top_geom_name="teleop_plate_top",
+                    obstacle_body_names=SceneManager.body_names(scene_name),
+                    approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                )
+                pick, place = selector.select_lying_pick_for_suffix(
+                    data,
+                    picks,
+                    lambda candidate: plate_planner.plan(
+                        data, candidate, motion_limits,
+                    ),
                 )
             else:
                 pick_type = (
@@ -596,16 +625,17 @@ class PresetTaskExecutor:
             ).plan(
                 data, current_position, current_rotation, motion_limits,
             )
-        place = PlaceOnPlate(
-            self.model,
-            body_name="teleop_plate",
-            bottom_geom_name="teleop_plate_bottom",
-            top_geom_name="teleop_plate_top",
-            obstacle_body_names=SceneManager.body_names(scene_name),
-            approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
-        ).plan(
-            data, pick, motion_limits,
-        )
+        if place is None:
+            place = PlaceOnPlate(
+                self.model,
+                body_name="teleop_plate",
+                bottom_geom_name="teleop_plate_bottom",
+                top_geom_name="teleop_plate_top",
+                obstacle_body_names=SceneManager.body_names(scene_name),
+                approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+            ).plan(
+                data, pick, motion_limits,
+            )
         self.frames = [*pick.frames, *place]
         self._compile_actions(current_position, current_rotation)
         self.index = 0

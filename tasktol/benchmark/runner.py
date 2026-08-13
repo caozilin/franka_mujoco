@@ -8,8 +8,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from ..geometry import canonical_rotation_vector, rotation_6d_to_matrix
 from ..policies.base import ActionPolicy, PolicyStep
-from ..tolerance.specification import rotation_tolerance_bounds
 from .metrics import BenchmarkEpisodeResult
 
 
@@ -110,7 +110,7 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         raise ValueError("Policy actions must be finite")
     actions = actions_raw[:, :7]
 
-    keys = ("stage_target_pose", "tolerance_frame", "rotation_tolerance")
+    keys = ("stage_target_pose", "rotation_tolerance")
     present = [key in output for key in keys]
     if any(present) and not all(present):
         missing = [key for key, exists in zip(keys, present) if not exists]
@@ -119,20 +119,20 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         return [PolicyStep(row.copy()) for row in actions]
 
     matrices = [
-        _matrix(output["stage_target_pose"], "stage_target_pose", columns=3),
-        _matrix(output["tolerance_frame"], "tolerance_frame", columns=3),
+        _matrix(output["stage_target_pose"], "stage_target_pose", columns=6),
         _matrix(output["rotation_tolerance"], "rotation_tolerance", columns=6),
     ]
     if any(matrix.shape[0] != actions.shape[0] for matrix in matrices):
         raise ValueError("TaskTol predictions must use the same horizon as actions")
-    for row in matrices[2]:
-        rotation_tolerance_bounds(row, "Policy rotation_tolerance")
     return [
         PolicyStep(
             actions[index].copy(),
             matrices[0][index].copy(),
+            canonical_rotation_vector(rotation_6d_to_matrix(
+                matrices[0][index], "Policy stage_target_pose",
+            )),
+            None,
             matrices[1][index].copy(),
-            matrices[2][index].copy(),
         )
         for index in range(actions.shape[0])
     ]

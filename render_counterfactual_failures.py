@@ -27,6 +27,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--axis", choices=("x", "y", "z"), default=None)
     parser.add_argument("--direction", type=int, choices=(-1, 1), default=None)
     parser.add_argument(
+        "--seed", type=int, action="append", default=[],
+        help="Only replay this episode seed; repeat as needed.",
+    )
+    parser.add_argument(
+        "--controller-mode",
+        choices=(
+            "specific", "ranged_release", "sqp_specific", "sqp_release",
+            "hybrid_stage_release",
+        ),
+        default=None,
+        help="Only replay failures produced by this controller mode.",
+    )
+    parser.add_argument(
         "--angle",
         type=float,
         action="append",
@@ -80,10 +93,20 @@ def main() -> None:
     ]
     failures = [record for record in records if not bool(record.get("success"))]
     requested_angles = set(args.angle)
+    requested_seeds = set(args.seed)
     failures = [
         record for record in failures
         if (
-            (args.stage is None or record["spec"].get("stage") == args.stage)
+            (
+                not requested_seeds
+                or int(record["spec"].get("seed")) in requested_seeds
+            )
+            and (
+                args.controller_mode is None
+                or record["spec"].get("controller_mode")
+                == args.controller_mode
+            )
+            and (args.stage is None or record["spec"].get("stage") == args.stage)
             and (args.axis is None or record["spec"].get("axis") == args.axis)
             and (
                 args.direction is None

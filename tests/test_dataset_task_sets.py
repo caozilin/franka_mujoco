@@ -14,6 +14,7 @@ from tasktol.data.task_sets import (
     seeded_task_selection,
     task_instruction_record,
     training_tasks,
+    unseen_object_tasks,
     weighted_training_plan,
 )
 from tasktol.simulation.scenes import ADJUST_CYLINDRICAL_BOTTLE_SCENE
@@ -32,9 +33,9 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 23
-    assert len(registrations) == 28
-    assert sum(count for _, _, count in weighted_training_plan()) == 43
+    assert len(TRAINING_DATASET_SCENES) == 21
+    assert len(registrations) == 25
+    assert sum(count for _, _, count in weighted_training_plan()) == 33
 
     geometry = [
         task for _, task in registrations
@@ -50,9 +51,9 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert weights["adjust_cylindrical_bottle"] == 4
     assert weights["adjust_rectangular_bottle"] == 2
     assert weights["rotate_knob"] == 3
-    assert weights["ball_plate_then_block_paper"] == 3
-    assert weights["banana_plate_then_pear_bowl"] == 3
-    assert weights["stack_colored_blocks"] == 4
+    assert "ball_plate_then_block_paper" not in weights
+    assert "banana_plate_then_pear_bowl" not in weights
+    assert "stack_colored_blocks" not in weights
 
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:
@@ -110,7 +111,66 @@ def test_two_level_scene_choices_use_canonical_english_ids() -> None:
 
     unseen_choices = scene_choices_for_group(UNSEEN_OBJECT_GROUP)
     assert len(unseen_choices) == len(UNSEEN_DATASET_SCENES)
-    assert all(not scene.tasks for scene in UNSEEN_DATASET_SCENES)
+    assert len(UNSEEN_DATASET_SCENES) == 6
+    assert len(unseen_object_tasks()) == 9
+    assert all(scene.tasks for scene in UNSEEN_DATASET_SCENES)
+
+
+def test_unseen_object_series_has_requested_scene_contracts() -> None:
+    by_id = {task.task_id: (scene, task) for scene, task in unseen_object_tasks()}
+    assert set(by_id) == {
+        "unseen_apple_to_plate",
+        "unseen_apple_to_bowl",
+        "unseen_lemon_to_plate",
+        "unseen_lemon_to_bowl",
+        "unseen_sports_ball_to_plate",
+        "unseen_upright_box_to_plate",
+        "unseen_upright_box_to_region",
+        "unseen_press_button",
+        "unseen_press_four_slot_power_strip",
+    }
+    fruit_scene = by_id["unseen_apple_to_plate"][0]
+    assert fruit_scene.object_names == (
+        "fruit_apple", "fruit_lemon", "ycb_plate_white", "ycb_bowl_white",
+    )
+    assert by_id["unseen_sports_ball_to_plate"][1].variants.object_names == (
+        "ycb_baseball", "ycb_tennis_ball", "ycb_golf_ball",
+    )
+    assert by_id[
+        "unseen_press_four_slot_power_strip"
+    ][1].variants.object_names == ("power_strip_5225",)
+
+
+def test_each_unseen_scene_compiles_and_has_a_working_evaluator() -> None:
+    for scene, task in unseen_object_tasks():
+        model = load_scene_model(scene.runtime_scene)
+        data = mujoco.MjData(model)
+        manager = SceneManager(model, loaded_scene=scene.runtime_scene)
+        manager.select_seeded_variant(7)
+        manager.activate(data, scene.runtime_scene)
+        assert create_task_evaluator(
+            scene.runtime_scene, task.runtime_task, model, data,
+        ) is not None
+
+    ball_scene, ball_task = next(
+        (scene, task) for scene, task in unseen_object_tasks()
+        if task.task_id == "unseen_sports_ball_to_plate"
+    )
+    model = load_scene_model(ball_scene.runtime_scene)
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=ball_scene.runtime_scene)
+    selected = set()
+    for seed in range(24):
+        manager.select_seeded_variant(seed)
+        manager.activate(data, ball_scene.runtime_scene)
+        active_balls = tuple(
+            name for name in manager.active_body_names
+            if name in ball_task.variants.object_names
+        )
+        assert len(active_balls) == 1
+        assert manager.active_body_names.count("ycb_plate_white") == 1
+        selected.update(active_balls)
+    assert selected == set(ball_task.variants.object_names)
 
 
 def test_each_geometry_scene_activates_only_one_object_and_one_target() -> None:

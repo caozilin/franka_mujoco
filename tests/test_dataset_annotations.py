@@ -23,7 +23,12 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_vector,
 )
-from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
+from tasktol.tasks.catalog import (
+    BALL_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_TASK,
+    OPEN_HANDLE_POT_LID_TASK,
+)
 
 
 def test_fixed_rotation_labels_use_one_principal_branch() -> None:
@@ -145,6 +150,20 @@ def run_checks() -> None:
     assert metadata["collection"]["seed_groups"]["environment"] == [
         "table", "front_camera", "lighting",
     ]
+    assert metadata["controller"]["method"] == (
+        "ConstrainedSQPIK with all six Cartesian axes Specific"
+    )
+    assert metadata["controller"]["max_iterations"] == 20
+    assert metadata["controller"]["objective_weights"]["tolerance"] == 1.0
+    sqp_metadata = _task_metadata(CollectionConfig(
+        scene="Open Pot Lid",
+        task=OPEN_HANDLE_POT_LID_TASK,
+    ), "instructions.json")
+    assert sqp_metadata["controller"]["method"] == (
+        "ConstrainedSQPIK with all six Cartesian axes Specific"
+    )
+    assert sqp_metadata["controller"]["max_iterations"] == 20
+    assert sqp_metadata["controller"]["objective_weights"]["tolerance"] == 1.0
     assert "nominal target" in metadata["annotation"]["stage_target_source"]
     assert _maximum_attempts(CollectionConfig(batch_size=100)) == 130
     assert _maximum_attempts(CollectionConfig(batch_size=5)) == 15

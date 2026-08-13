@@ -7,7 +7,7 @@ import mujoco
 from ..types import CollisionEvent
 
 
-ROBOT_COLLISION_PENETRATION_TOLERANCE_M = 0.003
+ROBOT_COLLISION_PENETRATION_TOLERANCE_M = 0.001
 
 
 def _required_id(

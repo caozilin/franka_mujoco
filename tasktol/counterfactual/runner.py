@@ -31,10 +31,16 @@ from ..geometry import (
     rotation_vector,
 )
 from ..simulation.loader import load_scene_model
+from ..simulation.randomization.camera import (
+    FrontCameraRandomizer,
+    focus_on_world_x,
+)
+from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import (
     ObjectLayoutLimits,
     ObjectLayoutRandomizer,
 )
+from ..simulation.randomization.table import TableRandomizer
 from ..simulation.robot import (
     configure_contact_solver,
     configure_gripper,
@@ -51,6 +57,7 @@ from ..tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
+from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.planning.presets import (
     compile_task_actions,
     PresetTaskExecutor,
@@ -59,12 +66,17 @@ from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.context import resolve_task_tolerance_context
 from ..tolerance.runtime import (
     advance_reference_pose,
+    advance_shadow_orientation_reference,
     configure_rotation_axis_tasks,
     handoff_rotation_phase,
     project_rotation_cycle_target,
 )
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import (
+    RotationalToleranceState,
+    ZeroToleranceOrientationState,
+)
 from .intervention import (
+    apply_counterfactual_action_interventions,
     CounterfactualPlan,
     build_counterfactual_plan,
     build_joint_counterfactual_plan,
@@ -84,7 +96,7 @@ _IK_FAILURE_WINDOW_FRAMES = 20
 _IK_FAILURE_GRADIENT_NORM = 1.0e-3
 _RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N = 45.0
 _ROBOTIQ_RELAXED_FINGER_COLLISION_MAX_NORMAL_FORCE_N = 60.0
-_RELAXED_FINGER_COLLISION_MAX_PENETRATION_M = 0.0025
+_RELAXED_FINGER_COLLISION_MAX_PENETRATION_M = 0.001
 _RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
     "robot_receptacle_collision",
     "robot_distractor_collision",
@@ -98,8 +110,9 @@ _COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
     max_time_s=float("inf"),
 )
 
-# Version 45 enables torsional and rolling finger contact constraints. Older
-# rollouts can contain post-grasp rolling of round objects.
+# Keep the global cache version stable so compatible completed annotations stay
+# reusable. The loader selectively invalidates only records affected by a
+# trajectory-semantics change.
 COUNTERFACTUAL_CACHE_VERSION = 46
 
 
@@ -109,6 +122,12 @@ class CounterfactualTrialSpec:
     task: str = BLOCK_TO_PLATE_TASK
     robot_uid: str = "panda"
     seed: int = 0
+    # Environment interference follows the source dataset's per-episode
+    # routing.  Keeping this separate from ``seed`` preserves object-layout
+    # randomization for every episode while allowing nominal environments to
+    # remain cache-compatible with older trials.
+    environment_seed: int = -1
+    trajectory_revision: int = 0
     stage: str = "pregrasp"
     subtask_index: int = 0
     axis: str = "x"
@@ -290,6 +309,8 @@ class _TrajectoryRecorder:
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
+        self._minimum_q: np.ndarray | None = None
+        self._maximum_q: np.ndarray | None = None
 
     def sample(
         self,
@@ -317,6 +338,12 @@ class _TrajectoryRecorder:
             else (acceleration - self._previous_acceleration) / TELEOP_DT
         )
         self._previous_q = q.copy()
+        self._minimum_q = (
+            q.copy() if self._minimum_q is None else np.minimum(self._minimum_q, q)
+        )
+        self._maximum_q = (
+            q.copy() if self._maximum_q is None else np.maximum(self._maximum_q, q)
+        )
         self._previous_velocity = velocity.copy()
         self._previous_acceleration = acceleration.copy()
         self._samples += 1
@@ -337,6 +364,14 @@ class _TrajectoryRecorder:
             self._samples,
             *(float(value) for value in means),
         )
+
+    def joint_position_extrema_deg(self) -> dict[str, list[float]]:
+        if self._minimum_q is None or self._maximum_q is None:
+            return {"minimum": [], "maximum": []}
+        return {
+            "minimum": [float(value) for value in np.degrees(self._minimum_q)],
+            "maximum": [float(value) for value in np.degrees(self._maximum_q)],
+        }
 
 
 def _body_subtree_ids(model: mujoco.MjModel, root: int) -> set[int]:
@@ -408,6 +443,18 @@ def _setup_trial(
     set_home(model, data, handles)
     scene_manager = SceneManager(model, loaded_scene=spec.scene)
     scene_manager.activate(data, spec.scene)
+
+    work_surface_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
+    )
+    if work_surface_id < 0:
+        raise RuntimeError("Counterfactual scene is missing work_surface")
+    table_pose = TableRandomizer(model.body_pos[work_surface_id]).sample(
+        spec.environment_seed,
+    )
+    model.body_pos[work_surface_id] = table_pose.position
+    scene_manager.set_workspace_offset(data, table_pose.offset)
+
     ObjectLayoutRandomizer(
         model,
         scene_manager,
@@ -418,6 +465,30 @@ def _setup_trial(
         data,
         spec.seed,
         variant_index=pot_lid_task_variant_index(spec.task),
+    )
+
+    front_camera_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view",
+    )
+    if front_camera_id >= 0:
+        front_base_position = model.cam_pos[front_camera_id].copy()
+        front_base_quaternion = model.cam_quat[front_camera_id].copy()
+        front_focus = focus_on_world_x(
+            front_base_position,
+            front_base_quaternion,
+            float(model.body_pos[work_surface_id, 0]),
+        )
+        camera_pose = FrontCameraRandomizer(
+            front_base_position,
+            front_base_quaternion,
+            front_focus,
+        ).sample(spec.environment_seed)
+        model.cam_pos[front_camera_id] = camera_pose.position
+        model.cam_quat[front_camera_id] = camera_pose.quaternion
+
+    light_randomizer = LightRandomizer(model)
+    light_randomizer.apply(
+        model, light_randomizer.sample(spec.environment_seed),
     )
     set_gripper_fully_open(model, data, handles)
     for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
@@ -569,9 +640,7 @@ def run_counterfactual_trial(
 
     try:
         model, data, handles, plan, executor = _setup_trial(spec)
-        result_plan = plan
         runtime_frames = list(plan.frames)
-        runtime_interventions = list(plan.interventions)
         deferred_replan_index = executor.deferred_replan_index
         robot = handles.spec
         evaluator = create_task_evaluator(spec.scene, spec.task, model, data)
@@ -598,9 +667,12 @@ def run_counterfactual_trial(
             else None
         )
         phase_classifier = PhaseClassifier(model, handles)
+        controller_handles = trajectory_controller_handles(
+            handles, spec.scene,
+        )
         ranged_ik = RangedIK(
             model,
-            handles,
+            controller_handles,
             OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
             ObjectiveSettings.reference_defaults(),
         )
@@ -610,7 +682,7 @@ def run_counterfactual_trial(
         ):
             sqp_ik = ConstrainedSQPIK(
                 model,
-                handles,
+                controller_handles,
                 _COUNTERFACTUAL_SQP_SETTINGS,
                 ObjectiveSettings.reference_defaults(),
             )
@@ -619,10 +691,24 @@ def run_counterfactual_trial(
         actions = compile_task_actions(
             runtime_frames, target.position, target.rotation,
         )
+        actions, updated_interventions = (
+            apply_counterfactual_action_interventions(
+                actions, target.rotation, plan.interventions,
+            )
+        )
+        plan = replace(
+            plan,
+            counterfactual_target_rotation=(
+                updated_interventions[-1].counterfactual_target_rotation.copy()
+            ),
+            interventions=updated_interventions,
+        )
+        result_plan = plan
+        runtime_interventions = list(updated_interventions)
         joint_command = data.qpos[handles.qpos_ids].copy()
         joint_tracker = JointReferenceTracker(
-            handles.joint_lower,
-            handles.joint_upper,
+            controller_handles.joint_lower,
+            controller_handles.joint_upper,
         )
         maximum_joint_tracking_error_rad = 0.0
         maximum_joint_tracking_correction_rad = 0.0
@@ -695,6 +781,9 @@ def run_counterfactual_trial(
         instantaneous_rotation_target = target.rotation.copy()
         active_phase = ManipulationPhase.PREGRASP
         previous_phase = active_phase
+        zero_tolerance_shadow = ZeroToleranceOrientationState()
+        shadow_anchor_resets = 0
+        shadow_maximum_non_tolerance_residual_rad = 0.0
         if spec.controller_mode != "ranged":
             resolved_tolerance = resolve_task_tolerance_context(
                 model,
@@ -800,11 +889,28 @@ def run_counterfactual_trial(
                             subtask_index=0,
                         )
                     runtime_frames[frame_index:] = replanned_plan.frames
-                    actions[frame_index:] = compile_task_actions(
+                    replanned_actions = compile_task_actions(
                         replanned_plan.frames,
                         live_position,
                         live_rotation,
                     )
+                    (
+                        replanned_actions,
+                        replanned_interventions,
+                    ) = apply_counterfactual_action_interventions(
+                        replanned_actions,
+                        live_rotation,
+                        replanned_plan.interventions,
+                    )
+                    replanned_plan = replace(
+                        replanned_plan,
+                        counterfactual_target_rotation=(
+                            replanned_interventions[-1]
+                            .counterfactual_target_rotation.copy()
+                        ),
+                        interventions=replanned_interventions,
+                    )
+                    actions[frame_index:] = replanned_actions
                     # UI starts the new scripted increments at the measured
                     # handoff pose.  Keeping the preview reference here would
                     # apply the released ball orientation a second time.
@@ -914,17 +1020,52 @@ def run_counterfactual_trial(
                 action = None
                 if frame_index < len(actions):
                     action = actions[frame_index]
-                    target.position, target.rotation = advance_reference_pose(
-                        target.position,
-                        target.rotation,
-                        action.value,
-                        tolerance=rotational_tolerance,
-                        dt=(
-                            TELEOP_DT
-                            if rotational_tolerance is not None
-                            else None
-                        ),
-                    )
+                    previous_optimized_rotation = target.rotation.copy()
+                    if (
+                        rotational_tolerance is not None
+                    ):
+                        rotational_tolerance.update_intent(
+                            action.value[3:6], TELEOP_DT,
+                        )
+                        target.position = target.position + action.value[:3]
+                        target.rotation, shadow_diagnostics = (
+                            advance_shadow_orientation_reference(
+                                rotational_tolerance,
+                                zero_tolerance_shadow,
+                                previous_optimized_rotation,
+                                action.value[3:6],
+                                semantic_key=(
+                                    int(active_phase),
+                                    int(phase_classifier.subtask_index),
+                                    tuple(
+                                        float(value)
+                                        for value in np.round(
+                                            rotational_tolerance.target.reshape(-1),
+                                            12,
+                                        )
+                                    ),
+                                ),
+                            )
+                        )
+                        shadow_anchor_resets += int(
+                            shadow_diagnostics.anchor_reset,
+                        )
+                        shadow_maximum_non_tolerance_residual_rad = max(
+                            shadow_maximum_non_tolerance_residual_rad,
+                            shadow_diagnostics.non_tolerance_residual_rad,
+                        )
+                    else:
+                        target.position, target.rotation = advance_reference_pose(
+                            target.position,
+                            target.rotation,
+                            action.value,
+                            tolerance=rotational_tolerance,
+                            dt=(
+                                TELEOP_DT
+                                if rotational_tolerance is not None
+                                else None
+                            ),
+                        )
                     gripper_closed = action.gripper_closed
                 sqp_stage = (
                     "pregrasp"
@@ -1258,6 +1399,21 @@ def run_counterfactual_trial(
             for value in finite_target_errors.values()
         )
         evaluation["stage_target_rotation_errors_deg"] = finite_target_errors
+        evaluation["orientation_reference"] = {
+            "mode": (
+                "zero_tolerance_shadow"
+                if rotational_tolerance is not None
+                else "not_applicable"
+            ),
+            "shadow_anchor_resets": shadow_anchor_resets,
+            "shadow_maximum_non_tolerance_residual_rad": (
+                shadow_maximum_non_tolerance_residual_rad
+            ),
+        }
+        evaluation["counterfactual_intervention"] = {
+            "mode": "stage_local_action_injection",
+            "nominal_actions_preserved_outside_stage": True,
+        }
         if spec.controller_mode != "ranged":
             release_signs: dict[str, list[int]] = {}
             fallback_axes: dict[str, list[bool]] = {}
@@ -1319,6 +1475,12 @@ def run_counterfactual_trial(
         evaluation["trajectory_kinematics"] = trajectory.as_dict()
         evaluation["optimized_10hz_trajectory_kinematics"] = (
             optimized_trajectory.as_dict()
+        )
+        evaluation["joint_position_extrema_deg"] = (
+            trajectory_recorder.joint_position_extrema_deg()
+        )
+        evaluation["optimized_joint_position_extrema_deg"] = (
+            optimized_trajectory_recorder.joint_position_extrema_deg()
         )
         evaluation["trajectory_metric_sources"] = {
             "trajectory_kinematics": (

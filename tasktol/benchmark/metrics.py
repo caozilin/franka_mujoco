@@ -96,7 +96,21 @@ def aggregate_episode_results(
     results: list[BenchmarkEpisodeResult],
 ) -> BenchmarkSummary:
     if not results:
-        return BenchmarkSummary(0, 0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        return BenchmarkSummary(
+            episodes=0,
+            successes=0,
+            success_rate=0.0,
+            collision_episodes=0,
+            collision_rate=0.0,
+            mean_elapsed_s=0.0,
+            mean_joint_movement_rad=0.0,
+            mean_position_error_m=0.0,
+            mean_rotation_error_rad=0.0,
+            mean_joint_acceleration_rad_s2=0.0,
+            mean_joint_jerk_rad_s3=0.0,
+            mean_manipulability=0.0,
+            mean_policy_latency_ms=0.0,
+        )
     count = len(results)
     successes = sum(result.success for result in results)
     collisions = sum(result.collision_count > 0 for result in results)

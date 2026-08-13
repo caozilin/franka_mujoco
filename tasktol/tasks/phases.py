@@ -64,6 +64,7 @@ class PhaseClassifier:
         endpoint_threshold_m: float | None = None,
         held_aperture_threshold_m: float = 0.001,
         symmetry_threshold_m: float = 0.0005,
+        stable_frames: int = 3,
     ) -> None:
         if handles is None:
             joint_ids = np.array([
@@ -91,6 +92,7 @@ class PhaseClassifier:
         )
         self.held_aperture_threshold_m = float(held_aperture_threshold_m)
         self.symmetry_threshold_m = float(symmetry_threshold_m)
+        self.stable_frames = int(stable_frames)
         if min(
             self.motion_threshold_m,
             self.endpoint_threshold_m,
@@ -98,11 +100,14 @@ class PhaseClassifier:
             self.symmetry_threshold_m,
         ) <= 0.0:
             raise ValueError("Gripper phase thresholds must be positive.")
+        if self.stable_frames <= 0:
+            raise ValueError("stable_frames must be positive")
         self._previous_positions: np.ndarray | None = None
         self._previous_commanded_closed: bool | None = None
         self._previous_phase: ManipulationPhase | None = None
         self._subtask_index = 0
         self._subtask_had_postgrasp = False
+        self._stable_width_frames = 0
 
     @property
     def subtask_index(self) -> int:
@@ -114,6 +119,7 @@ class PhaseClassifier:
         self._previous_phase = None
         self._subtask_index = 0
         self._subtask_had_postgrasp = False
+        self._stable_width_frames = 0
 
     def update(
         self,
@@ -124,59 +130,46 @@ class PhaseClassifier:
         if positions.shape != (2,) or not np.all(np.isfinite(positions)):
             raise ValueError("Finger positions must contain two finite values.")
 
+        aperture = float(np.sum(positions))
         if self._previous_positions is None:
             motion = 0.0
             command_changed = False
         else:
-            motion = float(np.max(np.abs(positions - self._previous_positions)))
+            # Phase stability follows total gripper width. An object may be
+            # held asymmetrically without preventing Grasp -> Post-grasp.
+            motion = abs(aperture - float(np.sum(self._previous_positions)))
             command_changed = bool(commanded_closed) != self._previous_commanded_closed
-        asymmetric = abs(float(positions[0] - positions[1])) > self.symmetry_threshold_m
         moving = motion > self.motion_threshold_m
-        aperture = float(np.sum(positions))
 
-        fully_open = bool(np.all(
-            positions >= self.maximum_positions - self.endpoint_threshold_m
-        ))
-        previously_fully_open = bool(
-            self._previous_positions is not None
-            and np.all(
-                self._previous_positions
-                >= self.maximum_positions - self.endpoint_threshold_m
-            )
-        )
+        if command_changed:
+            self._stable_width_frames = 0
+        elif moving:
+            # The new width is the first sample of a possible stable run.
+            self._stable_width_frames = 1
+        else:
+            self._stable_width_frames += 1
 
-        if commanded_closed:
-            if command_changed or moving or asymmetric:
-                phase = ManipulationPhase.GRASP
-            elif aperture > self.held_aperture_threshold_m:
+        if self._previous_positions is None and not commanded_closed:
+            # A rollout starts with an already-open gripper in Pre-grasp.
+            phase = ManipulationPhase.PREGRASP
+        elif commanded_closed:
+            if self._previous_phase is ManipulationPhase.POSTGRASP:
                 phase = ManipulationPhase.POSTGRASP
             else:
-                # Stable fully closed with no retained aperture is still an
-                # unsuccessful grasp attempt, not a post-grasp attachment.
-                phase = ManipulationPhase.GRASP
+                phase = (
+                    ManipulationPhase.POSTGRASP
+                    if self._stable_width_frames >= self.stable_frames
+                    else ManipulationPhase.GRASP
+                )
         else:
-            release_in_progress = (
-                command_changed
-                or moving
-                or asymmetric
-                or self._previous_phase is ManipulationPhase.RELEASE
-                or self._previous_commanded_closed is True
-            )
-            # Keep the first fully-open sample in Release so a completed
-            # dataset ends with an explicit release frame. A second stable
-            # fully-open sample starts the next pre-grasp subtask.
-            release_finished = (
-                fully_open
-                and previously_fully_open
-                and self._previous_phase is ManipulationPhase.RELEASE
-                and not command_changed
-                and not moving
-                and not asymmetric
-            )
-            if release_finished or (fully_open and not release_in_progress):
+            if self._previous_phase is ManipulationPhase.PREGRASP:
                 phase = ManipulationPhase.PREGRASP
             else:
-                phase = ManipulationPhase.RELEASE
+                phase = (
+                    ManipulationPhase.PREGRASP
+                    if self._stable_width_frames >= self.stable_frames
+                    else ManipulationPhase.RELEASE
+                )
 
         if phase is ManipulationPhase.POSTGRASP:
             self._subtask_had_postgrasp = True

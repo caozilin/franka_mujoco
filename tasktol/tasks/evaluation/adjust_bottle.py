@@ -143,6 +143,7 @@ class AdjustBottleEvaluator:
             ):
                 table_contact = True
                 break
+
         self._success = bool(upright and table_contact and self.collision is None)
         self._subgoals["upright_on_table"] = self._success
         self._last_conditions = {

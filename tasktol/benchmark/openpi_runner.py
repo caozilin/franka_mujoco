@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 from pathlib import Path
@@ -11,7 +11,12 @@ from typing import Any
 import numpy as np
 
 from ..policies.openpi.client import OpenPIClientConfig, OpenPIWebsocketPolicy
-from .catalog import benchmark_seed_plan, resolve_dataset_task
+from .catalog import (
+    benchmark_only_tasks_for_robot,
+    benchmark_seed_plan,
+    dataset_tasks_for_robot,
+    resolve_dataset_task,
+)
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
 from .runner import BenchmarkCase, BenchmarkRunner
@@ -19,6 +24,10 @@ from ..tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODES,
+)
+from ..tolerance.state import (
+    ORIENTATION_REFERENCE_MODES,
+    ORIENTATION_REFERENCE_SHADOW,
 )
 from ..simulation.robots import get_robot_spec
 
@@ -39,8 +48,10 @@ class OpenPIBenchmarkConfig:
     tolerance_mode: str = TOLERANCE_MODE_OFF
     environment_randomization: bool = True
     controller_mode: str = "ranged"
+    orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
+    run_name: str | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -54,6 +65,11 @@ class OpenPIBenchmarkConfig:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.controller_mode not in {"ranged", "block_sqp"}:
             raise ValueError(f"Unknown controller: {self.controller_mode}")
+        if self.orientation_reference_mode not in ORIENTATION_REFERENCE_MODES:
+            raise ValueError(
+                "Unknown SQP orientation-reference mode: "
+                f"{self.orientation_reference_mode}",
+            )
         if not 0.0 <= self.placement_difficulty <= 1.0:
             raise ValueError("placement_difficulty must be in [0, 1]")
 
@@ -94,6 +110,9 @@ def _write_summary(
             "task_id": task.task_id,
             "task_name": task.task_name,
             "dataset_directory": str(task.directory),
+            "metadata_robot": task.robot_uid,
+            "benchmark_only": task.benchmark_only,
+            "reference_task_directory": task.reference_task_directory,
         },
         "configuration": {
             "robot": {
@@ -106,6 +125,22 @@ def _write_summary(
             "seeds": list(seeds),
             "frequency_hz": 10.0,
             "maximum_steps": config.maximum_steps or task.maximum_steps,
+            "maximum_duration_s": (
+                (config.maximum_steps or task.maximum_steps) / 10.0
+            ),
+            "dataset_maximum_demonstration_duration_s": (
+                task.maximum_demonstration_duration_s
+            ),
+            "dataset_duration_margin_s": 5.0,
+            "maximum_duration_source": (
+                "explicit_maximum_steps"
+                if config.maximum_steps is not None
+                else (
+                    "reference_task_maximum_demonstration_duration_plus_5s"
+                    if task.benchmark_only
+                    else "dataset_maximum_demonstration_duration_plus_5s"
+                )
+            ),
             "replan_steps": config.replan_steps,
             "controller": (
                 "BlockSQP coordinated action block"
@@ -114,12 +149,13 @@ def _write_summary(
             ),
             "tolerance_mode": config.tolerance_mode,
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
+            "orientation_reference_mode": config.orientation_reference_mode,
             "tolerance_parameter_source": (
                 None if config.tolerance_mode == TOLERANCE_MODE_OFF
                 else (
-                    "precomputed dataset scripted-plan oracle"
+                    "hard-coded datasets/v1_tolerance_summary_v2.csv"
                     if config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
-                    else "OpenPI pi05_franka_mujoco_joint16 output"
+                    else "OpenPI pi05_franka_mujoco_joint19 output"
                 )
             ),
             "environment_randomization": config.environment_randomization,
@@ -129,6 +165,7 @@ def _write_summary(
                 if config.reachability_map_dir is None
                 else str(config.reachability_map_dir)
             ),
+            "run_name": config.run_name,
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
                 "task": ["object_layout"],
@@ -187,11 +224,10 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
                 width=task.width,
                 height=task.height,
                 tolerance_mode=config.tolerance_mode,
-                rotation_tolerance_profiles_rad=(
-                    task.rotation_tolerance_profiles_rad
-                ),
+                dataset_task_id=task.directory.name,
                 environment_randomization=config.environment_randomization,
                 controller_mode=config.controller_mode,
+                orientation_reference_mode=config.orientation_reference_mode,
                 placement_difficulty=config.placement_difficulty,
                 reachability_map_dir=config.reachability_map_dir,
             ))
@@ -227,9 +263,164 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
             error=f"{type(error).__name__}: {error}",
         )
         raise
+    finally:
+        policy.close()
 
     _write_summary(
         summary_path, config=config, task=task, seeds=seeds,
         policy_metadata=policy_metadata, results=results, status="complete",
     )
     return summary_path
+
+
+def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
+    """Run every dataset-backed training task for the selected robot."""
+    tasks = dataset_tasks_for_robot(config.dataset_root, config.robot_uid)
+    if not tasks:
+        raise ValueError(
+            f"No dataset tasks found for robot {config.robot_uid!r} under "
+            f"{config.dataset_root}"
+        )
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    label = config.run_name or "openpi"
+    suite_root = config.output_root / f"{label}_{config.robot_uid}_training_tasks" / timestamp
+    suite_root.mkdir(parents=True, exist_ok=False)
+    suite_path = suite_root / "suite.json"
+    entries: list[dict[str, Any]] = []
+
+    def write_suite(status: str, error: str | None = None) -> None:
+        completed_episodes = sum(int(entry["completed_episodes"]) for entry in entries)
+        successful_episodes = sum(int(entry["successful_episodes"]) for entry in entries)
+        payload = {
+            "benchmark_version": "1.0",
+            "status": status,
+            "run_name": config.run_name,
+            "robot": config.robot_uid,
+            "tolerance_mode": config.tolerance_mode,
+            "requested_tasks": len(tasks),
+            "episodes_per_task": config.count,
+            "requested_episodes": len(tasks) * config.count,
+            "completed_tasks": len(entries),
+            "completed_episodes": completed_episodes,
+            "successful_episodes": successful_episodes,
+            "success_rate": (
+                successful_episodes / completed_episodes
+                if completed_episodes else 0.0
+            ),
+            "tasks": entries,
+        }
+        if error is not None:
+            payload["error"] = error
+        temporary = suite_path.with_suffix(".json.tmp")
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
+        )
+        temporary.replace(suite_path)
+
+    write_suite("in_progress")
+    try:
+        for index, task in enumerate(tasks):
+            print(
+                f"[task {index + 1}/{len(tasks)}] {task.directory.name}: "
+                f"{config.count} rollout(s), tolerance={config.tolerance_mode}",
+                flush=True,
+            )
+            summary_path = run_openpi_benchmark(replace(
+                config,
+                task=task.directory.name,
+                output_root=suite_root / "tasks",
+            ))
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            entries.append({
+                "task_id": task.task_id,
+                "task_name": task.task_name,
+                "dataset_directory": str(task.directory),
+                "summary_path": str(summary_path.relative_to(suite_root)),
+                "completed_episodes": int(summary["completed_episodes"]),
+                "successful_episodes": int(summary["summary"]["successes"]),
+                "success_rate": float(summary["summary"]["success_rate"]),
+            })
+            write_suite("in_progress")
+    except Exception as error:
+        write_suite("failed", f"{type(error).__name__}: {error}")
+        raise
+
+    write_suite("complete")
+    return suite_path
+
+
+def run_openpi_unseen_object_suite(config: OpenPIBenchmarkConfig) -> Path:
+    """Run the benchmark-only held-out-object series without demonstrations."""
+    tasks = benchmark_only_tasks_for_robot(config.dataset_root, config.robot_uid)
+    if not tasks:
+        raise ValueError(
+            f"No unseen-object tasks available for {config.robot_uid!r} under "
+            f"{config.dataset_root}",
+        )
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    label = config.run_name or "openpi"
+    suite_root = config.output_root / f"{label}_{config.robot_uid}_unseen_objects" / timestamp
+    suite_root.mkdir(parents=True, exist_ok=False)
+    suite_path = suite_root / "suite.json"
+    entries: list[dict[str, Any]] = []
+
+    def write_suite(status: str, error: str | None = None) -> None:
+        completed = sum(int(item["completed_episodes"]) for item in entries)
+        successes = sum(int(item["successful_episodes"]) for item in entries)
+        payload = {
+            "benchmark_version": "1.0",
+            "series": "unseen_objects",
+            "status": status,
+            "run_name": config.run_name,
+            "robot": config.robot_uid,
+            "tolerance_mode": config.tolerance_mode,
+            "requested_tasks": len(tasks),
+            "episodes_per_task": config.count,
+            "requested_episodes": len(tasks) * config.count,
+            "completed_tasks": len(entries),
+            "completed_episodes": completed,
+            "successful_episodes": successes,
+            "success_rate": successes / completed if completed else 0.0,
+            "tasks": entries,
+        }
+        if error is not None:
+            payload["error"] = error
+        temporary = suite_path.with_suffix(".json.tmp")
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
+        )
+        temporary.replace(suite_path)
+
+    write_suite("in_progress")
+    try:
+        for index, task in enumerate(tasks):
+            print(
+                f"[unseen task {index + 1}/{len(tasks)}] {task.directory.name}: "
+                f"{config.count} rollout(s), tolerance={config.tolerance_mode}",
+                flush=True,
+            )
+            summary_path = run_openpi_benchmark(replace(
+                config,
+                task=task.directory.name,
+                output_root=suite_root / "tasks",
+            ))
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            entries.append({
+                "task_id": task.task_id,
+                "task_name": task.task_name,
+                "benchmark_task": task.directory.name,
+                "reference_task_directory": task.reference_task_directory,
+                "summary_path": str(summary_path.relative_to(suite_root)),
+                "completed_episodes": int(summary["completed_episodes"]),
+                "successful_episodes": int(summary["summary"]["successes"]),
+                "success_rate": float(summary["summary"]["success_rate"]),
+            })
+            write_suite("in_progress")
+    except Exception as error:
+        write_suite("failed", f"{type(error).__name__}: {error}")
+        raise
+
+    write_suite("complete")
+    return suite_path

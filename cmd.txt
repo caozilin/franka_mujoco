@@ -3,42 +3,6 @@
 # 启动 TaskTol-VLA 交互式遥操作，默认进入训练任务并使用 SQP。
 uv run python main.py
 
-# 直接进入按门铃场景。门铃会在两个 RoboTwin 外观中按 seed 随机选择。
-uv run python main.py --scene "Click Bell"
-
-# 直接进入工业按钮场景。外壳和按钮颜色会按 seed 随机选择。
-uv run python main.py --scene "Press Button"
-
-# 直接进入插排开关场景。525、555、5225三种布局会按 seed 随机选择。
-uv run python main.py --scene "Press Power Strip"
-
-# 直接进入插入充电头场景。六种插排外观以及两脚、三脚充电头
-# 会按 seed 随机组合，任务是在抓取后将充电头插入匹配插孔。
-uv run python main.py --scene "Insert Charger"
-
-# 直接进入物体插入场景。长方体/圆柱体、三种尺寸和三种颜色会按
-# seed 随机匹配；当前仅启用孔朝上的容器布局。
-uv run python main.py --scene "Insert Object"
-
-# 直接进入水果放置场景。香蕉、草莓和梨会同时出现，盘子与碗也会
-# 同时出现并分别随机选择红色或白色；任务菜单提供3×2共6项任务。
-uv run python main.py --scene "Fruit Receptacles"
-
-# 启动正方体放置到白色纸片区域的场景
-uv run python main.py --scene "Paper Placement"
-
-# 启动顺时针旋转九十度的桌面旋钮场景
-uv run python main.py --scene "Rotate Knob"
-
-# 无窗口、无图形界面的快速冒烟测试，运行1秒后退出。
-uv run python main.py --no-viewer --no-gui --duration 1
-
-# 运行核心控制器回归测试。
-uv run python -m tests.test_ranged_ik
-
-# 运行门铃、工业按钮和插排开关任务的模型及实体执行回归测试。
-uv run python -m pytest tests/test_press_device_tasks.py -q
-
 # 调整主相机；正常启动时不会进入相机标定模式。
 uv run python main.py --camera-adjust main
 
@@ -52,9 +16,7 @@ uv run python main.py --robot ur5e --camera-adjust wrist
 # 保存当前三个窗口的位置和大小，供以后启动时恢复。
 uv run python -m tasktol.teleop.capture_window_layout
 
-
 # ==================== 数据集采集 ====================
-
 # 按注册权重采集全部 training_tasks。默认使用 Franka/Panda、5份权重，
 # 共28个任务（含3个长任务）、180条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
 # 已有任务会读取 manifest.json 自动断点续采，完成的任务会直接跳过。
@@ -83,6 +45,8 @@ uv run python collect_dataset.py --robot panda --copies 2 --environment-randomiz
 uv run python collect_dataset.py --robot xarm7 --copies 50 --bs 10
 
 uv run python collect_dataset.py --robot ur5e --copies 50 --bs 10
+
+uv run python collect_dataset.py --robot xarm7 --copies 50 --environment-randomization-probability 0.5 --output datasets/v1 --bs 10
 
 # ==================== 旧版单任务采集 ====================
 
@@ -162,37 +126,12 @@ uv run python annotate_tolerance.py --scene fruit_receptacles --task banana_plat
 # 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.2倍；任务目录已有 episode 时使用全部 episode，否则使用20个确定性随机 seed。
 uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.2 --bs 10
 保存优化器容差rollout： --save-dataset-tolerance-videos
-# ==================== SQP权重优化 ====================
 
-# 基于已有 tolerance_annotation.json，在多个任务之间搜索一套通用 SQP
-# 权重。脚本使用相同 seed 配对、逐级淘汰和独立验证 seed；默认最多10进程。
-# 所列每个任务必须先完成反事实标注；缺少时脚本会一次性打印对应生成命令。
-uv run python optimize_sqp_weights.py `
-  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
-  --task adjust_rectangular_bottle/adjust_rectangular_bottle `
-  --task rotate_knob/rotate_knob `
-  --task fruit_receptacles/banana_to_plate
+uv run python annotate_tolerance.py --dataset-root datasets\v1 --rollout-output datasets\v1_tolerance --robot panda --trials 50 --bs 10
 
-# 若想先用已有标注的任务启动搜索，可显式跳过尚未标注的任务。
-# 输出会列明哪些任务被跳过，不会把它们计入最终排名。
-uv run python optimize_sqp_weights.py `
-  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
-  --task adjust_rectangular_bottle/adjust_rectangular_bottle `
-  --task rotate_knob/rotate_knob `
-  --task fruit_receptacles/banana_to_plate `
-  --skip-missing-annotations
-
-# 只检查任务、seed、候选权重和预计 rollout 数，不启动 MuJoCo。
-uv run python optimize_sqp_weights.py `
-  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
-  --task rotate_knob/rotate_knob --dry-run
-
-# 更小的快速搜索；输出默认写入 sqp_weight_optimization，支持断点续算。
-uv run python optimize_sqp_weights.py `
-  --task adjust_cylindrical_bottle/adjust_cylindrical_bottle `
-  --initial-candidates 4 --refine-candidates 2 --validation-seeds 1
-
-
+uv run python annotate_tolerance.py --dataset-root datasets\v1 --robot ur5e --trials 10 --bs 10
+uv run python annotate_tolerance.py --scene adjust_rectangular_bottle  --task adjust_rectangular_bottle  --robot panda --output datasets\v1\panda\adjust_rectangular_bottle\adjust_rectangular_bottle --trials 50 --bs 10 --restart
+uv run python annotate_tolerance.py --output datasets\v1\panda\adjust_cylindrical_bottle\adjust_cylindrical_bottle --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 50 --bs 10 --restart
 # ==================== 指定任务结果渲染 ====================
 
 # 渲染方块任务的单轴及联合容差边界案例。
@@ -237,3 +176,43 @@ uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
 # 使用 pi05_franka_mujoco_joint16 预测的阶段目标、容差坐标系和旋转容差。
 # 不添加该参数时仍会记录预测字段，但六个轴全部保持 Specific。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy
+#Joint19客户端
+uv run python benchmark_openpi.py `
+  --all-training-tasks `
+  --episodes-per-task 3 `
+  --robot panda `
+  --dataset-root datasets\v1 `
+  --host 127.0.0.1 `
+  --port 8000 `
+  --tolerance policy `
+  --run-name joint19_policy_tolerance
+
+uv run python benchmark_openpi.py `
+  --all-training-tasks `
+  --episodes-per-task 3 `
+  --robot panda `
+  --dataset-root datasets\v1 `
+  --host 127.0.0.1 `
+  --port 8000 `
+  --tolerance off `
+  --run-name joint19_no_tolerance
+
+uv run python benchmark_openpi.py `
+  --all-unseen-object-tasks `
+  --episodes-per-task 3 `
+  --robot panda `
+  --dataset-root datasets\v1 `
+  --host 127.0.0.1 `
+  --port 8000 `
+  --tolerance policy `
+  --run-name joint19_unseen_objects 、
+
+uv run python benchmark_openpi.py `
+  --all-unseen-object-tasks `
+  --episodes-per-task 3 `
+  --robot panda `
+  --dataset-root datasets\v1 `
+  --host 127.0.0.1 `
+  --port 8000 `
+  --tolerance policy `
+  --run-name joint19_unseen_objects

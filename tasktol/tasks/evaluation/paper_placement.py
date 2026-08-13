@@ -82,26 +82,46 @@ class PaperPlacementEvaluator:
         *,
         stable_frames: int = 5,
         extra_distractor_body_names: tuple[str, ...] = (),
+        object_body_name: str | None = None,
+        object_geom_name: str | None = None,
+        decal_body_name: str | None = None,
+        decal_geom_name: str | None = None,
+        object_kind: str | None = None,
+        upright: bool | None = None,
     ) -> None:
         self.model = model
-        self.cube_name = _active_object(model)
-        variant_name = self.cube_name.removeprefix("paper_object_")
-        self.object_kind, self.size_name, *pose_parts = variant_name.split("_")
-        self.upright = pose_parts == ["upright"]
-        if pose_parts not in ([], ["upright"]):
-            raise RuntimeError(f"Unknown paper-placement pose: {variant_name}")
-        self.decal_name = f"paper_decal_{variant_name}"
+        self.cube_name = object_body_name or _active_object(model)
+        if object_body_name is None:
+            variant_name = self.cube_name.removeprefix("paper_object_")
+            inferred_kind, self.size_name, *pose_parts = variant_name.split("_")
+            inferred_upright = pose_parts == ["upright"]
+            if pose_parts not in ([], ["upright"]):
+                raise RuntimeError(f"Unknown paper-placement pose: {variant_name}")
+            self.object_kind = object_kind or inferred_kind
+            self.upright = inferred_upright if upright is None else bool(upright)
+            self.decal_name = decal_body_name or f"paper_decal_{variant_name}"
+        else:
+            if object_kind is None or upright is None or decal_body_name is None:
+                raise ValueError(
+                    "Explicit paper objects require object_kind, upright and decal_body_name",
+                )
+            self.size_name = "custom"
+            self.object_kind = object_kind
+            self.upright = bool(upright)
+            self.decal_name = decal_body_name
         self.cube_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, self.cube_name,
         )
         self.cube_geom = _required_id(
-            model, mujoco.mjtObj.mjOBJ_GEOM, f"{self.cube_name}_geom",
+            model, mujoco.mjtObj.mjOBJ_GEOM,
+            object_geom_name or f"{self.cube_name}_geom",
         )
         self.decal_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, self.decal_name,
         )
         self.decal_geom = _required_id(
-            model, mujoco.mjtObj.mjOBJ_GEOM, f"{self.decal_name}_geom",
+            model, mujoco.mjtObj.mjOBJ_GEOM,
+            decal_geom_name or f"{self.decal_name}_geom",
         )
         if mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "link0",

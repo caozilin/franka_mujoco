@@ -6,8 +6,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from ..geometry import axis_angle_matrix, rotation_matrix
-from ..tasks.planning.types import TaskFrame
+from ..geometry import axis_angle_matrix, rotation_matrix, rotation_vector
+from ..tasks.planning.types import TaskAction, TaskFrame
 from ..tasks.subtasks import identify_pick_place_subtasks
 from ..tolerance.annotations import box_tolerance_frame
 
@@ -86,12 +86,11 @@ def build_counterfactual_plan(
     signed_angle_rad: float,
     subtask_index: int = 0,
 ) -> CounterfactualPlan:
-    """Modify one stage endpoint before execution and rebuild its rotation path.
+    """Describe one stage-local intervention without changing planned frames.
 
-    The correction is generated once from the stage target and fixed tolerance
-    frame.  It is then blended into the precomputed trajectory.  A Pre-grasp
-    alternative remains attached to all later targets, matching the live
-    controller's optimized-target carry and Post-grasp error-bias semantics.
+    The complete nominal trajectory remains the immutable source of base-frame
+    increments.  The intervention is injected into only this stage's compiled
+    actions later, matching the UI execution path.
     """
     source = tuple(frames)
     if not source:
@@ -126,27 +125,11 @@ def build_counterfactual_plan(
     full_delta = axis_angle_matrix(world_axis, signed_angle_rad)
     counterfactual_target = full_delta @ nominal_target
 
-    modified: list[TaskFrame] = []
-    denominator = max(1, endpoint - start)
-    for index, frame in enumerate(source):
-        if index < start:
-            rotation = frame.rotation.copy()
-        else:
-            progress = _smoothstep((index - start) / denominator)
-            delta = axis_angle_matrix(world_axis, progress * signed_angle_rad)
-            rotation = delta @ frame.rotation
-        modified.append(TaskFrame(
-            frame.position.copy(),
-            rotation,
-            frame.gripper_closed,
-            frame.phase,
-        ))
-
     # A stage tolerance is measured exactly when that stable stage ends.
     # Later grasp/release/subtask motion must not alter this stage's result.
     verification_index = endpoint
     return CounterfactualPlan(
-        frames=tuple(modified),
+        frames=source,
         stage=stage,
         axis=axis,
         signed_angle_rad=float(signed_angle_rad),
@@ -176,12 +159,7 @@ def build_joint_counterfactual_plan(
     frames: tuple[TaskFrame, ...] | list[TaskFrame],
     stage_rotation_vectors_rad: dict[str, np.ndarray],
 ) -> CounterfactualPlan:
-    """Apply one or more stage vectors without Euler-order ambiguity.
-
-    Each vector is expressed in that stage's fixed tolerance frame. Pre-grasp
-    rotation remains carried into later frames; Post-grasp rotation is then
-    composed on top, matching the stage-transition semantics used online.
-    """
+    """Describe independent stage vectors without modifying nominal frames."""
     source = tuple(frames)
     if not source:
         raise ValueError("Cannot perturb an empty trajectory")
@@ -222,43 +200,9 @@ def build_joint_counterfactual_plan(
     if not interventions:
         raise ValueError("Joint counterfactual plan requires a non-zero intervention")
 
-    modified: list[TaskFrame] = []
-    for index, frame in enumerate(source):
-        rotation = frame.rotation.copy()
-        # Fixed stage order makes cross-stage composition reproducible.
-        for intervention in interventions:
-            if index < intervention.start_index:
-                continue
-            denominator = max(
-                1, intervention.endpoint_index - intervention.start_index,
-            )
-            progress = _smoothstep(
-                (index - intervention.start_index) / denominator,
-            )
-            delta = rotation_matrix(
-                intervention.tolerance_frame_rotation
-                @ (progress * intervention.rotation_vector_tolerance_frame_rad)
-            )
-            rotation = delta @ rotation
-        modified.append(TaskFrame(
-            frame.position.copy(),
-            rotation,
-            frame.gripper_closed,
-            frame.phase,
-        ))
-
-    interventions = [
-        replace(
-            intervention,
-            counterfactual_target_rotation=(
-                modified[intervention.endpoint_index].rotation.copy()
-            ),
-        )
-        for intervention in interventions
-    ]
     primary = interventions[-1]
     return CounterfactualPlan(
-        frames=tuple(modified),
+        frames=source,
         stage="joint" if len(interventions) > 1 else primary.stage,
         axis="vector",
         signed_angle_rad=float(
@@ -273,3 +217,66 @@ def build_joint_counterfactual_plan(
         verification_index=primary.verification_index,
         interventions=tuple(interventions),
     )
+
+
+def apply_counterfactual_action_interventions(
+    actions: tuple[TaskAction, ...] | list[TaskAction],
+    initial_rotation: np.ndarray,
+    interventions: tuple[StageRotationIntervention, ...],
+) -> tuple[list[TaskAction], tuple[StageRotationIntervention, ...]]:
+    """Inject forced bias only inside each stage's nominal action interval.
+
+    Outside an intervention interval every base-frame increment is bit-for-bit
+    copied from the precompiled nominal trajectory.  Within the interval the
+    smoothly growing world-frame bias ``E_k`` changes only that action via
+    ``E_k Delta_k E_(k-1)^T``.  Once the stage ends, subsequent nominal
+    increments resume unchanged.
+    """
+    result = [
+        TaskAction(action.value.copy(), action.phase, action.status)
+        for action in actions
+    ]
+    for intervention in interventions:
+        start = int(intervention.start_index)
+        endpoint = int(intervention.endpoint_index)
+        if not 0 <= start <= endpoint < len(result):
+            raise ValueError("Counterfactual intervention is outside action sequence")
+        denominator = max(1, endpoint - start)
+        previous_bias = np.eye(3)
+        for index in range(start, endpoint + 1):
+            progress = (
+                1.0
+                if endpoint == start
+                else _smoothstep((index - start) / denominator)
+            )
+            bias = rotation_matrix(
+                intervention.tolerance_frame_rotation
+                @ (
+                    progress
+                    * intervention.rotation_vector_tolerance_frame_rad
+                )
+            )
+            nominal_delta = rotation_matrix(result[index].value[3:6])
+            modified_delta = bias @ nominal_delta @ previous_bias.T
+            value = result[index].value.copy()
+            value[3:6] = rotation_vector(modified_delta)
+            result[index] = TaskAction(
+                value, result[index].phase, result[index].status,
+            )
+            previous_bias = bias
+
+    endpoint_indices: dict[int, list[int]] = {}
+    for intervention_index, intervention in enumerate(interventions):
+        endpoint_indices.setdefault(intervention.endpoint_index, []).append(
+            intervention_index,
+        )
+    updated = list(interventions)
+    rotation = np.asarray(initial_rotation, dtype=float).copy()
+    for index, action in enumerate(result):
+        rotation = rotation_matrix(action.value[3:6]) @ rotation
+        for intervention_index in endpoint_indices.get(index, ()):
+            updated[intervention_index] = replace(
+                updated[intervention_index],
+                counterfactual_target_rotation=rotation.copy(),
+            )
+    return result, tuple(updated)

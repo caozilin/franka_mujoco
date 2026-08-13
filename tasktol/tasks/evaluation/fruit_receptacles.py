@@ -48,27 +48,39 @@ class FruitReceptacleEvaluator:
         *,
         fruit: str,
         receptacle: str,
+        fruit_body_name: str | None = None,
+        receptacle_body_name: str | None = None,
+        distractor_body_names: tuple[str, ...] | None = None,
+        plate_radius_limit_m: float = 0.105,
+        bowl_radius_limit_m: float = 0.070,
         stable_frames: int = 5,
     ) -> None:
         self.model = model
-        self.fruit_name = f"fruit_task_{fruit}"
+        self.fruit_name = fruit_body_name or f"fruit_task_{fruit}"
         self.fruit_body = _required_body(model, self.fruit_name)
         self.receptacle_kind = receptacle
-        self.receptacle_name = _active_name(
-            model, f"fruit_task_{receptacle}_",
+        self.receptacle_name = (
+            receptacle_body_name
+            or _active_name(model, f"fruit_task_{receptacle}_")
         )
         self.receptacle_body = _required_body(
             model, self.receptacle_name,
         )
-        other_fruits = tuple(
-            f"fruit_task_{name}"
-            for name in ("banana", "strawberry", "pear")
-            if name != fruit
-        )
-        other_receptacle = _active_name(
-            model,
-            "fruit_task_bowl_" if receptacle == "plate"
-            else "fruit_task_plate_",
+        if distractor_body_names is None:
+            other_fruits = tuple(
+                f"fruit_task_{name}"
+                for name in ("banana", "strawberry", "pear")
+                if name != fruit
+            )
+            other_receptacle = _active_name(
+                model,
+                "fruit_task_bowl_" if receptacle == "plate"
+                else "fruit_task_plate_",
+            )
+            distractor_body_names = (*other_fruits, other_receptacle)
+        self.radius_limit_m = (
+            float(plate_radius_limit_m)
+            if receptacle == "plate" else float(bowl_radius_limit_m)
         )
         if mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "link0",
@@ -87,7 +99,7 @@ class FruitReceptacleEvaluator:
             model,
             target_body_name=self.fruit_name,
             receptacle_body_name=self.receptacle_name,
-            distractor_body_names=(*other_fruits, other_receptacle),
+            distractor_body_names=distractor_body_names,
             robot_root_name=robot_root,
             finger_body_names=fingers,
         )
@@ -129,14 +141,25 @@ class FruitReceptacleEvaluator:
         radial_error = float(np.linalg.norm(
             fruit_position[:2] - target_position[:2],
         ))
-        radius_limit = 0.105 if self.receptacle_kind == "plate" else 0.070
+        radius_limit = self.radius_limit_m
         over_target = radial_error <= radius_limit
 
         bottom_geom = mujoco.mj_name2id(
-            self.model,
-            mujoco.mjtObj.mjOBJ_GEOM,
+            self.model, mujoco.mjtObj.mjOBJ_GEOM,
             f"{self.receptacle_name}_bottom",
         )
+        if bottom_geom < 0:
+            geom_ids = np.flatnonzero(
+                self.model.geom_bodyid == self.receptacle_body,
+            )
+            collision_ids = geom_ids[self.model.geom_contype[geom_ids] != 0]
+            if collision_ids.size == 0:
+                raise RuntimeError(
+                    f"Receptacle has no collision geometry: {self.receptacle_name}",
+                )
+            bottom_geom = int(collision_ids[np.argmin(
+                data.geom_xpos[collision_ids, 2]
+            )])
         base_top = float(
             data.geom_xpos[bottom_geom, 2]
             + self.model.geom_size[bottom_geom, 1]

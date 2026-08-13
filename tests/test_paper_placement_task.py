@@ -14,8 +14,12 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import get_robot_spec
-from tasktol.simulation.scenes import SceneManager
-from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+from tasktol.simulation.scenes import (
+    GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    SceneManager,
+)
+from tasktol.tasks.catalog import CUBE_TO_PLATE_TASK, PLACE_OBJECT_ON_PAPER_TASK
 from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.registry import registered_tasks
@@ -146,6 +150,10 @@ def test_smallest_cube_grasp_depth_is_robot_specific(
     )
     cube_body = model.body("paper_object_cube_2").id
     cube_geom = model.geom("paper_object_cube_2_geom").id
+    np.testing.assert_allclose(
+        model.geom_friction[cube_geom], (1.0, 0.010, 0.001),
+    )
+    assert model.geom_priority[cube_geom] == 1
     baseline = gripper_vertical_envelope(
         model, handles,
     ).upper_box_center_offset(float(model.geom_size[cube_geom, 2]), 0.0)
@@ -157,6 +165,43 @@ def test_smallest_cube_grasp_depth_is_robot_specific(
         baseline + expected_adjustment_m,
         atol=1e-12,
     )
+
+
+def test_small_cube_does_not_stick_to_open_panda_finger() -> None:
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene=GEOMETRY_PLATE_CUBE_SCENE,
+        task=CUBE_TO_PLATE_TASK,
+        robot_uid="panda",
+        seed=1014582103,
+        angle_deg=0,
+        controller_mode="sqp_specific",
+    ))
+
+    assert result.success, result.as_dict()
+    final = result.evaluation["final_conditions"]
+    assert final["inside_plate"] is True
+    assert final["support_contact"] is True
+
+
+def test_lying_cylinder_trajectory_keeps_q7_fifteen_degrees_from_limits() -> None:
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        task=PLACE_OBJECT_ON_PAPER_TASK,
+        robot_uid="panda",
+        seed=2253453209,
+        angle_deg=0,
+        controller_mode="sqp_specific",
+        maximum_frames=1500,
+    ))
+
+    assert result.success, result.as_dict()
+    extrema = result.evaluation["joint_position_extrema_deg"]
+    model = load_scene_model(GEOMETRY_REGION_CYLINDER_LYING_SCENE, "panda")
+    handles = find_handles(model, get_robot_spec("panda"))
+    lower_deg = float(np.degrees(handles.joint_lower[6]))
+    upper_deg = float(np.degrees(handles.joint_upper[6]))
+    assert extrema["minimum"][6] >= lower_deg + 15.0
+    assert extrema["maximum"][6] <= upper_deg - 15.0
 
 
 @pytest.mark.parametrize("seed", REPRESENTATIVE_SEEDS)

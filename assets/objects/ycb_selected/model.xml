@@ -48,6 +48,8 @@
     <material name="ycb_cup_i_mat" rgba="0.08 0.52 0.07 1" specular="0.22" shininess="0.16"/>
     <material name="disposable_plastic_cup_mat" rgba="0.72 0.90 1.0 0.30" specular="0.90" shininess="0.82"/>
     <material name="disposable_paper_cup_mat" rgba="0.94 0.88 0.74 1" specular="0.08" shininess="0.04"/>
+    <material name="unseen_white_region_mat" rgba="0.99 0.99 0.97 1"
+              specular="0.02" shininess="0.01"/>
   </asset>
 
   <default>
@@ -74,8 +76,16 @@
     </body>
     <body name="ycb_sugar_box" pos="0.60 0.18 0.275">
       <freejoint/><inertial pos="0 0 0.044" mass="0.06425" diaginertia="0.000053125 0.0000446875 0.0000146875"/>
-      <geom class="ycb_contact" type="box" pos="0 0 0.044" size="0.012 0.023 0.0435"/>
+      <geom name="ycb_sugar_box_geom" class="ycb_contact" type="box"
+            pos="0 0 0.044" size="0.012 0.023 0.0435"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_sugar_box_mesh" material="ycb_sugar_box_mat"/>
+    </body>
+
+    <!-- Benchmark-only white target for the upright sugar-box placement. -->
+    <body name="unseen_box_white_region" pos="0.62 0 0.27535">
+      <geom name="unseen_box_white_region_geom" type="plane"
+            size="0.022 0.033 0.0001" material="unseen_white_region_mat"
+            contype="0" conaffinity="0" group="1"/>
     </body>
 
     <!-- Red and white tableware variants share YCB geometry. -->
@@ -117,7 +127,8 @@
     </body>
     <body name="ycb_plate_white" pos="0.42 -0.23 0.275">
       <freejoint/><inertial pos="0 0 0.012" mass="0.279" diaginertia="0.00118 0.00118 0.00236"/>
-      <geom class="ycb_contact" type="cylinder" pos="0 0 0.012" size="0.128 0.012"/>
+      <geom name="ycb_plate_white_top" class="ycb_contact" type="cylinder"
+            pos="0 0 0.012" size="0.128 0.012"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_plate_mesh" material="ycb_plate_white_mat"/>
     </body>
     <body name="ycb_plate_red" pos="0.42 0.23 0.275">
@@ -129,19 +140,22 @@
     <!-- Sports balls include a small flat stabilizer to prevent idle rolling. -->
     <body name="ycb_baseball" pos="0.43 -0.12 0.275">
       <freejoint/><inertial pos="0 0 0.0365" mass="0.148" diaginertia="0.000079 0.000079 0.000079"/>
-      <geom class="ycb_contact" type="sphere" pos="0 0 0.0365" size="0.0365"/>
+      <geom name="ycb_baseball_geom" class="ycb_contact" type="sphere"
+            pos="0 0 0.0365" size="0.0365"/>
       <geom class="ycb_contact" type="box" pos="0 0 0.0015" size="0.011 0.011 0.0015"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_baseball_mesh" material="ycb_baseball_mat"/>
     </body>
     <body name="ycb_tennis_ball" pos="0.52 0.0 0.275">
       <freejoint/><inertial pos="0 0 0.0335" mass="0.058" diaginertia="0.000026 0.000026 0.000026"/>
-      <geom class="ycb_contact" type="sphere" pos="0 0 0.0335" size="0.0335"/>
+      <geom name="ycb_tennis_ball_geom" class="ycb_contact" type="sphere"
+            pos="0 0 0.0335" size="0.0335"/>
       <geom class="ycb_contact" type="box" pos="0 0 0.0015" size="0.010 0.010 0.0015"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_tennis_mesh" material="ycb_tennis_mat"/>
     </body>
     <body name="ycb_golf_ball" pos="0.61 0.12 0.275">
       <freejoint/><inertial pos="0 0 0.0213" mass="0.046" diaginertia="0.0000084 0.0000084 0.0000084"/>
-      <geom class="ycb_contact" type="sphere" pos="0 0 0.0213" size="0.0213"/>
+      <geom name="ycb_golf_ball_geom" class="ycb_contact" type="sphere"
+            pos="0 0 0.0213" size="0.0213"/>
       <geom class="ycb_contact" type="box" pos="0 0 0.0012" size="0.007 0.007 0.0012"/>
       <geom class="ycb_visual" type="mesh" mesh="ycb_golf_mesh" material="ycb_golf_mat"/>
     </body>

@@ -17,7 +17,7 @@ from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
 
 
 def _task_json(root: Path) -> None:
-    task = root / "blocks_blue_block_to_plate"
+    task = root / "geometry_plate_box_upright"
     task.mkdir(parents=True)
     (task / "task_metadata.json").write_text(json.dumps({
         "schema_version": "7.0",
@@ -53,20 +53,27 @@ def run_checks() -> None:
     observed_states: list[np.ndarray] = []
 
     def handler(connection: ServerConnection) -> None:
-        connection.send(msgpack_numpy.packb({"config": "pi05_franka_mujoco_joint16"}))
-        request = msgpack_numpy.unpackb(connection.recv())
-        observed_states.append(np.asarray(request["observation/state"]))
-        assert request["prompt"] == "Place the blue block on the white plate"
-        assert request["observation/image"].shape == (48, 64, 3)
-        assert request["observation/wrist_image"].shape == (48, 64, 3)
-        actions = np.zeros((2, 7), dtype=np.float32)
-        actions[:, 6] = -1.0
-        connection.send(msgpack_numpy.packb({
-            "actions": actions,
-            "stage_target_pose": np.tile((np.pi, 0.0, 0.0), (2, 1)),
-            "tolerance_frame": np.tile((np.pi, 0.0, 0.0), (2, 1)),
-            "rotation_tolerance": np.tile((0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1)),
-        }))
+        connection.send(msgpack_numpy.packb({"config": "pi05_franka_mujoco_joint19"}))
+        try:
+            while True:
+                request = msgpack_numpy.unpackb(connection.recv())
+                observed_states.append(np.asarray(request["observation/state"]))
+                assert request["prompt"] == "Place the blue block on the white plate"
+                assert request["observation/image"].shape == (48, 64, 3)
+                assert request["observation/wrist_image"].shape == (48, 64, 3)
+                actions = np.zeros((2, 7), dtype=np.float32)
+                actions[:, 6] = -1.0
+                connection.send(msgpack_numpy.packb({
+                    "actions": actions,
+                    "stage_target_pose": np.tile(
+                        (1.0, 0.0, 0.0, 0.0, -1.0, 0.0), (2, 1),
+                    ),
+                    "rotation_tolerance": np.tile(
+                        (0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1),
+                    ),
+                }))
+        except Exception:
+            return
 
     server = serve(handler, "127.0.0.1", 0)
     thread = threading.Thread(target=server.serve_forever)
@@ -93,6 +100,11 @@ def run_checks() -> None:
             assert summary["status"] == "complete"
             assert summary["completed_episodes"] == 1
             assert summary["configuration"]["tolerance_release"] is False
+            assert summary["configuration"]["maximum_duration_s"] == 0.2
+            assert summary["configuration"]["dataset_duration_margin_s"] == 5.0
+            assert summary["configuration"]["maximum_duration_source"] == (
+                "explicit_maximum_steps"
+            )
             assert summary["episodes"][0]["termination_reason"] == "timeout"
             episode = summary_path.parent / summary["episodes"][0]["path"]
             rollout = json.loads((episode / "rollout.json").read_text(encoding="utf-8"))
@@ -100,7 +112,27 @@ def run_checks() -> None:
             assert rollout["episode"]["evaluation"]["feedback_frequency_hz"] == 1000.0
             assert rollout["episode"]["controller"].endswith("Specific")
             assert rollout["rollout"][0]["tolerance"]["mode"] == "off"
-            assert rollout["rollout"][0]["policy_task_tolerance_prediction"] is not None
+            off_prediction = rollout["rollout"][0][
+                "policy_task_tolerance_prediction"
+            ]
+            assert off_prediction is not None
+            assert len(off_prediction["stage_target_rotation_6d_raw"]) == 6
+            assert np.asarray(
+                off_prediction["stage_target_rotation_matrix_raw"],
+            ).shape == (3, 3)
+            assert len(off_prediction["rotation_tolerance_rad_raw"]) == 6
+            assert off_prediction["ema"] is not None
+            off_truth = rollout["rollout"][0]["task_tolerance_ground_truth"]
+            assert off_truth["phase"] == "pregrasp"
+            assert off_truth["subtask_index"] == 0
+            assert len(off_truth["stage_target_pose"]["rotation_6d"]) == 6
+            assert np.asarray(
+                off_truth["stage_target_pose"]["rotation_matrix"],
+            ).shape == (3, 3)
+            np.testing.assert_allclose(
+                off_truth["rotation_tolerance_rad"],
+                np.radians((0.0, 0.0, 30.0, 30.0, 0.0, 0.0)),
+            )
             assert (episode / "main_rgb.mp4").stat().st_size > 0
             assert (episode / "wrist_rgb.mp4").stat().st_size > 0
 
@@ -129,15 +161,32 @@ def run_checks() -> None:
             tolerance_rollout = json.loads(
                 (tolerance_episode / "rollout.json").read_text(encoding="utf-8")
             )
-            oracle = tolerance_rollout["episode"]["oracle_tolerance"]
-            assert oracle["source"] == "dataset scripted-plan oracle"
-            np.testing.assert_allclose(
-                oracle["pregrasp"]["rotation_tolerance_rad"],
-                (0.0, 0.0, np.pi / 6.0, np.pi / 6.0, 0.0, 0.0),
+            assert tolerance_rollout["episode"][
+                "ground_truth_tolerance_source"
+            ] == "hard_coded_v1_tolerance_summary_v2"
+            assert tolerance_rollout["episode"]["tolerance_mode"] == (
+                "dataset-oracle"
             )
             assert tolerance_rollout["rollout"][0]["tolerance"]["ranged_axes"] == [
                 False, True, False,
             ]
+            np.testing.assert_allclose(
+                tolerance_rollout["rollout"][0]["tolerance"][
+                    "rotation_tolerance_rad"
+                ],
+                np.radians((0.0, 0.0, 30.0, 30.0, 0.0, 0.0)),
+            )
+            assert tolerance_rollout["rollout"][0]["tolerance"][
+                "parameter_source"
+            ] == "hard_coded_v1_tolerance_summary_v2"
+            np.testing.assert_allclose(
+                tolerance_rollout["rollout"][0]["tolerance"][
+                    "stage_target_rotation_matrix"
+                ],
+                tolerance_rollout["rollout"][0][
+                    "policy_task_tolerance_prediction"
+                ]["ema"]["stage_target_rotation_matrix"],
+            )
             routing = tolerance_rollout["episode"]["domain_randomization"]["seed_routing"]
             assert routing["episode_seed"] == 7
             assert routing["environment_seed"] == -1
@@ -178,7 +227,7 @@ def run_checks() -> None:
                 predicted_summary_path.read_text(encoding="utf-8")
             )
             assert predicted_summary["configuration"]["tolerance_parameter_source"] == (
-                "OpenPI pi05_franka_mujoco_joint16 output"
+                "OpenPI pi05_franka_mujoco_joint19 output"
             )
             predicted_episode = (
                 predicted_summary_path.parent
@@ -187,7 +236,14 @@ def run_checks() -> None:
             predicted_rollout = json.loads(
                 (predicted_episode / "rollout.json").read_text(encoding="utf-8")
             )
-            assert predicted_rollout["episode"]["oracle_tolerance"] is None
+            assert predicted_rollout["episode"][
+                "ground_truth_tolerance_source"
+            ] is None
+            assert predicted_rollout["episode"][
+                "task_tolerance_ground_truth"
+            ]["rotation_tolerance_source"] == (
+                "hard_coded_v1_tolerance_summary_v2"
+            )
             assert predicted_rollout["rollout"][0]["tolerance"]["mode"] == (
                 "policy-predicted"
             )
@@ -197,7 +253,44 @@ def run_checks() -> None:
             prediction = predicted_rollout["rollout"][0][
                 "policy_task_tolerance_prediction"
             ]
-            np.testing.assert_allclose(prediction["rotation_tolerance_rad"], (0.0, 0.0, 0.2, 0.2, 0.0, 0.0))
+            np.testing.assert_allclose(
+                prediction["rotation_tolerance_rad_raw"],
+                (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
+            )
+            assert len(prediction["stage_target_rotation_6d_raw"]) == 6
+            assert np.asarray(
+                prediction["stage_target_rotation_matrix_raw"],
+            ).shape == (3, 3)
+            np.testing.assert_allclose(
+                prediction["ema"]["rotation_tolerance_rad"],
+                (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
+            )
+            assert predicted_rollout["rollout"][0]["tolerance"][
+                "parameter_source"
+            ] == "joint19_ema"
+            np.testing.assert_allclose(
+                predicted_rollout["rollout"][0]["tolerance"][
+                    "rotation_tolerance_rad"
+                ],
+                prediction["ema"]["rotation_tolerance_rad"],
+            )
+            np.testing.assert_allclose(
+                predicted_rollout["rollout"][0]["tolerance"][
+                    "stage_target_rotation_matrix"
+                ],
+                prediction["ema"]["stage_target_rotation_matrix"],
+            )
+            predicted_truth = predicted_rollout["rollout"][0][
+                "task_tolerance_ground_truth"
+            ]
+            assert predicted_truth["sources"] == {
+                "stage_target_pose": "seeded_preset_demonstration_endpoint",
+                "rotation_tolerance": "hard_coded_v1_tolerance_summary_v2",
+            }
+            np.testing.assert_allclose(
+                predicted_truth["rotation_tolerance_rad"],
+                np.radians((0.0, 0.0, 30.0, 30.0, 0.0, 0.0)),
+            )
 
             block_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
                 task=BLOCK_TO_PLATE_TASK,

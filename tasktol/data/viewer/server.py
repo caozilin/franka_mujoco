@@ -16,6 +16,11 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
+import numpy as np
+
+from ...geometry import canonical_rotation_vector, rotation_matrix
+from ...tolerance.annotations import box_tolerance_frame
+
 
 STATIC_ROOT = Path(__file__).with_name("static")
 MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
@@ -273,18 +278,150 @@ class DatasetCatalog:
                         ),
                         "rotation_tolerance_profile": name,
                     })
+
+        # Current benchmark rollouts store stage truth and joint19 prediction
+        # per frame rather than the legacy episode-level oracle. Build a
+        # viewer-only annotation for every frame so the dataset inspector and
+        # timeline can render changing model/EMA parameters without flattening
+        # them into one stage-wide value.
+        truth_by_stage: dict[tuple[int, str], dict[str, Any]] = {}
+        for frame in frames:
+            truth = frame.get("task_tolerance_ground_truth")
+            if not isinstance(truth, dict):
+                continue
+            phase = str(truth.get("phase", frame.get("phase", "pregrasp")))
+            subtask_index = max(0, int(truth.get(
+                "subtask_index", frame.get("subtask_index", 0),
+            )))
+            truth_by_stage[(subtask_index, phase)] = truth
+
+        phase_index_by_name = {
+            "pregrasp": 0, "grasp": 1,
+            "postgrasp": 2, "release": 3,
+        }
+        truth_phase_by_name = {
+            "pregrasp": "pregrasp", "grasp": "pregrasp",
+            "postgrasp": "postgrasp", "release": "postgrasp",
+        }
+
+        def matrix_value(value: Any) -> np.ndarray | None:
+            try:
+                matrix = np.asarray(value, dtype=float)
+            except (TypeError, ValueError):
+                return None
+            if matrix.shape != (3, 3) or not np.all(np.isfinite(matrix)):
+                return None
+            return matrix
+
+        def rollout_annotation(frame: dict[str, Any]) -> dict[str, Any] | None:
+            phase = str(frame.get("phase", "pregrasp"))
+            subtask_index = max(0, int(frame.get("subtask_index", 0)))
+            truth_phase = truth_phase_by_name.get(phase, phase)
+            truth = truth_by_stage.get((subtask_index, truth_phase))
+            truth_pose = (
+                truth.get("stage_target_pose", {})
+                if isinstance(truth, dict) else {}
+            )
+            runtime = frame.get("tolerance")
+            runtime = runtime if isinstance(runtime, dict) else {}
+            prediction = frame.get("policy_task_tolerance_prediction")
+            prediction = prediction if isinstance(prediction, dict) else {}
+            ema = prediction.get("ema")
+            ema = ema if isinstance(ema, dict) else {}
+
+            target_matrix = matrix_value(
+                runtime.get("stage_target_rotation_matrix")
+            )
+            target_source = runtime.get("parameter_source")
+            if target_matrix is None:
+                target_matrix = matrix_value(
+                    ema.get("stage_target_rotation_matrix")
+                )
+                if target_matrix is not None:
+                    target_source = "joint19_ema_not_applied"
+            if target_matrix is None:
+                target_matrix = matrix_value(truth_pose.get("rotation_matrix"))
+                if target_matrix is not None:
+                    target_source = "seeded_preset_ground_truth"
+            if target_matrix is None:
+                rotvec = truth_pose.get("rotation_vector_base_rad")
+                try:
+                    candidate = np.asarray(rotvec, dtype=float)
+                except (TypeError, ValueError):
+                    candidate = np.empty(0)
+                if candidate.shape == (3,) and np.all(np.isfinite(candidate)):
+                    target_matrix = rotation_matrix(candidate)
+                    target_source = "seeded_preset_ground_truth"
+            if target_matrix is None:
+                return None
+
+            tolerance_matrix = matrix_value(
+                runtime.get("tolerance_frame_rotation_matrix")
+            )
+            if tolerance_matrix is None:
+                tolerance_matrix = box_tolerance_frame(target_matrix)
+
+            bounds = runtime.get("rotation_tolerance_rad")
+            bounds_source = runtime.get("parameter_source")
+            respect_runtime_axes = bool(bounds is not None)
+            if not isinstance(bounds, list) or len(bounds) != 6:
+                bounds = ema.get("rotation_tolerance_rad")
+                bounds_source = "joint19_ema_not_applied"
+                respect_runtime_axes = False
+            if not isinstance(bounds, list) or len(bounds) != 6:
+                bounds = (
+                    truth.get("rotation_tolerance_rad")
+                    if isinstance(truth, dict) else None
+                )
+                bounds_source = "hard_coded_v1_tolerance_summary_v2"
+                respect_runtime_axes = False
+            if not isinstance(bounds, list) or len(bounds) != 6:
+                bounds = [0.0] * 6
+                bounds_source = None
+
+            # Grasp and Release are Specific even though runtime state retains
+            # the preceding stable-stage parameters for handoff telemetry.
+            if phase in ("grasp", "release"):
+                respect_runtime_axes = True
+
+            position = truth_pose.get("position_m")
+            if not isinstance(position, list) or len(position) != 3:
+                nominal = frame.get("vla_nominal_target_pose", {})
+                position = nominal.get("position_m", [0.0, 0.0, 0.0])
+            return {
+                "source_phase": phase,
+                "subtask_index": subtask_index,
+                "stage_target_pose": {
+                    "position_m": position,
+                    "rotation_vector_base_rad": canonical_rotation_vector(
+                        target_matrix,
+                    ).tolist(),
+                },
+                "tolerance_frame_rotation_vector_base_rad": (
+                    canonical_rotation_vector(tolerance_matrix).tolist()
+                ),
+                "rotation_tolerance_rad": bounds,
+                "rotation_tolerance_profile": phase,
+                "viewer_parameter_source": {
+                    "stage_target_pose": target_source,
+                    "rotation_tolerance": bounds_source,
+                },
+                "viewer_respect_runtime_ranged_axes": respect_runtime_axes,
+            }
+
         for frame in frames:
             frame["nominal_target_pose"] = frame.get(
                 "vla_nominal_target_pose",
                 frame.get("controller_target_pose", frame.get("ee_state", {})),
             )
-            if annotations:
-                phase = str(frame.get("phase", "pregrasp"))
-                phase_index = {
-                    "pregrasp": 0, "grasp": 1,
-                    "postgrasp": 2, "release": 3,
-                }.get(phase, 0)
-                subtask_index = max(0, int(frame.get("subtask_index", 0)))
+            phase = str(frame.get("phase", "pregrasp"))
+            phase_index = phase_index_by_name.get(phase, 0)
+            subtask_index = max(0, int(frame.get("subtask_index", 0)))
+            dynamic_annotation = rollout_annotation(frame)
+            if dynamic_annotation is not None:
+                frame["viewer_tolerance_annotation"] = dynamic_annotation
+                frame["stage_annotation_id"] = 4 * subtask_index + phase_index
+            elif annotations:
                 frame["stage_annotation_id"] = min(
                     4 * subtask_index + phase_index,
                     len(annotations) - 1,

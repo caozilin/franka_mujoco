@@ -8,6 +8,8 @@ import mujoco
 
 from .catalog import (
     ADJUST_BOTTLE_TASK,
+    APPLE_TO_BOWL_TASK,
+    APPLE_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     BLOCK_TO_PLATE_TASK,
@@ -17,12 +19,15 @@ from .catalog import (
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     INSERT_OBJECT_TASK,
+    LEMON_TO_BOWL_TASK,
+    LEMON_TO_PLATE_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    SPORTS_BALL_TO_PLATE_TASK,
     STACK_COLORED_BLOCKS_TASK,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
@@ -30,6 +35,8 @@ from .catalog import (
     OPEN_HANDLE_POT_LID_TASK,
     STRAWBERRY_TO_BOWL_TASK,
     STRAWBERRY_TO_PLATE_TASK,
+    UPRIGHT_BOX_TO_PLATE_TASK,
+    UPRIGHT_BOX_TO_REGION_TASK,
 )
 from .evaluation.adjust_bottle import AdjustBottleEvaluator
 from .evaluation.ball_paper_sequence import BallPaperSequenceEvaluator
@@ -62,6 +69,12 @@ from ..simulation.scenes import (
     OPEN_HANDLE_POT_LID_SCENE,
     CLOSE_CYLINDRICAL_POT_LID_SCENE,
     CLOSE_HANDLE_POT_LID_SCENE,
+    UNSEEN_BOX_PLATE_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
+    UNSEEN_BUTTON_SCENE,
+    UNSEEN_FRUIT_RECEPTACLES_SCENE,
+    UNSEEN_POWER_STRIP_SCENE,
+    UNSEEN_SPORTS_BALL_PLATE_SCENE,
 )
 from .evaluation.paper_placement import PaperPlacementEvaluator
 from .evaluation.rotate_knob import RotateKnobEvaluator
@@ -69,6 +82,12 @@ from .evaluation.color_block_stack import ColorBlockStackEvaluator
 from .evaluation.press_device import PressDeviceEvaluator
 from .evaluation.pot_lid import PotLidEvaluator
 from .evaluation.types import TaskEvaluator
+from .evaluation.unseen_objects import (
+    UnseenUprightBoxRegionEvaluator,
+    unseen_fruit_evaluator,
+    unseen_sports_ball_evaluator,
+    unseen_upright_box_plate_evaluator,
+)
 
 
 _EVALUATOR_FACTORIES: dict[
@@ -101,6 +120,45 @@ _EVALUATOR_FACTORIES: dict[
         "Insert Object",
         INSERT_OBJECT_TASK,
     ): InsertObjectEvaluator,
+    (UNSEEN_FRUIT_RECEPTACLES_SCENE, APPLE_TO_PLATE_TASK): (
+        lambda model, data: unseen_fruit_evaluator(
+            model, data, fruit="apple", receptacle="plate",
+        )
+    ),
+    (UNSEEN_FRUIT_RECEPTACLES_SCENE, APPLE_TO_BOWL_TASK): (
+        lambda model, data: unseen_fruit_evaluator(
+            model, data, fruit="apple", receptacle="bowl",
+        )
+    ),
+    (UNSEEN_FRUIT_RECEPTACLES_SCENE, LEMON_TO_PLATE_TASK): (
+        lambda model, data: unseen_fruit_evaluator(
+            model, data, fruit="lemon", receptacle="plate",
+        )
+    ),
+    (UNSEEN_FRUIT_RECEPTACLES_SCENE, LEMON_TO_BOWL_TASK): (
+        lambda model, data: unseen_fruit_evaluator(
+            model, data, fruit="lemon", receptacle="bowl",
+        )
+    ),
+    (UNSEEN_SPORTS_BALL_PLATE_SCENE, SPORTS_BALL_TO_PLATE_TASK): (
+        unseen_sports_ball_evaluator
+    ),
+    (UNSEEN_BOX_PLATE_SCENE, UPRIGHT_BOX_TO_PLATE_TASK): (
+        unseen_upright_box_plate_evaluator
+    ),
+    (UNSEEN_BOX_REGION_SCENE, UPRIGHT_BOX_TO_REGION_TASK): (
+        UnseenUprightBoxRegionEvaluator
+    ),
+    (UNSEEN_BUTTON_SCENE, PRESS_BUTTON_TASK): (
+        lambda model, data: PressDeviceEvaluator(
+            model, data, root_prefix="press_button_",
+        )
+    ),
+    (UNSEEN_POWER_STRIP_SCENE, PRESS_POWER_STRIP_TASK): (
+        lambda model, data: PressDeviceEvaluator(
+            model, data, root_prefix="power_strip_",
+        )
+    ),
     (
         "Fruit Receptacles",
         BANANA_TO_PLATE_TASK,

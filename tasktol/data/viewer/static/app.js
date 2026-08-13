@@ -131,6 +131,7 @@ function matrixRotvec(matrix) {
 }
 
 function annotationFor(frame) {
+  if (frame.viewer_tolerance_annotation) return frame.viewer_tolerance_annotation;
   return state.annotations.find(item => Number(item.id) === Number(frame.stage_annotation_id)) || null;
 }
 
@@ -143,6 +144,7 @@ function limitsFor(annotation) {
 
 function limitsForFrame(frame, annotation) {
   const limits = limitsFor(annotation);
+  if (annotation?.viewer_respect_runtime_ranged_axes === false) return limits;
   const ranged = frame.tolerance?.ranged_axes;
   if (!Array.isArray(ranged)) return limits;
   return limits.map((value, index) => ranged[Math.floor(index / 2)] ? value : 0);
@@ -211,39 +213,81 @@ async function loadDatasets() {
 
 function folderForDataset(dataset) {
   const parts = String(dataset.relative_path || "").split("/").filter(Boolean);
+  if (dataset.source_type === "benchmark") {
+    const tasksIndex = parts.indexOf("tasks");
+    const runParts = tasksIndex > 0 ? parts.slice(0, tasksIndex) : parts;
+    return `benchmark:${runParts.join("/")}`;
+  }
   const robot = String(dataset.robot || "other");
-  if (dataset.source_type === "dataset" && parts.length > 1) return parts[0];
-  if (dataset.source_type === "benchmark" && parts.length > 2
-      && (parts[0] === robot || parts[0].startsWith(`${robot}_`))) return parts[0];
-  return robot;
+  const robotIndex = parts.indexOf(robot);
+  const directory = robotIndex >= 0 ? parts.slice(0, robotIndex + 1) : [robot];
+  return `dataset:${directory.join("/")}`;
+}
+
+function folderDetails(key) {
+  const separator = key.indexOf(":");
+  const source = key.slice(0, separator);
+  const path = key.slice(separator + 1);
+  const parts = path.split("/").filter(Boolean);
+  if (source === "benchmark") {
+    return {
+      source, path,
+      group: parts.slice(0, -1).join(" / ") || "Benchmark",
+      label: parts.at(-1) || path,
+      title: path,
+    };
+  }
+  return {
+    source, path, group: "Datasets",
+    label: parts.join(" / ") || path, title: path,
+  };
 }
 
 function datasetFolders() {
   const folders = new Map();
   state.datasets.forEach(dataset => {
     const name = folderForDataset(dataset);
-    const entry = folders.get(name) || {name, datasets: 0, episodes: 0};
+    const entry = folders.get(name) || {
+      name, ...folderDetails(name), datasets: 0, episodes: 0,
+    };
     entry.datasets += 1;
     entry.episodes += Number(dataset.episode_count || 0);
     folders.set(name, entry);
   });
-  return [...folders.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...folders.values()].sort((a, b) => (
+    a.source.localeCompare(b.source)
+    || b.path.localeCompare(a.path, undefined, {numeric: true})
+  ));
 }
 
 function renderFolderList() {
-  const container = $("#folderList");
-  container.innerHTML = "";
-  datasetFolders().forEach(folder => {
-    const button = document.createElement("button");
-    button.className = `folder-item${state.folder === folder.name ? " active" : ""}`;
-    button.innerHTML = `<strong></strong><span></span>`;
-    button.querySelector("strong").textContent = folder.name;
-    button.querySelector("strong").title = folder.name;
-    const itemLabel = `item${folder.datasets === 1 ? "" : "s"}`;
-    button.querySelector("span").textContent = `${folder.datasets} ${itemLabel} · ${folder.episodes} eps`;
-    button.addEventListener("click", () => selectFolder(folder.name));
-    container.appendChild(button);
+  const select = $("#folderSelect");
+  const folders = datasetFolders();
+  select.innerHTML = "";
+  const groups = new Map();
+  folders.forEach(folder => {
+    const items = groups.get(folder.group) || [];
+    items.push(folder);
+    groups.set(folder.group, items);
   });
+  groups.forEach((items, label) => {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = label;
+    items.forEach(folder => {
+      const option = document.createElement("option");
+      option.value = folder.name;
+      option.textContent = `${folder.label} (${folder.datasets} items / ${folder.episodes} eps)`;
+      option.title = folder.title;
+      optgroup.appendChild(option);
+    });
+    select.appendChild(optgroup);
+  });
+  select.value = state.folder || "";
+  const active = folders.find(folder => folder.name === state.folder);
+  $("#folderSummary").textContent = active
+    ? `${active.title} · ${active.datasets} items · ${active.episodes} episodes`
+    : "No folder selected";
+  $("#folderSummary").title = active?.title || "";
 }
 
 async function selectFolder(folder) {
@@ -260,8 +304,10 @@ async function selectFolder(folder) {
 function renderDatasetList() {
   const container = $("#datasetList");
   container.innerHTML = "";
+  let visibleCount = 0;
   state.datasets.forEach((dataset, index) => {
     if (folderForDataset(dataset) !== state.folder) return;
+    visibleCount += 1;
     const button = document.createElement("button");
     button.className = `dataset-item${state.dataset === dataset ? " active" : ""}`;
     button.innerHTML = `<strong></strong><span></span>`;
@@ -277,6 +323,8 @@ function renderDatasetList() {
     button.addEventListener("click", () => selectDataset(index));
     container.appendChild(button);
   });
+  const heading = document.querySelector(".dataset-heading > span");
+  if (heading) heading.textContent = `Folder contents · ${visibleCount}`;
 }
 
 async function selectDataset(index, requestedEpisode = null) {
@@ -716,6 +764,7 @@ function drawCharts() {
 }
 
 $("#playButton").addEventListener("click",togglePlayback);
+$("#folderSelect").addEventListener("change", event => selectFolder(event.target.value));
 mainVideo.addEventListener("ended",pauseVideos);
 $("#timeline").addEventListener("input", event => {
   const time=Number(event.target.value);mainVideo.currentTime=time;wristVideo.currentTime=time;updateFrame(videoFrameIndex(time),true);

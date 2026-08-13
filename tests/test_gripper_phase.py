@@ -19,7 +19,9 @@ def test_release_to_pregrasp_advances_subtask() -> None:
     classifier.update(np.array((0.040, 0.040)), True)
     classifier.update(np.array((0.030, 0.030)), True)
     classifier.update(np.array((0.030, 0.030)), True)
+    classifier.update(np.array((0.030, 0.030)), True)
     classifier.update(np.array((0.030, 0.030)), False)
+    classifier.update(np.array((0.040, 0.040)), False)
     classifier.update(np.array((0.040, 0.040)), False)
     observation = classifier.update(np.array((0.040, 0.040)), False)
     assert observation.phase is ManipulationPhase.PREGRASP
@@ -27,18 +29,54 @@ def test_release_to_pregrasp_advances_subtask() -> None:
     assert observation.subtask_index == 1
 
 
-def test_failed_grasp_release_does_not_advance_subtask() -> None:
+def test_stable_phases_latch_until_the_next_command_edge() -> None:
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    assert classifier.update(np.array((0.040, 0.040)), False).phase is (
+        ManipulationPhase.PREGRASP
+    )
+    for _ in range(5):
+        assert classifier.update(np.array((0.040, 0.040)), False).phase is (
+            ManipulationPhase.PREGRASP
+        )
+    assert classifier.update(np.array((0.040, 0.040)), True).phase is (
+        ManipulationPhase.GRASP
+    )
+    classifier.update(np.array((0.030, 0.030)), True)
+    classifier.update(np.array((0.030, 0.030)), True)
+    assert classifier.update(np.array((0.030, 0.030)), True).phase is (
+        ManipulationPhase.POSTGRASP
+    )
+    for _ in range(5):
+        assert classifier.update(np.array((0.030, 0.030)), True).phase is (
+            ManipulationPhase.POSTGRASP
+        )
+
+
+def test_zero_width_stable_close_still_enters_postgrasp() -> None:
     classifier = PhaseClassifier(load_scene_model("Blocks"))
     classifier.update(np.array((0.040, 0.040)), False)
     classifier.update(np.array((0.040, 0.040)), True)
     classifier.update(np.array((0.000, 0.000)), True)
     classifier.update(np.array((0.000, 0.000)), True)
+    closed = classifier.update(np.array((0.000, 0.000)), True)
+    assert closed.phase is ManipulationPhase.POSTGRASP
     classifier.update(np.array((0.000, 0.000)), False)
+    classifier.update(np.array((0.040, 0.040)), False)
     classifier.update(np.array((0.040, 0.040)), False)
     observation = classifier.update(np.array((0.040, 0.040)), False)
     assert observation.phase is ManipulationPhase.PREGRASP
-    assert observation.subtask_changed is False
-    assert observation.subtask_index == 0
+    assert observation.subtask_changed is True
+    assert observation.subtask_index == 1
+
+
+def test_asymmetric_fingers_use_stable_total_width() -> None:
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    classifier.update(np.array((0.040, 0.040)), False)
+    classifier.update(np.array((0.040, 0.040)), True)
+    classifier.update(np.array((0.025, 0.035)), True)
+    classifier.update(np.array((0.0251, 0.0349)), True)
+    observation = classifier.update(np.array((0.0249, 0.0351)), True)
+    assert observation.phase is ManipulationPhase.POSTGRASP
 
 
 def run_checks() -> None:
@@ -71,6 +109,8 @@ def run_checks() -> None:
 
     # Stable non-zero closure means contact/holding according to the requested
     # kinematic heuristic; sub-threshold solver jitter is tolerated.
+    observation = classifier.update(np.array((0.0301, 0.0299)), True)
+    assert observation.phase is ManipulationPhase.GRASP
     observation = classifier.update(np.array((0.0301, 0.0299)), True)
     assert observation.phase is ManipulationPhase.POSTGRASP
 

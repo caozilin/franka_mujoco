@@ -16,6 +16,12 @@ from .scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
     GEOMETRY_TRAINING_SCENES,
+    UNSEEN_BOX_PLATE_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
+    UNSEEN_BUTTON_SCENE,
+    UNSEEN_FRUIT_RECEPTACLES_SCENE,
+    UNSEEN_POWER_STRIP_SCENE,
+    UNSEEN_SPORTS_BALL_PLATE_SCENE,
 )
 from .robots import RobotSpec, get_robot_spec
 
@@ -64,6 +70,15 @@ _SCENE_INCLUDES = {
     "Click Bell": "assets/objects/press_devices/model.xml",
     "Press Button": "assets/objects/press_devices/model.xml",
     "Press Power Strip": "assets/objects/press_devices/model.xml",
+    UNSEEN_FRUIT_RECEPTACLES_SCENE: (
+        "assets/objects/fruits/model.xml",
+        "assets/objects/ycb_selected/model.xml",
+    ),
+    UNSEEN_SPORTS_BALL_PLATE_SCENE: "assets/objects/ycb_selected/model.xml",
+    UNSEEN_BOX_PLATE_SCENE: "assets/objects/ycb_selected/model.xml",
+    UNSEEN_BOX_REGION_SCENE: "assets/objects/ycb_selected/model.xml",
+    UNSEEN_BUTTON_SCENE: "assets/objects/press_devices/model.xml",
+    UNSEEN_POWER_STRIP_SCENE: "assets/objects/press_devices/model.xml",
     "Insert Object": "assets/objects/object_insert/model.xml",
     "Fruit Receptacles": "assets/objects/fruit_receptacles/model.xml",
     "Paper Placement": "assets/objects/paper_placement/model.xml",
@@ -423,7 +438,12 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     ]
     _rebase_xml_paths(root)
 
-    wanted_include = _SCENE_INCLUDES.get(scene_name)
+    configured_includes = _SCENE_INCLUDES.get(scene_name)
+    wanted_includes = (
+        set(configured_includes)
+        if isinstance(configured_includes, tuple)
+        else ({configured_includes} if configured_includes is not None else set())
+    )
     temporary_paths: list[Path] = []
     robot_include = _build_robot_include(spec)
     if robot_include is not None:
@@ -436,7 +456,7 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
             if robot_include is not None:
                 include.set("file", robot_include.name)
             continue
-        if wanted_include is None or include_file != wanted_include:
+        if include_file not in wanted_includes:
             root.remove(include)
             continue
 
