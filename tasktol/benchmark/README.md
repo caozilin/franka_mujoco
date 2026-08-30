@@ -1,9 +1,14 @@
 # OpenPI benchmark
 
 The first benchmark evaluates the conventional, tolerance-disabled output of
-the local OpenPI `pi05_franka_mujoco` policy. Tasks and language instructions
-are discovered recursively from `datasets/v1/**/task_metadata.json` and `instructions.json`;
-the CLI does not maintain a second task-name list.
+the local OpenPI `pi05_franka_mujoco` policy. When a collected dataset exists,
+tasks and language instructions are discovered recursively from
+`datasets/v1/**/task_metadata.json` and `instructions.json`. If no tasks have
+been collected for the selected robot, the benchmark automatically uses the
+curated task and instruction registry bundled with this repository. A real
+dataset remains authoritative and additionally supplies demonstration-derived
+rollout deadlines; the built-in catalogue uses the collection default of 600
+frames plus the normal five-second benchmark margin.
 
 For the complete policy-predicted TaskTol mode, start the server with the
 joint19 configuration (the generic server itself is unchanged):
@@ -12,7 +17,7 @@ joint19 configuration (the generic server itself is unchanged):
 CKPT_DIR=/root/gpufree-share/checkpoints/pi05_franka_mujoco_joint19/franka_mujoco_joint19_lora/10000
 
 CUDA_VISIBLE_DEVICES=0 \
-XLA_PYTHON_CLIENT_MEM_FRACTION=0.9 \
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.70 \
 uv run --no-sync scripts/serve_policy.py \
   --port=8000 \
   policy:checkpoint \
@@ -20,11 +25,27 @@ uv run --no-sync scripts/serve_policy.py \
   --policy.dir="$CKPT_DIR"
 ```
 
+The 0.70 allocation cap leaves CUDA driver and cuBLAS workspace headroom on a
+16 GB display GPU. Reserving nearly the entire card can load the checkpoint
+successfully but then fail on the first inference with `Failed to initialize
+BLAS support`.
+
 Then start a ten-episode benchmark in this repository:
 
 ```powershell
 uv run python benchmark_openpi.py "Blue block -> plate" 10
 ```
+
+The OpenPI server advertises its policy config and checkpoint path during the
+websocket handshake. The benchmark automatically embeds the config, a version
+token such as `v2` or `v3` when present in the checkpoint path, and the final
+checkpoint-directory component in every suite and per-task result directory.
+It also appends exactly one of `tolerance-off`, `tolerance-dataset`, or
+`tolerance-policy`, so the three tolerance choices remain distinguishable
+without changing the benchmark command. The command does not need to repeat
+model information.
+`--model-name` remains available only as a manual override for an older or
+third-party server that does not advertise model metadata.
 
 To evaluate every Panda training task twice with tolerance completely
 disabled, run:
@@ -43,11 +64,47 @@ This creates a suite manifest (`suite.json`) plus an independent
 use deterministic seeds `-1` and one derived seed, allowing another checkpoint
 to be compared on exactly the same cases.
 
+Environment randomization is disabled by default. Use
+`--environment-randomization-ratio 0.3`, for example, to enable table, front
+camera, and lighting randomization for exactly the nearest integer to 30% of
+the episodes in each task. Episode selection is deterministically shuffled by
+task and seed, so repeated checkpoints use the same plan without coupling the
+randomized cases to instruction order or workspace-boundary mode. The aliases
+`--environment-randomization` and `--no-environment-randomization` select ratios
+one and zero respectively. Every `benchmark.json` records the requested ratio
+and the per-episode Boolean plan.
+
+To evaluate spatial generalization at the selected robot's 2 mm IK workspace
+boundary, run the 11 geometry training tasks with any positive episode count:
+
+```bash
+uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
+  --episodes-per-task 3 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --workspace-boundary-distance-min 1.0 \
+  --workspace-boundary-distance-max 1.0 \
+  --tolerance policy \
+  --run-name joint19_workspace_boundary
+```
+
+All 11 tasks move only the source object to the workspace boundary. The
+Post-grasp target object stays at its normal placement: the plate remains
+nominal in the six plate tasks, and the white paper region remains nominal in
+the five region tasks. Panda, xArm7 and UR5e each load their own
+`<robot>_workspace_boundary_v2.npz` surface. Factor 1 is the IK curve; every
+0.1 adds 5 cm along its XY normal. The complete object footprint is clipped to
+the far-50-cm, central-90% rectangle and may touch, but never cross, an edge.
+Every `rollout.json` records the requested/effective factor, signed offset,
+normal, saturation and final endpoint. Do not combine this suite with the
+legacy `--placement-difficulty` option.
+
 Batch mode always uses only tasks whose metadata belongs to the selected
-robot: Panda currently has 25, while xArm7 and UR5e each have 11. Single-task
-mode is intentionally broader. It first prefers that robot's own metadata, but
-if the task is absent it may reuse another robot's task definition and run the
-same registered MuJoCo scene with `--robot`. For example:
+robot. Without a collected dataset, the equivalent built-in catalogue contains
+25 Panda tasks and 11 geometry tasks each for xArm7 and UR5e. Single-task mode
+is intentionally broader. It first prefers real metadata for that robot, then
+another robot's matching metadata, and finally the built-in registration. For
+example:
 
 ```powershell
 uv run python benchmark_openpi.py click_bell 2 --robot xarm7 --tolerance off
@@ -57,6 +114,32 @@ uv run python benchmark_openpi.py adjust_cylindrical_bottle 2 --robot ur5e --tol
 Use the dataset directory name for tasks whose natural-language/runtime name
 is shared by multiple variants, such as the two bottle tasks or upright/lying
 geometry tasks.
+
+### Preset-to-VLA pre-grasp handoff
+
+`benchmark_preset_handoff.py` is a separate experiment entrypoint. It keeps
+environment randomization off, enables dataset-oracle tolerance, and uses the
+BlockSQP controller. For each seed it executes the seeded preset trajectory
+until the requested number of frames before its first gripper-close command,
+then continues in the same simulation episode with closed-loop OpenPI actions.
+
+For 20 Panda click-bell episodes, handing control to the VLA 10 frames before
+the preset close event:
+
+```bash
+uv run python benchmark_preset_handoff.py click_bell 20 \
+  --handoff-before-grasp 10 \
+  --seed -1 \
+  --replan-steps 10 \
+  --orientation-reference shadow \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --run-name v3_click_bell_tol_handoff_pregrasp10 \
+  --model-name pi05_franka_mujoco_v3_joint19_30000
+```
+
+Every episode's `rollout.json` records `episode.preset_handoff` and labels each
+frame's `action_source` as either `preset_block_sqp` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
 Specific. This remains true even when the joint19 server returns predicted
@@ -78,11 +161,13 @@ Enable the privileged ground-truth tolerance comparison with:
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
 ```
 
-This mode uses the joint19 model's filtered target orientation, but replaces
-its tolerance prediction with the task/robot directional values extracted
-from `datasets/v1_tolerance_summary_v2.csv` and hard-coded in the runtime.
-The CSV is not read during evaluation. Grasp and Release remain fully
-Specific.
+This mode works with the conventional seven-action `pi05_franka_mujoco`
+policy. The policy supplies only physical actions; the benchmark replaces both
+the stage target orientation and rotational tolerance with privileged truth.
+The target is the seeded preset-demonstration stage endpoint, and the
+task/robot directional tolerance values are extracted from
+`datasets/v1_tolerance_summary_v2.csv` and hard-coded in the runtime. The CSV
+is not read during evaluation. Grasp and Release remain fully Specific.
 
 The two positional arguments are the dataset task name and rollout count.
 Useful options are:
@@ -155,15 +240,19 @@ or disabled, supporting controlled ablations.
 Every rollout frame also contains `task_tolerance_ground_truth`. For valid
 Pre-grasp/Post-grasp stages this records the seeded preset-demonstration endpoint
 as position plus 6D/9D/rotation-vector orientation, together with the six
-directional tolerances hard-coded from `v1_tolerance_summary_v2.csv`. Grasp,
-Release, and an out-of-range trailing subtask record this field as `null`.
+directional tolerances hard-coded from `v1_tolerance_summary_v2.csv`. Repeated
+policy-driven gripper cycles are treated as retries of the same short task:
+every Pre-grasp maps to the same oracle Pre-grasp target and every Post-grasp
+maps to the same oracle Post-grasp target. The record preserves the runtime
+cycle index for diagnostics while `oracle_subtask_index` remains zero. Grasp
+and Release record this field as `null`.
 
 ## Results
 
 Each run creates:
 
 ```text
-benchmark_results/<task>/<timestamp>/
+benchmark_results/<task>/<model>_tolerance-<off|dataset|policy>_<timestamp>/
   benchmark.json
   episode_0000_seed_-1/
     main_rgb.mp4
@@ -177,3 +266,98 @@ episode. It is checkpointed after every rollout. `rollout.json` stores the
 executed actions, robot state, controller target, phase, optimizer diagnostics,
 domain randomization, privileged task result, and trajectory metrics. The two
 videos use the same frame indices as the rollout records.
+
+## Paired offline observation benchmark
+
+`benchmark_offline_observations.py` isolates the effect of tolerance release
+on observations and subsequent model outputs. For every requested task and
+seed it first generates two complete 10 Hz rollouts from the same preset action
+sequence:
+
+- `no_tolerance`: all six Cartesian axes remain Specific.
+- `with_tolerance`: seeded preset stage targets and the hard-coded v2 task
+  tolerances are released.
+
+The model does not control either rollout. Only after both videos have been
+closed does the client decode the recorded main/wrist H.264 frames, combine
+them with the aligned state in `rollout.json`, and query OpenPI once per action
+chunk. Environment randomization is always disabled; the seed still selects
+the task/object layout. For example, three tasks with five paired seeds each
+and one inference every ten frames can be run with:
+
+```bash
+uv run python benchmark_offline_observations.py \
+  geometry_plate_box_upright geometry_plate_ball pear_to_bowl \
+  --seeds-per-task 5 \
+  --replan-steps 10 \
+  --host 127.0.0.1 \
+  --port 8000
+```
+
+Each condition contains `main_rgb.mp4`, `wrist_rgb.mp4`, `rollout.json`, and
+`offline_inference.json`. The raw server action blocks are retained without
+being executed. Each seed also gets `action_comparison.json`, containing the
+aligned `with_tolerance - no_tolerance` action deltas and L2 summaries. The
+top-level `paired_offline_benchmark.json` is checkpointed after every seed and
+records server metadata, exact seeds, paths, and whether the nominal preset
+actions were identical.
+
+### Wrist-frame matching
+
+`match_wrist_frames.py` pairs every `with_tolerance` wrist frame with the
+minimum-MAE `no_tolerance` wrist frame in a bounded window around the same
+frame index. The default search covers ten frames in each direction:
+
+```bash
+uv run python match_wrist_frames.py \
+  offline_observation_results/<paired-run> \
+  --window 10
+```
+
+The matcher compares deterministic 96x72 RGB reductions and breaks ties by
+the smallest absolute frame offset. Every seed receives
+`wrist_frame_matches.json`, including the selected frame id, offset, match and
+same-index MAE, improvement, second-best margin, search-boundary flags, and
+non-monotonic reference-index flags. The run root receives
+`wrist_frame_matching_summary.json`.
+
+To enumerate the no-tolerance trajectory as the A/master timeline and match a
+nearby with-tolerance B frame, run the reverse direction explicitly:
+
+```bash
+.venv/bin/python match_wrist_frames.py \
+  offline_observation_results/<paired-run> \
+  --query no_tolerance \
+  --window 10
+```
+
+This preserves the original result and writes
+`wrist_frame_matches_no_tolerance_query.json` for every seed.
+
+### Matched wrist-frame VLA action viewer
+
+After wrist-frame matching, align every paired frame with the VLA action row
+from its own 10-frame inference block and the nominal preset action from its
+own rollout:
+
+```bash
+.venv/bin/python prepare_wrist_match_analysis.py \
+  offline_observation_results/preset_observation_pair_20260826_220433_884016 \
+  offline_observation_results/preset_observation_pair_20260826_220947_383330
+```
+
+This writes `wrist_frame_action_analysis.json` in every task/seed directory.
+Launch the local paired-video viewer with:
+
+```bash
+.venv/bin/python view_wrist_matches.py \
+  --root offline_observation_results \
+  --port 8766
+```
+
+The no-tolerance trajectory is the master timeline. For no-tolerance frame
+`A=i`, the viewer seeks the with-tolerance wrist video to its matched frame
+`B=j`, and shows the four seven-dimensional action curves: A VLA output, A
+nominal action, B VLA output, and B nominal action. Each output row is selected
+from the action block covering the corresponding A or B frame. The displayed
+offset is always `B with-tolerance frame - A no-tolerance frame`.

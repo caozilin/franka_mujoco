@@ -29,6 +29,7 @@ from ..simulation.scenes import (
 )
 from ..data.task_sets import (
     EXISTING_SCENE_GROUP,
+    TOLERANCE_DISCRIMINATION_GROUP,
     TRAINING_TASK_GROUP,
     runtime_scene_from_choice,
     runtime_task_from_choice,
@@ -79,6 +80,8 @@ class InputSnapshot:
     show_reachability_map: bool
     domain_randomization_enabled: bool
     boundary_unreachable_placement: bool
+    workspace_boundary_distance_min: float
+    workspace_boundary_distance_max: float
 
 
 class KeyboardPanel:
@@ -221,7 +224,10 @@ class KeyboardPanel:
         self._scene_group = tk.StringVar(master=self.root, value=initial_scene_group)
         self._scene_choice = tk.StringVar(master=self.root, value=initial_scene_choice)
         self._robot_label = tk.StringVar(master=self.root, value=robot_spec.label)
-        if initial_scene_group == TRAINING_TASK_GROUP:
+        if initial_scene_group in (
+            TRAINING_TASK_GROUP,
+            TOLERANCE_DISCRIMINATION_GROUP,
+        ):
             initial_tasks = tuple(
                 task.task_id
                 for task in tasks_for_scene_choice(initial_scene_group, initial_scene_choice)
@@ -243,6 +249,14 @@ class KeyboardPanel:
         self._boundary_unreachable_placement = tk.BooleanVar(
             master=self.root, value=False,
         )
+        self._workspace_boundary_distance_min = tk.StringVar(
+            master=self.root, value="1.00",
+        )
+        self._workspace_boundary_distance_max = tk.StringVar(
+            master=self.root, value="1.00",
+        )
+        self._workspace_boundary_distance_min_value = 1.0
+        self._workspace_boundary_distance_max_value = 1.0
         self._reachability_status = tk.StringVar(master=self.root, value="map hidden")
         self._teleop_speed_scale = tk.StringVar(master=self.root, value="5.00")
         self._teleop_speed_scale_value = 5.0
@@ -374,7 +388,7 @@ class KeyboardPanel:
         ).pack(side="right", padx=(5, 2))
         tk.Checkbutton(
             task_status_row,
-            text="Reachability map",
+            text="3D boundary surface",
             variable=self._show_reachability_map,
             font=("Segoe UI", 8),
             fg="#85c1e9",
@@ -383,9 +397,29 @@ class KeyboardPanel:
             activeforeground="#85c1e9",
             selectcolor="#24313f",
         ).pack(side="right", padx=(8, 0))
+        self._workspace_boundary_max_entry = tk.Entry(
+            task_status_row,
+            textvariable=self._workspace_boundary_distance_max,
+            width=5, justify="right", font=("Consolas", 8),
+        )
+        self._workspace_boundary_max_entry.pack(side="right", padx=(2, 0))
+        tk.Label(
+            task_status_row, text="..", font=("Segoe UI", 8),
+            fg="#aab7c4", bg="#18202a",
+        ).pack(side="right")
+        self._workspace_boundary_min_entry = tk.Entry(
+            task_status_row,
+            textvariable=self._workspace_boundary_distance_min,
+            width=5, justify="right", font=("Consolas", 8),
+        )
+        self._workspace_boundary_min_entry.pack(side="right", padx=(3, 0))
+        tk.Label(
+            task_status_row, text="factor", font=("Segoe UI", 8),
+            fg="#f5b041", bg="#18202a",
+        ).pack(side="right", padx=(7, 0))
         tk.Checkbutton(
             task_status_row,
-            text="Boundary unreachable",
+            text="Workspace boundary",
             variable=self._boundary_unreachable_placement,
             font=("Segoe UI", 8),
             fg="#f5b041",
@@ -777,7 +811,10 @@ class KeyboardPanel:
         self._on_scene_selected()
         self.root.focus_force()
     def _tasks_for_selected_scene(self) -> tuple[str, ...]:
-        if self._scene_group.get() == TRAINING_TASK_GROUP:
+        if self._scene_group.get() in (
+            TRAINING_TASK_GROUP,
+            TOLERANCE_DISCRIMINATION_GROUP,
+        ):
             return tuple(
                 task.task_id for task in tasks_for_scene_choice(
                     self._scene_group.get(), self._scene_choice.get(),
@@ -790,7 +827,10 @@ class KeyboardPanel:
         selected = self._preset_task_name.get()
         if selected == "(no preset task)":
             return selected
-        if self._scene_group.get() == TRAINING_TASK_GROUP:
+        if self._scene_group.get() in (
+            TRAINING_TASK_GROUP,
+            TOLERANCE_DISCRIMINATION_GROUP,
+        ):
             return runtime_task_from_choice(
                 self._scene_group.get(), self._scene_choice.get(), selected,
             )
@@ -1132,6 +1172,26 @@ class KeyboardPanel:
             self._teleop_speed_entry.configure(bg="#ffffff")
         except ValueError:
             self._teleop_speed_entry.configure(bg="#ffd6d6")
+        try:
+            boundary_min = float(
+                self._workspace_boundary_distance_min.get().strip(),
+            )
+            boundary_max = float(
+                self._workspace_boundary_distance_max.get().strip(),
+            )
+            if not (
+                np.isfinite(boundary_min)
+                and np.isfinite(boundary_max)
+                and 0.0 <= boundary_min <= boundary_max <= 2.0
+            ):
+                raise ValueError
+            self._workspace_boundary_distance_min_value = boundary_min
+            self._workspace_boundary_distance_max_value = boundary_max
+            self._workspace_boundary_min_entry.configure(bg="#ffffff")
+            self._workspace_boundary_max_entry.configure(bg="#ffffff")
+        except ValueError:
+            self._workspace_boundary_min_entry.configure(bg="#ffd6d6")
+            self._workspace_boundary_max_entry.configure(bg="#ffd6d6")
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
         tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[self.active_stage]))
         tolerance_target_position = self._stage_target_position_m[
@@ -1139,7 +1199,7 @@ class KeyboardPanel:
         ].copy()
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()))
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))

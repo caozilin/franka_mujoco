@@ -28,16 +28,39 @@ Green points are reachable, yellow/red points are increasingly bad reachable
 configurations, and purple points are unreachable. Add `--snapshot output.png`
 for an offscreen image.
 
-The normal `main.py` UI also has a **Reachability map** checkbox beside the
-task status. Enable it to overlay a spatially uniform point cloud and the exact
-cyan domain box in the main MuJoCo viewer. The map is loaded lazily.
+The separate workspace-boundary surface is available for Panda, xArm7 and
+UR5e. Build each robot's dense 2 mm fixed-Home-rotation IK surface with:
 
-The UI's **Domain randomization** switch is off by default. In that state the
-layout seed still changes object layouts, while camera, table, and lighting use
-their seed `-1` baseline. **Boundary unreachable** is also off by default. When
-enabled for a Blocks pickup task, the table remains at seed `-1` and only that
-task's pickup object is moved so its Home-orientation grasp endpoint lies within
-`+/-2 cm` of a reachable/unreachable map boundary.
+```powershell
+uv run python tools/build_workspace_boundary_surface.py --robot panda
+uv run python tools/build_workspace_boundary_surface.py --robot xarm7
+uv run python tools/build_workspace_boundary_surface.py --robot ur5e
+```
+
+The default Z range includes the table domain randomizer's full `-3 cm` to
+`+3 cm` vertical translation. To upgrade an existing surface without
+recomputing its nominal slices, run:
+
+```powershell
+uv run python tools/build_workspace_boundary_surface.py --robot panda --extend-existing-for-table-randomization
+```
+
+This retains every existing 2 mm slice and computes only the missing slices
+below and above it. The command is idempotent once the requested range exists.
+
+Each surface covers the far 50 cm of the physical table and the central 90% of
+its Y length. Its Z range is measured from all 33 size/orientation variants of
+the 11 geometry tasks. The UI's **3D boundary surface** overlay automatically
+loads the selected robot. **Workspace boundary** moves only the pickup object;
+the Post-grasp plate or white region remains nominal.
+
+The boundary factor uses one physical scale for every robot and height:
+`signed offset = (factor - 1) * 0.50 m`. Factor 1 lies on the IK curve, 1.1 is
+5 cm outward, and 0.9 is 5 cm inward. The UI and benchmark accept a
+minimum/maximum in `[0, 2]` and sample uniformly per episode. Offset curves are
+clipped to the legal rectangle. The complete current collision footprint, not
+only the body centre, must remain inside both it and the tabletop; exact edge
+contact is allowed.
 
 Use map-guided placement in the interactive worker, collector, or benchmark:
 

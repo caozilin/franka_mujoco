@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import PickPlaceContactMonitor
+from .predicates import PickPlaceContactMonitor, is_blocking_collision
 
 
 def _active_name(model: mujoco.MjModel, prefix: str) -> str:
@@ -114,11 +114,11 @@ class FruitReceptacleEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def observe_contacts(
         self,
@@ -202,7 +202,7 @@ class FruitReceptacleEvaluator:
             for index in range(data.ncon)
         )
         placed = over_target and support_contact
-        self._success = bool(placed and self.collision is None)
+        self._success = bool(placed and not is_blocking_collision(self.collision))
         self._subgoals["placed"] = self._success
         self._last_conditions = {
             "radial_error_m": radial_error,
@@ -220,7 +220,7 @@ class FruitReceptacleEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif task_success:
             reason = "success"
@@ -277,7 +277,10 @@ class FruitSequenceEvaluator:
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return any(
+            is_blocking_collision(evaluator.collision)
+            for evaluator in self.evaluators
+        )
 
     def observe_contacts(
         self,
@@ -312,7 +315,7 @@ class FruitSequenceEvaluator:
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
         collision = self.collision
-        if collision is not None:
+        if is_blocking_collision(collision):
             reason = collision.category
         elif task_success:
             reason = "success"

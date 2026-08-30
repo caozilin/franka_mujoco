@@ -5,6 +5,8 @@ CUBE_TO_PLATE_TASK = "Cube -> plate"
 BALL_TO_PLATE_TASK = "Ball -> plate"
 BALL_PLATE_THEN_BLOCK_PAPER_TASK = "Ball -> plate, then cube -> paper"
 CYLINDER_TO_PLATE_TASK = "Cylinder -> plate"
+LYING_BOX_TO_PLATE_TASK = "Lying rectangular block -> plate"
+LYING_BOX_TO_REGION_TASK = "Lying rectangular block -> white region"
 ADJUST_BOTTLE_TASK = "Stand up the fallen bottle"
 CLICK_BELL_TASK = "Click the bell"
 PRESS_BUTTON_TASK = "Press the button"
@@ -77,6 +79,8 @@ __all__ = (
     "INSERT_OBJECT_TASK",
     "LEMON_TO_BOWL_TASK",
     "LEMON_TO_PLATE_TASK",
+    "LYING_BOX_TO_PLATE_TASK",
+    "LYING_BOX_TO_REGION_TASK",
     "FRUIT_RECEPTACLE_TASKS",
     "PEAR_TO_BOWL_TASK",
     "PEAR_TO_PLATE_TASK",

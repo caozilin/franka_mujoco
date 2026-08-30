@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import RobotSafetyMonitor
+from .predicates import RobotSafetyMonitor, is_blocking_collision
 from .types import CollisionEvent
 
 
@@ -135,11 +135,11 @@ class InsertObjectEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def observe_contacts(
         self,
@@ -187,7 +187,7 @@ class InsertObjectEvaluator:
             and insertion_depth <= 0.105
         )
         del gripper_closed
-        self._success = bool(inserted and self.collision is None)
+        self._success = bool(inserted and not is_blocking_collision(self.collision))
         self._subgoals["inserted"] = self._success
         self._last_conditions = {
             "lateral_error_m": lateral_error,
@@ -207,7 +207,7 @@ class InsertObjectEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = bool(self.success and executor_finished)
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif task_success:
             reason = "success"

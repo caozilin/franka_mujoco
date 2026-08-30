@@ -17,6 +17,8 @@ from ..tasks.catalog import (
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     INSERT_OBJECT_TASK,
+    LYING_BOX_TO_PLATE_TASK,
+    LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
@@ -44,6 +46,8 @@ TASK_LANGUAGE = {
     PRESS_BUTTON_TASK: "Press the button",
     PRESS_POWER_STRIP_TASK: "Press the power strip switch",
     INSERT_OBJECT_TASK: "Insert the object into the matching hole",
+    LYING_BOX_TO_PLATE_TASK: "Place the lying rectangular block on the plate",
+    LYING_BOX_TO_REGION_TASK: "Align the lying rectangular block with the white region",
     BANANA_TO_PLATE_TASK: "Place the banana on the plate",
     BANANA_PLATE_THEN_PEAR_BOWL_TASK: "Place the banana on the plate, then place the pear in the bowl",
     STRAWBERRY_TO_PLATE_TASK: "Place the strawberry on the plate",
@@ -96,6 +100,16 @@ TASK_INSTRUCTION_VARIANTS = {
         "Insert the object into the matching hole",
         "Pick up the object and place it into the matching container opening",
         "Align the object with the matching slot and insert it",
+    ),
+    LYING_BOX_TO_PLATE_TASK: (
+        "Place the lying rectangular block on the plate",
+        "Put the horizontal rectangular block onto the round plate",
+        "Move the lying block to the plate",
+    ),
+    LYING_BOX_TO_REGION_TASK: (
+        "Align the lying rectangular block with the white region",
+        "Place the horizontal rectangular block inside the white target",
+        "Move the lying block completely into the matching white region",
     ),
     BANANA_TO_PLATE_TASK: (
         "Place the banana on the plate",
@@ -208,6 +222,24 @@ def resolve_episode_instruction(
     """Apply seeded, image-consistent language rules to one episode."""
     if task_id == ADJUST_BOTTLE_TASK:
         return "Stand up the fallen water bottle"
+
+    if task_id in (
+        LYING_BOX_TO_PLATE_TASK,
+        LYING_BOX_TO_REGION_TASK,
+    ):
+        if geometry_color is None:
+            return base_instruction
+        geometry = _colored_noun(
+            "lying rectangular block", geometry_color,
+            seed=seed, task_id=task_id, entity="geometry",
+        )
+        if task_id == LYING_BOX_TO_PLATE_TASK:
+            plate = _colored_noun(
+                "plate", "white",
+                seed=seed, task_id=task_id, entity="plate",
+            )
+            return f"Place the {geometry} on the {plate}"
+        return f"Align the {geometry} with the white region"
 
     if scene.startswith(("Geometry Plate -", "Geometry Region -")):
         descriptor = {

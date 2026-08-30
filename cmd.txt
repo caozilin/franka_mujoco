@@ -186,6 +186,16 @@ uv run python benchmark_openpi.py `
   --port 8000 `
   --tolerance policy `
   --run-name joint19_policy_tolerance
+  
+uv run python benchmark_openpi.py `
+  --all-training-tasks `
+  --episodes-per-task 3 `
+  --robot panda `
+  --dataset-root datasets\v1 `
+  --host 127.0.0.1 `
+  --port 8000 `
+  --tolerance policy `
+  --run-name joint19_policy_tolerance
 
 uv run python benchmark_openpi.py `
   --all-training-tasks `

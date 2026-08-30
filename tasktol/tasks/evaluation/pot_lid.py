@@ -8,7 +8,7 @@ import mujoco
 import numpy as np
 
 from ..planning.pot_lid import active_pot_lid_variant
-from .predicates import RobotSafetyMonitor
+from .predicates import RobotSafetyMonitor, is_blocking_collision
 
 
 class PotLidEvaluator:
@@ -44,11 +44,11 @@ class PotLidEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.safety.collision is None
+        return self._success and not is_blocking_collision(self.safety.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.safety.collision is not None
+        return is_blocking_collision(self.safety.collision)
 
     def observe_contacts(self, data: mujoco.MjData, frame_index: int, time_s: float) -> None:
         self.safety.observe(data, frame_index, time_s)
@@ -88,7 +88,9 @@ class PotLidEvaluator:
             if self.close_pot
             else separation >= 0.19 and table_contact and upright
         )
-        self._success = bool(placed and self.safety.collision is None)
+        self._success = bool(
+            placed and not is_blocking_collision(self.safety.collision)
+        )
         self._subgoals["placed"] = self._success
         self._last_conditions = {
             "lid_pot_separation_m": separation,
@@ -99,7 +101,7 @@ class PotLidEvaluator:
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]:
         success = bool(self.success and executor_finished)
-        if self.safety.collision is not None:
+        if is_blocking_collision(self.safety.collision):
             reason = self.safety.collision.category
         elif success:
             reason = "success"

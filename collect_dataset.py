@@ -256,6 +256,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-frames", type=int, default=600)
     parser.add_argument(
+        "--variant-index", type=int, default=None,
+        help=(
+            "single-task mode only: restrict collection to one zero-based "
+            "scene variant (for example, Click Bell variant 0 is gray)"
+        ),
+    )
+    parser.add_argument(
         "--placement-difficulty", type=float, default=0.0,
         help="Home-orientation tabletop reachability difficulty in [0, 1]",
     )
@@ -438,12 +445,22 @@ def _run_single_task(args: argparse.Namespace) -> list[Path]:
                 task=args.task,
                 episode_count=episode_count,
                 output_dir=output,
+                variant_indices=(
+                    None
+                    if args.variant_index is None
+                    else (args.variant_index,)
+                ),
             )))
     return manifests
 
 
 def main() -> None:
     args = parse_args()
+    if args.variant_index is not None:
+        if not args.single_task:
+            raise ValueError("--variant-index requires --single-task")
+        if args.variant_index < 0:
+            raise ValueError("--variant-index must be non-negative")
     manifests = (
         _run_single_task(args) if args.single_task else _run_weighted(args)
     )

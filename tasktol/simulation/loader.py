@@ -16,6 +16,7 @@ from .scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
     GEOMETRY_TRAINING_SCENES,
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_BUTTON_SCENE,
@@ -30,6 +31,7 @@ _PANDA_INCLUDE = "assets/mujoco_menagerie/franka_emika_panda/panda.xml"
 _EMPTY_SCENE = "Empty workspace"
 _EMPTY_SCENE_PATH = PROJECT_ROOT / "scene_no_table_no_screen.xml"
 _RUNTIME_DIR = PROJECT_ROOT / ".runtime"
+_LEGACY_MESHDIR_OBJECT_PREFIX = "../../../objects/"
 _ROBOT_INCLUDES = {
     "assets/mujoco_menagerie/franka_emika_panda/panda.xml",
     "assets/mujoco_menagerie/ufactory_xarm7/xarm7.xml",
@@ -54,6 +56,9 @@ _SCENE_INCLUDES = {
         scene_name: "assets/objects/paper_placement/model.xml"
         for scene_name in GEOMETRY_TRAINING_SCENES
     },
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE: (
+        "assets/objects/paper_placement/model.xml"
+    ),
     "Water bottles": "assets/objects/water_bottles/model.xml",
     "Fruits": "assets/objects/fruits/model.xml",
     "Packaged food": "assets/objects/ycb_selected/model.xml",
@@ -156,7 +161,19 @@ def _rebase_xml_paths(root: ET.Element) -> None:
             value = element.get(attribute)
             if not value or Path(value).is_absolute():
                 continue
-            source_path = (PROJECT_ROOT / Path(value)).resolve()
+            normalized = value.replace("\\", "/")
+            if (
+                element.tag == "mesh"
+                and normalized.startswith(_LEGACY_MESHDIR_OBJECT_PREFIX)
+            ):
+                # Older object includes express mesh paths relative to the
+                # Panda compiler meshdir.  Runtime XMLs clear that implicit
+                # context, so preserve its resolved project location here.
+                normalized = (
+                    "assets/objects/"
+                    + normalized.removeprefix(_LEGACY_MESHDIR_OBJECT_PREFIX)
+                )
+            source_path = (PROJECT_ROOT / Path(normalized)).resolve()
             runtime_path = os.path.relpath(source_path, _RUNTIME_DIR)
             element.set(attribute, Path(runtime_path).as_posix())
 
@@ -239,19 +256,34 @@ def _configure_robot_pedestal(root: ET.Element, spec: RobotSpec) -> None:
 
 
 def _configure_robot_workspace(root: ET.Element, spec: RobotSpec) -> None:
-    """Translate the table to the selected robot's 6-D workspace centre."""
+    """Translate the table and main camera while preserving Panda framing."""
+    offset = np.asarray(spec.table_offset_m, dtype=float)
     table = next(
         (body for body in root.iter("body") if body.get("name") == "work_surface"),
         None,
     )
-    if table is None:
-        return
-    position = np.asarray(
-        [float(value) for value in table.get("pos", "").split()],
-        dtype=float,
+    if table is not None:
+        position = np.asarray(
+            [float(value) for value in table.get("pos", "").split()],
+            dtype=float,
+        )
+        position += offset
+        table.set("pos", " ".join(f"{value:.9g}" for value in position))
+
+    # xArm7 and UR5e place the tabletop workspace farther along world +X.
+    # Move only the main camera by the same offset so its pose relative to the
+    # workspace (and therefore its framing) remains identical to Panda's.
+    front_camera = next(
+        (camera for camera in root.iter("camera") if camera.get("name") == "front_view"),
+        None,
     )
-    position += spec.table_offset_m
-    table.set("pos", " ".join(f"{value:.9g}" for value in position))
+    if front_camera is not None:
+        position = np.asarray(
+            [float(value) for value in front_camera.get("pos", "").split()],
+            dtype=float,
+        )
+        position += offset
+        front_camera.set("pos", " ".join(f"{value:.9g}" for value in position))
 
 
 def _add_wrist_camera(root: ET.Element, spec: RobotSpec) -> None:

@@ -11,6 +11,10 @@ import numpy as np
 
 from ..config import PROJECT_ROOT
 from ..simulation.robot import RobotHandles, ee_pose
+from ..simulation.randomization.objects import (
+    body_planar_footprint,
+    polygon_distance,
+)
 from ..simulation.scenes import SceneManager
 from ..tasks.catalog import (
     BALL_TO_PLATE_TASK,
@@ -19,7 +23,12 @@ from ..tasks.catalog import (
     CYLINDER_TO_PLATE_TASK,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tasks.subtasks import identify_pick_place_subtasks
 from .map import ReachabilityMap
+from .boundary_surface import (
+    WorkspaceBoundarySurface,
+    validate_distance_factor_range,
+)
 
 
 _TASK_SOURCE = {
@@ -33,11 +42,24 @@ _BOUNDARY_CACHE: dict[
     tuple[str, int], tuple[np.ndarray, np.ndarray]
 ] = {}
 
+WORKSPACE_BOUNDARY_DISTANCE_MIN = 1.0
+WORKSPACE_BOUNDARY_DISTANCE_MAX = 1.0
+WORKSPACE_BOUNDARY_MODES = (
+    "pre_boundary",
+)
+
 
 def default_map_path(robot_uid: str = "panda") -> Path:
     return (
         PROJECT_ROOT / "assets" / "reachability"
         / f"{robot_uid}_table_home_v1.npz"
+    )
+
+
+def default_boundary_surface_path(robot_uid: str = "panda") -> Path:
+    return (
+        PROJECT_ROOT / "assets" / "reachability"
+        / f"{robot_uid}_workspace_boundary_v2.npz"
     )
 
 
@@ -60,6 +82,377 @@ def _stage_endpoints(
             endpoints["place"] = frame.position.copy()
         previous_closed = frame.gripper_closed
     return endpoints
+
+
+def _pre_post_endpoints(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: RobotHandles,
+    task_name: str,
+    scene_name: str,
+) -> dict[str, np.ndarray]:
+    """Return the first scripted Pre/Post endpoint for every training task."""
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(task_name, scene_name, data, position, rotation)
+    spans = identify_pick_place_subtasks(executor.frames)
+    if not spans:
+        raise RuntimeError(
+            f"Training task {task_name!r} has no Pre/Post endpoint pair",
+        )
+    first = spans[0]
+    return {
+        "pregrasp": executor.frames[first.pregrasp_index].position.copy(),
+        "postgrasp": executor.frames[first.postgrasp_index].position.copy(),
+    }
+
+
+def _one_active_name(
+    names: tuple[str, ...],
+    *,
+    prefix: str | None = None,
+    exact: str | None = None,
+) -> str:
+    matches = tuple(
+        name for name in names
+        if (exact is not None and name == exact)
+        or (prefix is not None and name.startswith(prefix))
+    )
+    if len(matches) != 1:
+        selector = exact if exact is not None else f"{prefix}*"
+        raise RuntimeError(
+            f"Expected one active workspace-boundary body {selector!r}, "
+            f"found {matches}",
+        )
+    return matches[0]
+
+
+def _training_boundary_roles(
+    scene_name: str,
+    task_name: str,
+    active_names: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    """Resolve movable roots for the 11 geometry workspace-boundary tasks."""
+    paper_sources = tuple(
+        name for name in active_names if name.startswith("paper_object_")
+    )
+    if paper_sources:
+        source = (_one_active_name(active_names, prefix="paper_object_"),)
+        if "teleop_plate" in active_names:
+            _one_active_name(active_names, exact="teleop_plate")
+        else:
+            _one_active_name(active_names, prefix="paper_decal_")
+        # Boundary evaluation always moves the source object. The Post-grasp
+        # target (plate or white region) deliberately keeps its normal pose.
+        return source, (), "source_only"
+
+    raise ValueError(
+        f"Workspace-boundary placement is not registered for "
+        f"scene={scene_name!r}, task={task_name!r}",
+    )
+
+
+def _set_group_xy_delta(
+    scene_manager: SceneManager,
+    data: mujoco.MjData,
+    originals: dict[str, tuple[np.ndarray, np.ndarray]],
+    names: tuple[str, ...],
+    delta_xy: np.ndarray,
+) -> None:
+    for name in names:
+        position, quaternion = originals[name]
+        moved = position.copy()
+        moved[:2] += np.asarray(delta_xy, dtype=float)
+        scene_manager.set_layout_pose(data, name, moved, quaternion)
+    mujoco.mj_forward(scene_manager.model, data)
+
+
+def _group_inside_table(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    names: tuple[str, ...],
+) -> bool:
+    return all(
+        _inside_table(
+            model, data,
+            int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)),
+        )
+        for name in names
+    )
+
+
+def _group_has_clearance(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    names: tuple[str, ...],
+    active_names: tuple[str, ...],
+    minimum_clearance_m: float = 0.01,
+) -> bool:
+    moved = set(names)
+    for name in names:
+        body_id = int(mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_BODY, name,
+        ))
+        footprint = body_planar_footprint(model, data, body_id)
+        for other_name in active_names:
+            if other_name in moved:
+                continue
+            other_id = int(mujoco.mj_name2id(
+                model, mujoco.mjtObj.mjOBJ_BODY, other_name,
+            ))
+            other = body_planar_footprint(model, data, other_id)
+            if polygon_distance(footprint, other) < minimum_clearance_m:
+                return False
+    return True
+
+
+def apply_training_workspace_boundary(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    scene_manager: SceneManager,
+    handles: RobotHandles,
+    task_name: str,
+    mode: str,
+    seed: int,
+    *,
+    distance_factor_lower: float = WORKSPACE_BOUNDARY_DISTANCE_MIN,
+    distance_factor_upper: float = WORKSPACE_BOUNDARY_DISTANCE_MAX,
+    map_directory: Path | None = None,
+) -> dict[str, object]:
+    """Place the source object on a signed offset of the dense IK boundary.
+
+    The Post-grasp target (plate or white region) remains at its normal pose
+    for every geometry task.  Complete visual/collision footprints are constrained to
+    the far 50 cm x central 90% rectangle; equality at its edge is legal.
+    """
+    if mode not in WORKSPACE_BOUNDARY_MODES:
+        raise ValueError(f"Unknown workspace-boundary mode: {mode!r}")
+    factor_lower, factor_upper = validate_distance_factor_range(
+        distance_factor_lower, distance_factor_upper,
+    )
+    objects = {
+        item.body_name: item for item in scene_manager.layout_objects(data)
+    }
+    active_names = tuple(objects)
+    pre_names, _, role_kind = _training_boundary_roles(
+        scene_manager.current_name, task_name, active_names,
+    )
+    originals = {
+        name: (item.position.copy(), item.quaternion.copy())
+        for name, item in objects.items()
+    }
+    directory = (
+        PROJECT_ROOT / "assets" / "reachability"
+        if map_directory is None else Path(map_directory)
+    )
+    surface_path = directory / f"{handles.spec.uid}_workspace_boundary_v2.npz"
+    if not surface_path.exists():
+        raise FileNotFoundError(
+            f"Missing workspace-boundary surface: {surface_path}. Run "
+            f"`uv run python tools/build_workspace_boundary_surface.py "
+            f"--robot {handles.spec.uid}` first.",
+        )
+    surface = _load_boundary_surface(str(surface_path.resolve()))
+    if surface.robot_uid != handles.spec.uid:
+        raise ValueError(
+            f"Workspace-boundary surface {surface_path} belongs to another robot",
+        )
+
+    effective_stages = ("pregrasp",)
+    stage_groups = {"pregrasp": pre_names}
+    effective_mode = "pre_boundary"
+
+    root_seed = 0 if seed == -1 else int(seed)
+    factor_rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+        root_seed, zlib.crc32(b"workspace boundary distance factor"),
+    ))))
+    requested_factor = float(factor_rng.uniform(factor_lower, factor_upper))
+    if factor_lower == factor_upper:
+        requested_factor = factor_lower
+    placements: list[dict[str, object]] = []
+    accepted_endpoints: list[np.ndarray] = []
+    boundary_moved_names: list[str] = []
+    role_names = {
+        name
+        for stage in effective_stages
+        for name in stage_groups[stage]
+    }
+    static_names = tuple(
+        name for name in active_names if name not in role_names
+    )
+    for stage in effective_stages:
+        names = stage_groups[stage]
+        if not names:
+            continue
+        endpoints = _pre_post_endpoints(
+            model, data, handles, task_name, scene_manager.current_name,
+        )
+        endpoint = endpoints[stage]
+        rectangle = surface.search_bounds_xy_m.copy()
+        table_body = int(mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
+        ))
+        table_geoms = np.flatnonzero(model.geom_bodyid == table_body)
+        table_geom = int(table_geoms[
+            np.argmax(np.prod(model.geom_size[table_geoms, :2], axis=1))
+        ])
+        table_center = data.geom_xpos[table_geom]
+        table_rotation = data.geom_xmat[table_geom].reshape(3, 3)
+        table_half_xy = np.abs(table_rotation[:2]) @ model.geom_size[table_geom]
+        table_bounds = np.array((
+            (table_center[0] - table_half_xy[0], table_center[0] + table_half_xy[0]),
+            (table_center[1] - table_half_xy[1], table_center[1] + table_half_xy[1]),
+        ))
+        # Intersect with the live tabletop as well as the authored rectangle.
+        # Equality is intentionally retained: the object's outermost point may
+        # touch either boundary but may never cross it.
+        rectangle[:, 0] = np.maximum(rectangle[:, 0], table_bounds[:, 0])
+        rectangle[:, 1] = np.minimum(rectangle[:, 1], table_bounds[:, 1])
+        footprints = []
+        for name in names:
+            body_id = int(mujoco.mj_name2id(
+                model, mujoco.mjtObj.mjOBJ_BODY, name,
+            ))
+            footprints.append(body_planar_footprint(
+                model, data, body_id, include_visual_geoms=True,
+            ))
+        footprint = np.vstack(footprints)
+        delta_bounds = np.array((
+            (
+                rectangle[0, 0] - float(np.min(footprint[:, 0])),
+                rectangle[0, 1] - float(np.max(footprint[:, 0])),
+            ),
+            (
+                rectangle[1, 0] - float(np.min(footprint[:, 1])),
+                rectangle[1, 1] - float(np.max(footprint[:, 1])),
+            ),
+        ))
+        legal_endpoint_bounds = delta_bounds + endpoint[:2, None]
+        if np.any(legal_endpoint_bounds[:, 0] > legal_endpoint_bounds[:, 1]):
+            raise RuntimeError(
+                "The active object's complete footprint cannot fit inside "
+                "the workspace-boundary rectangle",
+            )
+        valid_y = surface.y_m[
+            (surface.y_m >= legal_endpoint_bounds[1, 0] - 1e-12)
+            & (surface.y_m <= legal_endpoint_bounds[1, 1] + 1e-12)
+        ]
+        if valid_y.size == 0:
+            raise RuntimeError("No boundary-curve Y sample fits the active object")
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            root_seed,
+            zlib.crc32(f"workspace boundary {stage}".encode("utf-8")),
+        ))))
+        order = rng.permutation(len(valid_y))
+        accepted = None
+        for order_index in order:
+            curve_y = float(valid_y[int(order_index)])
+            try:
+                offset = surface.offset_sample(
+                    y_m=curve_y,
+                    z_m=float(endpoint[2]),
+                    factor=requested_factor,
+                    legal_center_bounds_xy_m=legal_endpoint_bounds,
+                )
+            except ValueError:
+                continue
+            requested = offset.clipped_point_m
+            if any(
+                np.linalg.norm(requested[:2] - previous[:2]) < 0.08
+                for previous in accepted_endpoints
+            ):
+                continue
+            delta_xy = requested[:2] - endpoint[:2]
+            _set_group_xy_delta(
+                scene_manager, data, originals, names, delta_xy,
+            )
+            # Recompute the complete visual/collision footprint after translation. The
+            # comparison is inclusive so an outer point may touch an edge.
+            inside_rectangle = True
+            for name in names:
+                body_id = int(mujoco.mj_name2id(
+                    model, mujoco.mjtObj.mjOBJ_BODY, name,
+                ))
+                moved_footprint = body_planar_footprint(
+                    model, data, body_id, include_visual_geoms=True,
+                )
+                if (
+                    np.any(moved_footprint[:, 0] < rectangle[0, 0] - 1e-9)
+                    or np.any(moved_footprint[:, 0] > rectangle[0, 1] + 1e-9)
+                    or np.any(moved_footprint[:, 1] < rectangle[1, 0] - 1e-9)
+                    or np.any(moved_footprint[:, 1] > rectangle[1, 1] + 1e-9)
+                ):
+                    inside_rectangle = False
+                    break
+            if (
+                not inside_rectangle
+                or not _group_has_clearance(
+                    model, data, names,
+                    tuple((*names, *static_names, *boundary_moved_names)),
+                )
+            ):
+                _set_group_xy_delta(
+                    scene_manager, data, originals, names, np.zeros(2),
+                )
+                continue
+            try:
+                actual = _pre_post_endpoints(
+                    model, data, handles, task_name,
+                    scene_manager.current_name,
+                )[stage]
+            except (RuntimeError, ValueError):
+                _set_group_xy_delta(
+                    scene_manager, data, originals, names, np.zeros(2),
+                )
+                continue
+            accepted = (int(order_index), offset, actual.copy(), delta_xy.copy())
+            if accepted is not None:
+                break
+        if accepted is None:
+            raise RuntimeError(
+                f"No surface-guided {stage} placement fits the legal rectangle",
+            )
+        boundary_index, offset, actual, delta_xy = accepted
+        accepted_endpoints.append(actual)
+        boundary_moved_names.extend(names)
+        placements.append({
+            "stage": stage,
+            "body_names": list(names),
+            "requested_endpoint_m": offset.clipped_point_m.tolist(),
+            "actual_endpoint_m": actual.tolist(),
+            "translation_xy_m": delta_xy.tolist(),
+            "boundary_index": boundary_index,
+            "curve_parameter_y_m": float(offset.base_point_m[1]),
+            "boundary_point_m": offset.base_point_m.tolist(),
+            "boundary_outward_normal_xy": offset.outward_normal_xy.tolist(),
+            "requested_distance_factor": offset.requested_factor,
+            "requested_signed_offset_m": offset.requested_offset_m,
+            "unclipped_requested_endpoint_m": offset.requested_point_m.tolist(),
+            "effective_signed_offset_m": offset.effective_offset_m,
+            "effective_distance_factor": offset.effective_factor,
+            "rectangle_saturated": offset.saturated,
+            "legal_endpoint_center_bounds_xy_m": legal_endpoint_bounds.tolist(),
+            "complete_object_rectangle_bounds_xy_m": rectangle.tolist(),
+            "boundary_distance_m": abs(offset.effective_offset_m),
+        })
+
+    return {
+        "mode": "workspace_boundary",
+        "requested_strategy": mode,
+        "effective_strategy": effective_mode,
+        "role_kind": role_kind,
+        "distance_factor_lower": factor_lower,
+        "distance_factor_upper": factor_upper,
+        "sampled_distance_factor": requested_factor,
+        "distance_factor_scale_m": 0.50,
+        "surface_path": str(surface_path),
+        "placements": placements,
+    }
+
+
+@lru_cache(maxsize=8)
+def _load_boundary_surface(path: str) -> WorkspaceBoundarySurface:
+    return WorkspaceBoundarySurface.load(path)
 
 
 @lru_cache(maxsize=8)

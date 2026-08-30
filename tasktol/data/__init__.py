@@ -4,6 +4,7 @@ from .collector import CollectionConfig, collect_batch
 from .task_sets import (
     DATASET_SCENES,
     TRAINING_DATASET_SCENES,
+    TOLERANCE_DISCRIMINATION_DATASET_SCENES,
     UNSEEN_DATASET_SCENES,
     runtime_scenes_for_group,
     resolve_training_task,
@@ -16,6 +17,7 @@ __all__ = (
     "CollectionConfig",
     "DATASET_SCENES",
     "TRAINING_DATASET_SCENES",
+    "TOLERANCE_DISCRIMINATION_DATASET_SCENES",
     "UNSEEN_DATASET_SCENES",
     "collect_batch",
     "runtime_scenes_for_group",

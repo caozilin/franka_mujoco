@@ -1,0 +1,269 @@
+# 请在 Linux 终端中进入 /media/czl/sata/franka_my_code/franka_mujoco 后运行以下命令。
+
+# 启动 TaskTol-VLA 交互式遥操作，默认进入训练任务并使用 SQP。
+uv run python main.py
+
+# 调整主相机；正常启动时不会进入相机标定模式。
+uv run python main.py --camera-adjust main
+
+# 调整腕部相机。
+uv run python main.py --camera-adjust wrist
+
+# 选择其他机械臂并调整其腕部相机。
+uv run python main.py --robot xarm7 --camera-adjust wrist
+uv run python main.py --robot ur5e --camera-adjust wrist
+
+# 保存当前三个窗口的位置和大小，供以后启动时恢复。
+uv run python -m tasktol.teleop.capture_window_layout
+
+# ==================== 数据集采集 ====================
+# 按注册权重采集全部 training_tasks。默认使用 Franka/Panda、5份权重，
+# 共28个任务（含3个长任务）、180条成功轨迹；--bs 默认为10，即最多10个独立采集进程。
+# 已有任务会读取 manifest.json 自动断点续采，完成的任务会直接跳过。
+uv run python collect_dataset.py
+
+# 使用 xArm7 或 UR5e 时，仅采集11个几何体 training_tasks；任务指令、
+# 颜色/尺寸随机前缀规则与 Franka 对应任务完全一致。
+uv run python collect_dataset.py --robot xarm7
+uv run python collect_dataset.py --robot ur5e
+
+# 只打印将要执行的任务、权重和轨迹数量，不启动 MuJoCo 采集进程。
+uv run python collect_dataset.py --dry-run
+
+# 改为采集2份权重（共66条成功轨迹），并写入指定数据集根目录。
+uv run python collect_dataset.py --copies 2 --output datasets/training_v2
+
+# 显式指定并发进程数；默认值就是10。
+uv run python collect_dataset.py --bs 10
+
+# 忽略现有加权任务进度，从头覆盖重采全部任务。该命令会替换对应
+# 任务目录中的既有 episode，请确认确实需要全量重采后再使用。
+uv run python collect_dataset.py --restart
+
+uv run python collect_dataset.py --robot panda --copies 2 --environment-randomization-probability 0.5
+
+uv run python collect_dataset.py --robot xarm7 --copies 50 --bs 10
+
+uv run python collect_dataset.py --robot ur5e --copies 50 --bs 10
+
+uv run python collect_dataset.py --robot xarm7 --copies 50 --environment-randomization-probability 0.5 --output datasets/v1 --bs 10
+
+# ==================== 旧版单任务采集 ====================
+
+# 单独为 Franka/Panda 的指定场景和任务采集15条成功轨迹。
+# 现在必须显式添加 --single-task，避免误进入默认加权采集。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
+
+# 单任务模式下，xArm7 或 UR5e 同样只能选择11个注册几何任务。
+uv run python collect_dataset.py --single-task --robot xarm7 --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15
+uv run python collect_dataset.py --single-task --robot ur5e --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15
+
+# 单任务模式下采集注册几何任务时，可按 Panda:xArm7:UR5e=1:1:1
+# 分配15条轨迹（三臂各5条）。
+uv run python collect_dataset.py --single-task --scene "Geometry Plate - Upright Box" --task "Blue block -> plate" --episodes 15 --robot-ratio 1:1:1
+
+# 单任务模式下，以约50%的概率随机化桌面、相机和光照。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 100 --environment-randomization-probability 0.5
+
+# 单任务模式下向已有任务目录追加5条成功轨迹。
+uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 5 --mode append
+
+
+# ==================== 反事实容差搜索 ====================
+
+# 查看 training_tasks 中可用于反事实标注的规范 scene_id / task_id。
+uv run python annotate_tolerance.py --list-training-tasks
+
+# 全部 training_tasks 参数片段；复制任意一行的 --scene/--task 部分即可。
+# --scene geometry_plate_box_upright --task geometry_plate_box_upright
+# --scene geometry_plate_box_lying --task geometry_plate_box_lying
+# --scene geometry_plate_cube --task geometry_plate_cube
+# --scene geometry_plate_ball --task geometry_plate_ball
+# --scene geometry_plate_cylinder_upright --task geometry_plate_cylinder_upright
+# --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying
+# --scene geometry_region_box_upright --task geometry_region_box_upright
+# --scene geometry_region_box_lying --task geometry_region_box_lying
+# --scene geometry_region_cube --task geometry_region_cube
+# --scene geometry_region_cylinder_upright --task geometry_region_cylinder_upright
+# --scene geometry_region_cylinder_lying --task geometry_region_cylinder_lying
+# --scene bell --task click_bell
+# --scene power_strip --task press_power_strip
+# --scene open_cylindrical_pot_lid --task open_cylindrical_pot_lid
+# --scene open_handle_pot_lid --task open_handle_pot_lid
+# --scene close_cylindrical_pot_lid --task close_cylindrical_pot_lid
+# --scene close_handle_pot_lid --task close_handle_pot_lid
+# --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle
+# --scene adjust_rectangular_bottle --task adjust_rectangular_bottle
+# --scene rotate_knob --task rotate_knob
+# --scene fruit_receptacles --task banana_to_plate
+# --scene fruit_receptacles --task strawberry_to_plate
+# --scene fruit_receptacles --task strawberry_to_bowl
+# --scene fruit_receptacles --task pear_to_plate
+# --scene fruit_receptacles --task pear_to_bowl
+# --scene ball_plate_then_block_paper --task ball_plate_then_block_paper
+# --scene fruit_receptacles --task banana_plate_then_pear_bowl
+# --scene color_block_stack --task stack_colored_blocks
+
+# 搜索 Panda 方块放置任务的旋转容差。scene/task 只接受 training_tasks 注册 ID。
+uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda
+
+# 搜索 Panda 扶起水瓶任务的旋转容差。
+# 该任务默认搜索 Pre-grasp 的X、Y轴，以及 Post-grasp 的Z轴。
+# 标注命令默认忽略并清除旧缓存、完整重新计算；仅在明确需要续算时添加 --reuse-cache。
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda
+
+# 方形景田瓶属于训练大类中的另一个独立任务，不再经过通用 Adjust Bottle 筛选。
+uv run python annotate_tolerance.py --scene adjust_rectangular_bottle --task adjust_rectangular_bottle --robot panda
+
+uv run python annotate_tolerance.py --scene color_block_stack --task stack_colored_blocks --robot panda
+
+# 另外两个长程训练任务。
+uv run python annotate_tolerance.py --scene ball_plate_then_block_paper --task ball_plate_then_block_paper --robot panda
+uv run python annotate_tolerance.py --scene fruit_receptacles --task banana_plate_then_pear_bowl --robot panda
+
+# 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
+# 固定候选为 rx={10,20,30}、ry={10,20,30}、rz={15,30,45} 度；
+# 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.2倍；任务目录已有 episode 时使用全部 episode，否则使用20个确定性随机 seed。
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.2 --bs 10
+# 保存优化器容差 rollout：添加 --save-dataset-tolerance-videos
+
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 50 --bs 10
+
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot ur5e --trials 10 --bs 10
+uv run python annotate_tolerance.py --scene adjust_rectangular_bottle  --task adjust_rectangular_bottle  --robot panda --output datasets/v1/panda/adjust_rectangular_bottle/adjust_rectangular_bottle --trials 50 --bs 10 --restart
+uv run python annotate_tolerance.py --output datasets/v1/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 50 --bs 10 --restart
+
+# ==================== v3 混合观测数据集 ====================
+# 预检：每任务确定性抽取10%，使用最终CSV容差；重放后重新运行v2静止帧过滤逻辑。
+uv run python generate_v3_dataset.py --dry-run
+
+# 生成 datasets/v3：状态取真实重放值；7D action来自优化前preset序列，不写入SQP释放量。
+uv run python generate_v3_dataset.py --workers 4
+# 中断后继续，不重跑已完成episode。
+uv run python generate_v3_dataset.py --workers 4 --resume
+
+# ==================== 指定任务结果渲染 ====================
+
+# 渲染方块任务的单轴及联合容差边界案例。
+# 每个视频会并排显示主相机和腕部相机画面。
+uv run python render_tolerance_boundaries.py --scene Blocks --task "Blue block -> plate" --robot panda --annotation "datasets/panda/blocks_blue_block_to_plate/tolerance_annotation.json"
+
+# 渲染扶起水瓶任务的单轴及联合容差边界案例。
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle/tolerance_annotation.json"
+
+# 将扶瓶任务视频输出到指定目录，并仅渲染主相机画面。
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle/tolerance_annotation.json" --output "datasets/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle/main_view_videos" --view main
+
+# 优先使用指定 seed 选择扶瓶任务的成功和失败案例；若该 seed 无法同时
+# 提供两种结果，程序会自动改用其他已缓存 seed。
+uv run python render_tolerance_boundaries.py --scene "Adjust Cylindrical Bottle" --task "Stand up the fallen bottle" --robot panda --annotation "datasets/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle/tolerance_annotation.json" --seed 3653403231
+
+
+# ==================== 数据查看 ====================
+
+# 浏览全部数据集和轨迹，并查看同步视频、轨迹曲线及容差图。
+uv run python view_dataset.py
+
+
+# ==================== OpenPI 策略评测 ====================
+
+# 首先在 /media/czl/sata/franka_my_code/openpi 中启动训练好的 Pi0.5 Franka 检查点服务：
+# uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_franka_mujoco --policy.dir=<模型检查点路径> --port=8000
+
+# 回到本项目后，运行10次传统 VLA 方块放置评测。
+uv run python benchmark_openpi.py "Blue block -> plate" 10
+
+# 分别使用 xArm7 和 UR5e 运行10次评测。
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --robot xarm7
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --robot ur5e
+
+# 只随机化物体位置和抓取规划，保持桌面、相机及光照不变。
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --no-environment-randomization
+
+# 使用数据集预先计算的等价 oracle 容差参数。
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
+
+# 使用 pi05_franka_mujoco_joint16 预测的阶段目标、容差坐标系和旋转容差。
+# 不添加该参数时仍会记录预测字段，但六个轴全部保持 Specific。
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy
+#Joint19客户端
+
+  --environment-randomization-ratio 0.4 \
+
+uv run python benchmark_openpi.py \
+  --all-training-tasks \
+  --episodes-per-task 10 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance policy \
+  --run-name joint19_policy_tolerance \
+  --environment-randomization-ratio 0
+  
+uv run python benchmark_openpi.py \
+  --all-training-tasks \
+  --episodes-per-task 3 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance dataset \
+  --run-name joint19_policy_tolerance
+
+uv run python benchmark_openpi.py \
+  --all-training-tasks \
+  --episodes-per-task 10 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance off \
+  --run-name joint19_no_tolerance\
+  --environment-randomization-ratio 0
+
+uv run python benchmark_openpi.py \
+  --all-unseen-object-tasks \
+  --episodes-per-task 3 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance policy \
+  --run-name joint19_unseen_objects
+  
+uv run python benchmark_openpi.py click_bell 30 \
+  --robot panda \
+  --dataset-root datasets/bell_tolerance20 \
+  --variant-index 0 \
+  --no-environment-randomization \
+  --tolerance off \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --run-name gray_bell_tol20%_30
+
+# 工作空间远端泛化：只运行Panda的11个几何体任务。所有任务都只把源物体
+# 放到工作空间边界，Post目标物体（盘子或白色区域）保持正常位置。
+# 边界难度由程序固定，无需再传--placement-difficulty。
+# 域随机化默认比例为0；下面的0.4表示每个任务取最接近40%的episode，
+# 对桌面、前置相机和光照启用域随机化，并按任务和seed确定性打散。
+uv run python benchmark_openpi.py \
+  --all-workspace-boundary-tasks \
+  --episodes-per-task 5 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance off \
+  --run-name joint19_workspace_boundary\
+  --environment-randomization-ratio 0
+
+uv run python benchmark_openpi.py \
+  --all-unseen-object-tasks \
+  --episodes-per-task 3 \
+  --robot panda \
+  --dataset-root datasets/v1 \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --tolerance policy \
+  --run-name joint19_unseen_objects

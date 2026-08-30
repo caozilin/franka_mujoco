@@ -6,6 +6,11 @@ import mujoco
 import numpy as np
 
 from .map import ReachabilityMap
+from .boundary_surface import (
+    BOUNDARY_FACTOR_DISTANCE_M,
+    WorkspaceBoundarySurface,
+    validate_distance_factor_range,
+)
 
 
 def reachability_color(
@@ -214,3 +219,113 @@ def populate_reachability_scene(
 
 def clear_reachability_scene(scene: mujoco.MjvScene) -> None:
     scene.ngeom = 0
+
+
+def _offset_curve_xy(
+    x: np.ndarray,
+    y: np.ndarray,
+    factor: float,
+    bounds: np.ndarray,
+) -> np.ndarray:
+    derivative = np.gradient(x, y)
+    normals = np.column_stack((np.ones_like(x), -derivative))
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    result = np.column_stack((x, y))
+    result += (float(factor) - 1.0) * BOUNDARY_FACTOR_DISTANCE_M * normals
+    result[:, 0] = np.clip(result[:, 0], bounds[0, 0], bounds[0, 1])
+    result[:, 1] = np.clip(result[:, 1], bounds[1, 0], bounds[1, 1])
+    return result
+
+
+def populate_workspace_boundary_surface_scene(
+    scene: mujoco.MjvScene,
+    surface: WorkspaceBoundarySurface,
+    *,
+    factor_lower: float = 1.0,
+    factor_upper: float = 1.0,
+    maximum_lines: int = 3000,
+) -> int:
+    """Render Z-stacked boundary arcs and the selected signed-offset limits."""
+    lower_factor, upper_factor = validate_distance_factor_range(
+        factor_lower, factor_upper,
+    )
+    if maximum_lines <= 24 or int(scene.maxgeom) <= 24:
+        raise ValueError("MuJoCo user scene has insufficient boundary-line capacity")
+    capacity = min(int(scene.maxgeom), maximum_lines)
+    factor_specs = [(1.0, np.array((0.10, 0.82, 1.0, 0.95), dtype=np.float32))]
+    if abs(lower_factor - 1.0) > 1e-12:
+        factor_specs.append((
+            lower_factor,
+            np.array((0.20, 0.92, 0.35, 0.72), dtype=np.float32),
+        ))
+    if (
+        abs(upper_factor - 1.0) > 1e-12
+        and abs(upper_factor - lower_factor) > 1e-12
+    ):
+        factor_specs.append((
+            upper_factor,
+            np.array((1.0, 0.48, 0.12, 0.72), dtype=np.float32),
+        ))
+    decoration_lines = 12
+    available = max(1, capacity - decoration_lines)
+    z_stride = max(1, int(np.ceil(
+        len(surface.z_m) * max(1, len(surface.y_m) - 1)
+        * len(factor_specs) / available,
+    )))
+    selected_z = np.arange(0, len(surface.z_m), z_stride, dtype=int)
+    if selected_z[-1] != len(surface.z_m) - 1:
+        selected_z = np.append(selected_z, len(surface.z_m) - 1)
+    y_stride = max(1, int(np.ceil(
+        len(selected_z) * max(1, len(surface.y_m) - 1)
+        * len(factor_specs) / available,
+    )))
+    selected_y = np.arange(0, len(surface.y_m), y_stride, dtype=int)
+    if selected_y[-1] != len(surface.y_m) - 1:
+        selected_y = np.append(selected_y, len(surface.y_m) - 1)
+
+    bounds = surface.search_bounds_xy_m
+    output_index = 0
+    for factor, color in factor_specs:
+        for iz in selected_z:
+            x_full = surface.x_boundary_m[int(iz)]
+            valid = np.isfinite(x_full)
+            if np.sum(valid) < 2:
+                continue
+            xy_full = _offset_curve_xy(
+                x_full[valid], surface.y_m[valid], factor, bounds,
+            )
+            xyz_full = np.column_stack((
+                xy_full, np.full(len(xy_full), surface.z_m[int(iz)]),
+            ))
+            local_indices = np.flatnonzero(valid)
+            keep = np.isin(local_indices, selected_y)
+            if np.sum(keep) < 2:
+                keep[[0, -1]] = True
+            xyz = xyz_full[keep]
+            for first, second in zip(xyz[:-1], xyz[1:]):
+                if output_index >= capacity - decoration_lines:
+                    break
+                _add_line(scene, output_index, first, second, color, width=0.0022)
+                output_index += 1
+
+    lower_z = float(surface.z_m[0])
+    upper_z = float(surface.z_m[-1])
+    corners = np.array([
+        (x, y, z)
+        for x in bounds[0]
+        for y in bounds[1]
+        for z in (lower_z, upper_z)
+    ])
+    box_color = np.array((0.88, 0.88, 0.92, 0.72), dtype=np.float32)
+    for first in range(8):
+        for axis in range(3):
+            second = first ^ (1 << (2 - axis))
+            if first >= second or output_index >= capacity:
+                continue
+            _add_line(
+                scene, output_index, corners[first], corners[second],
+                box_color, width=0.0015,
+            )
+            output_index += 1
+    scene.ngeom = output_index
+    return output_index

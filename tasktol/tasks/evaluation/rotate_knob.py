@@ -9,7 +9,7 @@ import mujoco
 import numpy as np
 
 from ...simulation.robots import ROBOT_SPECS, RobotSpec
-from .predicates import RobotSafetyMonitor
+from .predicates import RobotSafetyMonitor, is_blocking_collision
 from .types import CollisionEvent
 
 
@@ -198,11 +198,11 @@ class RotateKnobEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def observe_contacts(
         self,
@@ -224,7 +224,9 @@ class RotateKnobEvaluator:
         within_target = (
             abs(clockwise - self.target_angle) <= self.tolerance
         )
-        self._success = bool(within_target and self.collision is None)
+        self._success = bool(
+            within_target and not is_blocking_collision(self.collision)
+        )
         self._subgoals["rotated_clockwise"] = self._success
         self._last_conditions = {
             "active_knob": self.root_name,
@@ -241,7 +243,7 @@ class RotateKnobEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif success:
             reason = "success"

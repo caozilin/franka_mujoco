@@ -27,6 +27,7 @@ from ..simulation.scenes import (
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
     GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
     GEOMETRY_TRAINING_SCENES,
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
@@ -53,6 +54,8 @@ from ..tasks.catalog import (
     CYLINDER_TO_PLATE_TASK,
     LEMON_TO_BOWL_TASK,
     LEMON_TO_PLATE_TASK,
+    LYING_BOX_TO_PLATE_TASK,
+    LYING_BOX_TO_REGION_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
     PEAR_TO_BOWL_TASK,
@@ -71,7 +74,13 @@ from ..tasks.catalog import (
 
 EXISTING_SCENE_GROUP = "existing_scenes"
 TRAINING_TASK_GROUP = "training_tasks"
+TOLERANCE_DISCRIMINATION_GROUP = "容差判别"
 UNSEEN_OBJECT_GROUP = "unseen_objects"
+_CURATED_SCENE_GROUPS = (
+    TRAINING_TASK_GROUP,
+    TOLERANCE_DISCRIMINATION_GROUP,
+    UNSEEN_OBJECT_GROUP,
+)
 
 
 @dataclass(frozen=True)
@@ -93,6 +102,7 @@ class DatasetTask:
     weight: int
     instructions: tuple[str, ...]
     variants: VariantContract = VariantContract()
+    variant_seed_key: str | None = None
 
     def __post_init__(self) -> None:
         if self.weight <= 0:
@@ -122,6 +132,7 @@ def _geometry_task(
     instruction: str,
     *,
     orientation: str | None = None,
+    variant_seed_key: str | None = None,
 ) -> DatasetTask:
     return DatasetTask(
         task_id,
@@ -129,6 +140,7 @@ def _geometry_task(
         1,
         (instruction,),
         VariantContract(sizes=_SIZES, colors=_COLORS, orientation=orientation),
+        variant_seed_key,
     )
 
 
@@ -303,11 +315,42 @@ UNSEEN_DATASET_SCENES = (
         ),),
     ),
 )
-DATASET_SCENES = (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES)
+
+
+TOLERANCE_DISCRIMINATION_DATASET_SCENES = (
+    DatasetScene(
+        "lying_box_plate_or_region",
+        TOLERANCE_DISCRIMINATION_GROUP,
+        TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
+        (
+            _geometry_task(
+                "lying_box_to_plate",
+                LYING_BOX_TO_PLATE_TASK,
+                "Place the lying rectangular block on the plate",
+                orientation="lying",
+                variant_seed_key="lying_box_plate_or_region",
+            ),
+            _geometry_task(
+                "lying_box_to_white_region",
+                LYING_BOX_TO_REGION_TASK,
+                "Align the lying rectangular block with the white region",
+                orientation="lying",
+                variant_seed_key="lying_box_plate_or_region",
+            ),
+        ),
+    ),
+)
+
+
+DATASET_SCENES = (
+    *TRAINING_DATASET_SCENES,
+    *TOLERANCE_DISCRIMINATION_DATASET_SCENES,
+    *UNSEEN_DATASET_SCENES,
+)
 
 
 def scene_groups() -> tuple[str, ...]:
-    return (EXISTING_SCENE_GROUP, TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP)
+    return (EXISTING_SCENE_GROUP, *_CURATED_SCENE_GROUPS)
 
 
 def runtime_scenes_for_group(group: str) -> tuple[str, ...]:
@@ -315,9 +358,12 @@ def runtime_scenes_for_group(group: str) -> tuple[str, ...]:
     if group == EXISTING_SCENE_GROUP:
         return tuple(
             name for name in SceneManager.UI_NAMES
-            if name not in GEOMETRY_TRAINING_SCENES
+            if name not in (
+                *GEOMETRY_TRAINING_SCENES,
+                TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
+            )
         )
-    if group not in (TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP):
+    if group not in _CURATED_SCENE_GROUPS:
         raise ValueError(f"Unknown scene group: {group!r}")
     result: list[str] = []
     for registration in DATASET_SCENES:
@@ -330,7 +376,7 @@ def scene_choices_for_group(group: str) -> tuple[str, ...]:
     """Return user-facing second-level entries, including logical scenes."""
     if group == EXISTING_SCENE_GROUP:
         return runtime_scenes_for_group(group)
-    if group not in (TRAINING_TASK_GROUP, UNSEEN_OBJECT_GROUP):
+    if group not in _CURATED_SCENE_GROUPS:
         raise ValueError(f"Unknown scene group: {group!r}")
     return tuple(scene.scene_id for scene in DATASET_SCENES if scene.group == group)
 
@@ -380,6 +426,16 @@ def unseen_object_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     )
 
 
+def tolerance_discrimination_tasks(
+) -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    """Return paired tasks that share a scene but require different tolerances."""
+    return tuple(
+        (scene, task)
+        for scene in TOLERANCE_DISCRIMINATION_DATASET_SCENES
+        for task in scene.tasks
+    )
+
+
 def resolve_training_task(
     scene_key: str,
     task_key: str,
@@ -412,10 +468,13 @@ def resolve_training_task(
 
 
 def tasks_for_runtime_scene(runtime_scene: str) -> tuple[DatasetTask, ...]:
-    """Return curated training tasks shown under one runtime scene."""
+    """Return executable curated tasks shown under one runtime scene."""
     return tuple(
         task
-        for scene, task in training_tasks()
+        for scene, task in (
+            *training_tasks(),
+            *tolerance_discrimination_tasks(),
+        )
         if scene.runtime_scene == runtime_scene
     )
 
@@ -482,7 +541,8 @@ def seeded_task_selection(task: DatasetTask, seed: int) -> dict[str, str]:
         if seed == -1:
             return values[0]
         digest = hashlib.sha256(
-            f"tasktol-dataset-variant:{task.task_id}:{field}:{seed}".encode("utf-8")
+            f"tasktol-dataset-variant:"
+            f"{task.variant_seed_key or task.task_id}:{field}:{seed}".encode("utf-8")
         ).digest()
         return values[int.from_bytes(digest[:8], "little") % len(values)]
 
@@ -507,6 +567,8 @@ __all__ = (
     "EXISTING_SCENE_GROUP",
     "TRAINING_DATASET_SCENES",
     "TRAINING_TASK_GROUP",
+    "TOLERANCE_DISCRIMINATION_DATASET_SCENES",
+    "TOLERANCE_DISCRIMINATION_GROUP",
     "UNSEEN_DATASET_SCENES",
     "UNSEEN_OBJECT_GROUP",
     "VariantContract",
@@ -520,6 +582,7 @@ __all__ = (
     "scene_registration",
     "seeded_task_selection",
     "task_instruction_record",
+    "tolerance_discrimination_tasks",
     "training_tasks",
     "unseen_object_tasks",
     "tasks_for_runtime_scene",

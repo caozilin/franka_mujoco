@@ -26,6 +26,7 @@ from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
 from ..geometry import (
     canonical_rotation_vector,
+    continuous_rotation_vector,
     rotation_error_in_frame,
     rotation_matrix,
     rotation_vector,
@@ -41,6 +42,7 @@ from ..simulation.randomization.objects import (
     ObjectLayoutRandomizer,
 )
 from ..simulation.randomization.table import TableRandomizer
+from ..reachability.layout import apply_training_workspace_boundary
 from ..simulation.robot import (
     configure_contact_solver,
     configure_gripper,
@@ -49,7 +51,7 @@ from ..simulation.robot import (
     set_gripper_fully_open,
     set_home,
 )
-from ..simulation.robots import get_robot_spec
+from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator, registered_tasks
 from ..tasks.catalog import (
@@ -127,6 +129,14 @@ class CounterfactualTrialSpec:
     # randomization for every episode while allowing nominal environments to
     # remain cache-compatible with older trials.
     environment_seed: int = -1
+    environment_randomization_probability: float = 0.0
+    workspace_boundary: bool = False
+    workspace_boundary_distance_min: float = 0.9
+    workspace_boundary_distance_max: float = 2.0
+    workspace_boundary_map_directory: str | None = None
+    # Lock a source dataset's single allowed object variant during replay.
+    # None preserves the existing seed-selected behavior.
+    scene_variant_index: int | None = None
     trajectory_revision: int = 0
     stage: str = "pregrasp"
     subtask_index: int = 0
@@ -176,12 +186,17 @@ class CounterfactualTrialResult:
     tolerance_frame_rotation_vector_base_rad: tuple[float, float, float]
     postgrasp_error_bias_rad: tuple[float, float, float]
     evaluation: dict[str, Any]
+    domain_randomization: dict[str, Any] = field(default_factory=dict)
     hard_failure_reasons: tuple[str, ...] = ()
     trajectory_kinematics: dict[str, Any] = field(default_factory=dict)
+    dataset_trajectory: tuple[dict[str, Any], ...] = ()
+    dataset_source_frame_count: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["spec"] = asdict(self.spec)
+        if not self.dataset_trajectory:
+            payload.pop("dataset_trajectory", None)
         payload["counterfactual_cache_version"] = COUNTERFACTUAL_CACHE_VERSION
         return payload
 
@@ -427,6 +442,7 @@ def _setup_trial(
     Any,
     CounterfactualPlan,
     PresetTaskExecutor,
+    dict[str, Any],
 ]:
     robot = get_robot_spec(spec.robot_uid)
     model = load_scene_model(spec.scene, spec.robot_uid)
@@ -455,7 +471,7 @@ def _setup_trial(
     model.body_pos[work_surface_id] = table_pose.position
     scene_manager.set_workspace_offset(data, table_pose.offset)
 
-    ObjectLayoutRandomizer(
+    layout = ObjectLayoutRandomizer(
         model,
         scene_manager,
         limits=ObjectLayoutLimits(
@@ -464,12 +480,35 @@ def _setup_trial(
     ).apply(
         data,
         spec.seed,
-        variant_index=pot_lid_task_variant_index(spec.task),
+        variant_index=(
+            spec.scene_variant_index
+            if spec.scene_variant_index is not None
+            else pot_lid_task_variant_index(spec.task)
+        ),
     )
+    boundary_layout = None
+    if spec.workspace_boundary:
+        boundary_layout = apply_training_workspace_boundary(
+            model,
+            data,
+            scene_manager,
+            handles,
+            spec.task,
+            "pre_boundary",
+            spec.seed,
+            distance_factor_lower=spec.workspace_boundary_distance_min,
+            distance_factor_upper=spec.workspace_boundary_distance_max,
+            map_directory=(
+                None
+                if spec.workspace_boundary_map_directory is None
+                else Path(spec.workspace_boundary_map_directory)
+            ),
+        )
 
     front_camera_id = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view",
     )
+    camera_pose = None
     if front_camera_id >= 0:
         front_base_position = model.cam_pos[front_camera_id].copy()
         front_base_quaternion = model.cam_quat[front_camera_id].copy()
@@ -487,9 +526,8 @@ def _setup_trial(
         model.cam_quat[front_camera_id] = camera_pose.quaternion
 
     light_randomizer = LightRandomizer(model)
-    light_randomizer.apply(
-        model, light_randomizer.sample(spec.environment_seed),
-    )
+    lighting = light_randomizer.sample(spec.environment_seed)
+    light_randomizer.apply(model, lighting)
     set_gripper_fully_open(model, data, handles)
     for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
         mujoco.mj_step(model, data)
@@ -523,7 +561,36 @@ def _setup_trial(
             signed_angle,
             subtask_index=spec.subtask_index,
         )
-    return model, data, handles, plan, executor
+    environment = {
+        "seed_routing": {
+            "episode_seed": int(spec.seed),
+            "environment_randomization_enabled": spec.environment_seed != -1,
+            "environment_randomization_probability": (
+                spec.environment_randomization_probability
+            ),
+            "environment_seed": int(spec.environment_seed),
+            "table_seed": int(spec.environment_seed),
+            "front_camera_seed": int(spec.environment_seed),
+            "lighting_seed": int(spec.environment_seed),
+            "object_layout_seed": int(spec.seed),
+        },
+        "table_offset_m": table_pose.offset.tolist(),
+        "front_camera_local_translation_m": (
+            [0.0, 0.0, 0.0]
+            if camera_pose is None else camera_pose.local_translation.tolist()
+        ),
+        "front_camera_local_angles_deg": (
+            [0.0, 0.0, 0.0]
+            if camera_pose is None else camera_pose.local_angles_deg.tolist()
+        ),
+        "lighting_brightness": lighting.brightness.tolist(),
+        "object_layout_seed": int(spec.seed),
+        "object_layout_placement_count": len(layout.placements),
+        "active_scene_bodies": list(scene_manager.active_body_names),
+        "active_geometry_color": scene_manager.active_geometry_color_name,
+        "reachability_guided_layout": boundary_layout,
+    }
+    return model, data, handles, plan, executor, environment
 
 
 def run_counterfactual_trial(
@@ -535,6 +602,8 @@ def run_counterfactual_trial(
     video_view: str = "combined",
     dataset_video_dir: Path | None = None,
     dataset_video_frame_count: int | None = None,
+    dataset_video_source_indices: tuple[int, ...] | None = None,
+    dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
 ) -> CounterfactualTrialResult:
     """Run one deterministic no-render counterfactual rollout."""
     if (
@@ -560,6 +629,27 @@ def run_counterfactual_trial(
             raise ValueError("Joint intervention components must be within +/-180 degrees")
     if spec.maximum_frames <= 0:
         raise ValueError("maximum_frames must be positive")
+    if not 0.0 <= spec.environment_randomization_probability <= 1.0:
+        raise ValueError("environment randomization probability must be in [0, 1]")
+    if not (
+        0.0 <= spec.workspace_boundary_distance_min
+        <= spec.workspace_boundary_distance_max <= 2.0
+    ):
+        raise ValueError(
+            "workspace-boundary factors must satisfy 0 <= min <= max <= 2",
+        )
+    if dataset_video_source_indices is not None and dataset_video_dir is None:
+        raise ValueError(
+            "dataset_video_source_indices requires dataset_video_dir",
+        )
+    if (
+        dataset_nominal_frames is not None
+        and dataset_video_source_indices is not None
+        and len(dataset_nominal_frames) != len(dataset_video_source_indices)
+    ):
+        raise ValueError(
+            "dataset_nominal_frames must match supplied source indices",
+        )
     if spec.controller_mode not in (
         "ranged",
         "ranged_release",
@@ -639,7 +729,7 @@ def run_counterfactual_trial(
         raise ValueError("SQP release mode requires at least one released axis")
 
     try:
-        model, data, handles, plan, executor = _setup_trial(spec)
+        model, data, handles, plan, executor, environment = _setup_trial(spec)
         runtime_frames = list(plan.frames)
         deferred_replan_index = executor.deferred_replan_index
         robot = handles.spec
@@ -662,6 +752,7 @@ def run_counterfactual_trial(
                 width=video_width,
                 height=video_height,
                 frame_limit=dataset_video_frame_count,
+                source_frame_indices=dataset_video_source_indices,
             )
             if dataset_video_dir is not None
             else None
@@ -688,6 +779,14 @@ def run_counterfactual_trial(
             )
             sqp_ik.set_objective_weights(sqp_objective_weights)
         target = TargetPose(*ee_pose(data, handles))
+        # Keep the preset/action-integrated target independent from the
+        # controller reference.  Rotational tolerance is allowed to change
+        # only the latter; dataset supervision must remain the nominal pose
+        # requested by the scripted action sequence.
+        dataset_nominal_position = target.position.copy()
+        dataset_nominal_rotation = target.rotation.copy()
+        dataset_previous_nominal_rotvec = rotation_vector(target.rotation)
+        dataset_previous_actual_rotvec = dataset_previous_nominal_rotvec.copy()
         actions = compile_task_actions(
             runtime_frames, target.position, target.rotation,
         )
@@ -723,6 +822,23 @@ def run_counterfactual_trial(
         )
         trajectory_recorder = _TrajectoryRecorder()
         optimized_trajectory_recorder = _TrajectoryRecorder()
+        dataset_trajectory: list[dict[str, Any]] = []
+        if dataset_nominal_frames is None:
+            dataset_output_indices = (
+                {index: index for index in range(spec.maximum_frames)}
+                if dataset_video_dir is not None else {}
+            )
+        elif dataset_video_source_indices is None:
+            dataset_output_indices = {
+                index: index for index in range(len(dataset_nominal_frames))
+            }
+        else:
+            dataset_output_indices = {
+                source_index: output_index
+                for output_index, source_index in enumerate(
+                    dataset_video_source_indices
+                )
+            }
         hard_failure_reasons: list[str] = []
         hard_failure_details: list[dict[str, Any]] = []
         joint_limit_diagnostics: dict[tuple[int, str], dict[str, Any]] = {}
@@ -917,6 +1033,11 @@ def run_counterfactual_trial(
                     target.position = live_position.copy()
                     target.rotation = live_rotation.copy()
                     instantaneous_rotation_target = live_rotation.copy()
+                    # The deferred subtask is recompiled from the measured
+                    # handoff pose, so this is also the nominal anchor for the
+                    # new preset action sequence.
+                    dataset_nominal_position = live_position.copy()
+                    dataset_nominal_rotation = live_rotation.copy()
                     if targets_replanned_subtask:
                         result_plan = replanned_plan
                         runtime_interventions = [
@@ -948,6 +1069,19 @@ def run_counterfactual_trial(
                     if frame_index < len(runtime_frames)
                     else runtime_frames[-1]
                 )
+                dataset_output_index = dataset_output_indices.get(frame_index)
+                dataset_observation = None
+                if dataset_output_index is not None:
+                    observed_position, observed_rotation = ee_pose(data, handles)
+                    dataset_observation = {
+                        "position": observed_position.copy(),
+                        "rotation": observed_rotation.copy(),
+                        "qpos": data.qpos[handles.qpos_ids].copy(),
+                        "qvel": data.qvel[handles.dof_ids].copy(),
+                        "fingers": phase_classifier.finger_positions(data).copy(),
+                        "phase": active_phase.key,
+                        "subtask_index": int(phase_classifier.subtask_index),
+                    }
                 # Dataset observations are captured before applying this
                 # frame's action, matching the causal convention used by the
                 # normal dataset collector.
@@ -1020,6 +1154,14 @@ def run_counterfactual_trial(
                 action = None
                 if frame_index < len(actions):
                     action = actions[frame_index]
+                    (
+                        dataset_nominal_position,
+                        dataset_nominal_rotation,
+                    ) = advance_reference_pose(
+                        dataset_nominal_position,
+                        dataset_nominal_rotation,
+                        action.value,
+                    )
                     previous_optimized_rotation = target.rotation.copy()
                     if (
                         rotational_tolerance is not None
@@ -1152,6 +1294,121 @@ def run_counterfactual_trial(
                     optimized_state.manipulability,
                     rotation_error_rad=optimized_rotation_error,
                 )
+
+                if dataset_output_index is not None:
+                    assert dataset_observation is not None
+                    nominal_frame = (
+                        None
+                        if dataset_nominal_frames is None
+                        else dataset_nominal_frames[dataset_output_index]
+                    )
+                    if nominal_frame is None:
+                        nominal_rotvec = continuous_rotation_vector(
+                            dataset_nominal_rotation,
+                            dataset_previous_nominal_rotvec,
+                        )
+                        actual_rotvec = continuous_rotation_vector(
+                            dataset_observation["rotation"],
+                            dataset_previous_actual_rotvec,
+                            reference=nominal_rotvec,
+                            reference_weight=0.7,
+                        )
+                        nominal_target = {
+                            "position_m": dataset_nominal_position.tolist(),
+                            "rotation_vector_base_rad": nominal_rotvec.tolist(),
+                        }
+                        dataset_previous_nominal_rotvec = nominal_rotvec.copy()
+                        dataset_previous_actual_rotvec = actual_rotvec.copy()
+                    else:
+                        nominal_target = nominal_frame.get(
+                            "nominal_target_pose", {},
+                        )
+                        nominal_rotvec = np.asarray(
+                            nominal_target.get(
+                                "rotation_vector_base_rad",
+                                canonical_rotation_vector(target.rotation),
+                            ),
+                            dtype=float,
+                        )
+                        actual_rotvec = continuous_rotation_vector(
+                            dataset_observation["rotation"],
+                            np.asarray(
+                                nominal_frame["ee_state"][
+                                    "rotation_vector_base_rad"
+                                ],
+                                dtype=float,
+                            ),
+                            reference=nominal_rotvec,
+                            reference_weight=0.7,
+                        )
+                    controller_rotvec = continuous_rotation_vector(
+                        target.rotation,
+                        nominal_rotvec,
+                        reference=nominal_rotvec,
+                        reference_weight=1.0,
+                    )
+                    output_frame: dict[str, Any] = {
+                        "index": dataset_output_index,
+                        "time_s": dataset_output_index * TELEOP_DT,
+                        "video_frame_index": dataset_output_index,
+                        "joint_state": {
+                            "position_rad": dataset_joint_state(
+                                dataset_observation["qpos"], robot,
+                            ).tolist(),
+                            "velocity_rad_s": dataset_joint_state(
+                                dataset_observation["qvel"], robot,
+                            ).tolist(),
+                        },
+                        "ee_state": {
+                            "position_m": dataset_observation[
+                                "position"
+                            ].tolist(),
+                            "rotation_vector_base_rad": actual_rotvec.tolist(),
+                        },
+                        "gripper_state": {
+                            "finger_positions_m": dataset_observation[
+                                "fingers"
+                            ].tolist(),
+                            "aperture_m": float(np.sum(
+                                dataset_observation["fingers"],
+                            )),
+                        },
+                        # Record the preset Cartesian command before SQP. The
+                        # optimizer may realize legal tolerance release in
+                        # joint space, but that release never enters action.
+                        "action": (
+                            action.value.tolist()
+                            if action is not None
+                            else [
+                                0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                1.0 if gripper_closed else -1.0,
+                            ]
+                        ),
+                        "phase": dataset_observation["phase"],
+                        "subtask_index": dataset_observation["subtask_index"],
+                        "nominal_target_pose": nominal_target,
+                        "controller_target_pose": {
+                            "position_m": target.position.tolist(),
+                            "rotation_vector_base_rad": controller_rotvec.tolist(),
+                        },
+                        "optimizer": {
+                            "iterations": int(diagnostics.iterations),
+                            "cost": float(diagnostics.cost),
+                        },
+                        "observation_variant": (
+                            "sqp_tolerance_release"
+                            if spec.controller_mode == "sqp_release"
+                            else "nominal_sqp_specific"
+                        ),
+                    }
+                    if (
+                        nominal_frame is not None
+                        and "stage_annotation_id" in nominal_frame
+                    ):
+                        output_frame["stage_annotation_id"] = nominal_frame[
+                            "stage_annotation_id"
+                        ]
+                    dataset_trajectory.append(output_frame)
 
                 interpolation_start = joint_command.copy()
                 for physics_index in range(physics_steps):
@@ -1569,8 +1826,15 @@ def run_counterfactual_trial(
             ),
             postgrasp_error_bias_rad=tuple(float(x) for x in postgrasp_bias),
             evaluation=evaluation,
+            domain_randomization=environment,
             hard_failure_reasons=tuple(hard_failure_reasons),
             trajectory_kinematics=trajectory.as_dict(),
+            dataset_trajectory=tuple(dataset_trajectory),
+            dataset_source_frame_count=(
+                dataset_recorder.source_frame_index
+                if dataset_recorder is not None
+                else 0
+            ),
         )
     except Exception as error:
         return CounterfactualTrialResult(
@@ -1588,6 +1852,7 @@ def run_counterfactual_trial(
                 "error": str(error),
                 "hard_failure_reasons": ["ik_or_runner_exception"],
             },
+            domain_randomization={},
             hard_failure_reasons=("ik_or_runner_exception",),
             trajectory_kinematics={},
         )

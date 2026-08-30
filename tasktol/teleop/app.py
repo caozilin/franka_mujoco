@@ -40,14 +40,15 @@ from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..reachability.layout import (
+    WORKSPACE_BOUNDARY_MODES,
     apply_blocks_difficulty,
-    apply_task_boundary_placement,
-    default_map_path,
+    apply_training_workspace_boundary,
+    default_boundary_surface_path,
 )
-from ..reachability.map import ReachabilityMap
+from ..reachability.boundary_surface import WorkspaceBoundarySurface
 from ..reachability.visualization import (
     clear_reachability_scene,
-    populate_reachability_scene,
+    populate_workspace_boundary_surface_scene,
 )
 from ..geometry import (
     action_in_base_frame,
@@ -627,6 +628,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.domain_randomization_enabled,
                 snapshot.boundary_unreachable_placement,
                 snapshot.preset_task_name,
+                snapshot.workspace_boundary_distance_min,
+                snapshot.workspace_boundary_distance_max,
             )
             if domain_config != previous_domain_config or reset_scene:
                 cancel_preset(
@@ -645,11 +648,25 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     scene_manager.set_workspace_offset(data, randomized_table.offset)
                     object_layout_randomizer.apply(data, snapshot.domain_seed)
                     if snapshot.boundary_unreachable_placement:
+                        boundary_seed = (
+                            0 if snapshot.domain_seed == -1
+                            else snapshot.domain_seed
+                        )
+                        boundary_mode = WORKSPACE_BOUNDARY_MODES[
+                            boundary_seed % len(WORKSPACE_BOUNDARY_MODES)
+                        ]
                         try:
-                            boundary_result = apply_task_boundary_placement(
+                            boundary_result = apply_training_workspace_boundary(
                                 model, data, scene_manager, handles,
                                 snapshot.preset_task_name,
+                                boundary_mode,
                                 snapshot.domain_seed,
+                                distance_factor_lower=(
+                                    snapshot.workspace_boundary_distance_min
+                                ),
+                                distance_factor_upper=(
+                                    snapshot.workspace_boundary_distance_max
+                                ),
                                 map_directory=args.reachability_map_dir,
                             )
                         except (FileNotFoundError, RuntimeError, ValueError) as error:
@@ -663,9 +680,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         else:
                             if panel is not None:
                                 panel.preset_task_status(
-                                    "boundary placement active"
-                                    if boundary_result is not None
-                                    else "boundary placement unsupported for task"
+                                    "workspace boundary active: "
+                                    f"{boundary_result['requested_strategy']}"
+                                    " -> "
+                                    f"{boundary_result['effective_strategy']}"
                                 )
                     else:
                         apply_blocks_difficulty(
@@ -1473,20 +1491,25 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         schedule_mujoco_viewer_placement()
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
         viewer.cam.fixedcamid = front_camera_id
-        reachability_map: ReachabilityMap | None = None
-        reachability_view_key: bool | None = None
+        boundary_surface: WorkspaceBoundarySurface | None = None
+        reachability_view_key: tuple[bool, float, float] | None = None
 
         def update_reachability_view() -> None:
             nonlocal reachability_view_key
-            nonlocal reachability_map
+            nonlocal boundary_surface
             snapshot = cached_snapshot
             show = bool(
                 snapshot is not None
                 and snapshot.show_reachability_map
             )
-            if show == reachability_view_key:
+            view_key = (
+                show,
+                1.0 if snapshot is None else snapshot.workspace_boundary_distance_min,
+                1.0 if snapshot is None else snapshot.workspace_boundary_distance_max,
+            )
+            if view_key == reachability_view_key:
                 return
-            reachability_view_key = show
+            reachability_view_key = view_key
             if viewer.user_scn is None:
                 return
             if not show:
@@ -1494,51 +1517,50 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     clear_reachability_scene(viewer.user_scn)
                 viewer.clear_texts()
                 if panel is not None:
-                    panel.reachability_status("map hidden")
+                    panel.reachability_status("3D boundary hidden")
                 return
             try:
-                if reachability_map is None:
+                if boundary_surface is None:
                     path = (
                         Path(args.reachability_map_dir)
-                        / f"{robot_spec.uid}_table_home_v1.npz"
+                        / f"{robot_spec.uid}_workspace_boundary_v2.npz"
                         if args.reachability_map_dir is not None
-                        else default_map_path(robot_spec.uid)
+                        else default_boundary_surface_path(robot_spec.uid)
                     )
-                    reachability_map = ReachabilityMap.load(path)
+                    boundary_surface = WorkspaceBoundarySurface.load(path)
                 with viewer.lock():
-                    point_count = populate_reachability_scene(
+                    line_count = populate_workspace_boundary_surface_scene(
                         viewer.user_scn,
-                        reachability_map,
-                        maximum_points=3000,
+                        boundary_surface,
+                        factor_lower=view_key[1],
+                        factor_upper=view_key[2],
+                        maximum_lines=3000,
                     )
-                map_metadata = reachability_map.metadata
-                center = np.asarray(map_metadata["center_m"], dtype=float)
-                lower = np.asarray(map_metadata["lower_m"], dtype=float)
-                upper = np.asarray(map_metadata["upper_m"], dtype=float)
+                bounds = boundary_surface.search_bounds_xy_m
                 viewer.set_texts((
                     None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-                    f"Tabletop Home reachability ({point_count} points)",
+                    f"{robot_spec.label} workspace boundary ({line_count} lines)",
                     (
-                        "cyan box = complete map bounds\n"
-                        f"X {lower[0]:.2f}..{upper[0]:.2f}  "
-                        f"Y {lower[1]:.2f}..{upper[1]:.2f}  "
-                        f"table center ({center[0]:.2f}, {center[1]:.2f})\n"
-                        "green reachable | yellow/red poor | purple unreachable"
+                        "cyan = IK boundary (factor 1) | green/orange = selected limits\n"
+                        f"X {bounds[0, 0]:.2f}..{bounds[0, 1]:.2f}  "
+                        f"Y {bounds[1, 0]:.2f}..{bounds[1, 1]:.2f}  "
+                        f"factor {view_key[1]:.2f}..{view_key[2]:.2f}\n"
+                        "each 0.1 factor = 5 cm signed normal offset"
                     ),
                 ))
                 if panel is not None:
                     panel.reachability_status(
-                        f"table +20 cm each side | {point_count} points"
+                        f"2 mm IK boundary | factor {view_key[1]:.2f}..{view_key[2]:.2f}"
                     )
             except (FileNotFoundError, ValueError) as error:
                 with viewer.lock():
                     clear_reachability_scene(viewer.user_scn)
                 viewer.set_texts((
                     None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-                    "Reachability map unavailable", str(error),
+                    "Workspace boundary unavailable", str(error),
                 ))
                 if panel is not None:
-                    panel.reachability_status("map unavailable")
+                    panel.reachability_status("3D boundary unavailable")
 
         stop_requested = False
         while viewer.is_running():
@@ -1588,7 +1610,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--physics-timestep", type=float, default=DEFAULT_MAX_PHYSICS_TIMESTEP)
     parser.add_argument("--object-clearance", type=float, default=0.05, help="Minimum XY surface gap between independently placed object groups, in metres.")
     parser.add_argument("--placement-difficulty", type=float, default=0.0, help="Home-orientation tabletop reachability difficulty in [0, 1].")
-    parser.add_argument("--reachability-map-dir", type=Path, default=None, help="Directory containing <robot>_table_home_v1.npz.")
+    parser.add_argument(
+        "--reachability-map-dir", type=Path, default=None,
+        help=(
+            "Directory containing <robot>_table_home_v1.npz and "
+            "<robot>_workspace_boundary_v2.npz."
+        ),
+    )
     parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
     parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")

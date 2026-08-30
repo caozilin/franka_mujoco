@@ -54,7 +54,9 @@ MuJoCo privileged state and 1 kHz contacts. Failed attempts are archived under
 `failed_episodes/` and replaced with a fresh random seed. The source dataset
 keeps synchronized main/wrist H.264 video, state/action trajectories, phase,
 stage annotations, domain-randomization parameters, and optimizer diagnostics.
-A separate exporter will map this lossless source schema to LeRobot.
+During collection, idle source frames are removed before JSON and both videos
+are written, using the shared action/joint/gripper rule documented below. A
+separate exporter will map this synchronized source schema to LeRobot.
 
 See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
@@ -92,8 +94,10 @@ Dataset collection defaults to no environmental interference and accepts
 `--environment-randomization-probability 0.5` for deterministic per-episode
 mixtures of randomized and nominal environments.
 
-The task and equivalent prompts are loaded from dataset JSON. Every rollout is
-offscreen and seed-reproducible, uses the full RangedIK objective, and saves synchronized main/wrist video,
+The task and equivalent prompts are loaded from dataset JSON when available,
+with an automatic fallback to the repository's curated task registry before
+any dataset has been collected. Every rollout is offscreen and
+seed-reproducible, uses the full RangedIK objective, and saves synchronized main/wrist video,
 executed actions, task outcome, diagnostic contacts, trajectory metrics, and
 policy latency. See [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 

@@ -1,12 +1,17 @@
 """Reusable privileged-state predicates for manipulation tasks."""
 
-from .contact import PickPlaceContactMonitor, RobotSafetyMonitor
+from .contact import (
+    PickPlaceContactMonitor,
+    RobotSafetyMonitor,
+    is_blocking_collision,
+)
 from .geometry import box_world_corners, contained_by_circle
 from .stability import body_free_joint_speeds, speeds_within_limits
 
 __all__ = (
     "PickPlaceContactMonitor",
     "RobotSafetyMonitor",
+    "is_blocking_collision",
     "body_free_joint_speeds",
     "box_world_corners",
     "contained_by_circle",

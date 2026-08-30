@@ -8,6 +8,17 @@ from ..types import CollisionEvent
 
 
 ROBOT_COLLISION_PENETRATION_TOLERANCE_M = 0.001
+TABLE_COLLISION_CATEGORY = "robot_table_collision"
+
+
+def is_blocking_collision(collision: CollisionEvent | None) -> bool:
+    """Return whether a recorded collision should terminate a task.
+
+    Table contact remains observable and is still serialized in rollout
+    results, but it is no longer a task-failure condition. Robot self-collision
+    and any future prohibited collision categories remain blocking.
+    """
+    return collision is not None and collision.category != TABLE_COLLISION_CATEGORY
 
 
 def _required_id(
@@ -33,7 +44,7 @@ def _subtree(model: mujoco.MjModel, root: int) -> set[int]:
 
 
 class RobotSafetyMonitor:
-    """Report only meaningful robot-table and robot-self penetration."""
+    """Record robot-table contact and block only prohibited self-collision."""
 
     def __init__(
         self,
@@ -88,14 +99,14 @@ class RobotSafetyMonitor:
         ):
             return "robot_self_collision"
         if pair & self.robot_bodies and pair & self.table_bodies:
-            return "robot_table_collision"
+            return TABLE_COLLISION_CATEGORY
         return None
 
     def _name(self, object_type: mujoco.mjtObj, object_id: int) -> str:
         return mujoco.mj_id2name(self.model, object_type, object_id) or f"id_{object_id}"
 
     def observe(self, data: mujoco.MjData, frame_index: int, time_s: float) -> None:
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             return
         for contact_index in range(data.ncon):
             contact = data.contact[contact_index]

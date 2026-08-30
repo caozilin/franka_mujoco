@@ -118,6 +118,20 @@ def test_dataset_display_names_are_specific_and_unambiguous() -> None:
     ) == "Blue block → plate"
 
 
+def test_catalog_can_show_benchmarks_without_a_dataset_root(tmp_path) -> None:
+    dataset_root = tmp_path / "missing_datasets"
+    benchmark_root = tmp_path / "benchmark_results"
+    benchmark_name, _ = _benchmark_fixture(benchmark_root)
+
+    catalog = DatasetCatalog(dataset_root, benchmark_root)
+    listed = catalog.list_datasets()
+
+    assert not dataset_root.exists()
+    assert len(listed) == 1
+    assert listed[0]["source_type"] == "benchmark"
+    assert listed[0]["relative_path"] == benchmark_name
+
+
 def test_catalog_and_http_range() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)

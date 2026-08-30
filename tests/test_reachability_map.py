@@ -11,6 +11,9 @@ from tasktol.reachability.builder import (
     tabletop_reachability_volume,
 )
 from tasktol.reachability.layout import (
+    WORKSPACE_BOUNDARY_MODES,
+    _pre_post_endpoints,
+    _training_boundary_roles,
     apply_blocks_difficulty,
     apply_task_boundary_placement,
 )
@@ -26,6 +29,7 @@ from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import get_robot_spec
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+from tasktol.data.task_sets import training_tasks
 
 
 def _map(positions: np.ndarray, badness: np.ndarray) -> ReachabilityMap:
@@ -162,6 +166,36 @@ def test_blocks_difficulty_is_zero_noop_and_map_guided(tmp_path: Path) -> None:
         np.asarray(result["requested_endpoint_m"])[:2],
         atol=1e-6,
     )
+
+
+def test_workspace_boundary_roles_cover_11_geometry_training_tasks() -> None:
+    registered = tuple(
+        (scene, task) for scene, task in training_tasks()
+        if scene.scene_id.startswith("geometry_")
+    )
+    assert len(registered) == 11
+    assert WORKSPACE_BOUNDARY_MODES == ("pre_boundary",)
+    for scene, task in registered:
+        model = load_scene_model(scene.runtime_scene, "panda")
+        data = mujoco.MjData(model)
+        handles = find_handles(model, get_robot_spec("panda"))
+        set_home(model, data, handles)
+        manager = SceneManager(model, loaded_scene=scene.runtime_scene)
+        manager.activate(data, scene.runtime_scene)
+        ObjectLayoutRandomizer(model, manager).apply(data, -1)
+        names = tuple(
+            item.body_name for item in manager.layout_objects(data)
+        )
+        pre, post, role_kind = _training_boundary_roles(
+            scene.runtime_scene, task.runtime_task, names,
+        )
+        endpoints = _pre_post_endpoints(
+            model, data, handles, task.runtime_task, scene.runtime_scene,
+        )
+        assert pre
+        assert not post
+        assert role_kind == "source_only"
+        assert set(endpoints) == {"pregrasp", "postgrasp"}
 
 
 def test_boundary_mode_moves_only_current_task_source_within_band(

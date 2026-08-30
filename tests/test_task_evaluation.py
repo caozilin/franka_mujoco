@@ -24,7 +24,7 @@ def _body(model: mujoco.MjModel, name: str) -> int:
     return int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name))
 
 
-def test_contact_policy_only_prohibits_robot_table_and_self_collision() -> None:
+def test_contact_policy_records_table_and_self_collision_categories() -> None:
     model = load_scene_model("Blocks")
     evaluator = BlockToPlateEvaluator(model)
     target = _body(model, "teleop_tall_block")
@@ -51,7 +51,7 @@ def test_contact_policy_only_prohibits_robot_table_and_self_collision() -> None:
     )
 
 
-def test_only_robot_safety_collision_aborts_and_toppling_does_not() -> None:
+def test_only_robot_self_collision_aborts_and_table_contact_does_not() -> None:
     model = load_scene_model("Blocks")
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -64,6 +64,18 @@ def test_only_robot_safety_collision_aborts_and_toppling_does_not() -> None:
         geom_a="hand_collision",
         geom_b="work_surface_geom",
         category="robot_table_collision",
+    )
+    assert evaluator.should_abort is False
+
+    evaluator = BlockToPlateEvaluator(model, data)
+    evaluator.contacts.collision = CollisionEvent(
+        frame_index=0,
+        time_s=0.01,
+        body_a="link3",
+        body_b="link7",
+        geom_a="link3_collision",
+        geom_b="link7_collision",
+        category="robot_self_collision",
     )
     assert evaluator.should_abort is True
 

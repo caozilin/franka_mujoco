@@ -45,6 +45,9 @@ GEOMETRY_REGION_BOX_LYING_SCENE = "Geometry Region - Lying Box"
 GEOMETRY_REGION_CUBE_SCENE = "Geometry Region - Cube"
 GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE = "Geometry Region - Upright Cylinder"
 GEOMETRY_REGION_CYLINDER_LYING_SCENE = "Geometry Region - Lying Cylinder"
+TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE = (
+    "Tolerance Discrimination - Lying Box"
+)
 
 GEOMETRY_TRAINING_SCENES = (
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -147,6 +150,14 @@ _GEOMETRY_SCENE_VARIANTS = {
     GEOMETRY_REGION_CYLINDER_LYING_SCENE: tuple(
         _paper_variant("cylinder", size, upright=False, target="region") for size in ("small", "medium", "large")
     ),
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE: tuple(
+        (
+            f"paper_object_box_{size}",
+            "teleop_plate",
+            f"paper_decal_box_{size}",
+        )
+        for size in ("small", "medium", "large")
+    ),
 }
 _POT_LID_SCENE_VARIANTS = {
     scene_name: tuple(
@@ -242,6 +253,7 @@ class SceneManager:
         "Open Pot Lid",
         "Close Pot Lid",
         *GEOMETRY_TRAINING_SCENES,
+        TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         *INDEPENDENT_POT_LID_SCENES,
         *UNSEEN_OBJECT_SCENES,
         EMPTY_SCENE,

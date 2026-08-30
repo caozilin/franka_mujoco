@@ -6,8 +6,32 @@ from tasktol.tasks.catalog import (
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     CUBE_TO_PLATE_TASK,
+    LYING_BOX_TO_PLATE_TASK,
+    LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
 )
+
+
+def test_tolerance_discrimination_instructions_differ_only_by_target() -> None:
+    common = {
+        "scene": "Tolerance Discrimination - Lying Box",
+        "seed": 17,
+        "geometry_color": "blue",
+    }
+    plate = resolve_episode_instruction(
+        "Place the lying rectangular block on the plate",
+        task_id=LYING_BOX_TO_PLATE_TASK,
+        **common,
+    )
+    region = resolve_episode_instruction(
+        "Align the lying rectangular block with the white region",
+        task_id=LYING_BOX_TO_REGION_TASK,
+        **common,
+    )
+    assert "lying rectangular block" in plate
+    assert "lying rectangular block" in region
+    assert "plate" in plate
+    assert "white region" in region
 
 
 def test_geometry_and_plate_colors_are_independent_seeded_fifty_percent() -> None:

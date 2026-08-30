@@ -10,12 +10,19 @@ from pathlib import Path
 import numpy as np
 
 from ..tolerance.specification import rotation_tolerance_bounds
-from ..data.task_sets import unseen_object_tasks
+from ..data.task_sets import (
+    tolerance_discrimination_tasks,
+    training_tasks,
+    unseen_object_tasks,
+)
 
 
 _BENCHMARK_SEED_STREAM = 0x42454E43484D4152  # "BENCHMAR"
 _BENCHMARK_CONTROL_HZ = 10.0
 _ROLLOUT_TIME_MARGIN_S = 5.0
+_BUILTIN_RENDER_WIDTH = 640
+_BUILTIN_RENDER_HEIGHT = 480
+_BUILTIN_MAXIMUM_FRAMES = 600
 
 
 @dataclass(frozen=True)
@@ -185,22 +192,122 @@ def discover_dataset_tasks(dataset_root: Path) -> tuple[DatasetTaskSpec, ...]:
     return tuple(tasks)
 
 
+def builtin_training_tasks_for_robot(
+    dataset_root: Path,
+    robot_uid: str,
+) -> tuple[DatasetTaskSpec, ...]:
+    """Build benchmark metadata from the repository's curated task registry.
+
+    Panda supports the complete training registry.  The other robot models use
+    the same 11 geometry tasks as weighted dataset collection.  Synthetic
+    directories preserve the public dataset task identity without creating
+    files on disk.
+    """
+    maximum_duration_s = _BUILTIN_MAXIMUM_FRAMES / _BENCHMARK_CONTROL_HZ
+    result: list[DatasetTaskSpec] = []
+    for scene, task in training_tasks():
+        if robot_uid != "panda" and not scene.scene_id.startswith("geometry_"):
+            continue
+        result.append(DatasetTaskSpec(
+            directory=(
+                dataset_root / "builtin" / robot_uid / scene.scene_id / task.task_id
+            ),
+            scene=scene.runtime_scene,
+            task_id=task.runtime_task,
+            task_name=task.instructions[0],
+            instructions=task.instructions,
+            width=_BUILTIN_RENDER_WIDTH,
+            height=_BUILTIN_RENDER_HEIGHT,
+            maximum_steps=(
+                _BUILTIN_MAXIMUM_FRAMES
+                + int(round(_ROLLOUT_TIME_MARGIN_S * _BENCHMARK_CONTROL_HZ))
+            ),
+            maximum_demonstration_duration_s=maximum_duration_s,
+            rotation_tolerance_profiles_rad={},
+            robot_uid=robot_uid,
+        ))
+    return tuple(result)
+
+
+def builtin_tolerance_discrimination_tasks_for_robot(
+    dataset_root: Path,
+    robot_uid: str,
+) -> tuple[DatasetTaskSpec, ...]:
+    """Build metadata-only entries for the paired tolerance benchmark."""
+    maximum_duration_s = _BUILTIN_MAXIMUM_FRAMES / _BENCHMARK_CONTROL_HZ
+    return tuple(
+        DatasetTaskSpec(
+            directory=(
+                dataset_root
+                / "builtin_tolerance_discrimination"
+                / robot_uid
+                / scene.scene_id
+                / task.task_id
+            ),
+            scene=scene.runtime_scene,
+            task_id=task.runtime_task,
+            task_name=task.instructions[0],
+            instructions=task.instructions,
+            width=_BUILTIN_RENDER_WIDTH,
+            height=_BUILTIN_RENDER_HEIGHT,
+            maximum_steps=(
+                _BUILTIN_MAXIMUM_FRAMES
+                + int(round(_ROLLOUT_TIME_MARGIN_S * _BENCHMARK_CONTROL_HZ))
+            ),
+            maximum_demonstration_duration_s=maximum_duration_s,
+            rotation_tolerance_profiles_rad={},
+            robot_uid=robot_uid,
+            benchmark_only=True,
+        )
+        for scene, task in tolerance_discrimination_tasks()
+    )
+
+
 def resolve_dataset_task(
     dataset_root: Path, requested: str, robot_uid: str | None = None,
 ) -> DatasetTaskSpec:
+    selected_robot = robot_uid or "panda"
+    discovered = discover_dataset_tasks(dataset_root)
     tasks = (
-        *discover_dataset_tasks(dataset_root),
-        *benchmark_only_tasks_for_robot(dataset_root, robot_uid or "panda"),
+        *discovered,
+        *benchmark_only_tasks_for_robot(dataset_root, selected_robot),
     )
     normalized = requested.strip().casefold()
-    matches = [
-        task for task in tasks
-        if normalized in {
-            task.task_id.casefold(),
-            task.task_name.casefold(),
-            task.directory.name.casefold(),
-        }
-    ]
+
+    def matching(candidates: tuple[DatasetTaskSpec, ...]) -> list[DatasetTaskSpec]:
+        return [
+            task for task in candidates
+            if normalized in {
+                task.task_id.casefold(),
+                task.task_name.casefold(),
+                task.directory.name.casefold(),
+            }
+        ]
+
+    matches = matching(tasks)
+    if not matches:
+        # A real dataset remains authoritative when it contains the requested
+        # task.  Otherwise the in-repository registry makes single-task
+        # benchmarks usable before any demonstrations have been collected.
+        builtin = (
+            *builtin_training_tasks_for_robot(dataset_root, selected_robot),
+            *builtin_tolerance_discrimination_tasks_for_robot(
+                dataset_root, selected_robot,
+            ),
+        )
+        if selected_robot != "panda":
+            # Single-task execution intentionally permits tasks whose curated
+            # definition belongs to Panda when the selected robot can run the
+            # same registered MuJoCo scene.
+            builtin = (
+                *builtin,
+                *builtin_training_tasks_for_robot(dataset_root, "panda"),
+                *builtin_tolerance_discrimination_tasks_for_robot(
+                    dataset_root, "panda",
+                ),
+            )
+        matches = matching(builtin)
+        tasks = (*tasks, *builtin)
     if robot_uid is not None:
         robot_matches = [task for task in matches if task.robot_uid == robot_uid]
         # Prefer metadata collected for the execution robot. If it has no such
@@ -229,11 +336,14 @@ def dataset_tasks_for_robot(
     dataset_root: Path,
     robot_uid: str,
 ) -> tuple[DatasetTaskSpec, ...]:
-    """Return every dataset-backed training task available for one robot."""
-    return tuple(
+    """Return real dataset tasks, or the built-in catalogue when none exist."""
+    discovered = tuple(
         task for task in discover_dataset_tasks(dataset_root)
         if task.robot_uid == robot_uid
     )
+    if discovered:
+        return discovered
+    return builtin_training_tasks_for_robot(dataset_root, robot_uid)
 
 
 _UNSEEN_REFERENCE_TASKS = {

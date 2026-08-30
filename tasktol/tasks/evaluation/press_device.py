@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import RobotSafetyMonitor
+from .predicates import RobotSafetyMonitor, is_blocking_collision
 from .types import CollisionEvent
 
 
@@ -162,11 +162,11 @@ class PressDeviceEvaluator:
 
     @property
     def success(self) -> bool:
-        return self.pressed and self.collision is None
+        return self.pressed and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def result(
         self,
@@ -174,7 +174,7 @@ class PressDeviceEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif success:
             reason = "success"

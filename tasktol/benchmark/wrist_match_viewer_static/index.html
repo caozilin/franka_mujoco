@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>腕部帧与 VLA 动作配对分析</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">TASKTOL · OFFLINE OBSERVATION PAIR</p>
+        <h1>腕部帧与 VLA 动作配对分析</h1>
+      </div>
+      <div class="selectors">
+        <label>运行<select id="runSelect"></select></label>
+        <label>任务<select id="taskSelect"></select></label>
+        <label>Seed<select id="seedSelect"></select></label>
+      </div>
+    </header>
+
+    <section id="emptyState" class="empty-state">正在读取离线实验数据……</section>
+
+    <div id="content" class="content hidden">
+      <section class="panel visual-panel">
+        <div class="section-head">
+          <div><span>01</span><h2>匹配腕部观测</h2></div>
+          <p id="pairSummary">—</p>
+        </div>
+        <div class="video-grid">
+          <figure>
+            <div class="video-wrap"><video id="withoutVideo" preload="auto" muted playsinline></video></div>
+            <figcaption><strong>A · 无容差（遍历基准）</strong><span id="withoutFrame">FRAME —</span></figcaption>
+          </figure>
+          <figure>
+            <div class="video-wrap"><video id="withVideo" preload="auto" muted playsinline></video></div>
+            <figcaption><strong>B · 开启容差匹配帧</strong><span id="withFrame">FRAME —</span></figcaption>
+          </figure>
+        </div>
+        <div class="transport">
+          <button id="previousButton" type="button" aria-label="上一帧">‹</button>
+          <button id="playButton" type="button" class="play" aria-label="播放或暂停">▶</button>
+          <button id="nextButton" type="button" aria-label="下一帧">›</button>
+          <input id="timeline" type="range" min="0" max="1" step="1" value="0" aria-label="容差轨迹帧">
+          <output id="timeReadout">A 0 → B 0</output>
+        </div>
+      </section>
+
+      <section class="panel offset-panel">
+        <div class="section-head">
+          <div><span>02</span><h2>匹配偏移时间线</h2></div>
+          <p>点击曲线可选帧 · 红点表示命中 ±10 搜索边界</p>
+        </div>
+        <svg id="offsetChart" class="chart" role="img" aria-label="匹配帧偏移随容差帧变化"></svg>
+      </section>
+
+      <section class="panel action-panel">
+        <div class="section-head">
+          <div><span>03</span><h2>7 维 VLA 输出与各自名义动作</h2></div>
+          <p id="blockReadout">—</p>
+        </div>
+        <div class="legend" aria-label="动作曲线图例">
+          <span><i class="line with-pred"></i>A 无容差 VLA 输出</span>
+          <span><i class="line with-truth"></i>A 无容差名义真值</span>
+          <span><i class="line without-pred"></i>B 容差 VLA 输出</span>
+          <span><i class="line without-truth"></i>B 容差名义真值</span>
+        </div>
+        <svg id="actionChart" class="chart action-chart" role="img" aria-label="七维动作的模型输出与名义动作"></svg>
+      </section>
+
+      <section class="panel values-panel">
+        <div class="section-head">
+          <div><span>04</span><h2>当前配对帧动作数值</h2></div>
+          <p>误差 = VLA 输出 − 名义真值</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>维度</th><th>A 输出</th><th>A 真值</th><th>A 误差</th>
+              <th>B 输出</th><th>B 真值</th><th>B 误差</th><th>A − B 输出</th>
+            </tr></thead>
+            <tbody id="actionValues"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

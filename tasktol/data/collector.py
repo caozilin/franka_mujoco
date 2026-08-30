@@ -87,12 +87,16 @@ from .instructions import (
     load_or_create_instructions,
     resolve_episode_instruction,
 )
+from .frame_filter import (
+    frame_filter_metadata,
+    retain_source_frame,
+)
 from .seeding import sample_batch_seeds
 
 
 DATASET_SCHEMA_VERSION = "7.0"
 DATASET_RELEASE_VERSION = "4.2"
-GENERATOR_VERSION = "3.2.0"
+GENERATOR_VERSION = "3.3.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 _DATASET_SQP_SETTINGS = SQPSettings(
     max_iterations=20,
@@ -280,11 +284,15 @@ def _episode_summary_from_directory(directory: Path) -> dict[str, Any]:
     frames = int(episode["frame_count"])
     if frames != len(payload["trajectory"]):
         raise RuntimeError(f"Frame count mismatch while recovering {directory}")
+    frame_filter = episode.get("frame_filter", {})
+    source_frames = int(frame_filter.get("source_frame_count", frames))
     return {
         "episode_index": int(episode["episode_index"]),
         "seed": int(episode["seed"]),
         "path": directory.name,
         "frames": frames,
+        "source_frames": source_frames,
+        "removed_frames": source_frames - frames,
         "instruction_index": int(episode["instruction_index"]),
         "instruction": str(episode["instruction"]),
         "success": True,
@@ -842,6 +850,8 @@ def _collect_episode(
     gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
+    previous_source_frame: dict[str, Any] | None = None
+    source_frame_count = 0
     timed_out = False
 
     # Initial open-gripper dwell belongs to simulator preparation, not to the
@@ -913,17 +923,10 @@ def _collect_episode(
             )
             previous_nominal_rotvec = nominal_rotvec
             previous_actual_rotvec = actual_rotvec
-            main_writer.send(_openpi_video_frame(
-                _render_rgb(main_renderer, data, "front_view"),
-            ))
-            wrist_writer.send(_openpi_video_frame(
-                _render_rgb(wrist_renderer, data, "wrist_camera"),
-            ))
             finger_positions = phase_classifier.finger_positions(data)
-            frames.append({
+            source_frame = {
                 "index": frame_index,
                 "time_s": frame_index * TELEOP_DT,
-                # Both MP4 streams use exactly this zero-based frame index.
                 "video_frame_index": frame_index,
                 "joint_state": {
                     "position_rad": _json_array(dataset_joint_state(
@@ -946,9 +949,26 @@ def _collect_episode(
                     "iterations": int(diagnostics.iterations),
                     "cost": float(diagnostics.cost),
                 },
-            })
+            }
+            retained_frame = retain_source_frame(
+                previous_source_frame,
+                source_frame,
+                output_index=len(frames),
+                frequency_hz=1.0 / TELEOP_DT,
+            )
+            previous_source_frame = source_frame
+            source_frame_count += 1
+            if retained_frame is not None:
+                # JSON and both videos share this compact zero-based index.
+                main_writer.send(_openpi_video_frame(
+                    _render_rgb(main_renderer, data, "front_view"),
+                ))
+                wrist_writer.send(_openpi_video_frame(
+                    _render_rgb(wrist_renderer, data, "wrist_camera"),
+                ))
+                frames.append(retained_frame)
 
-
+            evaluation_frame_index = max(0, len(frames) - 1)
             interpolation_start = joint_command.copy()
             for physics_index in range(physics_steps):
                 alpha = (physics_index + 1) / physics_steps
@@ -969,13 +989,18 @@ def _collect_episode(
                 data.ctrl[handles.gripper_id] = gripper_ctrl
                 mujoco.mj_step(model, data)
                 contact_time_s = (
-                    frame_index * TELEOP_DT
+                    evaluation_frame_index * TELEOP_DT
                     + (physics_index + 1) * float(model.opt.timestep)
                 )
-                evaluator.observe_contacts(data, frame_index, contact_time_s)
+                evaluator.observe_contacts(
+                    data, evaluation_frame_index, contact_time_s,
+                )
 
             evaluator.observe_frame(
-                data, gripper_closed, frame_index, (frame_index + 1) * TELEOP_DT,
+                data,
+                gripper_closed,
+                evaluation_frame_index,
+                (evaluation_frame_index + 1) * TELEOP_DT,
             )
             if progress is not None:
                 plan_total = len(executor.frames)
@@ -1016,6 +1041,9 @@ def _collect_episode(
             "seed": seed,
             "episode_index": episode_index,
             "frame_count": len(frames),
+            "frame_filter": frame_filter_metadata(
+                source_frame_count, len(frames),
+            ),
             "subtask_count": (
                 max((int(frame["subtask_index"]) for frame in frames), default=0)
                 + 1
@@ -1064,6 +1092,8 @@ def _collect_episode(
         "seed": seed,
         "path": episode_dir.name,
         "frames": len(frames),
+        "source_frames": source_frame_count,
+        "removed_frames": source_frame_count - len(frames),
         "instruction_index": instruction_index,
         "instruction": instruction,
         "success": bool(evaluation["success"]),

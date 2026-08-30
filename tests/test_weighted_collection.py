@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
+import collect_dataset
 from collect_dataset import (
     _non_franka_task_allowed,
     _prepare_curated_instructions,
@@ -104,6 +106,38 @@ def test_non_franka_single_task_guard_uses_registered_geometry_pairs() -> None:
         geometry.scene.runtime_scene, geometry.task.runtime_task,
     )
     assert not _non_franka_task_allowed("Click Bell", "Press the bell")
+
+
+def test_single_task_can_lock_click_bell_to_gray_variant(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    output = tmp_path / "gray_bell"
+    monkeypatch.setattr(sys, "argv", [
+        "collect_dataset.py",
+        "--single-task",
+        "--robot", "panda",
+        "--scene", "Click Bell",
+        "--task", "Click the bell",
+        "--episodes", "200",
+        "--variant-index", "0",
+        "--output", str(output),
+    ])
+    args = collect_dataset.parse_args()
+    captured: list[CollectionConfig] = []
+
+    def fake_collect(config: CollectionConfig) -> Path:
+        captured.append(config)
+        return config.output_dir / "manifest.json"
+
+    monkeypatch.setattr(collect_dataset, "collect_batch", fake_collect)
+    manifests = collect_dataset._run_single_task(args)
+
+    assert len(manifests) == 1
+    assert captured[0].robot_uid == "panda"
+    assert captured[0].batch_size == 200
+    assert captured[0].variant_indices == (0,)
+    assert captured[0].output_dir == output
 
 
 def test_weighted_job_progress_resumes_to_target(

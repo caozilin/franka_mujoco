@@ -13,6 +13,7 @@ from ...config import WORKCELL_ELEVATION_M
 from ..scenes import (
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_FRUIT_RECEPTACLES_SCENE,
     LayoutObject,
@@ -194,8 +195,15 @@ def body_planar_footprint(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     body_id: int,
+    *,
+    include_visual_geoms: bool = False,
 ) -> np.ndarray:
-    """Return the convex XY collision footprint of a body subtree."""
+    """Return the convex XY footprint of a body subtree.
+
+    Normal layout clearance uses collision geometry.  Strict tabletop/region
+    containment can request every visual geom as well, so no visible point is
+    allowed to cross an edge.
+    """
     descendants = []
     for candidate in range(model.nbody):
         ancestor = candidate
@@ -204,10 +212,14 @@ def body_planar_footprint(
         if ancestor == body_id:
             descendants.append(candidate)
     geom_ids = np.flatnonzero(np.isin(model.geom_bodyid, descendants))
-    contact_geoms = geom_ids[
-        (model.geom_contype[geom_ids] != 0)
-        | (model.geom_conaffinity[geom_ids] != 0)
-    ]
+    contact_geoms = (
+        geom_ids
+        if include_visual_geoms
+        else geom_ids[
+            (model.geom_contype[geom_ids] != 0)
+            | (model.geom_conaffinity[geom_ids] != 0)
+        ]
+    )
     if contact_geoms.size == 0:
         contact_geoms = geom_ids
     if contact_geoms.size == 0:
@@ -625,6 +637,10 @@ class ObjectLayoutRandomizer:
         is_ball_cube_sequence = (
             self.scene_manager.current_name == "Ball + Paper Placement"
         )
+        is_tolerance_discrimination = (
+            self.scene_manager.current_name
+            == TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE
+        )
         object_position = manipulated.position.copy()
         decal_position = decal.position.copy()
         ball = objects.get("teleop_ball")
@@ -699,6 +715,53 @@ class ObjectLayoutRandomizer:
                 raise RuntimeError(
                     "Unable to sample a separated ball/cube task layout",
                 )
+        elif is_tolerance_discrimination:
+            if plate is None:
+                raise RuntimeError(
+                    "Tolerance-discrimination layout requires a plate",
+                )
+            target_slots = (
+                plate.position[:2].copy(),
+                decal.position[:2].copy(),
+            )
+            target_order = rng.permutation(2)
+            plate_position = plate.position.copy()
+            plate_position[:2] = target_slots[int(target_order[0])]
+            decal_position[:2] = target_slots[int(target_order[1])]
+            source_x_jitter = 0.035
+            source_y_bounds = self.scene_manager.workspace_xy(np.array((
+                (0.49, -0.120),
+                (0.49, 0.120),
+            )))[:, 1]
+            target_xy_jitter = np.array((0.025, 0.030))
+            for _ in range(self.limits.maximum_group_attempts):
+                object_xy = np.array((
+                    object_position[0] + rng.uniform(
+                        -source_x_jitter, source_x_jitter,
+                    ),
+                    rng.uniform(*source_y_bounds),
+                ))
+                plate_xy = plate_position[:2] + rng.uniform(
+                    -target_xy_jitter, target_xy_jitter,
+                )
+                decal_xy = decal_position[:2] + rng.uniform(
+                    -target_xy_jitter, target_xy_jitter,
+                )
+                if (
+                    all(
+                        np.linalg.norm(object_xy - target_xy) >= 0.135
+                        for target_xy in (plate_xy, decal_xy)
+                    )
+                    and np.linalg.norm(plate_xy - decal_xy) >= 0.155
+                ):
+                    object_position[:2] = object_xy
+                    plate_position[:2] = plate_xy
+                    decal_position[:2] = decal_xy
+                    break
+            else:
+                raise RuntimeError(
+                    "Unable to sample a separated tolerance-discrimination layout",
+                )
         object_yaw_limit = (
             np.deg2rad(15.0)
             if is_ball_cube_sequence
@@ -747,12 +810,13 @@ class ObjectLayoutRandomizer:
             decal_position,
             decal_quaternion,
         )
-        if is_ball_cube_sequence:
-            assert ball is not None and plate is not None
-            assert ball_position is not None and plate_position is not None
-            self.scene_manager.set_layout_pose(
-                data, "teleop_ball", ball_position, ball.quaternion,
-            )
+        if is_ball_cube_sequence or is_tolerance_discrimination:
+            assert plate is not None and plate_position is not None
+            if is_ball_cube_sequence:
+                assert ball is not None and ball_position is not None
+                self.scene_manager.set_layout_pose(
+                    data, "teleop_ball", ball_position, ball.quaternion,
+                )
             self.scene_manager.set_layout_pose(
                 data, "teleop_plate", plate_position, plate.quaternion,
             )
@@ -787,33 +851,37 @@ class ObjectLayoutRandomizer:
             + decal_position[:2]
         )
         extra_placements: tuple[LayoutPlacement, ...] = ()
-        if is_ball_cube_sequence:
-            assert ball is not None and plate is not None
-            assert ball_position is not None and plate_position is not None
-            ball_collision = ball.geom_ids[
-                self.model.geom_contype[ball.geom_ids] != 0
-            ]
+        if is_ball_cube_sequence or is_tolerance_discrimination:
+            assert plate is not None and plate_position is not None
             plate_collision = plate.geom_ids[
                 self.model.geom_contype[plate.geom_ids] != 0
             ]
-            ball_footprint = _convex_hull(np.vstack([
-                _geom_world_points(self.model, data, int(geom_id))[:, :2]
-                for geom_id in ball_collision
-            ]))
             plate_footprint = _convex_hull(np.vstack([
                 _geom_world_points(self.model, data, int(geom_id))[:, :2]
                 for geom_id in plate_collision
             ]))
-            extra_placements = (
-                LayoutPlacement(
-                    ("teleop_ball",), ball_position[:2].copy(), 0.0,
-                    ball_footprint,
-                ),
-                LayoutPlacement(
-                    ("teleop_plate",), plate_position[:2].copy(), 0.0,
-                    plate_footprint,
-                ),
+            plate_placement = LayoutPlacement(
+                ("teleop_plate",), plate_position[:2].copy(), 0.0,
+                plate_footprint,
             )
+            if is_ball_cube_sequence:
+                assert ball is not None and ball_position is not None
+                ball_collision = ball.geom_ids[
+                    self.model.geom_contype[ball.geom_ids] != 0
+                ]
+                ball_footprint = _convex_hull(np.vstack([
+                    _geom_world_points(self.model, data, int(geom_id))[:, :2]
+                    for geom_id in ball_collision
+                ]))
+                extra_placements = (
+                    LayoutPlacement(
+                        ("teleop_ball",), ball_position[:2].copy(), 0.0,
+                        ball_footprint,
+                    ),
+                    plate_placement,
+                )
+            else:
+                extra_placements = (plate_placement,)
         return RandomizedObjectLayout(
             seed,
             table_bounds,
@@ -1287,6 +1355,7 @@ class ObjectLayoutRandomizer:
             )
         if self.scene_manager.current_name in (
             "Paper Placement", "Ball + Paper Placement",
+            TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
             UNSEEN_BOX_REGION_SCENE,
         ) or self.scene_manager.current_name.startswith("Geometry Region -"):
             return self._validate_initial_clearance(

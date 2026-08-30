@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import PickPlaceContactMonitor
+from .predicates import PickPlaceContactMonitor, is_blocking_collision
 
 
 def _required_id(
@@ -191,7 +191,11 @@ class BlockToPlateEvaluator:
                 support_contact = True
                 break
 
-        valid_final = bool(inside_xy and support_contact and self.collision is None)
+        valid_final = bool(
+            inside_xy
+            and support_contact
+            and not is_blocking_collision(self.collision)
+        )
         self._success = valid_final
         self._subgoals["placed"] = valid_final
         self._last_conditions = {
@@ -204,15 +208,15 @@ class BlockToPlateEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def result(self, executor_finished: bool, timed_out: bool = False) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif task_success:
             reason = "success"

@@ -29,6 +29,7 @@ from ...simulation.scenes import (
     GEOMETRY_REGION_CUBE_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
     GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
     CLOSE_CYLINDRICAL_POT_LID_SCENE,
@@ -47,6 +48,8 @@ from ..catalog import (
     FRUIT_RECEPTACLE_TASKS,
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     INSERT_OBJECT_TASK,
+    LYING_BOX_TO_PLATE_TASK,
+    LYING_BOX_TO_REGION_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
@@ -181,6 +184,10 @@ class PresetTaskExecutor:
         GEOMETRY_REGION_CUBE_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
         GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
         GEOMETRY_REGION_CYLINDER_LYING_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
+        TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE: (
+            LYING_BOX_TO_PLATE_TASK,
+            LYING_BOX_TO_REGION_TASK,
+        ),
         OPEN_CYLINDRICAL_POT_LID_SCENE: (OPEN_CYLINDRICAL_POT_LID_TASK,),
         OPEN_HANDLE_POT_LID_SCENE: (OPEN_HANDLE_POT_LID_TASK,),
         CLOSE_CYLINDRICAL_POT_LID_SCENE: (CLOSE_CYLINDRICAL_POT_LID_TASK,),
@@ -375,7 +382,10 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        if task_name == PLACE_OBJECT_ON_PAPER_TASK:
+        if task_name in (
+            PLACE_OBJECT_ON_PAPER_TASK,
+            LYING_BOX_TO_REGION_TASK,
+        ):
             if self.handles is None:
                 raise RuntimeError(
                     "Paper Placement requires explicit robot handles",
@@ -530,6 +540,7 @@ class PresetTaskExecutor:
             GEOMETRY_PLATE_BALL_SCENE,
             GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
             GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+            TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         }
         place = None
         if scene_name in geometry_plate_scenes:
@@ -561,6 +572,7 @@ class PresetTaskExecutor:
             elif scene_name in (
                 GEOMETRY_PLATE_BOX_LYING_SCENE,
                 GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+                TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
             ):
                 if self.handles is None:
                     raise RuntimeError("Lying-object task requires explicit robot handles")

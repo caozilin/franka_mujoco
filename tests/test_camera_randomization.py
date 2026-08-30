@@ -11,11 +11,33 @@ from tasktol.simulation.randomization.camera import (
     focus_on_world_x,
     optical_forward,
 )
-from tasktol.config import SCENE_PATH
+from tasktol.simulation.loader import load_scene_model
+
+
+def test_nominal_front_camera_is_on_the_workcell_centerline() -> None:
+    model = load_scene_model("Click Bell", "panda")
+    camera_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view",
+    )
+    table_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
+    )
+    base_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_BODY, "link0",
+    )
+    assert np.isclose(model.cam_pos[camera_id, 1], 0.0)
+    assert np.isclose(model.body_pos[table_id, 1], 0.0)
+    assert np.isclose(model.body_pos[base_id, 1], 0.0)
+    focus = focus_on_world_x(
+        model.cam_pos[camera_id],
+        model.cam_quat[camera_id],
+        float(model.body_pos[table_id, 0]),
+    )
+    assert np.isclose(focus[1], 0.0, atol=1e-12)
 
 
 def main() -> None:
-    model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
+    model = load_scene_model("Click Bell", "panda")
     camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
     work_surface_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
     center_position = model.cam_pos[camera_id].copy()

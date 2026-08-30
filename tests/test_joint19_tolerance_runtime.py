@@ -89,6 +89,10 @@ def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:
         for row in rows
     }
     assert _GROUND_TRUTH_DEG == expected
+    assert expected[("panda", "geometry_plate_ball")] == (
+        20.0, 20.0, 30.0, 30.0, 45.0, 45.0,
+        20.0, 20.0, 30.0, 30.0, 45.0, 45.0,
+    )
     for key, degrees in expected.items():
         np.testing.assert_allclose(
             ground_truth_tolerance_bounds_rad(

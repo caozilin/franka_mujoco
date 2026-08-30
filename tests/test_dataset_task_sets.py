@@ -5,6 +5,8 @@ import pytest
 from tasktol.data.task_sets import (
     TRAINING_DATASET_SCENES,
     TRAINING_TASK_GROUP,
+    TOLERANCE_DISCRIMINATION_DATASET_SCENES,
+    TOLERANCE_DISCRIMINATION_GROUP,
     UNSEEN_DATASET_SCENES,
     UNSEEN_OBJECT_GROUP,
     runtime_scene_from_choice,
@@ -14,6 +16,7 @@ from tasktol.data.task_sets import (
     seeded_task_selection,
     task_instruction_record,
     training_tasks,
+    tolerance_discrimination_tasks,
     unseen_object_tasks,
     weighted_training_plan,
 )
@@ -22,12 +25,14 @@ from tasktol.simulation.scenes import (
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
     GEOMETRY_TRAINING_SCENES,
     INDEPENDENT_POT_LID_SCENES,
+    TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     SceneManager,
 )
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.registry import create_task_evaluator
+from tasktol.tolerance.annotations import static_stage_rotation_masks
 import mujoco
 
 
@@ -58,9 +63,14 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:
     assert scene_groups() == (
-        "existing_scenes", "training_tasks", "unseen_objects",
+        "existing_scenes", "training_tasks", "容差判别",
+        "unseen_objects",
     )
-    for scene in (*TRAINING_DATASET_SCENES, *UNSEEN_DATASET_SCENES):
+    for scene in (
+        *TRAINING_DATASET_SCENES,
+        *TOLERANCE_DISCRIMINATION_DATASET_SCENES,
+        *UNSEEN_DATASET_SCENES,
+    ):
         assert scene.scene_id.isascii()
         assert scene.runtime_scene.isascii()
         assert not hasattr(scene, "label")
@@ -114,6 +124,72 @@ def test_two_level_scene_choices_use_canonical_english_ids() -> None:
     assert len(UNSEEN_DATASET_SCENES) == 6
     assert len(unseen_object_tasks()) == 9
     assert all(scene.tasks for scene in UNSEEN_DATASET_SCENES)
+
+    assert scene_choices_for_group(TOLERANCE_DISCRIMINATION_GROUP) == (
+        "lying_box_plate_or_region",
+    )
+    assert runtime_scene_from_choice(
+        TOLERANCE_DISCRIMINATION_GROUP,
+        "lying_box_plate_or_region",
+    ) == TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE
+
+
+def test_tolerance_discrimination_pair_shares_scene_and_variant_seed() -> None:
+    registrations = tolerance_discrimination_tasks()
+    assert len(registrations) == 2
+    assert {task.task_id for _, task in registrations} == {
+        "lying_box_to_plate",
+        "lying_box_to_white_region",
+    }
+    assert {
+        scene.runtime_scene for scene, _ in registrations
+    } == {TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE}
+    first = seeded_task_selection(registrations[0][1], 1234)
+    second = seeded_task_selection(registrations[1][1], 1234)
+    assert first == second
+    assert first["orientation"] == "lying"
+
+    task_masks = {
+        task.task_id: static_stage_rotation_masks(
+            scene.runtime_scene, task.runtime_task,
+        )
+        for scene, task in registrations
+    }
+    assert task_masks["lying_box_to_plate"] == (
+        (0, 1, 0), (1, 1, 1),
+    )
+    assert task_masks["lying_box_to_white_region"] == (
+        (0, 1, 0), (0, 0, 0),
+    )
+
+
+def test_tolerance_discrimination_scene_has_two_working_tasks() -> None:
+    scene_name = TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE
+    model = load_scene_model(scene_name)
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=scene_name)
+    manager.select_seeded_variant(7)
+    manager.activate(data, scene_name)
+    active = manager.active_body_names
+    assert len(active) == 3
+    assert sum(name.startswith("paper_object_box_") for name in active) == 1
+    assert sum(name.startswith("paper_decal_box_") for name in active) == 1
+    assert active.count("teleop_plate") == 1
+
+    task_names = PresetTaskExecutor.task_names(scene_name)
+    assert len(task_names) == 2
+    position, rotation = ee_pose(data, handles)
+    for task_name in task_names:
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(
+            task_name, scene_name, data, position, rotation,
+        )
+        assert executor.frames
+        assert create_task_evaluator(
+            scene_name, task_name, model, data,
+        ) is not None
 
 
 def test_unseen_object_series_has_requested_scene_contracts() -> None:

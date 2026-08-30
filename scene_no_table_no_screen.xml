@@ -13,7 +13,7 @@
   </visual>
 
   <worldbody>
-    <camera name="front_view" pos="1.35 -0.02 1.40"
+    <camera name="front_view" pos="1.35 0 1.40"
             xyaxes="0 1 0 -0.48 0 0.877268" fovy="42"/>
     <camera name="side_view" pos="0.40 0.91 1.42"
             quat="0 0 0.508876297 0.860839657" fovy="45"/>

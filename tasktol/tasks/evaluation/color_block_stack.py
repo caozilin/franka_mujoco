@@ -7,7 +7,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from .predicates import RobotSafetyMonitor
+from .predicates import RobotSafetyMonitor, is_blocking_collision
 from .types import CollisionEvent
 
 
@@ -125,11 +125,11 @@ class ColorBlockStackEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def _name(self, object_type: mujoco.mjtObj, object_id: int) -> str:
         return (
@@ -299,7 +299,7 @@ class ColorBlockStackEvaluator:
             and correct_heights
             and upright
             and all(contacts.values())
-            and self.collision is None
+            and not is_blocking_collision(self.collision)
         )
         self._success = bool(valid)
         self._last_conditions = {
@@ -335,7 +335,7 @@ class ColorBlockStackEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif task_success:
             reason = "success"

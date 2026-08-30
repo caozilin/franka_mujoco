@@ -46,7 +46,13 @@ from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
-from ..reachability.layout import apply_blocks_difficulty
+from ..reachability.layout import (
+    WORKSPACE_BOUNDARY_DISTANCE_MAX,
+    WORKSPACE_BOUNDARY_DISTANCE_MIN,
+    WORKSPACE_BOUNDARY_MODES,
+    apply_blocks_difficulty,
+    apply_training_workspace_boundary,
+)
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.randomization.routing import RandomizationSeedRouting
 from ..simulation.robot import (
@@ -98,6 +104,7 @@ from .runner import BenchmarkCase
 
 
 _SETTLE_TIME_S = 1.0
+_RANDOMIZED_ENVIRONMENT_SEED_FOR_NOMINAL_EPISODE = 0x42584D4B5
 
 
 def _array(value: Any) -> list[Any]:
@@ -147,11 +154,16 @@ class BenchmarkEnvironmentConfig:
     object_clearance_m: float = 0.05
     tolerance_mode: str = TOLERANCE_MODE_OFF
     dataset_task_id: str | None = None
-    environment_randomization: bool = True
+    scene_variant_index: int | None = None
+    environment_randomization: bool = False
     controller_mode: str = "ranged"
     orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
+    workspace_boundary_mode: str | None = None
+    workspace_boundary_distance_min: float = WORKSPACE_BOUNDARY_DISTANCE_MIN
+    workspace_boundary_distance_max: float = WORKSPACE_BOUNDARY_DISTANCE_MAX
+    terminate_on_evaluation: bool = True
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -161,6 +173,8 @@ class BenchmarkEnvironmentConfig:
             raise ValueError("H.264 yuv420p requires even image dimensions")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
+        if self.scene_variant_index is not None and self.scene_variant_index < 0:
+            raise ValueError("scene_variant_index must be non-negative")
         if self.controller_mode not in {"ranged", "block_sqp"}:
             raise ValueError(
                 f"Unknown benchmark controller: {self.controller_mode}",
@@ -172,6 +186,27 @@ class BenchmarkEnvironmentConfig:
             )
         if not 0.0 <= self.placement_difficulty <= 1.0:
             raise ValueError("placement_difficulty must be in [0, 1]")
+        if (
+            self.workspace_boundary_mode is not None
+            and self.workspace_boundary_mode not in WORKSPACE_BOUNDARY_MODES
+        ):
+            raise ValueError(
+                f"Unknown workspace-boundary mode: "
+                f"{self.workspace_boundary_mode!r}",
+            )
+        if not (
+            0.0 <= self.workspace_boundary_distance_min
+            <= self.workspace_boundary_distance_max <= 2.0
+        ):
+            raise ValueError(
+                "workspace-boundary distance factors must satisfy "
+                "0 <= min <= max <= 2",
+            )
+        if self.workspace_boundary_mode is not None and self.placement_difficulty:
+            raise ValueError(
+                "workspace-boundary mode and legacy placement difficulty "
+                "cannot be enabled together",
+            )
         if (
             self.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
             and not self.dataset_task_id
@@ -235,7 +270,15 @@ class MuJoCoVLABenchmarkEnvironment:
         set_home(model, data, handles)
         home_rotation_vector = rotation_vector(ee_pose(data, handles)[1])
         scene_manager = SceneManager(model, loaded_scene=case.scene)
-        scene_manager.select_seeded_variant(case.seed)
+        fixed_variant_index = (
+            self.config.scene_variant_index
+            if self.config.scene_variant_index is not None
+            else pot_lid_task_variant_index(case.task)
+        )
+        if fixed_variant_index is None:
+            scene_manager.select_seeded_variant(case.seed)
+        else:
+            scene_manager.select_variant_index(fixed_variant_index)
         scene_manager.activate(data, case.scene)
 
         table_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
@@ -247,8 +290,22 @@ class MuJoCoVLABenchmarkEnvironment:
         seed_routing = RandomizationSeedRouting(
             case.seed, self.config.environment_randomization,
         )
+        environment_seed = seed_routing.environment_seed
+        if self.config.environment_randomization and case.seed == -1:
+            # Seed -1 keeps the task/object layout nominal, but a benchmark
+            # ratio may still select this episode for visual randomization.
+            environment_seed = _RANDOMIZED_ENVIRONMENT_SEED_FOR_NOMINAL_EPISODE
+        seed_routing_metadata = seed_routing.as_dict()
+        if environment_seed != seed_routing.environment_seed:
+            seed_routing_metadata.update({
+                "environment_randomization_enabled": True,
+                "environment_seed": environment_seed,
+                "table_seed": environment_seed,
+                "front_camera_seed": environment_seed,
+                "lighting_seed": environment_seed,
+            })
         table_pose = TableRandomizer(model.body_pos[table_id]).sample(
-            seed_routing.environment_seed,
+            environment_seed,
         )
         model.body_pos[table_id] = table_pose.position
         scene_manager.set_workspace_offset(data, table_pose.offset)
@@ -258,13 +315,28 @@ class MuJoCoVLABenchmarkEnvironment:
         ).apply(
             data,
             seed_routing.object_layout_seed,
-            variant_index=pot_lid_task_variant_index(case.task),
+            variant_index=fixed_variant_index,
         )
-        difficult_layout = apply_blocks_difficulty(
-            model, data, scene_manager, handles, case.task,
-            self.config.placement_difficulty,
-            seed_routing.object_layout_seed,
-            map_directory=self.config.reachability_map_dir,
+        difficult_layout = (
+            apply_training_workspace_boundary(
+                model, data, scene_manager, handles, case.task,
+                self.config.workspace_boundary_mode,
+                seed_routing.object_layout_seed,
+                distance_factor_lower=(
+                    self.config.workspace_boundary_distance_min
+                ),
+                distance_factor_upper=(
+                    self.config.workspace_boundary_distance_max
+                ),
+                map_directory=self.config.reachability_map_dir,
+            )
+            if self.config.workspace_boundary_mode is not None
+            else apply_blocks_difficulty(
+                model, data, scene_manager, handles, case.task,
+                self.config.placement_difficulty,
+                seed_routing.object_layout_seed,
+                map_directory=self.config.reachability_map_dir,
+            )
         )
 
         front_position = model.cam_pos[front_id].copy()
@@ -274,7 +346,7 @@ class MuJoCoVLABenchmarkEnvironment:
         )
         camera_pose = FrontCameraRandomizer(
             front_position, front_quaternion, focus,
-        ).sample(seed_routing.environment_seed)
+        ).sample(environment_seed)
         model.cam_pos[front_id] = camera_pose.position
         model.cam_quat[front_id] = camera_pose.quaternion
         set_wrist_camera_calibration(
@@ -286,7 +358,7 @@ class MuJoCoVLABenchmarkEnvironment:
         )
 
         light_randomizer = LightRandomizer(model)
-        lighting = light_randomizer.sample(seed_routing.environment_seed)
+        lighting = light_randomizer.sample(environment_seed)
         light_randomizer.apply(model, lighting)
         set_gripper_fully_open(model, data, handles)
         for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
@@ -365,7 +437,9 @@ class MuJoCoVLABenchmarkEnvironment:
         self._main_writer.send(None)
         self._wrist_writer.send(None)
         self._domain_randomization = {
-            "seed_routing": seed_routing.as_dict(),
+            "seed_routing": seed_routing_metadata,
+            "scene_variant_index": fixed_variant_index,
+            "active_scene_bodies": list(scene_manager.active_body_names),
             "table_offset_m": _array(table_pose.offset),
             "front_camera_local_translation_m": _array(camera_pose.local_translation),
             "front_camera_local_angles_deg": _array(camera_pose.local_angles_deg),
@@ -442,7 +516,12 @@ class MuJoCoVLABenchmarkEnvironment:
         self,
         phase: ManipulationPhase,
     ) -> dict[str, Any] | None:
-        """Return truth aligned with one valid Pre/Post policy frame."""
+        """Return truth aligned with one Pre/Post policy frame.
+
+        Repeated gripper cycles are retries of the same short task, not semantic
+        subtask transitions. Every Pre-grasp/Post-grasp cycle therefore reuses
+        the task's first oracle Pre-grasp/Post-grasp target pair.
+        """
         if phase not in (
             ManipulationPhase.PREGRASP,
             ManipulationPhase.POSTGRASP,
@@ -451,19 +530,9 @@ class MuJoCoVLABenchmarkEnvironment:
         plan = self._ground_truth_stage_plan
         if plan is None:
             return None
-        if plan.subtasks:
-            if not 0 <= self._active_subtask_index < len(plan.subtasks):
-                return None
-            subtask = plan.subtasks[self._active_subtask_index]
-            stage = (
-                subtask.pregrasp
-                if phase is ManipulationPhase.PREGRASP
-                else subtask.postgrasp
-            )
-        else:
-            if self._active_subtask_index != 0:
-                return None
-            stage = plan.stable_stage(phase)
+        runtime_subtask_index = int(self._active_subtask_index)
+        oracle_subtask_index = 0
+        stage = plan.stable_stage(phase, oracle_subtask_index)
 
         target_rotation = rotation_matrix(
             stage.rotation.target_rotation_vector_base_rad,
@@ -474,7 +543,8 @@ class MuJoCoVLABenchmarkEnvironment:
         bounds = self._ground_truth_tolerance_bounds.get(phase)
         return {
             "phase": phase.key,
-            "subtask_index": int(self._active_subtask_index),
+            "subtask_index": runtime_subtask_index,
+            "oracle_subtask_index": oracle_subtask_index,
             "stage_target_pose": {
                 "position_m": _array(stage.target_position_m),
                 "rotation_6d": _array(target_rotation_6d),
@@ -533,9 +603,13 @@ class MuJoCoVLABenchmarkEnvironment:
             TOLERANCE_MODE_POLICY_PREDICTED,
             TOLERANCE_MODE_DATASET_ORACLE,
         ):
-            if filtered_prediction is None and phase in (
-                ManipulationPhase.PREGRASP,
-                ManipulationPhase.POSTGRASP,
+            if (
+                self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
+                and filtered_prediction is None
+                and phase in (
+                    ManipulationPhase.PREGRASP,
+                    ManipulationPhase.POSTGRASP,
+                )
             ):
                 raise RuntimeError(
                     "tolerance modes require stage_target_pose and "
@@ -548,18 +622,30 @@ class MuJoCoVLABenchmarkEnvironment:
                 state.active_stage = stage
                 state.ranged[:] = False
             else:
-                assert filtered_prediction is not None
-                bounds = (
-                    filtered_prediction.tolerance_bounds_rad
-                    if self.config.tolerance_mode
-                    == TOLERANCE_MODE_POLICY_PREDICTED
-                    else ground_truth_tolerance_bounds_rad(
-                        self.config.robot_uid,
-                        str(self.config.dataset_task_id),
-                        phase,
+                if self.config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE:
+                    ground_truth = self._task_tolerance_ground_truth_record(phase)
+                    if (
+                        ground_truth is None
+                        or ground_truth["rotation_tolerance_rad"] is None
+                    ):
+                        reason = self._ground_truth_unavailable_reason or (
+                            "no ground-truth stage is available for the active subtask"
+                        )
+                        raise RuntimeError(
+                            "dataset-oracle tolerance requires a ground-truth "
+                            f"stage target and tolerance: {reason}"
+                        )
+                    target_rotation = np.asarray(
+                        ground_truth["stage_target_pose"]["rotation_matrix"],
+                        dtype=float,
                     )
-                )
-                target_rotation = filtered_prediction.target_rotation
+                    bounds = np.asarray(
+                        ground_truth["rotation_tolerance_rad"], dtype=float,
+                    )
+                else:
+                    assert filtered_prediction is not None
+                    target_rotation = filtered_prediction.target_rotation
+                    bounds = filtered_prediction.tolerance_bounds_rad
                 tolerance_frame = box_tolerance_frame(target_rotation)
                 state.configure_stage(
                     stage,
@@ -1131,7 +1217,8 @@ class MuJoCoVLABenchmarkEnvironment:
         # Stop as soon as either terminal condition becomes true so a VLA is
         # not asked for actions after the task has already finished.
         terminated = bool(
-            self.evaluator.success or self.evaluator.should_abort
+            self.config.terminate_on_evaluation
+            and (self.evaluator.success or self.evaluator.should_abort)
         )
         if terminated:
             return self._cached_observation, True

@@ -9,6 +9,7 @@ import numpy as np
 
 from .paper_placement import PaperPlacementEvaluator
 from .pick_place import BlockToPlateEvaluator
+from .predicates import is_blocking_collision
 
 
 def _active_paper_object(model: mujoco.MjModel) -> str:
@@ -77,7 +78,7 @@ class BallPaperSequenceEvaluator:
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def observe_contacts(
         self,
@@ -112,7 +113,7 @@ class BallPaperSequenceEvaluator:
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
         collision = self.collision
-        if collision is not None:
+        if is_blocking_collision(collision):
             reason = collision.category
         elif task_success:
             reason = "success"

@@ -111,14 +111,37 @@ class CounterfactualDatasetVideoRecorder:
         width: int = 640,
         height: int = 480,
         frame_limit: int | None = None,
+        source_frame_indices: tuple[int, ...] | None = None,
     ) -> None:
         if width <= 0 or height <= 0 or width * 3 != height * 4:
             raise ValueError("Source RGB streams must use a positive 4:3 resolution")
         if frame_limit is not None and frame_limit <= 0:
             raise ValueError("Dataset video frame limit must be positive")
+        if source_frame_indices is not None:
+            indices = tuple(int(index) for index in source_frame_indices)
+            if (
+                not indices
+                or any(index < 0 for index in indices)
+                or tuple(sorted(set(indices))) != indices
+            ):
+                raise ValueError(
+                    "Dataset source frame indices must be non-empty, sorted, "
+                    "unique and non-negative",
+                )
+            if frame_limit is not None and frame_limit != len(indices):
+                raise ValueError(
+                    "Dataset frame limit must equal the source-index count",
+                )
+        else:
+            indices = None
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.frame_limit = frame_limit
+        self.source_frame_indices = indices
+        self._source_frame_index_set = (
+            None if indices is None else set(indices)
+        )
+        self.source_frame_index = 0
         self.main_renderer = mujoco.Renderer(model, height=height, width=width)
         self.wrist_renderer = mujoco.Renderer(model, height=height, width=width)
         self.main_writer = self._writer(self.directory / "main_rgb.mp4")
@@ -150,6 +173,13 @@ class CounterfactualDatasetVideoRecorder:
         return np.ascontiguousarray(resized, dtype=np.uint8)
 
     def capture(self, data: mujoco.MjData) -> None:
+        source_index = self.source_frame_index
+        self.source_frame_index += 1
+        if (
+            self._source_frame_index_set is not None
+            and source_index not in self._source_frame_index_set
+        ):
+            return
         if self.frame_limit is not None and self.frame_count >= self.frame_limit:
             return
         main = CounterfactualVideoRecorder._render(

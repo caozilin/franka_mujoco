@@ -11,9 +11,15 @@ import numpy as np
 from websockets.sync.server import ServerConnection, serve
 
 from tasktol.benchmark.catalog import benchmark_seed_plan, resolve_dataset_task
+from tasktol.benchmark.environment import (
+    BenchmarkEnvironmentConfig,
+    MuJoCoVLABenchmarkEnvironment,
+)
 from tasktol.benchmark.openpi_runner import OpenPIBenchmarkConfig, run_openpi_benchmark
+from tasktol.benchmark.runner import BenchmarkCase
 from tasktol.policies.openpi.clientlib import msgpack_numpy
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
+from tasktol.tasks.phases import ManipulationPhase
 
 
 def _task_json(root: Path) -> None:
@@ -51,9 +57,16 @@ def run_checks() -> None:
     assert len(set(benchmark_seed_plan(4, 9))) == 4
 
     observed_states: list[np.ndarray] = []
+    serve_tasktol = {"enabled": True}
 
     def handler(connection: ServerConnection) -> None:
-        connection.send(msgpack_numpy.packb({"config": "pi05_franka_mujoco_joint19"}))
+        connection.send(msgpack_numpy.packb({
+            "config": (
+                "pi05_franka_mujoco_joint19"
+                if serve_tasktol["enabled"]
+                else "pi05_franka_mujoco"
+            ),
+        }))
         try:
             while True:
                 request = msgpack_numpy.unpackb(connection.recv())
@@ -63,15 +76,17 @@ def run_checks() -> None:
                 assert request["observation/wrist_image"].shape == (48, 64, 3)
                 actions = np.zeros((2, 7), dtype=np.float32)
                 actions[:, 6] = -1.0
-                connection.send(msgpack_numpy.packb({
-                    "actions": actions,
-                    "stage_target_pose": np.tile(
-                        (1.0, 0.0, 0.0, 0.0, -1.0, 0.0), (2, 1),
-                    ),
-                    "rotation_tolerance": np.tile(
-                        (0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1),
-                    ),
-                }))
+                response = {"actions": actions}
+                if serve_tasktol["enabled"]:
+                    response.update({
+                        "stage_target_pose": np.tile(
+                            (1.0, 0.0, 0.0, 0.0, -1.0, 0.0), (2, 1),
+                        ),
+                        "rotation_tolerance": np.tile(
+                            (0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1),
+                        ),
+                    })
+                connection.send(msgpack_numpy.packb(response))
         except Exception:
             return
 
@@ -85,6 +100,41 @@ def run_checks() -> None:
             _task_json(dataset_root)
             spec = resolve_dataset_task(dataset_root, BLOCK_TO_PLATE_TASK)
             assert spec.scene == "Blocks" and spec.width == 64 and spec.height == 48
+
+            retry_environment = MuJoCoVLABenchmarkEnvironment(
+                BenchmarkEnvironmentConfig(
+                    output_dir=root / "oracle_retry",
+                    width=64,
+                    height=48,
+                    tolerance_mode="dataset-oracle",
+                    dataset_task_id=spec.directory.name,
+                    environment_randomization=False,
+                ),
+            )
+            try:
+                retry_environment.reset(BenchmarkCase(
+                    scene=spec.scene,
+                    task=spec.task_id,
+                    seed=-1,
+                    instruction=spec.instructions[0],
+                    maximum_steps=2,
+                    replan_steps=2,
+                ))
+                retry_environment._active_subtask_index = 9
+                retry_environment._activate_tolerance_phase(
+                    ManipulationPhase.PREGRASP, None,
+                )
+                retry_truth = (
+                    retry_environment._task_tolerance_ground_truth_record(
+                        ManipulationPhase.PREGRASP,
+                    )
+                )
+                assert retry_truth is not None
+                assert retry_truth["subtask_index"] == 9
+                assert retry_truth["oracle_subtask_index"] == 0
+            finally:
+                retry_environment.close()
+
             summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
                 task=BLOCK_TO_PLATE_TASK,
                 count=1,
@@ -97,7 +147,14 @@ def run_checks() -> None:
                 replan_steps=2,
             ))
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            assert summary_path.parent.name.startswith(
+                "pi05_franka_mujoco_joint19_",
+            )
+            assert "_tolerance-off_" in summary_path.parent.name
             assert summary["status"] == "complete"
+            assert summary["configuration"]["model_name"] == (
+                "pi05_franka_mujoco_joint19"
+            )
             assert summary["completed_episodes"] == 1
             assert summary["configuration"]["tolerance_release"] is False
             assert summary["configuration"]["maximum_duration_s"] == 0.2
@@ -125,6 +182,7 @@ def run_checks() -> None:
             off_truth = rollout["rollout"][0]["task_tolerance_ground_truth"]
             assert off_truth["phase"] == "pregrasp"
             assert off_truth["subtask_index"] == 0
+            assert off_truth["oracle_subtask_index"] == 0
             assert len(off_truth["stage_target_pose"]["rotation_6d"]) == 6
             assert np.asarray(
                 off_truth["stage_target_pose"]["rotation_matrix"],
@@ -136,6 +194,7 @@ def run_checks() -> None:
             assert (episode / "main_rgb.mp4").stat().st_size > 0
             assert (episode / "wrist_rgb.mp4").stat().st_size > 0
 
+            serve_tasktol["enabled"] = False
             tolerance_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
                 task=BLOCK_TO_PLATE_TASK,
                 count=1,
@@ -179,13 +238,16 @@ def run_checks() -> None:
             assert tolerance_rollout["rollout"][0]["tolerance"][
                 "parameter_source"
             ] == "hard_coded_v1_tolerance_summary_v2"
+            assert tolerance_rollout["rollout"][0][
+                "policy_task_tolerance_prediction"
+            ] is None
             np.testing.assert_allclose(
                 tolerance_rollout["rollout"][0]["tolerance"][
                     "stage_target_rotation_matrix"
                 ],
                 tolerance_rollout["rollout"][0][
-                    "policy_task_tolerance_prediction"
-                ]["ema"]["stage_target_rotation_matrix"],
+                    "task_tolerance_ground_truth"
+                ]["stage_target_pose"]["rotation_matrix"],
             )
             routing = tolerance_rollout["episode"]["domain_randomization"]["seed_routing"]
             assert routing["episode_seed"] == 7
@@ -210,6 +272,7 @@ def run_checks() -> None:
             )
             assert tolerance_rollout["episode"]["domain_randomization"]["object_layout"]["placements"]
 
+            serve_tasktol["enabled"] = True
             predicted_summary_path = run_openpi_benchmark(OpenPIBenchmarkConfig(
                 task=BLOCK_TO_PLATE_TASK,
                 count=1,

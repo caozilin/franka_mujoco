@@ -3,13 +3,22 @@
 ## Curated scene sets
 
 `tasktol.data.task_sets` is the shared registry for the UI and dataset
-orchestration. It exposes the `training_tasks` / `unseen_objects` groups,
+orchestration. It exposes the `training_tasks` / `容差判别` / `unseen_objects`
+groups,
 per-task collection weights, seeded object/size/color selection, and
 `task_instruction_record(...)` for the instruction fields stored with an
 episode. One complete training weight unit contains 33 episodes; call
 `weighted_training_plan(multiplier)` to expand it.
 
 Unseen-object registrations intentionally contain no expert task or trajectory.
+
+`容差判别` contains paired instructions over the same visual scene. Its first
+scene shows one lying rectangular block, one plate and one matching white
+region. The two tasks use the same seeded size, color and layout: placing on
+the plate declares fully ranged Post-grasp rotation, while alignment with the
+white region keeps Post-grasp rotation Specific. This group is deliberately
+separate from `training_tasks`, so it does not change the weighted training
+collection plan.
 
 The collection CLI uses this weighted registry by default. It collects five
 complete weight units with the Franka/Panda robot (165 successful episodes):
@@ -34,6 +43,13 @@ The previous direct scene/task workflow remains available explicitly:
 
 ```powershell
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
+```
+
+To collect only the gray Click Bell model (`click_bell_base0`, variant 0),
+without sampling the blue model, use:
+
+```powershell
+uv run python collect_dataset.py --single-task --robot panda --scene "Click Bell" --task "Click the bell" --episodes 200 --variant-index 0 --output datasets/panda/bell/click_bell
 ```
 
 完整的 schema 7.0 中文字段、坐标系、时序对齐和训练读取说明见
@@ -76,6 +92,16 @@ Episode collection uses Windows spawn-based processes. The CLI defaults to
 `--bs 10` (and only starts as many jobs as the collection needs); each process
 owns its MuJoCo model, OpenGL renderers, optimizer,
 and video writers, while only the parent process updates manifests.
+
+Each worker filters idle frames before writing the trajectory and both RGB
+videos. The first source frame is always retained. A later frame is removed
+only when, relative to the immediately preceding source frame, all six
+Cartesian action values are exactly zero, maximum joint-position change is at
+most `0.002 rad`, gripper-aperture change is at most `0.0001 m`, and the
+gripper action is unchanged. Comparison always uses adjacent source frames,
+including when the preceding frame was itself removed. Retained JSON and video
+frames are compactly reindexed at 10 Hz, and `episode.frame_filter` records the
+source and removed counts plus the exact thresholds.
 
 The first attempt uses seed `-1`, which disables domain randomization. If that
 attempt succeeds it becomes the first episode; if it fails it is archived and
@@ -123,6 +149,61 @@ trial cache remain in each source task directory:
 ```powershell
 uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --trials 20 --bs 10
 ```
+
+## Build the mixed-observation v3 dataset
+
+`generate_v3_dataset.py` clones v2 and deterministically selects the nearest
+10% of episodes in every task. Only those rollouts are replayed with SQP
+release, using the final task-level bounds merged into
+`datasets/v1_tolerance_summary_v2.csv`. Their RGB videos, joint/EE/gripper
+states, controller target and actual task result are regenerated from the SQP
+rollout. Each 7-D `action` is recorded directly from the preset task sequence
+before SQP; optimizer-selected tolerance release is never folded into action.
+The released replay is first recorded at its complete preset timing. The v2
+idle-frame rule is then recomputed from the new action, joint and gripper state,
+and the resulting indices synchronously filter JSON and both RGB videos.
+
+```bash
+# Validate seeds, CSV bounds, retained indices and action alignment only.
+uv run python generate_v3_dataset.py --dry-run
+
+# Create datasets/v3; only 10% of physical rollouts are rerun.
+uv run python generate_v3_dataset.py --workers 4
+
+# Continue an interrupted generation without rerunning completed episodes.
+uv run python generate_v3_dataset.py --workers 4 --resume
+```
+
+The default clone mode uses hard links for unchanged v2 files. Pass
+`--copy-mode copy` if v3 must be physically independent of v2. Generation
+reports any numerical differences between replayed preset actions and v2 for
+diagnosis, but does not force the old serialized actions onto the new rollout.
+
+## Build the current-scene mixed v4 dataset
+
+`generate_v4_dataset.py` takes the exact task manifests and episode counts
+from v2 and uses every v2 seed as that slot's first attempt, but replays every
+episode with the current robot, camera and workspace code. A failed rollout
+automatically advances to a deterministic task-unique replacement seed, up to
+10 attempts per slot. Per task, deterministic hashing assigns 80% nominal SQP,
+10% ordinary SQP tolerance release and 10% workspace-boundary tolerance
+release for each of the 33 robot/geometry task combinations. The latter uses
+a uniformly sampled boundary factor in `[0.9, 2.0]`. Non-geometry tasks retain
+the 80/20 nominal/tolerance split. Exactly 50% of every task's episodes enable
+table, main-camera and lighting domain randomization.
+
+Every recorded 7-D action comes from the preset sequence compiled for that
+episode's current object placement. SQP-selected release remains observation
+state and is never folded into the action. The following command is safe for
+both the first run and every interrupted continuation:
+
+```bash
+uv run python generate_v4_dataset.py --workers 4 --resume
+```
+
+The parent process atomically updates `datasets/v4/v4_generation.json` after
+each completed episode. Resume validates both the generation configuration
+and the marker inside every previously completed trajectory before skipping it.
 
 Passing a rollout output root automatically enables final per-episode SQP
 rollout export. The source layout `datasets/v1/panda/<scene>/<task>` is

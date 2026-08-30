@@ -11,6 +11,7 @@ from .predicates import (
     PickPlaceContactMonitor,
     body_free_joint_speeds,
     box_world_corners,
+    is_blocking_collision,
     speeds_within_limits,
 )
 
@@ -175,11 +176,11 @@ class PaperPlacementEvaluator:
 
     @property
     def success(self) -> bool:
-        return self._success and self.collision is None
+        return self._success and not is_blocking_collision(self.collision)
 
     @property
     def should_abort(self) -> bool:
-        return self.collision is not None
+        return is_blocking_collision(self.collision)
 
     def observe_contacts(
         self,
@@ -220,7 +221,7 @@ class PaperPlacementEvaluator:
         cube_bottom = float(np.min(corners[:, 2]))
         valid_height = table_top - 0.003 <= cube_bottom <= table_top + 0.010
         placed = inside and valid_height
-        self._success = bool(placed and self.collision is None)
+        self._success = bool(placed and not is_blocking_collision(self.collision))
         self._subgoals["placed"] = self._success
         self._last_conditions = {
             "inside_paper_region": inside,
@@ -241,7 +242,7 @@ class PaperPlacementEvaluator:
         timed_out: bool = False,
     ) -> dict[str, Any]:
         task_success = self.success and executor_finished
-        if self.collision is not None:
+        if is_blocking_collision(self.collision):
             reason = self.collision.category
         elif task_success:
             reason = "success"

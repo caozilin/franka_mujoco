@@ -149,12 +149,15 @@ class DatasetCatalog:
 
     def __init__(self, root: Path, benchmark_root: Path | None = None) -> None:
         self.root = root.expanduser().resolve()
-        if not self.root.is_dir():
-            raise FileNotFoundError(f"Dataset root does not exist: {self.root}")
         self.benchmark_root = (
             self.root.parent / "benchmark_results"
             if benchmark_root is None else benchmark_root
         ).expanduser().resolve()
+        if not self.root.is_dir() and not self.benchmark_root.is_dir():
+            raise FileNotFoundError(
+                "Neither dataset nor benchmark root exists: "
+                f"{self.root}, {self.benchmark_root}",
+            )
 
     def _source_root(self, source_type: str) -> Path:
         if source_type == "dataset":

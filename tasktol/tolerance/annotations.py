@@ -16,6 +16,8 @@ from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
     CLICK_BELL_TASK,
+    LYING_BOX_TO_PLATE_TASK,
+    LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
     PRESS_POWER_STRIP_TASK,
@@ -90,6 +92,12 @@ _STATIC_TASK_STAGE_ROTATION_MASKS = {
     STRAWBERRY_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
     PEAR_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
     PEAR_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
+    # These two instructions share exactly the same visual scene.  Their
+    # different Post-grasp masks are the tolerance-discrimination signal:
+    # the plate accepts arbitrary final rotation while the matching white
+    # region requires the authored alignment.
+    LYING_BOX_TO_PLATE_TASK: ((0, 1, 0), (1, 1, 1)),
+    LYING_BOX_TO_REGION_TASK: ((0, 1, 0), (0, 0, 0)),
 }
 
 
