@@ -18,10 +18,7 @@ from ..simulation.robot import ee_pose
 from ..simulation.robots import get_robot_spec
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import TOLERANCE_MODE_DATASET_ORACLE
-from ..tolerance.state import (
-    ORIENTATION_REFERENCE_MODES,
-    ORIENTATION_REFERENCE_SHADOW,
-)
+from ..tolerance.state import ORIENTATION_REFERENCE_SHADOW
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
@@ -56,10 +53,10 @@ class PresetHandoffBenchmarkConfig:
             raise ValueError("maximum_steps must be positive")
         if self.replan_steps <= 0:
             raise ValueError("replan_steps must be positive")
-        if self.orientation_reference_mode not in ORIENTATION_REFERENCE_MODES:
+        if self.orientation_reference_mode != ORIENTATION_REFERENCE_SHADOW:
             raise ValueError(
-                "unknown orientation reference mode: "
-                f"{self.orientation_reference_mode}",
+                "Shadow orientation propagation is the sole maintained "
+                "reference mode",
             )
 
 
@@ -137,7 +134,7 @@ def _annotate_rollout(
     payload["episode"]["preset_handoff"] = asdict(handoff)
     for frame in payload.get("rollout", []):
         frame["action_source"] = (
-            "preset_block_sqp"
+            "preset_shadow_sqp"
             if int(frame["index"]) < handoff.handoff_frame
             else "vla_closed_loop"
         )
@@ -168,7 +165,6 @@ def _run_episode(
             start + case.replan_steps, handoff_frame,
         )]
         policy_steps = tuple(PolicyStep(action) for action in block)
-        environment.set_action_block(policy_steps)
         for policy_step in policy_steps:
             observation, terminated = environment.step(policy_step)
             if terminated:
@@ -178,9 +174,8 @@ def _run_episode(
 
     vla_started = not terminated and handoff_frame < case.maximum_steps
     if vla_started:
-        # Preserve the environment, tolerance and evaluator state across the
-        # boundary; clear only the controller block and the VLA session.
-        environment.set_action_block(())
+        # Preserve the environment, tolerance, optimizer and evaluator state
+        # across the boundary; reset only the VLA session.
         policy.reset()
         action_queue: list[PolicyStep] = []
         for _ in range(handoff_frame, case.maximum_steps):
@@ -193,7 +188,6 @@ def _run_episode(
                 action_queue.extend(inferred[:min(
                     case.replan_steps, len(inferred),
                 )])
-                environment.set_action_block(tuple(action_queue))
             observation, terminated = environment.step(action_queue.pop(0))
             if terminated:
                 break
@@ -233,7 +227,7 @@ def _write_summary(
     payload: dict[str, Any] = {
         "benchmark_version": "1.0",
         "status": status,
-        "experiment": "preset BlockSQP warm start then closed-loop VLA",
+        "experiment": "preset Shadow SQP warm start then closed-loop VLA",
         "task": {
             "scene": task.scene,
             "task_id": task.task_id,
@@ -253,7 +247,7 @@ def _write_summary(
             "frequency_hz": 10.0,
             "maximum_steps": config.maximum_steps or task.maximum_steps,
             "replan_steps": config.replan_steps,
-            "controller": "BlockSQP coordinated action block",
+            "controller": "TaskTol single-step Shadow SQP",
             "tolerance_mode": TOLERANCE_MODE_DATASET_ORACLE,
             "tolerance_release": True,
             "orientation_reference_mode": config.orientation_reference_mode,
@@ -335,7 +329,7 @@ def run_preset_handoff_benchmark(
                 tolerance_mode=TOLERANCE_MODE_DATASET_ORACLE,
                 dataset_task_id=task.directory.name,
                 environment_randomization=False,
-                controller_mode="block_sqp",
+                controller_mode="shadow_sqp",
                 orientation_reference_mode=config.orientation_reference_mode,
             ))
             case = BenchmarkCase(

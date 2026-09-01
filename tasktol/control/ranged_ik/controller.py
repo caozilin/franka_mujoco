@@ -19,6 +19,7 @@ from .solver import PANOCSolver
 from .types import (
     AxisTask,
     OptimizerSettings,
+    TaskKind,
     resolve_axis_tasks,
     validate_axis_task,
 )
@@ -130,10 +131,20 @@ class RangedIK:
         q = np.asarray(q, dtype=float).copy()
         previous_q = q.copy() if previous_q is None else np.asarray(previous_q, dtype=float)
         previous_q2 = previous_q.copy() if previous_q2 is None else np.asarray(previous_q2, dtype=float)
+        axis_tasks = self._resolve_axis_tasks(active_dofs)
+        chart_rotation = (
+            tolerance_rotation
+            if any(
+                task.kind is not TaskKind.SPECIFIC
+                or task.absolute_rotation_reference is not None
+                for task in axis_tasks[3:]
+            )
+            else None
+        )
         objective = make_controller_objective(
             self.kinematics, target, active_dofs,
             MotionState(q, previous_q, previous_q2), self.objective_settings,
-            self._resolve_axis_tasks(active_dofs), tolerance_rotation,
+            axis_tasks, chart_rotation,
         )
         cost, task_costs = objective.evaluate(q, include_breakdown=True)
         state = self.kinematics.evaluate(q)
@@ -161,9 +172,18 @@ class RangedIK:
         lower = self.handles.joint_lower
         upper = self.handles.joint_upper
         axis_tasks = self._resolve_axis_tasks(active_dofs)
+        chart_rotation = (
+            tolerance_rotation
+            if any(
+                task.kind is not TaskKind.SPECIFIC
+                or task.absolute_rotation_reference is not None
+                for task in axis_tasks[3:]
+            )
+            else None
+        )
         objective = make_controller_objective(
             self.kinematics, target, active_dofs, motion, self.objective_settings,
-            axis_tasks, tolerance_rotation,
+            axis_tasks, chart_rotation,
         )
         # The reference RangedIK pipeline warm-starts each per-instant solve
         # from the previous optimisation result; it does not inject DLS.

@@ -9,7 +9,6 @@ from PIL import Image, ImageTk
 
 from ..config import DOF_LABELS
 from ..tasks.phases import PhaseObservation
-from ..control.dls import IKDiagnostics
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
@@ -63,7 +62,6 @@ class InputSnapshot:
     toggle_trajectory: bool
     play_trajectory: bool
     objective_weights: np.ndarray
-    controller_mode: str
     robot_uid: str
     scene_name: str
     scene_group: str
@@ -85,7 +83,7 @@ class InputSnapshot:
 
 
 class KeyboardPanel:
-    """Keyboard input panel with live RangedIK and DLS comparison controls."""
+    """Keyboard input panel for the maintained Shadow-SQP controller."""
 
     PANEL_WIDTH = 1040
     PANEL_HEIGHT = 1010
@@ -121,15 +119,7 @@ class KeyboardPanel:
         ("filtered_100hz", "LP20 -> 100 Hz", "#bb8fce"),
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
-    CONTROLLER_CHOICES = {
-        "RangedIK (PANOC)": "ranged",
-        "SQP + shadow reference": "sqp",
-        "SQP baseline (original)": "sqp_baseline",
-        "Block SQP (10-step)": "block_sqp",
-        "Traditional DLS": "dls",
-        "Op-space impedance": "impedance",
-    }
-    DEFAULT_CONTROLLER_LABEL = "SQP + shadow reference"
+    CONTROLLER_LABEL = "Shadow SQP"
     def __init__(
         self,
         initial_weights: np.ndarray,
@@ -349,13 +339,18 @@ class KeyboardPanel:
         actions.grid(row=3, column=0, sticky="ew", padx=12, pady=4)
         actions.columnconfigure(0, weight=1)
         self.status = tk.StringVar()
-        self._controller_mode = tk.StringVar(value=self.DEFAULT_CONTROLLER_LABEL)
         controller_row = tk.Frame(actions, bg="#18202a")
         controller_row.grid(row=0, column=0, sticky="w")
         tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
-        self._controller_selector = ttk.Combobox(controller_row, textvariable=self._controller_mode, values=tuple(self.CONTROLLER_CHOICES), state="readonly", width=21)
-        self._controller_selector.pack(side="left")
-        self._controller_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
+        tk.Label(
+            controller_row,
+            text=self.CONTROLLER_LABEL,
+            width=21,
+            anchor="w",
+            font=("Segoe UI", 9, "bold"),
+            fg="#58d68d",
+            bg="#18202a",
+        ).pack(side="left")
         tk.Label(controller_row, text="Robot:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
         self._robot_selector = ttk.Combobox(
             controller_row, textvariable=self._robot_label,
@@ -498,7 +493,7 @@ class KeyboardPanel:
             activeforeground="#58d68d",
             font=("Segoe UI", 8, "bold"),
         ).pack(side="left", padx=(0, 12))
-        tk.Label(limits_row, text="Ranges:", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(0, 8))
+        tk.Label(limits_row, text="Fixed XYZ/RPY ranges:", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(0, 8))
         self._stage_limit_entries: list[tk.Entry] = []
         for axis, label in enumerate(("Rx", "Ry", "Rz")):
             tk.Checkbutton(
@@ -552,7 +547,9 @@ class KeyboardPanel:
         tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=1, sticky="w", padx=(24, 0), pady=(2, 0))
         tolerance_panel = tk.Frame(telemetry, bg="#24313f")
         tolerance_panel.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
-        self.rotation_tolerance_state = tk.StringVar(value="Rotation ranges use independent stage target and tolerance frame")
+        self.rotation_tolerance_state = tk.StringVar(
+            value="Tolerance XYZ/RPY uses fixed stage axes: Rz(yaw) Ry(pitch) Rx(roll)",
+        )
         tk.Label(
             tolerance_panel,
             textvariable=self.rotation_tolerance_state,
@@ -566,7 +563,7 @@ class KeyboardPanel:
 
         errors = tk.Frame(self.root, bg="#18202a")
         errors.grid(row=7, column=0, sticky="ew", padx=12, pady=(4, 0))
-        tk.Label(errors, text="Goal error (Base XYZ / stage tolerance-frame rotation)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
+        tk.Label(errors, text="Goal error (Base XYZ / fixed stage XYZ-RPY)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 8), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(0, 1))
         self.error_chart = tk.Canvas(errors, width=self.CHART_WIDTH, height=84, bg="#101820", highlightthickness=0); self.error_chart.pack()
@@ -1192,14 +1189,13 @@ class KeyboardPanel:
         except ValueError:
             self._workspace_boundary_min_entry.configure(bg="#ffd6d6")
             self._workspace_boundary_max_entry.configure(bg="#ffd6d6")
-        controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
         tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[self.active_stage]))
         tolerance_target_position = self._stage_target_position_m[
             self.active_stage
         ].copy()
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -1229,7 +1225,7 @@ class KeyboardPanel:
         )
         self._draw_evaluation_chart(summary)
 
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: IKDiagnostics | object, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
         live_ema_weights = np.asarray(
             np.full(3, np.nan)
             if tolerance_ema_weights is None else tolerance_ema_weights,
@@ -1282,58 +1278,18 @@ class KeyboardPanel:
                    ))
             )
         self._ik_state_label.configure(fg="#d7dee7")
-        if home_hold: self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume"); self._draw_penalty_chart({})
-        elif getattr(diagnostics, "controller_mode", "") == "impedance": self.ik_state.set(f"Operational impedance  |wrench|={diagnostics.wrench_norm:.2f} N/Nm   |tau|={diagnostics.torque_norm:.2f} Nm   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart({})
-        elif getattr(diagnostics, "controller_mode", "") == "block_sqp":
-            if not diagnostics.block_feasible:
-                self._ik_state_label.configure(fg="#ff6b6b")
-            state = (
-                "feasible"
-                if diagnostics.block_feasible
-                else f"BLOCK {diagnostics.failure_code or 'INFEASIBLE'}"
-            )
-            if diagnostics.solved_this_cycle:
-                progress = (
-                    f"SOLVED H={diagnostics.feasible_horizon}/"
-                    f"{diagnostics.requested_horizon}  "
-                    f"{diagnostics.elapsed_ms:.1f} ms"
-                )
-            else:
-                progress = (
-                    f"CACHED executing {diagnostics.execution_index}/"
-                    f"{diagnostics.plan_length}  "
-                    f"(solve {diagnostics.elapsed_ms:.1f} ms)"
-                )
-            if not diagnostics.block_feasible:
-                fail_ep = diagnostics.failure_position_residual
-                fail_er = diagnostics.failure_rotation_residual
-                self.ik_state.set(
-                    f"Block SQP  {state}  {progress}\n"
-                    f"Rejected H={diagnostics.failure_horizon}"
-                    f" -> H={diagnostics.feasible_horizon}  "
-                    f"|ep|={fail_ep:.2e}  |eR|={fail_er:.2e}"
-                )
-            else:
-                self.ik_state.set(
-                    f"Block SQP  {state}  {progress}\n"
-                    f"|ep|={diagnostics.position_residual:.2e}  "
-                    f"|eR|={diagnostics.strict_rotation_residual:.2e}  "
-                    f"{diagnostics.status}"
-                )
-            self._draw_penalty_chart(diagnostics.task_penalties)
-        elif getattr(diagnostics, "controller_mode", "") == "sqp":
+        if home_hold:
+            self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume")
+            self._draw_penalty_chart({})
+        elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
             self.ik_state.set(
-                f"Constrained SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
+                f"Shadow SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
                 f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
                 f"|ep|={diagnostics.position_residual:.2e}   "
                 f"|eR|={diagnostics.strict_rotation_residual:.2e}"
             )
             self._draw_penalty_chart(diagnostics.task_penalties)
-        elif hasattr(diagnostics, "iterations") and diagnostics.controller_mode == "ranged": self.ik_state.set(f"RangedIK  cost={diagnostics.cost:.3f}   iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
-        elif hasattr(diagnostics, "iterations"): self.ik_state.set(f"DLS  objective={diagnostics.cost:.3f}   no iteration   eval={diagnostics.elapsed_ms:.1f} ms   sigma_min={diagnostics.sigma_min:.4f}"); self._draw_penalty_chart(diagnostics.task_penalties)
-        elif diagnostics.sigma_min is None: self.ik_state.set(f"DLS: all Cartesian DOFs released | null speed {diagnostics.nullspace_speed:.3f} rad/s"); self._draw_penalty_chart({})
-        else: self.ik_state.set(f"DLS: sigma_min={diagnostics.sigma_min:.4f}   manipulability={diagnostics.manipulability:.4g}   null={diagnostics.nullspace_speed:.3f} rad/s"); self._draw_penalty_chart({})
     def close(self) -> None:
         self.running = False
         try: self.root.destroy(); self.wrist.destroy()

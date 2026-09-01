@@ -107,27 +107,21 @@ function rotvecMatrix(vector) {
   ];
 }
 
-function matrixRotvec(matrix) {
-  const cosine = clamp((matrix[0][0] + matrix[1][1] + matrix[2][2] - 1) / 2, -1, 1);
-  const angle = Math.acos(cosine);
-  if (angle < 1e-8) return [0, 0, 0];
-  if (Math.PI - angle < 1e-5) {
-    const axis = [
-      Math.sqrt(Math.max(0, (matrix[0][0] + 1) / 2)),
-      Math.sqrt(Math.max(0, (matrix[1][1] + 1) / 2)),
-      Math.sqrt(Math.max(0, (matrix[2][2] + 1) / 2)),
+function fixedXyzAngles(matrix) {
+  // Principal [roll, pitch, yaw] for R = Rz(yaw) Ry(pitch) Rx(roll).
+  const horizontal = Math.hypot(matrix[0][0], matrix[1][0]);
+  const pitch = Math.atan2(-matrix[2][0], horizontal);
+  if (horizontal > 1e-10) {
+    return [
+      Math.atan2(matrix[2][1], matrix[2][2]),
+      pitch,
+      Math.atan2(matrix[1][0], matrix[0][0]),
     ];
-    if (matrix[2][1] - matrix[1][2] < 0) axis[0] *= -1;
-    if (matrix[0][2] - matrix[2][0] < 0) axis[1] *= -1;
-    if (matrix[1][0] - matrix[0][1] < 0) axis[2] *= -1;
-    return scaleVector(axis, angle);
   }
-  const divisor = 2 * Math.sin(angle);
-  return scaleVector([
-    (matrix[2][1] - matrix[1][2]) / divisor,
-    (matrix[0][2] - matrix[2][0]) / divisor,
-    (matrix[1][0] - matrix[0][1]) / divisor,
-  ], angle);
+  const roll = matrix[2][0] < 0
+    ? Math.atan2(matrix[0][1], matrix[0][2])
+    : Math.atan2(-matrix[0][1], -matrix[0][2]);
+  return [roll, pitch, 0];
 }
 
 function annotationFor(frame) {
@@ -158,8 +152,11 @@ function toleranceError(frame, annotation) {
   const actual = rotvecMatrix(frame.ee_state.rotation_vector_base_rad);
   const target = rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad);
   const tolerance = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
-  const errorBase = matrixRotvec(matMul(actual, transpose(target)));
-  return matVec(transpose(tolerance), errorBase);
+  const deltaTolerance = matMul(
+    matMul(matMul(transpose(tolerance), actual), transpose(target)),
+    tolerance,
+  );
+  return fixedXyzAngles(deltaTolerance);
 }
 
 function buildDerivedFrames() {

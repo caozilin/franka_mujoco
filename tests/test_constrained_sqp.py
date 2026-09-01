@@ -19,13 +19,18 @@ from tasktol.control.ranged_ik.objective import (
     RangedObjective,
     make_controller_objective,
 )
-from tasktol.geometry import rotation_error_in_frame, rotation_matrix
+from tasktol.geometry import (
+    rotation_error_in_frame,
+    rotation_from_tolerance_coordinates,
+    rotation_matrix,
+)
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
-from tasktol.tolerance.state import (
+from tasktol.tolerance.projection import (
     projected_release_target,
     stage_handoff_target,
 )
+from tasktol.tolerance.state import RotationalToleranceState
 
 
 def _home():
@@ -152,6 +157,72 @@ def test_analytic_pose_error_jacobian_matches_finite_difference() -> None:
         )
         numeric[:, index] = (probe_error - error) / epsilon
     np.testing.assert_allclose(analytic, numeric, atol=5e-8)
+
+
+def test_all_specific_pose_keeps_so3_log_when_tolerance_frame_exists() -> None:
+    model, data, handles, position, rotation = _home()
+    controller = RangedIK(model, handles)
+    q = data.qpos[handles.qpos_ids].copy() + np.array(
+        (0.04, -0.03, 0.02, 0.01, -0.02, 0.03, -0.01),
+    )
+    target = TargetPose(
+        position + np.array((0.002, -0.001, 0.003)),
+        rotation @ rotation_matrix(np.array((0.12, -0.08, 0.05))),
+    )
+    frame = rotation @ rotation_matrix(np.array((-0.20, 0.15, 0.10)))
+    active = np.ones(6, dtype=bool)
+    strict = controller.evaluate_objective(
+        q, target, active, tolerance_rotation=None,
+    )
+    framed = controller.evaluate_objective(
+        q, target, active, tolerance_rotation=frame,
+    )
+    assert framed.cost == strict.cost
+    assert framed.task_costs == strict.task_costs
+
+
+def test_mask_011_runtime_specific_roll_uses_nominal_goal_in_stage_chart() -> None:
+    model, data, handles, position, actual = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    frame = rotation_matrix(np.array((0.0, 0.0, 0.41)))
+    stage_target = actual.copy()
+    nominal_coordinates = np.radians((17.0, 25.0, 38.0))
+    raw_cycle_target = rotation_from_tolerance_coordinates(
+        stage_target,
+        frame,
+        nominal_coordinates,
+    )
+    tolerance = RotationalToleranceState(
+        target=stage_target,
+        frame=frame,
+        ranged=np.array((False, True, True)),
+    )
+    rotation_tasks = tuple(
+        tolerance.task(
+            axis, raw_cycle_target, raw_cycle_target, raw_cycle_target,
+        )
+        for axis in range(3)
+    )
+    tasks = (
+        *(AxisTask(TaskKind.SPECIFIC) for _ in range(3)),
+        *rotation_tasks,
+    )
+    assert rotation_tasks[0].kind is TaskKind.SPECIFIC
+    assert np.isclose(rotation_tasks[0].goal, nominal_coordinates[0])
+    np.testing.assert_allclose(
+        rotation_tasks[0].absolute_rotation_reference, stage_target,
+    )
+    q = data.qpos[handles.qpos_ids].copy()
+    values, _ = controller._constraint_values_and_jacobian(
+        q,
+        TargetPose(position, raw_cycle_target),
+        tasks,
+        frame,
+    )
+    # The actual pose is still at the stage target. The hard residual is the
+    # nominal roll coordinate, proving that the constraint is evaluated in the
+    # fixed-stage chart rather than silently re-zeroed at the moving nominal.
+    assert np.isclose(values.rotation_residual, nominal_coordinates[0])
 
 
 def test_hybrid_objective_gradient_matches_full_finite_difference() -> None:

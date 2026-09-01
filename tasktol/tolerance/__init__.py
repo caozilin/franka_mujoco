@@ -9,6 +9,7 @@ from .state import (
     ZeroToleranceOrientationState,
     project_historical_tolerance_bias,
 )
+from .projection import projected_release_target, stage_handoff_target
 from .oracle import (
     PlannedSubtaskTolerance,
     PlannedTaskTolerance,
@@ -38,6 +39,8 @@ __all__ = (
     "RotationalToleranceState",
     "ZeroToleranceOrientationState",
     "project_historical_tolerance_bias",
+    "projected_release_target",
+    "stage_handoff_target",
     "ORIENTATION_REFERENCE_BASELINE",
     "ORIENTATION_REFERENCE_SHADOW",
     "ORIENTATION_REFERENCE_MODES",

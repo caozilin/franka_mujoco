@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run preset BlockSQP until pre-grasp handoff, then closed-loop OpenPI."""
+"""Run preset Shadow SQP until pre-grasp handoff, then closed-loop OpenPI."""
 
 from __future__ import annotations
 
@@ -11,16 +11,6 @@ from tasktol.benchmark.preset_handoff_runner import (
     run_preset_handoff_benchmark,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
-from tasktol.tolerance.state import (
-    ORIENTATION_REFERENCE_BASELINE,
-    ORIENTATION_REFERENCE_SHADOW,
-)
-
-
-ORIENTATION_REFERENCE_MODES = {
-    "shadow": ORIENTATION_REFERENCE_SHADOW,
-    "baseline": ORIENTATION_REFERENCE_BASELINE,
-}
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,11 +32,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--api-key")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
-    parser.add_argument(
-        "--orientation-reference",
-        choices=tuple(ORIENTATION_REFERENCE_MODES),
-        default="shadow",
-    )
     parser.add_argument("--run-name", default="preset_handoff")
     parser.add_argument("--model-name")
     return parser.parse_args()
@@ -67,9 +52,6 @@ def main() -> None:
         api_key=args.api_key,
         maximum_steps=args.max_steps,
         replan_steps=args.replan_steps,
-        orientation_reference_mode=(
-            ORIENTATION_REFERENCE_MODES[args.orientation_reference]
-        ),
         run_name=args.run_name,
         model_name=args.model_name,
     ))

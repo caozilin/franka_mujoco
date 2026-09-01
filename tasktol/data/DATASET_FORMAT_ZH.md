@@ -177,9 +177,9 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 
 ### 3.7 任务级容差定义
 
-`annotation.rotation_tolerance_profiles_rad` 保存任务级六维分方向旋转容差，顺序固定为容差坐标系中的 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]`。六个数均保存非负绝对值，单位为弧度；负向的实际下界由读取端取相反数。当前长方体任务为：
+`annotation.rotation_tolerance_profiles_rad` 保存任务级六维分方向旋转容差，顺序固定为容差坐标系中的 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]`。这里的三个坐标是容差系中的固定轴 XYZ/RPY 角：依次绕固定 X、固定 Y、固定 Z 轴作用；若记为 `[roll, pitch, yaw]`，组合矩阵为 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`。因此多轴容差是同一个有序欧拉角坐标图上的联合边界，不是旋转向量三个分量的独立裁剪。六个数均保存非负绝对值，单位为弧度；负向的实际下界由读取端取相反数。当前长方体任务为：
 
-机器可读的顺序同时写入 `annotation.rotation_tolerance_profile_order`，其值固定为 `["rx_negative", "rx_positive", "ry_negative", "ry_positive", "rz_negative", "rz_positive"]`；`annotation.rotation_tolerance_value_encoding` 明确记录绝对值编码规则。
+机器可读的顺序同时写入 `annotation.rotation_tolerance_profile_order`，其值固定为 `["rx_negative", "rx_positive", "ry_negative", "ry_positive", "rz_negative", "rz_positive"]`；`annotation.rotation_tolerance_coordinate_convention="fixed_axis_xyz_rpy"` 和 `annotation.rotation_tolerance_composition="Rz(yaw) @ Ry(pitch) @ Rx(roll)"` 明确记录坐标约定，`annotation.rotation_tolerance_value_encoding` 明确记录绝对值编码规则。
 
 ```json
 {
@@ -322,6 +322,8 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 1. 阶段目标姿态：`stage_target_pose`。
 2. 容差坐标系：`tolerance_frame_rotation_vector_base_rad`。
 3. 容差值：用 `rotation_tolerance_profile` 到任务级 `annotation.rotation_tolerance_profiles_rad` 查表，得到 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]` 六个非负幅值。
+
+解析容差值时，应在固定的阶段容差系中使用上述 XYZ/RPY 顺序。阶段目标姿态和容差系本身仍以 base 系旋转向量序列化；这只是矩阵的存储表示，并不改变容差坐标的定义。
 
 每个连续阶段段生成一条 annotation。阶段目标姿态取该段最后一帧的 `nominal_target_pose`，不是实际 `ee_state`；否则控制器跟踪误差会污染容差标注。
 

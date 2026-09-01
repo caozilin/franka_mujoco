@@ -5,7 +5,11 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from ...geometry import rotation_vector
+from ...geometry import (
+    rotation_tolerance_coordinate_jacobian,
+    rotation_tolerance_coordinates,
+    rotation_vector,
+)
 from ...simulation.robot import RobotHandles
 
 
@@ -61,11 +65,12 @@ class RobotKinematics:
     ) -> np.ndarray:
         # Translation tasks are always the base/world X, Y and Z axes.
         position_error = state.position - goal_position
-        rotation_error = rotation_vector(goal_rotation.T @ state.rotation)
-        if tolerance_rotation is not None:
-            # Convert the actual-minus-goal rotation vector from the goal frame
-            # through world into the fixed rotational tolerance frame.
-            rotation_error = tolerance_rotation.T @ goal_rotation @ rotation_error
+        if tolerance_rotation is None:
+            rotation_error = rotation_vector(goal_rotation.T @ state.rotation)
+        else:
+            rotation_error = rotation_tolerance_coordinates(
+                state.rotation, goal_rotation, tolerance_rotation,
+            )
         return np.concatenate((position_error, rotation_error))
 
     @staticmethod
@@ -76,51 +81,42 @@ class RobotKinematics:
     ) -> np.ndarray:
         """Analytic Jacobian of :meth:`pose_error`.
 
-        MuJoCo supplies world-frame geometric angular velocity. The SO(3)
-        left-Jacobian inverse maps that velocity through the logarithm used by
-        ``pose_error``; this remains exact away from the log map's pi branch.
+        MuJoCo supplies world-frame geometric angular velocity. Without a
+        tolerance frame, the SO(3) left-Jacobian inverse maps it through the
+        logarithm. With a tolerance frame, the ordered XYZ/RPY rate inverse is
+        used instead; it is exact away from pitch = +/- pi/2.
         """
         goal_rotation = np.asarray(goal_rotation, dtype=float)
-        error_goal = rotation_vector(goal_rotation.T @ state.rotation)
-        angle = float(np.linalg.norm(error_goal))
-        skew = np.array((
-            (0.0, -error_goal[2], error_goal[1]),
-            (error_goal[2], 0.0, -error_goal[0]),
-            (-error_goal[1], error_goal[0], 0.0),
-        ))
-        if angle < 1e-5:
-            coefficient = 1.0 / 12.0 + angle * angle / 720.0
-        else:
-            coefficient = (
-                1.0 - 0.5 * angle / np.tan(0.5 * angle)
-            ) / (angle * angle)
-        log_left_inverse = (
-            np.eye(3)
-            - 0.5 * skew
-            + coefficient * (skew @ skew)
-        )
         # ``state.jacobian`` stores tool-frame angular rows.
         angular_world = state.rotation @ state.jacobian[3:]
-        output_frame = (
-            goal_rotation.T
-            if tolerance_rotation is None
-            else np.asarray(tolerance_rotation, dtype=float).T
-        )
-        rotation_jacobian = (
-            output_frame @ angular_world
-        )
-        # The log derivative acts before the final fixed-frame transform.
-        if tolerance_rotation is None:
-            rotation_jacobian = (
-                log_left_inverse @ rotation_jacobian
+        if tolerance_rotation is not None:
+            rotation_jacobian = rotation_tolerance_coordinate_jacobian(
+                state.rotation,
+                goal_rotation,
+                tolerance_rotation,
+                angular_world,
             )
         else:
+            error_goal = rotation_vector(goal_rotation.T @ state.rotation)
+            angle = float(np.linalg.norm(error_goal))
+            skew = np.array((
+                (0.0, -error_goal[2], error_goal[1]),
+                (error_goal[2], 0.0, -error_goal[0]),
+                (-error_goal[1], error_goal[0], 0.0),
+            ))
+            if angle < 1e-5:
+                coefficient = 1.0 / 12.0 + angle * angle / 720.0
+            else:
+                coefficient = (
+                    1.0 - 0.5 * angle / np.tan(0.5 * angle)
+                ) / (angle * angle)
+            log_left_inverse = (
+                np.eye(3)
+                - 0.5 * skew
+                + coefficient * (skew @ skew)
+            )
             rotation_jacobian = (
-                tolerance_rotation.T
-                @ goal_rotation
-                @ log_left_inverse
-                @ goal_rotation.T
-                @ angular_world
+                log_left_inverse @ goal_rotation.T @ angular_world
             )
         return np.vstack((state.jacobian[:3], rotation_jacobian))
 

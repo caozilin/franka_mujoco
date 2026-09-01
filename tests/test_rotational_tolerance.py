@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 
 from tasktol.control.ranged_ik.types import TaskKind
-from tasktol.geometry import rotation_matrix
+from tasktol.geometry import (
+    rotation_from_tolerance_coordinates,
+    rotation_matrix,
+    rotation_tolerance_coordinates,
+)
+from tasktol.tolerance.projection import (
+    projected_release_target,
+    stage_handoff_target,
+)
 from tasktol.tolerance.state import (
     counterfactual_release_target,
     DEFAULT_STAGE_LIMITS_DEG,
     DEFAULT_STAGE_RANGED,
-    projected_release_target,
     RotationalToleranceState,
-    stage_handoff_target,
 )
 
 
@@ -30,6 +38,10 @@ def run_checks() -> None:
     assert np.isclose(state.task(0, frame).lower, -state.limits[0])
     assert np.isclose(state.task(0, frame).upper, state.limits[0])
     assert state.task(1, frame).kind is TaskKind.SPECIFIC
+    np.testing.assert_allclose(
+        state.task(1, frame).absolute_rotation_reference, state.target,
+    )
+    assert np.isclose(state.task(1, frame).goal, 0.0)
     assert np.isclose(state.task(2, frame).upper, state.limits[2])
 
     # Grasp and Release close all tolerance. Post-grasp owns released bounds.
@@ -49,26 +61,35 @@ def run_checks() -> None:
     assert all(np.isclose(state.task(axis, frame).upper, state.limits[axis]) for axis in range(3))
 
     # Every runtime increment is expressed in base and left-multiplied.
-    target = frame @ rotation_matrix(np.array((0.04, -0.03, 0.02)))
+    target = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((0.04, -0.03, 0.02)),
+    )
     action = np.array((0.012, -0.017, 0.021))
     updated = state.apply_increment(target, action)
     expected = rotation_matrix(action) @ target
     assert np.allclose(updated, expected, atol=1e-10)
 
     target_error = np.array((0.12, -0.09, 0.07))
-    # Construct the actual orientation from an error vector expressed in the
+    # Construct the actual orientation from ordered XYZ/RPY coordinates in the
     # fixed stage frame. The state must recover those exact coordinates even
     # though neither target nor tolerance frame is world-aligned.
-    error_in_target = target.T @ frame @ target_error
-    current = target @ rotation_matrix(error_in_target)
+    current = rotation_from_tolerance_coordinates(
+        target, frame, target_error,
+    )
     assert np.allclose(state.error(current, target), target_error, atol=1e-10)
-    positive_target = rotation_matrix(frame @ np.array((0.0, 0.0, 0.10))) @ frame
+    positive_target = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((0.0, 0.0, 0.10)),
+    )
     positive_target_error = state.target_error(frame, positive_target)
     assert positive_target_error[2] > 0.0
 
     # Specific/Ranged mode changes never redefine the nominal command target.
-    optimized = frame @ rotation_matrix(np.array((0.20, -0.14, 0.11)))
-    old_target = frame @ rotation_matrix(np.array((-0.08, 0.06, -0.04)))
+    optimized = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((0.20, -0.14, 0.11)),
+    )
+    old_target = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((-0.08, 0.06, -0.04)),
+    )
     state.ranged[:] = True
     reconciled = state.reconcile_modes(
         old_target,
@@ -112,7 +133,9 @@ def run_checks() -> None:
     # A full-space controller's optimized pose is reduced to released-axis
     # motion before handoff. Hard-axis residuals must never enter the new goal.
     mixed_release = np.array((0.05, -0.03, 0.02))
-    optimized = rotation_matrix(frame @ mixed_release) @ planned_next
+    optimized = rotation_from_tolerance_coordinates(
+        planned_next, frame, mixed_release,
+    )
     projected, projected_vector = projected_release_target(
         planned_next,
         optimized,
@@ -123,7 +146,9 @@ def run_checks() -> None:
     np.testing.assert_allclose(projected_vector, expected_release, atol=1e-10)
     np.testing.assert_allclose(
         projected,
-        rotation_matrix(frame @ expected_release) @ planned_next,
+        rotation_from_tolerance_coordinates(
+            planned_next, frame, expected_release,
+        ),
         atol=1e-10,
     )
     bounded, bounded_vector = projected_release_target(
@@ -140,7 +165,9 @@ def run_checks() -> None:
     )
     np.testing.assert_allclose(
         bounded,
-        rotation_matrix(frame @ bounded_release) @ planned_next,
+        rotation_from_tolerance_coordinates(
+            planned_next, frame, bounded_release,
+        ),
         atol=1e-10,
     )
 
@@ -170,15 +197,19 @@ def run_checks() -> None:
     # determines the next candidate interval. No measured pose is involved.
     state.ranged[:] = True
     state.limits = np.radians(np.array((30.0, 30.0, 45.0)))
-    expected = frame @ rotation_matrix(np.array((0.20, 0.0, 0.0)))
+    expected = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((0.20, 0.0, 0.0)),
+    )
     task = state.task(0, expected, expected, expected)
-    assert np.isclose(task.absolute_lower, -state.limits[0] - 0.20)
-    assert np.isclose(task.absolute_upper, state.limits[0] - 0.20)
-    assert task.instantaneous_release_goal == 0.0
-    expected = frame @ rotation_matrix(np.array((0.60, 0.0, 0.0)))
+    assert np.isclose(task.absolute_lower, -state.limits[0])
+    assert np.isclose(task.absolute_upper, state.limits[0])
+    assert np.isclose(task.instantaneous_release_goal, 0.0, atol=1e-12)
+    expected = rotation_from_tolerance_coordinates(
+        frame, frame, np.array((0.60, 0.0, 0.0)),
+    )
     task = state.task(0, expected, expected, expected)
-    assert np.isclose(task.absolute_lower, -state.limits[0] - 0.60)
-    assert task.absolute_upper == 0.0
+    assert np.isclose(task.absolute_lower, -state.limits[0])
+    assert np.isclose(task.absolute_upper, 0.60)
 
     # Fixed-stage OUT and the RangedIK nominal-error interval must describe
     # the same physical boundary even after the VLA nominal target has moved.
@@ -193,9 +224,11 @@ def run_checks() -> None:
     outside_task = identity_state.task(
         2, outside_expected, outside_expected, outside_expected,
     )
-    assert outside_task.absolute_lower == 0.0
-    assert np.isclose(outside_task.absolute_upper, 0.70)
-    assert outside_task.instantaneous_release_goal == 0.0
+    assert np.isclose(outside_task.absolute_lower, -0.40)
+    assert np.isclose(outside_task.absolute_upper, 0.30)
+    assert np.isclose(
+        outside_task.instantaneous_release_goal, 0.0, atol=1e-12,
+    )
     assert outside_task.instantaneous_activity == 1.0
     assert outside_task.preference_weight == 1.0
 
@@ -216,13 +249,15 @@ def run_checks() -> None:
         advanced_expected,
         advanced_expected,
     )
-    assert advancing_task.instantaneous_release_goal == 0.0
+    assert np.isclose(
+        advancing_task.instantaneous_release_goal, 0.0, atol=1e-12,
+    )
     assert advancing_task.instantaneous_activity == 1.0
     assert advancing_task.preference_weight == 1.0
     # Holding the projected expectation is admissible; only inward motion is
     # available while it remains outside the fixed-stage tolerance.
-    assert advancing_task.absolute_lower == 0.0
-    assert advancing_task.absolute_upper > 0.0
+    assert advancing_task.absolute_lower < 0.0
+    assert np.isclose(advancing_task.absolute_upper, 0.30)
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
     state.configure_stage(2, frame, frame, state.limits)
@@ -288,7 +323,9 @@ def run_checks() -> None:
 
     # Grasp -> Post-grasp captures a fixed coordinate bias. It re-zeros
     # only boundary selection; the configured target itself is untouched.
-    postgrasp_actual = post_target @ rotation_matrix(np.array((0.16, -0.08, 0.05)))
+    postgrasp_actual = rotation_from_tolerance_coordinates(
+        post_target, post_frame, np.array((0.16, -0.08, 0.05)),
+    )
     state.active_stage = 1
     state.configure_stage(2, post_target, post_frame, state.limits)
     state.handle_phase_transition(1, 2, postgrasp_actual)
@@ -303,8 +340,8 @@ def run_checks() -> None:
     )
     assert np.allclose(state.target, post_target, atol=1e-12)
     at_capture = state.task(0, postgrasp_actual)
-    assert np.isclose(at_capture.lower, -state.limits[0])
-    assert np.isclose(at_capture.upper, state.limits[0])
+    assert np.isclose(at_capture.lower, captured[0] - state.limits[0])
+    assert np.isclose(at_capture.upper, captured[0] + state.limits[0])
     assert np.isclose(
         at_capture.absolute_lower,
         captured[0] - state.limits[0],
@@ -314,9 +351,11 @@ def run_checks() -> None:
         captured[0] + state.limits[0],
     )
 
-    # The offset is latched for this grasp and cannot be redefined by a bounce
-    # cannot redefine it every 100 ms and create reference drift.
-    later_actual = post_target @ rotation_matrix(np.array((0.25, -0.03, 0.01)))
+    # The offset is latched for this grasp; a phase-classifier bounce cannot
+    # redefine it every 100 ms and create reference drift.
+    later_actual = rotation_from_tolerance_coordinates(
+        post_target, post_frame, np.array((0.25, -0.03, 0.01)),
+    )
     state.active_stage = 1
     state.configure_stage(2, post_target, post_frame, state.limits)
     state.handle_phase_transition(1, 2, later_actual)
@@ -332,12 +371,17 @@ def run_checks() -> None:
         atol=1e-10,
     )
 
-    beyond_positive = post_target @ rotation_matrix(
-        post_frame.T @ post_target @ (captured + np.array((state.limits[0] + 0.02, 0.0, 0.0)))
+    beyond_coordinates = captured + np.array((
+        state.limits[0] + 0.02, 0.0, 0.0,
+    ))
+    beyond_positive = rotation_from_tolerance_coordinates(
+        post_target, post_frame, beyond_coordinates,
     )
     positive_task = state.task(0, beyond_positive)
-    assert np.isclose(positive_task.lower, -2.0 * state.limits[0])
-    assert positive_task.upper == 0.0
+    assert np.isclose(
+        positive_task.lower, captured[0] - state.limits[0],
+    )
+    assert np.isclose(positive_task.upper, beyond_coordinates[0])
 
     # Release retains the bias; only Release -> Pre-grasp clears it.
     state.active_stage = 3
@@ -347,6 +391,105 @@ def run_checks() -> None:
     state.handle_phase_transition(3, 0, frame)
     assert not state.postgrasp_bias_active
     assert np.allclose(state.postgrasp_error_bias, np.zeros(3))
+
+
+def test_rotational_tolerance_state_checks() -> None:
+    run_checks()
+
+
+def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
+    frame = rotation_matrix(np.array((0.31, -0.24, 0.17)))
+    reference = rotation_matrix(np.array((-0.22, 0.09, 0.14)))
+    planned_coordinates = np.array((0.12, -0.08, 0.06))
+    optimized_coordinates = np.array((0.43, -0.36, 0.28))
+    planned = rotation_from_tolerance_coordinates(
+        reference, frame, planned_coordinates,
+    )
+    optimized = rotation_from_tolerance_coordinates(
+        reference, frame, optimized_coordinates,
+    )
+
+    for values in itertools.product((False, True), repeat=3):
+        mask = np.asarray(values, dtype=bool)
+        projected, release = projected_release_target(
+            planned,
+            optimized,
+            frame,
+            mask,
+            reference_rotation=reference,
+        )
+        expected = np.where(mask, optimized_coordinates, planned_coordinates)
+        np.testing.assert_allclose(
+            rotation_tolerance_coordinates(projected, reference, frame),
+            expected,
+            atol=1e-10,
+        )
+        np.testing.assert_allclose(
+            release,
+            expected - planned_coordinates,
+            atol=1e-10,
+        )
+
+
+def test_runtime_tasks_use_one_fixed_stage_chart_for_all_eight_masks() -> None:
+    frame = rotation_matrix(np.array((0.31, -0.24, 0.17)))
+    stage_target = rotation_matrix(np.array((-0.22, 0.09, 0.14)))
+    planned_coordinates = np.array((0.12, -0.08, 0.06))
+    planned = rotation_from_tolerance_coordinates(
+        stage_target, frame, planned_coordinates,
+    )
+
+    for values in itertools.product((False, True), repeat=3):
+        mask = np.asarray(values, dtype=bool)
+        state = RotationalToleranceState(
+            target=stage_target,
+            frame=frame,
+            ranged=mask,
+        )
+        tasks = tuple(state.task(axis, planned, planned, planned) for axis in range(3))
+        if not np.any(mask):
+            assert all(task.absolute_rotation_reference is None for task in tasks)
+            assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
+            continue
+        for axis, task in enumerate(tasks):
+            np.testing.assert_allclose(
+                task.absolute_rotation_reference, stage_target, atol=1e-12,
+            )
+            if mask[axis]:
+                assert task.kind is TaskKind.FLAT_RANGE
+            else:
+                assert task.kind is TaskKind.SPECIFIC
+                assert np.isclose(task.goal, planned_coordinates[axis])
+
+
+def test_mask_011_releases_only_euler_pitch_and_yaw_delta() -> None:
+    frame = rotation_matrix(np.array((0.0, 0.0, 0.47)))
+    stage_target = frame @ np.diag((-1.0, 1.0, -1.0))
+    raw_planned = rotation_from_tolerance_coordinates(
+        stage_target,
+        frame,
+        np.radians((18.0, 30.0, 42.0)),
+    )
+    optimized = rotation_from_tolerance_coordinates(
+        stage_target,
+        frame,
+        np.radians((13.0, 30.0, 42.0)),
+    )
+    projected, _ = projected_release_target(
+        raw_planned,
+        optimized,
+        frame,
+        np.array((False, True, True)),
+        reference_rotation=stage_target,
+    )
+    coordinates = rotation_tolerance_coordinates(
+        projected, stage_target, frame,
+    )
+    np.testing.assert_allclose(
+        np.degrees(coordinates), (18.0, 30.0, 42.0), atol=1e-9,
+    )
+
+
 
 
 if __name__ == "__main__":

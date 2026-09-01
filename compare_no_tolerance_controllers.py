@@ -23,7 +23,11 @@ from tasktol.control.dls import NullspaceIK, TargetPose
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.control.ranged_ik.types import OptimizerSettings
-from tasktol.geometry import rotation_matrix, rotation_vector
+from tasktol.geometry import (
+    rotation_error_in_frame,
+    rotation_matrix,
+    rotation_vector,
+)
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import (
     configure_contact_solver,
@@ -139,10 +143,8 @@ def _phase_diagnostics(
     postgrasp = sample_indices >= boundary_index
     transition = np.abs(sample_indices - boundary_index) <= 3
     y_errors = np.array([
-        (
-            tolerance_frame.T
-            @ target.rotation
-            @ rotation_vector(target.rotation.T @ rotation)
+        rotation_error_in_frame(
+            rotation, target.rotation, tolerance_frame,
         )[1]
         for target, rotation in zip(targets, rotations, strict=True)
     ])

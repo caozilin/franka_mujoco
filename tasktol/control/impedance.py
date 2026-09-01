@@ -8,7 +8,11 @@ import mujoco
 import numpy as np
 
 from .dls import TargetPose
-from ..geometry import rotation_vector
+from ..geometry import (
+    rotation_tolerance_coordinate_jacobian,
+    rotation_tolerance_coordinates,
+    rotation_vector,
+)
 from ..simulation.robot import RobotHandles, ee_pose
 
 
@@ -66,19 +70,38 @@ class OperationalSpaceImpedance:
 
     def torque(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, ImpedanceDiagnostics]:
         """Return arm torques from the current 6D task-space error at 1 kHz."""
+        tolerance_rotation = (
+            tolerance_rotation
+            if not np.all(np.asarray(active_dofs, dtype=bool)[3:])
+            else None
+        )
         position, rotation = ee_pose(data, self.handles)
         jac_pos = np.zeros((3, self.model.nv))
         jac_rot = np.zeros((3, self.model.nv))
         mujoco.mj_jacSite(self.model, data, jac_pos, jac_rot, self.handles.ee_site_id)
-        rotation_frame = np.eye(3) if tolerance_rotation is None else tolerance_rotation
-        jacobian = np.vstack((jac_pos[:, self.handles.dof_ids], rotation_frame.T @ jac_rot[:, self.handles.dof_ids]))
+        angular_world = jac_rot[:, self.handles.dof_ids]
+        if tolerance_rotation is None:
+            rotation_jacobian = angular_world
+            rotation_error = rotation_vector(target.rotation @ rotation.T)
+        else:
+            rotation_jacobian = rotation_tolerance_coordinate_jacobian(
+                rotation,
+                target.rotation,
+                tolerance_rotation,
+                angular_world,
+            )
+            rotation_error = -rotation_tolerance_coordinates(
+                rotation, target.rotation, tolerance_rotation,
+            )
+        jacobian = np.vstack((
+            jac_pos[:, self.handles.dof_ids], rotation_jacobian,
+        ))
         qvel = data.qvel[self.handles.dof_ids]
         twist = jacobian @ qvel
 
-        # Translation stays in base. Rotation is either base (legacy) or the
-        # fixed tolerance frame; error, twist and wrench share that frame.
+        # Translation stays in base. In tolerance mode, rotational error,
+        # rate and generalized wrench share the fixed-axis XYZ chart.
         position_error = target.position - position
-        rotation_error = rotation_frame.T @ rotation_vector(target.rotation @ rotation.T)
         wrench = np.concatenate((
             self._POSITION_STIFFNESS * position_error - self._POSITION_DAMPING * twist[:3],
             self._ROTATION_STIFFNESS * rotation_error - self._ROTATION_DAMPING * twist[3:],

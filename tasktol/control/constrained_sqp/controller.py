@@ -11,6 +11,7 @@ from ..ranged_ik.objective import (
     MotionState,
     ObjectiveSettings,
     make_controller_objective,
+    tolerance_ema_weights_for_tasks,
 )
 from ..ranged_ik.types import (
     AxisTask,
@@ -128,6 +129,13 @@ class ConstrainedSQPIK:
             self.objective_settings = updated
             self.solver.reset()
 
+    def tolerance_ema_weights(
+        self,
+        tasks: tuple[AxisTask, ...] | list[AxisTask],
+    ) -> np.ndarray:
+        """Return the live release weights used by this SQP instance."""
+        return tolerance_ema_weights_for_tasks(tasks, self.objective_settings)
+
     def set_axis_task(self, axis: int, task: AxisTask | None) -> None:
         validate_axis_task(axis, task)
         self._axis_tasks[axis] = task
@@ -190,18 +198,36 @@ class ConstrainedSQPIK:
         for index in range(3, 6):
             task = tasks[index]
             value = float(error[index])
+            row = pose_jacobian[index]
+            if task.absolute_rotation_reference is not None:
+                absolute_reference = np.asarray(
+                    task.absolute_rotation_reference, dtype=float,
+                )
+                absolute_error = self.kinematics.pose_error(
+                    state,
+                    target.position,
+                    absolute_reference,
+                    tolerance_rotation,
+                )
+                absolute_jacobian = self.kinematics.pose_error_jacobian(
+                    state,
+                    absolute_reference,
+                    tolerance_rotation,
+                )
+                value = float(absolute_error[index])
+                row = absolute_jacobian[index]
             if task.kind is TaskKind.SPECIFIC:
                 residual = value - task.goal
                 equality_values.append(residual)
-                equality_rows.append(pose_jacobian[index])
+                equality_rows.append(row)
                 strict_rotation_values.append(residual)
             elif task.kind in self._RANGED_KINDS:
                 if np.isfinite(task.lower):
                     inequality_values.append(value - task.lower)
-                    inequality_rows.append(pose_jacobian[index])
+                    inequality_rows.append(row)
                 if np.isfinite(task.upper):
                     inequality_values.append(task.upper - value)
-                    inequality_rows.append(-pose_jacobian[index])
+                    inequality_rows.append(-row)
 
         equality = np.asarray(equality_values, dtype=float)
         inequality = np.asarray(inequality_values, dtype=float)
@@ -237,6 +263,15 @@ class ConstrainedSQPIK:
         previous = seed if self._previous_state is None else self._previous_state
         previous2 = previous if self._previous_state2 is None else self._previous_state2
         tasks = self._resolve_axis_tasks(np.asarray(active_dofs, dtype=bool))
+        chart_rotation = (
+            tolerance_rotation
+            if any(
+                task.kind is not TaskKind.SPECIFIC
+                or task.absolute_rotation_reference is not None
+                for task in tasks[3:]
+            )
+            else None
+        )
         objective = make_controller_objective(
             self.kinematics,
             target,
@@ -244,7 +279,7 @@ class ConstrainedSQPIK:
             MotionState(seed, previous, previous2),
             self.objective_settings,
             self._objective_tasks(tasks),
-            tolerance_rotation,
+            chart_rotation,
         )
 
         constraint_cache: dict[
@@ -259,7 +294,7 @@ class ConstrainedSQPIK:
             cached = constraint_cache.get(key)
             if cached is None:
                 cached = self._constraint_values_and_jacobian(
-                    q, target, tasks, tolerance_rotation,
+                    q, target, tasks, chart_rotation,
                 )
                 constraint_cache[key] = cached
             return cached
@@ -291,7 +326,7 @@ class ConstrainedSQPIK:
             result.constraints
             if result.feasible
             else self._constraint_values(
-                command, target, tasks, tolerance_rotation,
+                command, target, tasks, chart_rotation,
             )
         )
         command_state = self.kinematics.evaluate(

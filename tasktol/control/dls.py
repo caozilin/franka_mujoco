@@ -21,7 +21,11 @@ from ..config import (
     SINGULARITY_GAIN,
     SINGULARITY_SIGMA_THRESHOLD,
 )
-from ..geometry import rotation_vector
+from ..geometry import (
+    rotation_tolerance_coordinate_jacobian,
+    rotation_tolerance_coordinates,
+    rotation_vector,
+)
 from ..simulation.robot import RobotHandles, ee_pose
 
 
@@ -161,6 +165,11 @@ class NullspaceIK:
         return np.clip(gradient, -5.0, 5.0)
 
     def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, IKDiagnostics]:
+        tolerance_rotation = (
+            tolerance_rotation
+            if not np.all(np.asarray(active_dofs, dtype=bool)[3:])
+            else None
+        )
         active_indices = self._active_indices(active_dofs)
         q = data.qpos[self.handles.qpos_ids].copy()
         if not len(active_indices):
@@ -174,11 +183,27 @@ class NullspaceIK:
             )
 
         position, rotation = ee_pose(data, self.handles)
-        rotation_error_world = rotation_vector(target.rotation @ rotation.T)
-        rotation_frame = rotation if tolerance_rotation is None else tolerance_rotation
-        rotation_error_task = rotation_frame.T @ rotation_error_world
-        full_error = np.concatenate((POSITION_GAIN * (target.position - position), ROTATION_GAIN * rotation_error_task))
         full_jacobian = self._full_jacobian(data, tolerance_rotation)
+        if tolerance_rotation is None:
+            rotation_error_world = rotation_vector(target.rotation @ rotation.T)
+            rotation_error_task = rotation.T @ rotation_error_world
+        else:
+            # The tolerance chart stores actual-minus-target coordinates, so
+            # the corrective rate has the opposite sign.
+            rotation_error_task = -rotation_tolerance_coordinates(
+                rotation, target.rotation, tolerance_rotation,
+            )
+            angular_world = tolerance_rotation @ full_jacobian[3:]
+            full_jacobian[3:] = rotation_tolerance_coordinate_jacobian(
+                rotation,
+                target.rotation,
+                tolerance_rotation,
+                angular_world,
+            )
+        full_error = np.concatenate((
+            POSITION_GAIN * (target.position - position),
+            ROTATION_GAIN * rotation_error_task,
+        ))
         task_jacobian = full_jacobian[active_indices]
         task_error = full_error[active_indices]
         task_pinv = task_jacobian.T @ np.linalg.solve(

@@ -55,7 +55,7 @@ class OfflineObservationBenchmarkConfig:
     api_key: str | None = None
     replan_steps: int = 10
     maximum_steps: int | None = None
-    controller_mode: str = "ranged"
+    controller_mode: str = "shadow_sqp"
     run_name: str = "preset_observation_pair"
 
     def __post_init__(self) -> None:
@@ -67,8 +67,8 @@ class OfflineObservationBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.maximum_steps is not None and self.maximum_steps <= 0:
             raise ValueError("maximum_steps must be positive")
-        if self.controller_mode not in {"ranged", "block_sqp"}:
-            raise ValueError(f"unknown controller: {self.controller_mode}")
+        if self.controller_mode != "shadow_sqp":
+            raise ValueError("Shadow SQP is the sole maintained controller")
         get_robot_spec(self.robot_uid)
 
 
@@ -242,7 +242,6 @@ def _generate_episode(
         for start in range(0, len(actions), config.replan_steps):
             block = actions[start:start + config.replan_steps]
             policy_steps = tuple(PolicyStep(action) for action in block)
-            environment.set_action_block(policy_steps)
             for policy_step in policy_steps:
                 environment.step(policy_step)
         environment.result()

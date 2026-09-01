@@ -1,8 +1,9 @@
 """Immutable TaskTol-VLA tolerance annotations.
 
 These types describe labels, not optimizer state. A task tolerance is an
-orientation offset from a VLA nominal target, expressed along an independently
-annotated tolerance frame. Bound magnitudes use the flat axis-pair order
+ordered fixed-axis XYZ/RPY orientation offset from a VLA nominal target,
+expressed in an independently annotated tolerance frame. Bound magnitudes use
+the flat axis-pair order
 ``[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]``.
 """
 
@@ -16,6 +17,15 @@ from ..geometry import canonical_rotation_vector, rotation_matrix
 from ..tasks.phases import ManipulationPhase
 
 
+ROTATION_TOLERANCE_COORDINATE_CONVENTION = "fixed_axis_xyz_rpy"
+ROTATION_TOLERANCE_COMPOSITION = "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
+ROTATION_TOLERANCE_PROFILE_ORDER = (
+    "rx_negative", "rx_positive",
+    "ry_negative", "ry_positive",
+    "rz_negative", "rz_positive",
+)
+
+
 def _vector3(value: np.ndarray, name: str) -> np.ndarray:
     result = np.asarray(value, dtype=float).copy()
     if result.shape != (3,) or not np.all(np.isfinite(result)):
@@ -25,7 +35,7 @@ def _vector3(value: np.ndarray, name: str) -> np.ndarray:
 
 
 def rotation_tolerance_bounds(value: object, name: str = "rotation tolerance") -> np.ndarray:
-    """Validate non-negative negative/positive bound magnitudes by XYZ axis."""
+    """Validate fixed-axis XYZ/RPY negative/positive bound magnitudes."""
     result = np.asarray(value, dtype=float).copy()
     if result.shape != (6,) or not np.all(np.isfinite(result)):
         raise ValueError(f"{name} must contain six finite values")
@@ -47,7 +57,7 @@ def symmetric_rotation_tolerance_bounds(half_widths: object) -> np.ndarray:
 
 @dataclass(frozen=True)
 class StageTolerance:
-    """One stable phase's target, coordinate frame, and signed bounds."""
+    """One stable phase's target, frame, and ordered XYZ/RPY bounds."""
 
     phase: ManipulationPhase
     target_rotation_vector_base_rad: np.ndarray

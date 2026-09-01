@@ -223,6 +223,40 @@ class RangedObjective:
             self._cached_state_key = key
         return self._cached_state
 
+    def _task_rotation_error(
+        self,
+        state,
+        index: int,
+        task: AxisTask,
+        planned_error: np.ndarray,
+    ) -> float:
+        """Return the wall coordinate, optionally about the fixed stage target."""
+        if index < 3 or task.absolute_rotation_reference is None:
+            return float(planned_error[index])
+        absolute = self.kinematics.pose_error(
+            state,
+            self.target.position,
+            np.asarray(task.absolute_rotation_reference, dtype=float),
+            self.tolerance_rotation,
+        )
+        return float(absolute[index])
+
+    def _task_rotation_jacobian(
+        self,
+        state,
+        index: int,
+        task: AxisTask,
+        planned_jacobian: np.ndarray,
+    ) -> np.ndarray:
+        if index < 3 or task.absolute_rotation_reference is None:
+            return planned_jacobian[index]
+        absolute = self.kinematics.pose_error_jacobian(
+            state,
+            np.asarray(task.absolute_rotation_reference, dtype=float),
+            self.tolerance_rotation,
+        )
+        return absolute[index]
+
     def _pose_task_minimum(self, task: AxisTask) -> float:
         if task.kind is TaskKind.FREE:
             return 0.0
@@ -278,7 +312,10 @@ class RangedObjective:
             # Rotational range bounds are signed coordinates in the fixed
             # tolerance frame.  Taking abs() here destroyed the distinction
             # between the lower and upper sides of a ranged/preferred task.
-            value_error = pose_error[index]
+            nominal_error = float(pose_error[index])
+            value_error = self._task_rotation_error(
+                state, index, task, pose_error,
+            )
             if task.kind is TaskKind.SPECIFIC:
                 value = groove(value_error, task.goal, self.groove_loss)
             elif task.kind is TaskKind.RANGE:
@@ -319,7 +356,7 @@ class RangedObjective:
                 # activity this is exactly the Specific rotation penalty; the
                 # reference follows the unfiltered VLA increment.
                 release_loss, _, _ = self._instantaneous_release_loss(
-                    float(value_error), task,
+                    nominal_error, task,
                 )
                 parts[f"pose_{index}_instantaneous_release"] = (
                     weight * self.settings.tolerance_weight * release_loss
@@ -328,7 +365,9 @@ class RangedObjective:
                 # Dynamic VLA intent is deliberately separate from the RANGE
                 # wall. It attracts this cycle toward its commanded target,
                 # while weight=0 recovers Equally Valid Goals exactly.
-                preference = float(groove(value_error, task.preference_goal, self.groove_loss)) + 1.0
+                preference = float(groove(
+                    nominal_error, task.preference_goal, self.groove_loss,
+                )) + 1.0
                 parts[f"pose_{index}_intent"] = (
                     weight
                     * self.settings.tolerance_weight
@@ -415,7 +454,13 @@ class RangedObjective:
                 if index < 3
                 else self.settings.rotation_weight
             )
-            value = float(pose_error[index])
+            nominal_value = float(pose_error[index])
+            value = self._task_rotation_error(
+                state, index, task, pose_error,
+            )
+            task_jacobian = self._task_rotation_jacobian(
+                state, index, task, pose_jacobian,
+            )
             derivative = 0.0
             if task.kind is TaskKind.SPECIFIC:
                 derivative = float(
@@ -451,10 +496,10 @@ class RangedObjective:
                     derivative += float(groove_derivative(
                         value - task.upper, 0.0, self.groove_loss,
                     ))
-            gradient += weight * derivative * pose_jacobian[index]
+            gradient += weight * derivative * task_jacobian
             if self._uses_dynamic_tolerance_penalty(index, task):
                 _, tolerance_derivative, _ = self._instantaneous_release_loss(
-                    value, task,
+                    nominal_value, task,
                 )
                 gradient += (
                     weight
@@ -467,7 +512,7 @@ class RangedObjective:
                 and task.preference_weight > 0.0
             ):
                 preference_derivative = float(groove_derivative(
-                    value, task.preference_goal, self.groove_loss,
+                    nominal_value, task.preference_goal, self.groove_loss,
                 ))
                 gradient += (
                     weight

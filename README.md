@@ -3,12 +3,17 @@
 **Task-Conditioned Tolerance Learning for Vision-Language-Action Models**
 
 This repository provides a Windows-native MuJoCo workcell for Franka Panda
-teleoperation, task-tolerance annotation, RangedIK control, reproducible
+teleoperation, task-tolerance annotation, Shadow-SQP control, reproducible
 demonstration collection, and policy benchmarking.
 
 Task tolerance is an end-effector orientation offset from a VLA nominal target,
-expressed along annotated tolerance-frame axes, that does not change task
-success. Pick-and-place subtasks use four canonical phases:
+expressed as fixed-axis XYZ/RPY coordinates in an annotated stage-fixed
+tolerance frame, that does not change task success. For coordinates
+`[roll, pitch, yaw]`, rotations are applied about fixed X, then Y, then Z, so
+the composed offset is `Rz(yaw) @ Ry(pitch) @ Rx(roll)`. This convention is
+used only for tolerance values, masks, and bounds; ordinary pose/state storage
+and base-frame incremental actions remain rotation vectors. Pick-and-place
+subtasks use four canonical phases:
 
 - `pregrasp`: stable open state before grasp;
 - `grasp`: closing/contact-establishment process;
@@ -17,9 +22,19 @@ success. Pick-and-place subtasks use four canonical phases:
 
 Pre-grasp and Post-grasp each own an independent stage target orientation,
 tolerance frame, and six non-negative directional tolerance magnitudes ordered
-`[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]`. Grasp and Release are
-always zero-tolerance Specific phases. Grasp -> Post-grasp captures the error
+`[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]`.
+These are joint bounds on one ordered XYZ/RPY chart, not independent components
+of an SO(3) logarithm. Grasp and Release are always zero-tolerance Specific
+phases. Grasp -> Post-grasp captures the error
 bias; Release -> Pre-grasp clears it.
+For example, mask `011` locks roll and releases pitch/yaw in that order. When
+the stage tolerance frame has world-vertical Z and its Y axis matches the
+nominal tool Y direction (the top-grasp construction), the released pitch/yaw
+motion cannot tilt tool Y out of the horizontal plane.
+Every mixed-mask constraint is evaluated in one chart about the fixed stage
+target. A locked coordinate equals that cycle's VLA nominal coordinate in the
+chart; a released coordinate remains inside its annotated stage bounds. No
+axis is re-zeroed in a second chart about the moving nominal pose.
 For supervision only, Grasp frames keep the `grasp` phase token while their
 first and second halves reference the standard Pre-grasp and Post-grasp
 annotations respectively; this does not alter zero-tolerance execution.
@@ -31,11 +46,12 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The UI selects RangedIK, single-step constrained SQP, ten-step BlockSQP, DLS,
-or operational-space impedance control. RangedIK
-combines Cartesian tracking, temporal motion, joint limits, manipulability,
-and self-collision objectives. Its rotational ranged axes are conditioned on
-the active task phase and filtered VLA intent.
+The main UI exposes one supported controller: constrained Shadow SQP. A
+zero-tolerance shadow carries the VLA-only nominal orientation, while SQP
+produces a separate feasible orientation without feeding released history back
+into that nominal branch. Legacy RangedIK, BlockSQP, DLS, impedance, and
+baseline-SQP modules remain only for reproducing older experiments and are no
+longer maintained by the interactive path.
 
 Headless smoke test:
 
@@ -80,11 +96,8 @@ but control remains fully Specific, enabling a direct release on/off ablation
 with the same checkpoint. The exact server command is documented in
 [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 
-Use `--controller block-sqp` to jointly optimize the default ten-action OpenPI
-chunk. Position and non-tolerance rotation remain hard constraints at every
-knot. Released rotation has no finite bound in this controller and is selected
-by the existing preference, motion, joint-limit, manipulability, and collision
-objective. A block is truncated before a phase/released-axis transition.
+Older OpenPI controller-comparison switches are retained only to reproduce
+archived experiments. They are not part of the maintained Shadow-SQP runtime.
 
 For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
@@ -97,7 +110,7 @@ mixtures of randomized and nominal environments.
 The task and equivalent prompts are loaded from dataset JSON when available,
 with an automatic fallback to the repository's curated task registry before
 any dataset has been collected. Every rollout is offscreen and
-seed-reproducible, uses the full RangedIK objective, and saves synchronized main/wrist video,
+seed-reproducible and saves synchronized main/wrist video,
 executed actions, task outcome, diagnostic contacts, trajectory metrics, and
 policy latency. See [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 
@@ -133,13 +146,16 @@ not re-anchor the reference to an offline frame.
 ```text
 tasktol/
   config.py                  shared runtime constants and project paths
-  geometry.py                SO(3), axis-angle, and Cartesian action math
+  geometry.py                SO(3), rotvec, fixed XYZ/RPY, and action math
   control/
-    dls.py                   DLS and null-space controller
-    block_sqp/               coordinated finite-horizon full-space SQP
-    constrained_sqp/         hard-pose full-space SQP and small active-set QP
-    impedance.py             operational-space impedance controller
-    ranged_ik/               TaskTol/RangedIK objective and PANOC solver
+    constrained_sqp/         maintained Shadow-SQP optimizer and active-set QP
+    ranged_ik/               shared kinematics/objective plus archived PANOC
+    block_sqp/, dls.py,
+    impedance.py             archived controller-comparison implementations
+  tolerance/
+    projection.py            generic fixed-chart 8-mask projection
+    state.py                 stage constraints, intent state, shadow reference
+    runtime.py               controller-independent reference orchestration
   simulation/
     robot.py                 Panda handles, home pose, gripper/contact setup
     loader.py                one-scene-per-process MuJoCo model loader

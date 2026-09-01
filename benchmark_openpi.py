@@ -18,20 +18,12 @@ from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_POLICY_PREDICTED,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
-from tasktol.tolerance.state import (
-    ORIENTATION_REFERENCE_BASELINE,
-    ORIENTATION_REFERENCE_SHADOW,
-)
 
 
 TOLERANCE_CLI_MODES = {
     "off": TOLERANCE_MODE_OFF,
     "dataset": TOLERANCE_MODE_DATASET_ORACLE,
     "policy": TOLERANCE_MODE_POLICY_PREDICTED,
-}
-ORIENTATION_REFERENCE_CLI_MODES = {
-    "shadow": ORIENTATION_REFERENCE_SHADOW,
-    "baseline": ORIENTATION_REFERENCE_BASELINE,
 }
 
 
@@ -116,21 +108,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
-    parser.add_argument(
-        "--controller",
-        choices=("ranged", "block-sqp"),
-        default="ranged",
-        help="Cartesian controller; block-sqp jointly optimizes each action chunk",
-    )
-    parser.add_argument(
-        "--orientation-reference",
-        choices=tuple(ORIENTATION_REFERENCE_CLI_MODES),
-        default="shadow",
-        help=(
-            "SQP rotational reference propagation: shadow removes historical "
-            "non-tolerance leakage; baseline preserves the previous version"
-        ),
-    )
     environment = parser.add_mutually_exclusive_group()
     environment.add_argument(
         "--environment-randomization",
@@ -227,10 +204,6 @@ def main() -> None:
         tolerance_mode=TOLERANCE_CLI_MODES[args.tolerance],
         environment_randomization_probability=(
             args.environment_randomization_probability
-        ),
-        controller_mode=args.controller.replace("-", "_"),
-        orientation_reference_mode=(
-            ORIENTATION_REFERENCE_CLI_MODES[args.orientation_reference]
         ),
         placement_difficulty=args.placement_difficulty,
         reachability_map_dir=args.reachability_map_dir,

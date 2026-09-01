@@ -13,9 +13,8 @@ from .state import (
     RotationalToleranceState,
     ShadowOrientationDiagnostics,
     ZeroToleranceOrientationState,
-    projected_release_target,
-    stage_handoff_target,
 )
+from .projection import projected_release_target, stage_handoff_target
 
 
 def advance_reference_pose(
@@ -65,6 +64,7 @@ def advance_reference_pose(
             advanced_rotation, _ = shadow.advance(
                 rotation_array,
                 rotation_action,
+                tolerance.target,
                 tolerance.frame,
                 tolerance.ranged,
                 semantic_key=semantic_key,
@@ -89,6 +89,7 @@ def advance_shadow_orientation_reference(
     return shadow.advance(
         optimized_rotation,
         rotation_action,
+        tolerance.target,
         tolerance.frame,
         tolerance.ranged,
         semantic_key=semantic_key,
@@ -142,6 +143,7 @@ def project_rotation_cycle_target(
         tolerance.ranged,
         lower,
         upper,
+        reference_rotation=tolerance.target,
     )
 
 

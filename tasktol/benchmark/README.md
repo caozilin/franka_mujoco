@@ -119,7 +119,7 @@ geometry tasks.
 
 `benchmark_preset_handoff.py` is a separate experiment entrypoint. It keeps
 environment randomization off, enables dataset-oracle tolerance, and uses the
-BlockSQP controller. For each seed it executes the seeded preset trajectory
+single-step Shadow SQP controller. For each seed it executes the seeded preset trajectory
 until the requested number of frames before its first gripper-close command,
 then continues in the same simulation episode with closed-loop OpenPI actions.
 
@@ -131,7 +131,6 @@ uv run python benchmark_preset_handoff.py click_bell 20 \
   --handoff-before-grasp 10 \
   --seed -1 \
   --replan-steps 10 \
-  --orientation-reference shadow \
   --host 127.0.0.1 \
   --port 8000 \
   --run-name v3_click_bell_tol_handoff_pregrasp10 \
@@ -139,7 +138,7 @@ uv run python benchmark_preset_handoff.py click_bell 20 \
 ```
 
 Every episode's `rollout.json` records `episode.preset_handoff` and labels each
-frame's `action_source` as either `preset_block_sqp` or `vla_closed_loop`.
+frame's `action_source` as either `preset_shadow_sqp` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
 Specific. This remains true even when the joint19 server returns predicted
@@ -218,21 +217,24 @@ The returned action is:
 [base-frame delta XYZ, base-frame delta rotation vector, gripper command]
 ```
 
-Actions are integrated at 10 Hz. Every Cartesian axis is a Specific task in
-the same full-objective RangedIK controller used for demonstration generation;
-no task tolerance is released. By default the client executes all ten actions
-in a Pi0.5 chunk before requesting the next chunk.
+Actions are integrated at 10 Hz. The maintained controller is the same
+single-step constrained Shadow SQP used by `main.py`; with tolerance disabled,
+all six Cartesian axes are Specific. The client still executes all ten actions
+in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
+each 10 Hz row.
 
 Every joint19 action row remains paired with its raw 6D `stage_target_pose`
 and six directional `rotation_tolerance` values. The runtime restores the 6D
 pose to a 3x3 SO(3) matrix. In Pre-grasp and Post-grasp, pose and tolerance are
 filtered independently with `0.75 * old + 0.25 * new`; the six tolerance
-values are first clipped independently to non-negative per-axis maxima.
+values are first clipped independently to non-negative per-axis maxima. They
+bound fixed-axis XYZ/RPY coordinates in the stage tolerance frame, composed as
+`Rz(yaw) @ Ry(pitch) @ Rx(roll)`; they are not rotation-vector components.
 Grasp and Release remain zero-tolerance Specific stages. The runtime derives
 `tolerance_frame` from the filtered target using the same deterministic
 box-frame rule as dataset annotation. The
 same runtime phase classifier, intent EMA, one-/two-sided boundary construction,
-transition bias, RangedIK objective, and receding optimized target used by
+transition bias, constrained SQP objective, and receding optimized target used by
 interactive `main.py` are reused. Every raw policy prediction and resulting
 per-frame tolerance state is stored in `rollout.json` whether release is enabled
 or disabled, supporting controlled ablations.

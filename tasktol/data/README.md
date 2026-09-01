@@ -305,7 +305,11 @@ Every trajectory frame contains a `stage_annotation_id`. The annotation's
 `rotation_tolerance_profile` resolves to six non-negative directional rotation
 magnitudes in `[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative,
 Rz positive]` order from
-task-level `task_metadata.json`.
+task-level `task_metadata.json`. These values bound fixed-axis XYZ/RPY
+coordinates in the stage tolerance frame. With `[roll, pitch, yaw]`, the
+offset is composed as `Rz(yaw) @ Ry(pitch) @ Rx(roll)` (fixed X, then fixed Y,
+then fixed Z). Multi-axis bounds therefore describe one ordered Euler chart,
+not component-wise bounds on a rotation vector.
 
 Each phase run's stage target is its final `nominal_target_pose`, not its
 measured `ee_state`. The tolerance frame is constructed from that same nominal
@@ -321,6 +325,9 @@ the current nominal-target branch. This keeps sequential axis-angle data
 continuous across the principal-logarithm boundary at 180 degrees. Per-step
 actions remain small base-frame relative rotation vectors and are applied by
 left multiplication. Tool-frame teleoperation is converted at the UI boundary.
+The use of rotation vectors for serialized absolute poses and incremental
+actions is independent of the fixed-axis XYZ/RPY convention used for tolerance
+coordinates.
 
 ## Dataset controller
 

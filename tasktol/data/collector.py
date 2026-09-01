@@ -61,6 +61,11 @@ from ..tasks.catalog import (
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.joint_safety import trajectory_controller_handles
 from ..tolerance.runtime import advance_reference_pose
+from ..tolerance.specification import (
+    ROTATION_TOLERANCE_COMPOSITION,
+    ROTATION_TOLERANCE_COORDINATE_CONVENTION,
+    ROTATION_TOLERANCE_PROFILE_ORDER,
+)
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
     DATASET_JOINT_STATE_DIMENSION,
@@ -555,11 +560,17 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 name: _json_array(value)
                 for name, value in tolerance_profiles.items()
             },
-            "rotation_tolerance_profile_order": [
-                "rx_negative", "rx_positive",
-                "ry_negative", "ry_positive",
-                "rz_negative", "rz_positive",
-            ],
+            "rotation_tolerance_profile_order": list(
+                ROTATION_TOLERANCE_PROFILE_ORDER,
+            ),
+            "rotation_tolerance_coordinate_convention": (
+                ROTATION_TOLERANCE_COORDINATE_CONVENTION
+            ),
+            "rotation_tolerance_composition": ROTATION_TOLERANCE_COMPOSITION,
+            "rotation_tolerance_frame_semantics": (
+                "stage-fixed axes expressed in base; active rotations are "
+                "applied about fixed x, then y, then z"
+            ),
             "rotation_tolerance_value_encoding": (
                 "non-negative directional magnitudes; negate each negative-direction "
                 "magnitude to recover the signed lower bound"

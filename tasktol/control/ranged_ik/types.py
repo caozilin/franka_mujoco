@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 import numpy as np
@@ -41,6 +41,14 @@ class AxisTask:
     # Optional absolute pose-error bounds shared by every optimizer backend.
     absolute_lower: float | None = None
     absolute_upper: float | None = None
+    # Fixed stage target used to evaluate an absolute ordered-XYZ tolerance
+    # coordinate. In a mixed mask this is shared by both Specific axes and
+    # ranged walls; nominal release preferences remain cycle-relative.
+    absolute_rotation_reference: np.ndarray | None = field(
+        default=None,
+        compare=False,
+        repr=False,
+    )
 
 
 def validate_axis_task(axis: int, task: AxisTask | None) -> None:
@@ -78,6 +86,12 @@ def validate_axis_task(axis: int, task: AxisTask | None) -> None:
         )
     ):
         raise ValueError("Absolute task bounds require finite lower < upper.")
+    if task.absolute_rotation_reference is not None:
+        reference = np.asarray(task.absolute_rotation_reference, dtype=float)
+        if reference.shape != (3, 3) or not np.all(np.isfinite(reference)):
+            raise ValueError(
+                "Absolute rotation reference must be a finite 3x3 matrix.",
+            )
 
 
 def resolve_axis_tasks(

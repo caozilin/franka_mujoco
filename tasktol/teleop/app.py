@@ -22,15 +22,7 @@ from ..config import (
     VIEWER_REFRESH_HZ,
 )
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
-from ..control.block_sqp import (
-    BLOCK_POSITION_TOLERANCE_M,
-    BLOCK_ROTATION_TOLERANCE_RAD,
-    BLOCK_STEP_TOLERANCE_RAD,
-    BlockSQPIK,
-    BlockSQPSettings,
-)
-from ..control.dls import IKDiagnostics, NullspaceIK, TargetPose
-from ..control.impedance import OperationalSpaceImpedance
+from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..tasks import create_task_evaluator
 from ..tasks.evaluation.types import TaskEvaluator
@@ -88,12 +80,6 @@ from ..data.task_sets import (
 )
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
-from ..control.ranged_ik import RangedIK
-from ..control.ranged_ik.objective import (
-    ObjectiveSettings,
-    tolerance_ema_weights_for_tasks,
-)
-from ..control.ranged_ik.types import OptimizerSettings
 
 
 def _camera_local_pitch(base_quat: np.ndarray, pitch_deg: float) -> np.ndarray:
@@ -253,17 +239,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         target=home_rotation, frame=home_rotation,
     )
     zero_tolerance_shadow = ZeroToleranceOrientationState(home_rotation)
-    dls_ik = NullspaceIK(model, handles)
-    impedance = OperationalSpaceImpedance(model, handles)
-    # Full author-reference task weights are the single default experiment.
-    objective_settings = ObjectiveSettings.reference_defaults()
-    ranged_time_budget = float("inf") if args.ranged_max_time <= 0.0 else args.ranged_max_time
-    ranged_ik = RangedIK(
-        model,
-        handles,
-        OptimizerSettings(max_iterations=args.ranged_max_iterations, max_time_s=ranged_time_budget),
-        objective_settings,
-    )
+    # Shadow SQP is the sole maintained online optimizer.
     sqp_time_budget = float("inf") if args.sqp_max_time <= 0.0 else args.sqp_max_time
     constrained_sqp = ConstrainedSQPIK(
         model,
@@ -272,23 +248,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             max_iterations=args.sqp_max_iterations,
             max_time_s=sqp_time_budget,
         ),
-        objective_settings,
     )
-    block_sqp = BlockSQPIK(
-        model,
-        handles,
-        BlockSQPSettings(
-            horizon=10,
-            sqp=SQPSettings(
-                max_iterations=min(3, args.sqp_max_iterations),
-                max_time_s=sqp_time_budget,
-                step_tolerance=BLOCK_STEP_TOLERANCE_RAD,
-                position_tolerance=BLOCK_POSITION_TOLERANCE_M,
-                rotation_tolerance=BLOCK_ROTATION_TOLERANCE_RAD,
-            ),
-        ),
-        objective_settings,
-    )
+    objective_settings = constrained_sqp.objective_settings
     joint_target = robot_spec.home_q.copy()
     # A 10 Hz planner produces joint-space waypoints.  The physics loop
     # linearly interpolates the actuator command at every 1 kHz step.
@@ -336,7 +297,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     ui_poll_accumulator = ui_poll_interval
     cached_snapshot = None
     started = time.monotonic()
-    diagnostics = IKDiagnostics(None, None, 0.0)
+    diagnostics = None
     live_tolerance_ema_weights = np.full(3, np.nan)
     evaluation_recorder = MultiRateEvaluationRecorder(
         model, handles, TELEOP_DT,
@@ -348,9 +309,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     preset_result_status: str | None = None
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
-    dls_previous_q = joint_target.copy()
-    dls_previous_q2 = joint_target.copy()
-    previous_controller_mode = "ranged"
     active_scene_name = scene_manager.current_name
     active_scene_choice = initial_scene_choice or active_scene_name
     evaluation_commanded = False
@@ -370,17 +328,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     evaluation_reference_start_rotation = target.rotation.copy()
     evaluation_reference_goal_rotation = target.rotation.copy()
     evaluation_summary = evaluation_recorder.summary
-    block_cached_plan: np.ndarray | None = None
-    block_cached_index = 0
-    block_cached_diagnostics = None
-
-    def clear_block_plan() -> None:
-        nonlocal block_cached_plan
-        nonlocal block_cached_index
-        nonlocal block_cached_diagnostics
-        block_cached_plan = None
-        block_cached_index = 0
-        block_cached_diagnostics = None
 
     def rebase_evaluation_reference(
         position: np.ndarray,
@@ -403,14 +350,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 active_scene_choice,
                 int(rotational_tolerance.active_stage),
                 int(observed_dynamic_replans),
-                tuple(
-                    float(value)
-                    for value in np.round(
-                        rotational_tolerance.target.reshape(-1), 12,
-                    )
-                ),
             ),
             ranged_axes=rotational_tolerance.ranged,
+            stage_target_rotation=rotational_tolerance.target,
             tolerance_frame=rotational_tolerance.frame,
         )
 
@@ -462,15 +404,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, ui_poll_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
-        nonlocal dls_previous_q, dls_previous_q2, previous_controller_mode, active_scene_name, active_scene_choice, task_gripper_closed
+        nonlocal active_scene_name, active_scene_choice, task_gripper_closed
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
         nonlocal previous_tolerance_context_key
         nonlocal last_rotation_task_error, instantaneous_rotation_target
         nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
         nonlocal evaluation_reference_start_rotation, evaluation_reference_goal_rotation
         nonlocal evaluation_summary
-        nonlocal block_cached_plan, block_cached_index
-        nonlocal block_cached_diagnostics
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
         nonlocal preset_evaluator, preset_evaluator_frame
         nonlocal preset_result_status
@@ -481,7 +421,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         reset = False
         reset_scene = False
         toggled: tuple[int, ...] = ()
-        controller_mode = "ranged"
         teleop_speed_scale = 1.0
         if panel is not None:
             ui_poll_accumulator += physics_dt
@@ -565,15 +504,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             rotation_in_base = snapshot.rotation_in_base
             teleop_speed_scale = snapshot.teleop_speed_scale
             if ui_refreshed:
-                ranged_max_time = scaled_solver_time_budget(
-                    ranged_time_budget,
-                    teleop_speed_scale,
-                )
-                if ranged_ik.solver.settings.max_time_s != ranged_max_time:
-                    ranged_ik.solver.settings = replace(
-                        ranged_ik.solver.settings,
-                        max_time_s=ranged_max_time,
-                    )
                 sqp_max_time = scaled_solver_time_budget(
                     sqp_time_budget,
                     teleop_speed_scale,
@@ -583,12 +513,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         constrained_sqp.solver.settings,
                         max_time_s=sqp_max_time,
                     )
-                if block_sqp.solver.settings.max_time_s != sqp_max_time:
-                    block_sqp.solver.settings = replace(
-                        block_sqp.solver.settings,
-                        max_time_s=sqp_max_time,
-                    )
-            controller_mode = snapshot.controller_mode
             if ui_refreshed:
                 set_wrist_camera_calibration(
                     model,
@@ -786,44 +710,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         )
                         active_dofs[3:] = ~active_resolved.ranged_axes
                     previous_tolerance_context_key = tolerance_context_key
-            # In DLS mode these weights parameterise only the displayed
-            # objective; they never enter the DLS velocity computation.
             if ui_refreshed:
-                ranged_ik.set_objective_weights(snapshot.objective_weights)
                 constrained_sqp.set_objective_weights(snapshot.objective_weights)
-                block_sqp.set_objective_weights(snapshot.objective_weights)
-            if controller_mode != previous_controller_mode:
-                # Both controller implementations own internal motion state.
-                # Restarting from the actual configuration prevents a stale
-                # PANOC warm start or DLS history from causing a mode-change
-                # jump in the interpolated actuator command.
-                current_q = data.qpos[handles.qpos_ids].copy()
-                joint_target = joint_command = current_q.copy()
-                interpolation_start = interpolation_goal = current_q.copy()
-                interpolation_elapsed = TELEOP_DT
-                dls_previous_q = current_q.copy()
-                dls_previous_q2 = current_q.copy()
-                dls_ik.reset()
-                ranged_ik.reset()
-                constrained_sqp.reset()
-                block_sqp.reset()
-                joint_tracker.reset()
-                clear_block_plan()
-                home_hold = False
-                if (
-                    controller_mode in ("sqp", "sqp_baseline")
-                    and previous_controller_mode
-                    in ("sqp", "sqp_baseline")
-                ):
-                    # Preserve the same optimized trajectory reference across
-                    # a live baseline/shadow switch. Physical tracking error
-                    # must not change the comparison condition.
-                    instantaneous_rotation_target = target.rotation.copy()
-                    reset_zero_tolerance_shadow(target.rotation)
-                    rebase_evaluation_reference(
-                        target.position, target.rotation,
-                    )
-                previous_controller_mode = controller_mode
             if snapshot.toggle_evaluation:
                 if preset_task.active or preset_evaluation_active:
                     cancel_preset("stopped early by key 8")
@@ -873,14 +761,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     joint_target = joint_command = current_q.copy()
                     interpolation_start = interpolation_goal = current_q.copy()
                     interpolation_elapsed = TELEOP_DT
-                    dls_previous_q = current_q.copy()
-                    dls_previous_q2 = current_q.copy()
-                    dls_ik.reset()
-                    ranged_ik.reset()
                     constrained_sqp.reset()
-                    block_sqp.reset()
                     joint_tracker.reset()
-                    clear_block_plan()
                     teleop_accumulator = TELEOP_DT
                     start_evaluation()
                     preset_evaluation_active = True
@@ -909,7 +791,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.active_stage != previous_active_stage
             )
             if stage_changed:
-                clear_block_plan()
                 _, transition_rotation = ee_pose(data, handles)
                 if np.any(previous_ranged_axes):
                     # The stage-level release is measured once from the
@@ -959,16 +840,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             interpolation_elapsed = TELEOP_DT
             gripper_ctrl = robot_spec.gripper_open_ctrl
             task_gripper_closed = False
-            home_hold = controller_mode != "impedance"
-            dls_previous_q = robot_spec.home_q.copy()
-            dls_previous_q2 = robot_spec.home_q.copy()
+            home_hold = True
             trajectory_previous_q = robot_spec.home_q.copy()
-            dls_ik.reset()
-            ranged_ik.reset()
             constrained_sqp.reset()
-            block_sqp.reset()
             joint_tracker.reset()
-            clear_block_plan()
             gripper_phase_classifier.reset()
             teleop_accumulator = TELEOP_DT
             gripper_phase_accumulator = TELEOP_DT
@@ -977,50 +852,25 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             cancel_preset("cancelled by Home")
             rotational_tolerance.reset_intent()
             rotational_tolerance.clear_postgrasp_bias()
-            if controller_mode == "impedance":
-                # Torque mode has no joint-space Home servo.  H therefore
-                # restores the official Home *end-effector* task pose.
-                home_hold = False
-                target.position, target.rotation = home_position.copy(), home_rotation.copy()
-                instantaneous_rotation_target = target.rotation.copy()
-                reset_zero_tolerance_shadow(target.rotation)
-                evaluation_reference_start_position = (
-                    evaluation_reference_goal_position.copy()
-                )
-                evaluation_reference_start_rotation = (
-                    evaluation_reference_goal_rotation.copy()
-                )
-                evaluation_reference_goal_position = target.position.copy()
-                evaluation_reference_goal_rotation = target.rotation.copy()
-                current_q = data.qpos[handles.qpos_ids].copy()
-                joint_target = joint_command = current_q
-                interpolation_start = interpolation_goal = current_q.copy()
-                interpolation_elapsed = TELEOP_DT
-            else:
-                home_hold = True
-                target.position, target.rotation = home_position.copy(), home_rotation.copy()
-                instantaneous_rotation_target = target.rotation.copy()
-                reset_zero_tolerance_shadow(target.rotation)
-                evaluation_reference_start_position = (
-                    evaluation_reference_goal_position.copy()
-                )
-                evaluation_reference_start_rotation = (
-                    evaluation_reference_goal_rotation.copy()
-                )
-                evaluation_reference_goal_position = target.position.copy()
-                evaluation_reference_goal_rotation = target.rotation.copy()
-                joint_target = robot_spec.home_q.copy()
-                interpolation_start = joint_command.copy()
-                interpolation_goal = robot_spec.home_q.copy()
-                interpolation_elapsed = 0.0
-                ranged_ik.reset()
-                constrained_sqp.reset()
-                block_sqp.reset()
-                joint_tracker.reset()
-                clear_block_plan()
-                dls_previous_q = robot_spec.home_q.copy()
-                dls_previous_q2 = robot_spec.home_q.copy()
-                teleop_accumulator = 0.0
+            home_hold = True
+            target.position, target.rotation = home_position.copy(), home_rotation.copy()
+            instantaneous_rotation_target = target.rotation.copy()
+            reset_zero_tolerance_shadow(target.rotation)
+            evaluation_reference_start_position = (
+                evaluation_reference_goal_position.copy()
+            )
+            evaluation_reference_start_rotation = (
+                evaluation_reference_goal_rotation.copy()
+            )
+            evaluation_reference_goal_position = target.position.copy()
+            evaluation_reference_goal_rotation = target.rotation.copy()
+            joint_target = robot_spec.home_q.copy()
+            interpolation_start = joint_command.copy()
+            interpolation_goal = robot_spec.home_q.copy()
+            interpolation_elapsed = 0.0
+            constrained_sqp.reset()
+            joint_tracker.reset()
+            teleop_accumulator = 0.0
         if home_hold and _has_enabled_command(pressed, active_dofs):
             home_hold = False
             joint_target = data.qpos[handles.qpos_ids].copy()
@@ -1041,7 +891,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         if home_hold:
             joint_target = robot_spec.home_q.copy()
             interpolation_goal = joint_target.copy()
-            diagnostics = IKDiagnostics(None, None, 0.0)
             last_rotation_task_error[:] = 0.0
             instantaneous_rotation_target = target.rotation.copy()
             teleop_accumulator = 0.0
@@ -1075,7 +924,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         # A new grasp subtask must not inherit the released
                         # orientation error offset from the previous object.
                         rotational_tolerance.clear_postgrasp_bias()
-                        clear_block_plan()
                         observed_dynamic_replans = (
                             preset_task.dynamic_replan_count
                         )
@@ -1139,21 +987,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                if controller_mode == "sqp":
-                    target.rotation, _ = advance_shadow_orientation_reference(
-                        rotational_tolerance,
-                        zero_tolerance_shadow,
-                        previous_optimized_rotation,
-                        rotation_action,
-                        semantic_key=(
-                            active_scene_choice,
-                            int(rotational_tolerance.active_stage),
-                            int(observed_dynamic_replans),
-                            tuple(float(value) for value in np.round(
-                                rotational_tolerance.target.reshape(-1), 12,
-                            )),
-                        ),
-                    )
+                target.rotation, _ = advance_shadow_orientation_reference(
+                    rotational_tolerance,
+                    zero_tolerance_shadow,
+                    previous_optimized_rotation,
+                    rotation_action,
+                    semantic_key=(
+                        active_scene_choice,
+                        int(rotational_tolerance.active_stage),
+                        int(observed_dynamic_replans),
+                    ),
+                )
                 # The preset supplies only the Cartesian increment.
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
@@ -1161,166 +1005,41 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 rotation_tasks = configure_rotation_axis_tasks(
                     rotational_tolerance,
                     target.rotation,
-                    (ranged_ik, constrained_sqp, block_sqp),
+                    (constrained_sqp,),
                 )
-                live_tolerance_ema_weights = tolerance_ema_weights_for_tasks(
+                live_tolerance_ema_weights = constrained_sqp.tolerance_ema_weights(
                     rotation_tasks,
-                    objective_settings,
                 )
                 cycle_rotation_target = target.rotation.copy()
                 cycle_position_target = target.position.copy()
-                if controller_mode == "impedance":
-                    # The 1 kHz loop below directly produces J.T @ wrench;
-                    # there is intentionally no IK update at this layer.
-                    last_rotation_task_error[:] = 0.0
-                    instantaneous_rotation_target = (
-                        cycle_rotation_target.copy()
+                joint_target, diagnostics = constrained_sqp.solve(
+                    data,
+                    target,
+                    active_dofs,
+                    rotational_tolerance.frame,
+                )
+                optimized_pose = constrained_sqp.kinematics.evaluate(
+                    joint_target,
+                    include_manipulability=False,
+                    include_link_points=False,
+                )
+                if np.any(rotational_tolerance.ranged):
+                    (
+                        instantaneous_rotation_target,
+                        last_rotation_task_error,
+                    ) = project_rotation_cycle_target(
+                        rotational_tolerance,
+                        cycle_rotation_target,
+                        optimized_pose.rotation,
+                        rotation_tasks,
                     )
-                elif controller_mode == "dls":
-                    qdot, dls_diagnostics = dls_ik.solve(
-                        data, target, active_dofs,
-                        rotational_tolerance.frame,
-                    )
-                    joint_target = np.clip(joint_target + qdot * TELEOP_DT, handles.joint_lower, handles.joint_upper)
-                    diagnostics = ranged_ik.evaluate_objective(
-                        joint_target, target, active_dofs,
-                        dls_previous_q, dls_previous_q2,
-                        nullspace_speed=dls_diagnostics.nullspace_speed,
-                        tolerance_rotation=rotational_tolerance.frame,
-                    )
-                    dls_previous_q2 = dls_previous_q.copy()
-                    dls_previous_q = joint_target.copy()
-                elif controller_mode in ("sqp", "sqp_baseline"):
-                    joint_target, diagnostics = constrained_sqp.solve(
-                        data,
-                        target,
-                        active_dofs,
-                        rotational_tolerance.frame,
-                    )
-                elif controller_mode == "block_sqp":
-                    if (
-                        task_action is not None
-                        and block_cached_plan is not None
-                        and block_cached_index < len(block_cached_plan)
-                    ):
-                        joint_target = block_cached_plan[
-                            block_cached_index
-                        ].copy()
-                        block_cached_index += 1
-                        assert block_cached_diagnostics is not None
-                        diagnostics = replace(
-                            block_cached_diagnostics,
-                            status=(
-                                "executing cached chunk plan "
-                                f"{block_cached_index}/"
-                                f"{len(block_cached_plan)}"
-                            ),
-                            execution_index=block_cached_index,
-                            plan_length=len(block_cached_plan),
-                            solved_this_cycle=False,
-                        )
-                    else:
-                        block_targets = [
-                            TargetPose(
-                                cycle_position_target.copy(),
-                                cycle_rotation_target.copy(),
-                            ),
-                        ]
-                        block_active = [active_dofs.copy()]
-                        block_frames = [
-                            rotational_tolerance.frame.copy(),
-                        ]
-                        if task_action is not None:
-                            future_position = (
-                                cycle_position_target.copy()
-                            )
-                            future_rotation = (
-                                cycle_rotation_target.copy()
-                            )
-                            for future_action in (
-                                preset_task
-                                .peek_rate_scaled_trajectory_actions(
-                                    teleop_speed_scale, 9,
-                                )
-                            ):
-                                if (
-                                    future_action.phase
-                                    != task_action.phase
-                                    or future_action.gripper_closed
-                                    != task_action.gripper_closed
-                                ):
-                                    break
-                                future_position = (
-                                    future_position
-                                    + future_action.value[:3]
-                                )
-                                future_rotation_delta = rotation_matrix(
-                                    future_action.value[3:6],
-                                )
-                                future_rotation = (
-                                    future_rotation_delta @ future_rotation
-                                )
-                                block_targets.append(TargetPose(
-                                    future_position.copy(),
-                                    future_rotation.copy(),
-                                ))
-                                block_active.append(active_dofs.copy())
-                                block_frames.append(
-                                    rotational_tolerance.frame.copy(),
-                                )
-                        block_plan, diagnostics = block_sqp.solve_block(
-                            data,
-                            tuple(block_targets),
-                            tuple(block_active),
-                            tuple(block_frames),
-                        )
-                        joint_target = block_plan[0]
-                        if task_action is not None:
-                            block_cached_plan = block_plan.copy()
-                            block_cached_index = 1
-                            diagnostics = replace(
-                                diagnostics,
-                                execution_index=1,
-                                plan_length=len(block_plan),
-                                solved_this_cycle=True,
-                            )
-                            block_cached_diagnostics = diagnostics
                 else:
-                    joint_target, diagnostics = ranged_ik.solve(
-                        data, target, active_dofs,
-                        rotational_tolerance.frame,
-                    )
-                if controller_mode != "impedance":
-                    optimized_pose = ranged_ik.kinematics.evaluate(
-                        joint_target,
-                        include_manipulability=False,
-                        include_link_points=False,
-                    )
-                    if (
-                        controller_mode in (
-                            "dls", "sqp", "sqp_baseline", "block_sqp", "ranged",
-                        )
-                        and np.any(rotational_tolerance.ranged)
-                    ):
-                        (
-                            instantaneous_rotation_target,
-                            last_rotation_task_error,
-                        ) = project_rotation_cycle_target(
-                            rotational_tolerance,
-                            cycle_rotation_target,
-                            optimized_pose.rotation,
-                            rotation_tasks,
-                        )
-                    else:
-                        last_rotation_task_error[:] = 0.0
-                        instantaneous_rotation_target = (
-                            cycle_rotation_target.copy()
-                        )
-                    # Position never accepts FK error. Rotation accepts only
-                    # the legal optimized offset on explicitly ranged axes;
-                    # every Specific-axis solver residual is projected out.
-                    target.position = cycle_position_target
-                    target.rotation = instantaneous_rotation_target.copy()
+                    last_rotation_task_error[:] = 0.0
+                    instantaneous_rotation_target = cycle_rotation_target.copy()
+                # Position never accepts FK error. Rotation accepts only the
+                # legal optimized coordinates on explicitly ranged axes.
+                target.position = cycle_position_target
+                target.rotation = instantaneous_rotation_target.copy()
                 evaluation_reference_goal_position = target.position.copy()
                 evaluation_reference_goal_rotation = (
                     instantaneous_rotation_target.copy()
@@ -1335,31 +1054,21 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     evaluation_reference_start_rotation,
                     evaluation_reference_goal_position,
                     evaluation_reference_goal_rotation,
-                    None if controller_mode == "impedance" else joint_target,
+                    joint_target,
                 )
                 teleop_accumulator -= TELEOP_DT
 
         interpolation_elapsed = min(TELEOP_DT, interpolation_elapsed + physics_dt)
         alpha = interpolation_elapsed / TELEOP_DT
         joint_command = (1.0 - alpha) * interpolation_start + alpha * interpolation_goal
-        if controller_mode == "impedance":
-            impedance.set_enabled(True)
-            data.ctrl[handles.actuator_ids] = 0.0
-            arm_torque, diagnostics = impedance.torque(
-                data, target, active_dofs,
-                rotational_tolerance.frame,
-            )
-            data.qfrc_applied[handles.dof_ids] = arm_torque
-        else:
-            impedance.set_enabled(False)
-            actuator_command, _ = joint_tracker.update(
-                joint_command,
-                data.qpos[handles.qpos_ids],
-                physics_dt,
-                data.qvel[handles.dof_ids],
-            )
-            data.ctrl[handles.actuator_ids] = actuator_command
-            data.qfrc_applied[handles.dof_ids] = 0.0
+        actuator_command, _ = joint_tracker.update(
+            joint_command,
+            data.qpos[handles.qpos_ids],
+            physics_dt,
+            data.qvel[handles.dof_ids],
+        )
+        data.ctrl[handles.actuator_ids] = actuator_command
+        data.qfrc_applied[handles.dof_ids] = 0.0
 
         gripper_target = robot_spec.gripper_closed_ctrl if gripper_closed else robot_spec.gripper_open_ctrl
         max_step = scaled_gripper_control_step(
@@ -1410,7 +1119,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # boundary. Never carry a captured post-grasp offset into
                 # the next object, even if the UI snapshot updates later.
                 rotational_tolerance.clear_postgrasp_bias()
-                clear_block_plan()
             if panel is not None:
                 panel.set_gripper_phase(phase_observation)
 
@@ -1595,7 +1303,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Multi-robot MuJoCo teleoperation with live RangedIK and DLS selection.")
+    parser = argparse.ArgumentParser(
+        description="Multi-robot MuJoCo teleoperation with Shadow SQP.",
+    )
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default=GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, help="Load exactly one UI-visible object scene into the isolated worker.")
     parser.add_argument("--scene-group", choices=scene_groups(), default=TRAINING_TASK_GROUP, help="Initial first-level scene collection shown in the UI.")
@@ -1617,8 +1327,6 @@ def parse_args() -> argparse.Namespace:
             "<robot>_workspace_boundary_v2.npz."
         ),
     )
-    parser.add_argument("--ranged-max-iterations", type=int, default=100, help="PANOC iteration ceiling (the author branch's default is 100).")
-    parser.add_argument("--ranged-max-time", type=float, default=0.095, help="Per-update time budget in seconds; set 0 to disable for offline reference runs.")
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
     parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
     return parser.parse_args()

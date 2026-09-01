@@ -7,10 +7,12 @@ import numpy as np
 
 from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import (
+    fixed_xyz_rotation_angles,
     rotation_error_in_frame,
     rotation_matrix,
-    rotation_vector,
+    rotation_tolerance_coordinates,
 )
+from .projection import projected_release_target, stage_handoff_target
 
 
 DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 45.0))
@@ -61,42 +63,52 @@ class ShadowOrientationDiagnostics:
 def project_historical_tolerance_bias(
     raw_rotation: np.ndarray,
     shadow_rotation: np.ndarray,
+    stage_target_rotation: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
 ) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
     """Remove only non-tolerant components of propagated SQP history.
 
-    The relative rotation ``raw @ shadow.T`` is the complete optimizer-induced
-    rotational history for the real closed-loop action sequence.  Its SO(3)
-    logarithm is expressed in the current tolerance frame, multiplied by the
-    boolean mask, and reconstructed without consulting tolerance magnitudes.
+    Raw and zero-tolerance shadow proposals are decomposed in the same ordered
+    XYZ chart about the fixed stage target. Released coordinates retain the
+    optimized history; locked coordinates come from the VLA-only shadow.
     """
     raw = np.asarray(raw_rotation, dtype=float)
     shadow = np.asarray(shadow_rotation, dtype=float)
+    stage_target = np.asarray(stage_target_rotation, dtype=float)
     frame = np.asarray(tolerance_frame, dtype=float)
     mask = np.asarray(ranged_axes, dtype=bool)
     if (
         raw.shape != (3, 3)
         or shadow.shape != (3, 3)
+        or stage_target.shape != (3, 3)
         or frame.shape != (3, 3)
         or mask.shape != (3,)
         or not np.all(np.isfinite(raw))
         or not np.all(np.isfinite(shadow))
+        or not np.all(np.isfinite(stage_target))
         or not np.all(np.isfinite(frame))
     ):
         raise ValueError("Invalid zero-tolerance shadow projection state")
 
-    raw_bias = raw @ shadow.T
-    raw_coordinates = rotation_vector(frame.T @ raw_bias @ frame)
-    kept_coordinates = mask.astype(float) * raw_coordinates
-    kept_bias = frame @ rotation_matrix(kept_coordinates) @ frame.T
-    corrected = kept_bias @ shadow
-    corrected_coordinates = rotation_vector(
-        frame.T @ (corrected @ shadow.T) @ frame,
+    raw_coordinates = rotation_tolerance_coordinates(
+        raw, stage_target, frame,
     )
-    residual = float(np.max(np.abs(corrected_coordinates[~mask]))) if np.any(
-        ~mask
-    ) else 0.0
+    shadow_coordinates = rotation_tolerance_coordinates(
+        shadow, stage_target, frame,
+    )
+    corrected, corrected_bias_coordinates = projected_release_target(
+        shadow,
+        raw,
+        frame,
+        mask,
+        reference_rotation=stage_target,
+    )
+    raw_bias_coordinates = raw_coordinates - shadow_coordinates
+    residual = (
+        float(np.max(np.abs(corrected_bias_coordinates[~mask])))
+        if np.any(~mask) else 0.0
+    )
     # This is an invariant of the mask-only reconstruction, not a tolerance
     # magnitude check. Keep it explicit so any frame/order regression is seen
     # at the reference boundary before it reaches SQP.
@@ -106,9 +118,9 @@ def project_historical_tolerance_bias(
             f"{residual:.3e} rad",
         )
     return corrected, ShadowOrientationDiagnostics(
-        raw_bias_tolerance_frame=raw_coordinates.copy(),
-        kept_bias_tolerance_frame=kept_coordinates.copy(),
-        corrected_bias_tolerance_frame=corrected_coordinates.copy(),
+        raw_bias_tolerance_frame=raw_bias_coordinates.copy(),
+        kept_bias_tolerance_frame=corrected_bias_coordinates.copy(),
+        corrected_bias_tolerance_frame=corrected_bias_coordinates.copy(),
         non_tolerance_residual_rad=residual,
         anchor_reset=False,
     )
@@ -131,6 +143,11 @@ class ZeroToleranceOrientationState:
         init=False,
         repr=False,
     )
+    _stage_target: np.ndarray = field(
+        default_factory=lambda: np.eye(3),
+        init=False,
+        repr=False,
+    )
 
     def __post_init__(self) -> None:
         rotation = np.asarray(self.shadow_rotation, dtype=float)
@@ -144,23 +161,28 @@ class ZeroToleranceOrientationState:
         *,
         semantic_key: Hashable,
         ranged_axes: np.ndarray,
+        stage_target_rotation: np.ndarray,
         tolerance_frame: np.ndarray,
     ) -> None:
         """Anchor a new task-stage context at the optimized orientation."""
         optimized = np.asarray(optimized_rotation, dtype=float)
         mask = np.asarray(ranged_axes, dtype=bool)
+        stage_target = np.asarray(stage_target_rotation, dtype=float)
         frame = np.asarray(tolerance_frame, dtype=float)
         if (
             optimized.shape != (3, 3)
             or mask.shape != (3,)
+            or stage_target.shape != (3, 3)
             or frame.shape != (3, 3)
             or not np.all(np.isfinite(optimized))
+            or not np.all(np.isfinite(stage_target))
             or not np.all(np.isfinite(frame))
         ):
             raise ValueError("Invalid zero-tolerance shadow anchor")
         self.shadow_rotation = optimized.copy()
         self._semantic_key = semantic_key
         self._ranged_axes = mask.copy()
+        self._stage_target = stage_target.copy()
         self._tolerance_frame = frame.copy()
         self._initialized = True
 
@@ -170,29 +192,39 @@ class ZeroToleranceOrientationState:
         *,
         semantic_key: Hashable,
         ranged_axes: np.ndarray,
+        stage_target_rotation: np.ndarray,
         tolerance_frame: np.ndarray,
     ) -> bool:
         mask = np.asarray(ranged_axes, dtype=bool)
+        stage_target = np.asarray(stage_target_rotation, dtype=float)
         frame = np.asarray(tolerance_frame, dtype=float)
-        changed = (
+        anchor_changed = (
             not self._initialized
             or semantic_key != self._semantic_key
             or not np.array_equal(mask, self._ranged_axes)
-            or not np.allclose(frame, self._tolerance_frame, atol=1.0e-10)
         )
-        if changed:
+        if anchor_changed:
             self.reset(
                 optimized_rotation,
                 semantic_key=semantic_key,
                 ranged_axes=mask,
+                stage_target_rotation=stage_target,
                 tolerance_frame=frame,
             )
-        return changed
+        else:
+            # The shadow and optimized references are absolute rotations.
+            # Keeping them unchanged while replacing the chart origin/frame
+            # re-expresses both poses in the updated tolerance coordinates on
+            # the next projection. A chart update is not a new stage anchor.
+            self._stage_target = stage_target.copy()
+            self._tolerance_frame = frame.copy()
+        return anchor_changed
 
     def advance(
         self,
         optimized_rotation: np.ndarray,
         rotation_action: np.ndarray,
+        stage_target_rotation: np.ndarray,
         tolerance_frame: np.ndarray,
         ranged_axes: np.ndarray,
         *,
@@ -207,6 +239,7 @@ class ZeroToleranceOrientationState:
             optimized,
             semantic_key=semantic_key,
             ranged_axes=ranged_axes,
+            stage_target_rotation=stage_target_rotation,
             tolerance_frame=tolerance_frame,
         )
         increment = rotation_matrix(action)
@@ -215,6 +248,7 @@ class ZeroToleranceOrientationState:
         corrected, diagnostics = project_historical_tolerance_bias(
             raw_proposal,
             shadow_proposal,
+            stage_target_rotation,
             tolerance_frame,
             ranged_axes,
         )
@@ -254,71 +288,8 @@ def counterfactual_release_target(
     release_world = ranged @ specific.T
     return (
         release_world @ planned,
-        frame.T @ rotation_vector(release_world),
+        fixed_xyz_rotation_angles(frame.T @ release_world @ frame),
     )
-
-
-def projected_release_target(
-    planned_rotation: np.ndarray,
-    optimized_rotation: np.ndarray,
-    tolerance_frame: np.ndarray,
-    ranged_axes: np.ndarray,
-    lower: np.ndarray | None = None,
-    upper: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Project an optimized pose onto only the currently released axes.
-
-    Full-space controllers already enforce the remaining rotational axes as
-    hard constraints, so their optimized pose is the best available
-    instantaneous release target.  Explicit projection prevents small hard
-    constraint residuals from being baked into the next strict stage.
-    """
-    planned = np.asarray(planned_rotation, dtype=float)
-    optimized = np.asarray(optimized_rotation, dtype=float)
-    frame = np.asarray(tolerance_frame, dtype=float)
-    ranged = np.asarray(ranged_axes, dtype=bool)
-    if (
-        planned.shape != (3, 3)
-        or optimized.shape != (3, 3)
-        or frame.shape != (3, 3)
-        or ranged.shape != (3,)
-    ):
-        raise ValueError("Invalid projected release state")
-    release = rotation_error_in_frame(optimized, planned, frame)
-    release[~ranged] = 0.0
-    if lower is not None or upper is not None:
-        if lower is None or upper is None:
-            raise ValueError("Projected release bounds must be supplied together")
-        lower_array = np.asarray(lower, dtype=float)
-        upper_array = np.asarray(upper, dtype=float)
-        if lower_array.shape != (3,) or upper_array.shape != (3,):
-            raise ValueError("Projected release bounds must contain three axes")
-        release[ranged] = np.clip(
-            release[ranged], lower_array[ranged], upper_array[ranged],
-        )
-    return rotation_matrix(frame @ release) @ planned, release
-
-
-def stage_handoff_target(
-    planned_rotation: np.ndarray,
-    instantaneous_rotation: np.ndarray,
-    previous_ranged: np.ndarray,
-    *,
-    stage_changed: bool,
-) -> np.ndarray:
-    """Merge the last instantaneous release into the sole target at handoff."""
-    planned = np.asarray(planned_rotation, dtype=float)
-    instantaneous = np.asarray(instantaneous_rotation, dtype=float)
-    ranged = np.asarray(previous_ranged, dtype=bool)
-    if (
-        planned.shape != (3, 3)
-        or instantaneous.shape != (3, 3)
-        or ranged.shape != (3,)
-    ):
-        raise ValueError("Invalid stage handoff state")
-    if stage_changed and np.any(ranged):
-        return instantaneous.copy()
-    return planned.copy()
 
 
 @dataclass
@@ -603,16 +574,15 @@ class RotationalToleranceState:
     ) -> AxisTask:
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
+        fixed_stage_reference = (
+            self.target.copy() if np.any(self.ranged) else None
+        )
+        planned_coordinates = (
+            self.actual_tolerance(current_rotation)
+            if fixed_stage_reference is not None
+            else None
+        )
         if self.ranged[axis]:
-            # Boundary availability is determined from the projected expected
-            # pose. Measured FK feedback never enters the command integrator.
-            actual = self.boundary_tolerance(
-                current_rotation, target_rotation,
-            )
-            value = float(actual[axis])
-            nominal_value = float(self.actual_tolerance(
-                current_rotation, target_rotation,
-            )[axis])
             # ``target_rotation`` is already the previous projected expected
             # pose advanced by this cycle's unfiltered VLA increment. In the
             # live path ``previous_reference`` is therefore the same pose and
@@ -627,10 +597,10 @@ class RotationalToleranceState:
             reference_value = float(self.actual_tolerance(
                 previous_reference, target_rotation,
             )[axis])
-            # RangedIK optimizes candidate-minus-current-expected error,
-            # whereas tolerance membership uses the fixed stage target.
-            # Construct the fixed-target interval first, then translate it
-            # into the optimizer's nominal-error coordinate.
+            # Membership is always evaluated directly in the fixed stage
+            # target's ordered-XYZ chart. Nominal/VLA preference remains
+            # relative to this cycle's planned target, so no component-wise
+            # translation between two non-commuting charts is performed.
             fixed_boundary_value = float(self.boundary_tolerance(
                 current_rotation,
             )[axis])
@@ -638,7 +608,6 @@ class RotationalToleranceState:
                 current_rotation,
             )[axis])
             fixed_center = fixed_value - fixed_boundary_value
-            nominal_from_fixed = nominal_value - fixed_value
             negative_limit = float(
                 self.negative_limits[axis]
                 if self._signed_limits_are_custom
@@ -655,34 +624,20 @@ class RotationalToleranceState:
             # linearly dependent hard inequalities (``value >= 0`` and
             # ``-value >= 0``); the SQP active-set QP rejects them with
             # ``dependent violated constraint`` and the controller stalls.
-            # Collapse the task to a strict Specific goal so the rotation
-            # error is enforced at zero on every backend.  This matches
-            # the user-visible effect of clearing the ranged mask while
-            # leaving the user-supplied ``self.ranged[axis]`` intact.
+            # Collapse the task to a strict Specific goal at this cycle's
+            # nominal coordinate in the same fixed-stage chart. This matches
+            # the user-visible effect of clearing the ranged mask without
+            # resetting the VLA command to the stage target.
             if negative_limit <= 0.0 and positive_limit <= 0.0:
-                return AxisTask(TaskKind.SPECIFIC, goal=0.0)
-            span = negative_limit + positive_limit
-            if value > positive_limit:
-                # A numerical overshoot must not trigger an abrupt recovery
-                # task.  It may stay where it is or move back toward the
-                # admissible interval, but it may not worsen the overshoot.
-                # Keep a finite, practically one-sided span so the ordinary
-                # RangedIK swamp loss can represent it without a special
-                # high-gain wall or an infinity-specific objective branch.
-                lower, upper = -span, 0.0
-            elif value < -negative_limit:
-                lower, upper = 0.0, span
-            else:
-                # Convert the fixed task tolerance into this cycle's scalar
-                # step tolerance before invoking RangedIK.  The optimiser is
-                # deliberately unaware of the actual/task coordinates:
-                # at +29 deg in a +/-30 deg task it simply receives
-                # [-59 deg, +1 deg], and at the upper boundary [-60 deg, 0].
-                lower = -negative_limit - value
-                upper = positive_limit - value
-                # RangedIK's pose error is already relative to the expected
-                # target. It must not subtract ``value`` a
-                # second time, which formerly created an effective tau/2 wall.
+                assert planned_coordinates is not None
+                goal = float(planned_coordinates[axis])
+                if abs(goal) <= 1.0e-12:
+                    goal = 0.0
+                return AxisTask(
+                    TaskKind.SPECIFIC,
+                    goal=goal,
+                    absolute_rotation_reference=fixed_stage_reference,
+                )
             if fixed_boundary_value > positive_limit:
                 fixed_lower = fixed_center - negative_limit
                 fixed_upper = fixed_value
@@ -692,12 +647,12 @@ class RotationalToleranceState:
             else:
                 fixed_lower = fixed_center - negative_limit
                 fixed_upper = fixed_center + positive_limit
-            absolute_lower = fixed_lower + nominal_from_fixed
-            absolute_upper = fixed_upper + nominal_from_fixed
+            absolute_lower = fixed_lower
+            absolute_upper = fixed_upper
             instantaneous_release_goal = float(np.clip(
                 reference_value,
-                absolute_lower,
-                absolute_upper,
+                -negative_limit,
+                positive_limit,
             ))
             at_fixed_boundary = (
                 fixed_boundary_value >= positive_limit - 1e-6
@@ -715,19 +670,28 @@ class RotationalToleranceState:
                 preference_weight = 1.0
             return AxisTask(
                 TaskKind.FLAT_RANGE,
-                lower=lower,
-                upper=upper,
-                # The residual is relative to the current expected pose, which
-                # already contains both the previous legal tolerance projection
-                # and this cycle's VLA increment.
+                lower=absolute_lower,
+                upper=absolute_upper,
                 preference_goal=0.0,
                 instantaneous_release_goal=instantaneous_release_goal,
                 preference_weight=preference_weight,
                 instantaneous_activity=instantaneous_activity,
                 absolute_lower=absolute_lower,
                 absolute_upper=absolute_upper,
+                absolute_rotation_reference=fixed_stage_reference,
             )
-        return AxisTask(TaskKind.SPECIFIC, goal=0.0)
+        # In a mixed tolerance mask, locked and released coordinates must be
+        # evaluated about the same fixed stage target.  Locking this axis to
+        # the cycle's VLA-updated target would silently admit any current-cycle
+        # command on the supposedly Specific axis (e.g. roll leakage in 011).
+        if fixed_stage_reference is None:
+            return AxisTask(TaskKind.SPECIFIC, goal=0.0)
+        assert planned_coordinates is not None
+        return AxisTask(
+            TaskKind.SPECIFIC,
+            goal=float(planned_coordinates[axis]),
+            absolute_rotation_reference=fixed_stage_reference,
+        )
 
     def error(self, current_rotation: np.ndarray, target_rotation: np.ndarray) -> np.ndarray:
         """Return current-minus-target rotation error in this stage's frame."""

@@ -146,7 +146,14 @@ class BlockSQPIK:
         for index, active in enumerate(active_dofs):
             configured = self._axis_tasks[index]
             if index >= 3 and active:
-                task = AxisTask(TaskKind.SPECIFIC)
+                task = (
+                    configured
+                    if (
+                        configured is not None
+                        and configured.kind is TaskKind.SPECIFIC
+                    )
+                    else AxisTask(TaskKind.SPECIFIC)
+                )
             elif index >= 3:
                 task = (
                     configured
@@ -230,12 +237,25 @@ class BlockSQPIK:
                 task = knot_tasks[axis]
                 if task.kind is not TaskKind.SPECIFIC:
                     continue
-                residual = float(error[axis] - task.goal)
+                axis_error = error
+                axis_jacobian = pose_jacobian
+                if task.absolute_rotation_reference is not None:
+                    reference = np.asarray(
+                        task.absolute_rotation_reference, dtype=float,
+                    )
+                    axis_error = self.kinematics.pose_error(
+                        state, target.position, reference, frame,
+                    )
+                    if jacobian:
+                        axis_jacobian = self.kinematics.pose_error_jacobian(
+                            state, reference, frame,
+                        )
+                residual = float(axis_error[axis] - task.goal)
                 equality_values.append(residual)
                 rotation_residual = max(rotation_residual, abs(residual))
-                if pose_jacobian is not None:
+                if axis_jacobian is not None:
                     row = np.zeros(flat.size)
-                    row[knot * dof:(knot + 1) * dof] = pose_jacobian[axis]
+                    row[knot * dof:(knot + 1) * dof] = axis_jacobian[axis]
                     equality_rows.append(row)
         values = ConstraintValues(
             equality=np.asarray(equality_values, dtype=float),
@@ -282,7 +302,23 @@ class BlockSQPIK:
                     task = knot_tasks[axis]
                     if task.kind is TaskKind.SPECIFIC:
                         rows.append(axis)
-                        residual.append(float(error[axis] - task.goal))
+                        if task.absolute_rotation_reference is None:
+                            axis_error = error
+                            axis_jacobian = jacobian
+                        else:
+                            reference = np.asarray(
+                                task.absolute_rotation_reference, dtype=float,
+                            )
+                            axis_error = self.kinematics.pose_error(
+                                state, target.position, reference, frame,
+                            )
+                            axis_jacobian = (
+                                self.kinematics.pose_error_jacobian(
+                                    state, reference, frame,
+                                )
+                            )
+                        residual.append(float(axis_error[axis] - task.goal))
+                        jacobian[axis] = axis_jacobian[axis]
                 residual_array = np.asarray(residual)
                 if (
                     np.max(np.abs(residual_array[:3]))
@@ -326,6 +362,16 @@ class BlockSQPIK:
     ):
         horizon = len(targets)
         tasks = tuple(self._tasks(active) for active in active_dofs)
+        frames = tuple(
+            frame
+            if any(
+                task.kind is not TaskKind.SPECIFIC
+                or task.absolute_rotation_reference is not None
+                for task in knot_tasks[3:]
+            )
+            else None
+            for frame, knot_tasks in zip(frames, tasks, strict=True)
+        )
         objective_tasks = tuple(
             self._objective_tasks(step) for step in tasks
         )

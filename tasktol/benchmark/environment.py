@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -21,17 +21,7 @@ from ..config import (
 )
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.block_sqp import (
-    BLOCK_POSITION_TOLERANCE_M,
-    BLOCK_ROTATION_TOLERANCE_RAD,
-    BLOCK_STEP_TOLERANCE_RAD,
-    BlockSQPIK,
-    BlockSQPSettings,
-)
-from ..control.constrained_sqp import SQPSettings
-from ..control.ranged_ik import RangedIK
-from ..control.ranged_ik.objective import ObjectiveSettings
-from ..control.ranged_ik.types import OptimizerSettings
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
@@ -88,8 +78,6 @@ from ..tolerance.prediction import (
     ground_truth_tolerance_bounds_rad,
 )
 from ..tolerance.state import (
-    ORIENTATION_REFERENCE_BASELINE,
-    ORIENTATION_REFERENCE_MODES,
     ORIENTATION_REFERENCE_SHADOW,
     RotationalToleranceState,
     ShadowOrientationDiagnostics,
@@ -114,13 +102,9 @@ def _array(value: Any) -> list[Any]:
 def _orientation_semantic_key(
     phase: ManipulationPhase,
     subtask_index: int,
-    tolerance: RotationalToleranceState,
-) -> tuple[int, int, tuple[float, ...]]:
+) -> tuple[int, int]:
     """Identify the task-stage constraint that owns one shadow anchor."""
-    target_key = tuple(
-        float(value) for value in np.round(tolerance.target.reshape(-1), 12)
-    )
-    return int(phase), int(subtask_index), target_key
+    return int(phase), int(subtask_index)
 
 
 def _render(renderer: mujoco.Renderer, data: mujoco.MjData, camera: str) -> np.ndarray:
@@ -156,7 +140,7 @@ class BenchmarkEnvironmentConfig:
     dataset_task_id: str | None = None
     scene_variant_index: int | None = None
     environment_randomization: bool = False
-    controller_mode: str = "ranged"
+    controller_mode: str = "shadow_sqp"
     orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
@@ -175,14 +159,15 @@ class BenchmarkEnvironmentConfig:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.scene_variant_index is not None and self.scene_variant_index < 0:
             raise ValueError("scene_variant_index must be non-negative")
-        if self.controller_mode not in {"ranged", "block_sqp"}:
+        if self.controller_mode != "shadow_sqp":
             raise ValueError(
-                f"Unknown benchmark controller: {self.controller_mode}",
+                "Shadow SQP is the sole maintained benchmark controller; "
+                f"got {self.controller_mode!r}",
             )
-        if self.orientation_reference_mode not in ORIENTATION_REFERENCE_MODES:
+        if self.orientation_reference_mode != ORIENTATION_REFERENCE_SHADOW:
             raise ValueError(
-                "Unknown SQP orientation-reference mode: "
-                f"{self.orientation_reference_mode}",
+                "Shadow orientation propagation is the sole maintained "
+                "benchmark reference mode",
             )
         if not 0.0 <= self.placement_difficulty <= 1.0:
             raise ValueError("placement_difficulty must be in [0, 1]")
@@ -215,7 +200,7 @@ class BenchmarkEnvironmentConfig:
 
 
 class MuJoCoVLABenchmarkEnvironment:
-    """Execute raw VLA actions with all six Cartesian axes kept Specific."""
+    """Execute VLA actions with the maintained single-step Shadow SQP."""
 
     def __init__(self, config: BenchmarkEnvironmentConfig) -> None:
         self.config = config
@@ -238,10 +223,6 @@ class MuJoCoVLABenchmarkEnvironment:
         self._rotational_tolerance: RotationalToleranceState | None = None
         self._active_phase: ManipulationPhase | None = None
         self._active_subtask_index = 0
-        self._action_block: tuple[PolicyStep, ...] = ()
-        self._block_joint_plan: np.ndarray | None = None
-        self._block_plan_index = 0
-        self._block_diagnostics: Any = None
         self._zero_tolerance_shadow = ZeroToleranceOrientationState()
         self._shadow_diagnostics: ShadowOrientationDiagnostics | None = None
         self._prediction_filter = StagePredictionEMA()
@@ -381,26 +362,9 @@ class MuJoCoVLABenchmarkEnvironment:
         controller_handles = trajectory_controller_handles(
             handles, case.scene,
         )
-        self.ik = RangedIK(
+        self.ik = ConstrainedSQPIK(
             model, controller_handles,
-            OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
-            ObjectiveSettings.reference_defaults(),
-        )
-        self.block_ik = BlockSQPIK(
-            model,
-            handles,
-            BlockSQPSettings(
-                horizon=case.replan_steps,
-                sqp=SQPSettings(
-                    max_iterations=3,
-                    max_time_s=0.095,
-                    max_qp_iterations=48,
-                    step_tolerance=BLOCK_STEP_TOLERANCE_RAD,
-                    position_tolerance=BLOCK_POSITION_TOLERANCE_M,
-                    rotation_tolerance=BLOCK_ROTATION_TOLERANCE_RAD,
-                ),
-            ),
-            ObjectiveSettings.reference_defaults(),
+            SQPSettings(max_iterations=20, max_time_s=0.095),
         )
         self.active_dofs = np.ones(6, dtype=bool)
         self.joint_command = data.qpos[handles.qpos_ids].copy()
@@ -683,7 +647,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self,
         phase: ManipulationPhase,
         measured_rotation: np.ndarray,
-        release_rotation_vector: np.ndarray,
+        release_xyz: np.ndarray,
     ) -> dict[str, Any]:
         if self._rotational_tolerance is None:
             return {
@@ -701,6 +665,8 @@ class MuJoCoVLABenchmarkEnvironment:
             ),
             "active_stage": state.active_stage,
             "phase": phase.key,
+            "rotation_coordinate_convention": "fixed_axis_xyz_rpy",
+            "rotation_composition": "Rz(yaw) @ Ry(pitch) @ Rx(roll)",
             "ranged_axes": state.ranged.tolist(),
             "stage_target_rotation_matrix": state.target.tolist(),
             "tolerance_frame_rotation_matrix": state.frame.tolist(),
@@ -720,7 +686,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 measured_rotation, self.target.rotation,
             ).tolist(),
             "counterfactual_release_rad":
-                np.asarray(release_rotation_vector, dtype=float).tolist(),
+                np.asarray(release_xyz, dtype=float).tolist(),
             "intent_preference": state.intent_preference.tolist(),
             "postgrasp_error_bias_rad": state.postgrasp_error_bias.tolist(),
         }
@@ -752,15 +718,6 @@ class MuJoCoVLABenchmarkEnvironment:
 
     def mark_timeout(self) -> None:
         self._timed_out = True
-
-    def set_action_block(
-        self, actions: tuple[PolicyStep, ...],
-    ) -> None:
-        """Expose one policy chunk to BlockSQP without changing execution."""
-        self._action_block = tuple(actions)
-        self._block_joint_plan = None
-        self._block_plan_index = 0
-        self._block_diagnostics = None
 
     def step(self, action: PolicyStep | np.ndarray) -> tuple[dict[str, Any], bool]:
         if self._cached_observation is None or self._cached_raw is None:
@@ -805,45 +762,20 @@ class MuJoCoVLABenchmarkEnvironment:
             self.active_dofs[:] = True
         else:
             state = self._rotational_tolerance
-            if (
-                self.config.orientation_reference_mode
-                == ORIENTATION_REFERENCE_SHADOW
-            ):
-                state.update_intent(action[3:6], TELEOP_DT)
-                self.target.position = self.target.position + action[:3]
-                (
-                    self.target.rotation,
-                    self._shadow_diagnostics,
-                ) = advance_shadow_orientation_reference(
-                    state,
-                    self._zero_tolerance_shadow,
-                    previous_optimized_rotation,
-                    action[3:6],
-                    semantic_key=_orientation_semantic_key(
-                        phase, self._active_subtask_index, state,
-                    ),
-                )
-            else:
-                self.target.position, self.target.rotation = advance_reference_pose(
-                    self.target.position,
-                    self.target.rotation,
-                    action,
-                    tolerance=state,
-                    dt=TELEOP_DT,
-                )
-                # Passive shadow telemetry makes the unchanged baseline
-                # directly comparable without altering its controller target.
-                _, self._shadow_diagnostics = (
-                    advance_shadow_orientation_reference(
-                        state,
-                        self._zero_tolerance_shadow,
-                        previous_optimized_rotation,
-                        action[3:6],
-                        semantic_key=_orientation_semantic_key(
-                            phase, self._active_subtask_index, state,
-                        ),
-                    )
-                )
+            state.update_intent(action[3:6], TELEOP_DT)
+            self.target.position = self.target.position + action[:3]
+            (
+                self.target.rotation,
+                self._shadow_diagnostics,
+            ) = advance_shadow_orientation_reference(
+                state,
+                self._zero_tolerance_shadow,
+                previous_optimized_rotation,
+                action[3:6],
+                semantic_key=_orientation_semantic_key(
+                    phase, self._active_subtask_index,
+                ),
+            )
             self.active_dofs[:3] = True
             self.active_dofs[3:] = ~state.ranged
             tolerance_rotation = state.frame
@@ -857,120 +789,16 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
                 rotation_tasks.append(axis_task)
                 self.ik.set_axis_task(axis + 3, axis_task)
-                self.block_ik.set_axis_task(axis + 3, axis_task)
         self.gripper_closed = next_gripper_closed
         nominal_target_position = self.target.position.copy()
         nominal_target_rotation = self.target.rotation.copy()
-        if self.config.controller_mode == "block_sqp":
-            if (
-                (
-                    self._rotational_tolerance is None
-                    or self.config.orientation_reference_mode
-                    != ORIENTATION_REFERENCE_SHADOW
-                )
-                and
-                self._block_joint_plan is not None
-                and self._block_plan_index
-                < len(self._block_joint_plan)
-            ):
-                joint_target = self._block_joint_plan[
-                    self._block_plan_index
-                ].copy()
-                self._block_plan_index += 1
-                assert self._block_diagnostics is not None
-                diagnostics = replace(
-                    self._block_diagnostics,
-                    status=(
-                        "executing cached chunk plan "
-                        f"{self._block_plan_index}/"
-                        f"{len(self._block_joint_plan)}"
-                    ),
-                    execution_index=self._block_plan_index,
-                    plan_length=len(self._block_joint_plan),
-                    solved_this_cycle=False,
-                )
-            else:
-                pending = (
-                    self._action_block
-                    if self._action_block
-                    else (policy_step,)
-                )
-                block_targets = [
-                    TargetPose(
-                        nominal_target_position.copy(),
-                        nominal_target_rotation.copy(),
-                    ),
-                ]
-                block_active = [self.active_dofs.copy()]
-                block_frames = [
-                    None if tolerance_rotation is None
-                    else tolerance_rotation.copy()
-                ]
-                future_position = nominal_target_position.copy()
-                future_rotation = nominal_target_rotation.copy()
-                current_ranged = (
-                    np.zeros(3, dtype=bool)
-                    if self._rotational_tolerance is None
-                    else self._rotational_tolerance.ranged.copy()
-                )
-                crossed_gripper_boundary = False
-                for future_step in pending[1:]:
-                    future_action = np.asarray(
-                        future_step.action, dtype=float,
-                    )
-                    if (
-                        bool(future_action[6] >= 0.0)
-                        != next_gripper_closed
-                    ):
-                        crossed_gripper_boundary = True
-                    future_ranged = (
-                        np.zeros(3, dtype=bool)
-                        if crossed_gripper_boundary
-                        else current_ranged
-                    )
-                    future_frame = tolerance_rotation
-                    # Future chunk rows are not allowed to advance the live
-                    # stage EMA. Until a row is actually executed, BlockSQP
-                    # plans it with the current filtered stage parameters.
-                    future_position, future_rotation = advance_reference_pose(
-                        future_position,
-                        future_rotation,
-                        future_action,
-                    )
-                    future_active = np.ones(6, dtype=bool)
-                    future_active[3:] = ~future_ranged
-                    block_targets.append(TargetPose(
-                        future_position.copy(), future_rotation.copy(),
-                    ))
-                    block_active.append(future_active)
-                    block_frames.append(
-                        None if future_frame is None
-                        else future_frame.copy()
-                    )
-                plan, diagnostics = self.block_ik.solve_block(
-                    self.data,
-                    tuple(block_targets),
-                    tuple(block_active),
-                    tuple(block_frames),
-                )
-                self._block_joint_plan = plan.copy()
-                self._block_plan_index = 1
-                diagnostics = replace(
-                    diagnostics,
-                    execution_index=1,
-                    plan_length=len(plan),
-                    solved_this_cycle=True,
-                )
-                self._block_diagnostics = diagnostics
-                joint_target = plan[0]
-        else:
-            joint_target, diagnostics = self.ik.solve(
-                self.data,
-                self.target,
-                self.active_dofs,
-                tolerance_rotation,
-            )
-        optimized_pose = self.block_ik.kinematics.evaluate(
+        joint_target, diagnostics = self.ik.solve(
+            self.data,
+            self.target,
+            self.active_dofs,
+            tolerance_rotation,
+        )
+        optimized_pose = self.ik.kinematics.evaluate(
             joint_target,
             include_manipulability=False,
             include_link_points=False,
@@ -981,7 +809,7 @@ class MuJoCoVLABenchmarkEnvironment:
         ):
             (
                 released_target_rotation,
-                release_rotation_vector,
+                release_xyz,
             ) = project_rotation_cycle_target(
                 self._rotational_tolerance,
                 nominal_target_rotation,
@@ -989,14 +817,12 @@ class MuJoCoVLABenchmarkEnvironment:
                 tuple(rotation_tasks),
             )
         else:
-            release_rotation_vector = np.zeros(3)
+            release_xyz = np.zeros(3)
             released_target_rotation = nominal_target_rotation.copy()
         self.target.rotation = released_target_rotation.copy()
         self._instantaneous_rotation_target = (
             self.target.rotation.copy()
         )
-        if self._action_block:
-            self._action_block = self._action_block[1:]
         evaluation_goal_position = self.target.position.copy()
         evaluation_goal_rotation = self._instantaneous_rotation_target.copy()
         evaluation_commanded = bool(np.linalg.norm(action[:6]) > 1e-12)
@@ -1118,7 +944,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
             },
             "tolerance": self._tolerance_frame_record(
-                phase, measured_rotation, release_rotation_vector,
+                phase, measured_rotation, release_xyz,
             ),
             "orientation_reference": {
                 "mode": self.config.orientation_reference_mode,
@@ -1153,14 +979,10 @@ class MuJoCoVLABenchmarkEnvironment:
                         or not np.any(~self._rotational_tolerance.ranged)
                     )
                     else float(np.max(np.abs(
-                        (
-                            self._shadow_diagnostics
-                            .raw_bias_tolerance_frame
-                            if self.config.orientation_reference_mode
-                            == ORIENTATION_REFERENCE_BASELINE
-                            else self._shadow_diagnostics
-                            .corrected_bias_tolerance_frame
-                        )[~self._rotational_tolerance.ranged]
+                        self._shadow_diagnostics
+                        .corrected_bias_tolerance_frame[
+                            ~self._rotational_tolerance.ranged
+                        ]
                     )))
                 ),
             },
@@ -1280,20 +1102,14 @@ class MuJoCoVLABenchmarkEnvironment:
                     "rotation": "base-frame rotation-vector delta RxRyRz in radians; left-multiplied",
                     "gripper": "negative open, non-negative close",
                 },
-                "controller": (
-                    "BlockSQP coordinated action block"
-                    if self.config.controller_mode == "block_sqp"
-                    else (
-                        "RangedIK with all six Cartesian axes Specific"
-                        if self.config.tolerance_mode == TOLERANCE_MODE_OFF
-                        else (
-                            "TaskTol RangedIK with policy-predicted rotation tolerance"
-                            if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
-                            else "TaskTol RangedIK with hard-coded v2 ground-truth tolerance"
-                        )
-                    )
-                ),
+                "controller": "TaskTol single-step Shadow SQP",
                 "tolerance_mode": self.config.tolerance_mode,
+                "rotation_tolerance_coordinate_convention": (
+                    "fixed_axis_xyz_rpy"
+                ),
+                "rotation_tolerance_composition": (
+                    "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
+                ),
                 "ground_truth_tolerance_source": (
                     "hard_coded_v1_tolerance_summary_v2"
                     if (

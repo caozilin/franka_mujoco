@@ -20,15 +20,7 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
     assert defaults["initial_scene"].default == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert KeyboardPanel.CONTROLLER_CHOICES[
-        KeyboardPanel.DEFAULT_CONTROLLER_LABEL
-    ] == "sqp"
-    assert KeyboardPanel.CONTROLLER_CHOICES[
-        "SQP baseline (original)"
-    ] == "sqp_baseline"
-    assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == (
-        "SQP + shadow reference"
-    )
+    assert KeyboardPanel.CONTROLLER_LABEL == "Shadow SQP"
 
 
 def test_supervisor_defaults_do_not_override_training_task_selection() -> None:

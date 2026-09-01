@@ -144,6 +144,12 @@ def run_checks() -> None:
         "rx_negative", "rx_positive", "ry_negative",
         "ry_positive", "rz_negative", "rz_positive",
     ]
+    assert metadata["annotation"]["rotation_tolerance_coordinate_convention"] == (
+        "fixed_axis_xyz_rpy"
+    )
+    assert metadata["annotation"]["rotation_tolerance_composition"] == (
+        "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
+    )
     assert "non-negative" in metadata["annotation"]["rotation_tolerance_value_encoding"]
     assert metadata["phase_labels"]["release"] == "Release"
     assert metadata["collection"]["environment_randomization_probability"] == 0.0

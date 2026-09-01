@@ -93,7 +93,7 @@
               <div class="metric-group"><h3>EE actual · base</h3><div id="actualPose" class="vector-grid"></div></div>
               <div class="metric-group"><h3>Nominal target · base</h3><div id="nominalPose" class="vector-grid"></div></div>
               <div class="metric-group"><h3>Stage target · base</h3><div id="stagePose" class="vector-grid"></div></div>
-              <div class="metric-group tolerance-group"><h3>Tolerance frame</h3><div id="tolerancePose" class="vector-grid"></div><div id="toleranceLimits" class="tolerance-bars"></div></div>
+              <div class="metric-group tolerance-group"><h3>Tolerance frame · fixed XYZ/RPY (Rz Ry Rx)</h3><div id="tolerancePose" class="vector-grid"></div><div id="toleranceLimits" class="tolerance-bars"></div></div>
               <div class="metric-group"><h3>Action Δxyz / Δrot / grip</h3><div id="actionVector" class="vector-grid seven"></div></div>
               <div class="metric-pair"><div><span>Gripper</span><strong id="gripperValue">—</strong></div><div><span>Optimizer</span><strong id="optimizerValue">—</strong></div></div>
             </div>
@@ -108,7 +108,7 @@
           <div class="chart-grid">
             <div class="chart-card"><div><strong>末端位置</strong><span>actual + nominal · m</span></div><canvas id="positionChart"></canvas></div>
             <div class="chart-card"><div><strong>旋转向量</strong><span>actual + stage · rad</span></div><canvas id="rotationChart"></canvas></div>
-            <div class="chart-card wide"><div><strong>任务容差坐标</strong><span>姿态误差与 ±limit · deg</span></div><canvas id="toleranceChart"></canvas></div>
+            <div class="chart-card wide"><div><strong>任务容差坐标</strong><span>固定轴 XYZ/RPY（Rz·Ry·Rx）与 ±limit · deg</span></div><canvas id="toleranceChart"></canvas></div>
             <div class="chart-card wide"><div><strong>关节角</strong><span>q1–q7 · rad</span></div><canvas id="jointChart"></canvas></div>
             <div class="chart-card wide action-card">
               <div><strong>VLA / scripted action</strong><span>三个独立坐标系 · 共享时间游标</span></div>

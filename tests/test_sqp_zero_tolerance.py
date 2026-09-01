@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik.types import TaskKind
-from tasktol.geometry import rotation_matrix
+from tasktol.geometry import rotation_matrix, rotation_tolerance_coordinates
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.tolerance.state import RotationalToleranceState
@@ -49,12 +49,15 @@ def test_sqp_with_zero_signed_tolerance_is_feasible() -> None:
         negative_limits=np.zeros(3),
         positive_limits=np.zeros(3),
     )
-    for axis in range(3, 6):
-        task = state.task(axis - 3, frame)
-        assert task.kind is TaskKind.SPECIFIC
-        assert task.goal == 0.0
-        sqp.set_axis_task(axis, task)
     position, rotation = ee_pose(data, handles)
+    nominal_coordinates = rotation_tolerance_coordinates(
+        rotation, state.target, state.frame,
+    )
+    for axis in range(3, 6):
+        task = state.task(axis - 3, rotation)
+        assert task.kind is TaskKind.SPECIFIC
+        assert np.isclose(task.goal, nominal_coordinates[axis - 3])
+        sqp.set_axis_task(axis, task)
     target = TargetPose(position=position, rotation=rotation)
     active_dofs = np.array([True] * 6, dtype=bool)
     joint, diagnostics = sqp.solve(data, target, active_dofs, frame)
