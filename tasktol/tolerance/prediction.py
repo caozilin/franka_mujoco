@@ -13,7 +13,7 @@ from ..tasks.phases import ManipulationPhase
 PREDICTION_EMA_NEW_WEIGHT = 0.25
 PREDICTION_EMA_OLD_WEIGHT = 0.75
 MODEL_TOLERANCE_MAXIMUM_RAD = np.radians(
-    (30.0, 30.0, 30.0, 30.0, 45.0, 45.0),
+    (30.0, 30.0, 30.0, 30.0, 30.0, 30.0),
 )
 
 

@@ -84,13 +84,6 @@
            without changing its visible silhouette or finger contact width. -->
       <geom class="fruit_task_contact" type="box" pos="0.0315 0 0.042"
             size="0.0012 0.0175 0.024"/>
-      <!-- Inset planar pinch bands approximate the small local flattening of
-           real fruit under finger pressure and prevent the smooth ellipsoid
-           union from squirting out of a strong parallel-jaw grasp. -->
-      <geom class="fruit_task_contact" type="box" pos="0 0.0305 0.047"
-            size="0.019 0.0012 0.0175"/>
-      <geom class="fruit_task_contact" type="box" pos="0 -0.0305 0.047"
-            size="0.019 0.0012 0.0175"/>
       <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_pear_visual" material="fruit_task_pear_mat"/>
     </body>
 

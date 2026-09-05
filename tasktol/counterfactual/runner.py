@@ -149,6 +149,10 @@ class CounterfactualTrialSpec:
     pregrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     postgrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     controller_mode: str = "ranged"
+    # Release every enabled stable-stage rotation axis without a finite wall.
+    # This is an experiment-only mode; normal UI/dataset tolerances remain
+    # bounded by their configured directional limits.
+    sqp_unbounded_rotation: bool = False
     sqp_symmetric_limits_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     sqp_stage_rotation_masks: tuple[
         tuple[int, int, int], tuple[int, int, int]
@@ -727,6 +731,15 @@ def run_counterfactual_trial(
         )
     ):
         raise ValueError("SQP release mode requires at least one released axis")
+    if (
+        spec.sqp_unbounded_rotation
+        and spec.controller_mode not in (
+            "ranged_release", "sqp_release", "hybrid_stage_release",
+        )
+    ):
+        raise ValueError(
+            "Unbounded rotation requires a release controller mode",
+        )
 
     try:
         model, data, handles, plan, executor, environment = _setup_trial(spec)
@@ -865,6 +878,13 @@ def run_counterfactual_trial(
         sqp_masks_array = np.asarray(
             spec.sqp_stage_rotation_masks, dtype=bool,
         )
+        if spec.sqp_unbounded_rotation:
+            sqp_negative_rad = np.where(
+                sqp_masks_array, np.inf, sqp_negative_rad,
+            )
+            sqp_positive_rad = np.where(
+                sqp_masks_array, np.inf, sqp_positive_rad,
+            )
         if has_subtask_release:
             sqp_subtask_masks_array = subtask_sqp_masks.astype(bool)
             sqp_subtask_negative_rad = np.radians(
@@ -873,6 +893,17 @@ def run_counterfactual_trial(
             sqp_subtask_positive_rad = np.radians(
                 subtask_sqp_positive_deg,
             )
+            if spec.sqp_unbounded_rotation:
+                sqp_subtask_negative_rad = np.where(
+                    sqp_subtask_masks_array,
+                    np.inf,
+                    sqp_subtask_negative_rad,
+                )
+                sqp_subtask_positive_rad = np.where(
+                    sqp_subtask_masks_array,
+                    np.inf,
+                    sqp_subtask_positive_rad,
+                )
         else:
             sqp_subtask_masks_array = np.empty((0, 2, 3), dtype=bool)
             sqp_subtask_negative_rad = np.empty((0, 2, 3), dtype=float)
@@ -955,6 +986,22 @@ def run_counterfactual_trial(
                     "positive": np.zeros(3),
                 }
                 for stage in ("pregrasp", "postgrasp")
+            }
+            for _ in range(release_subtask_count)
+        ]
+        sqp_stage_final_release = [
+            {
+                stage: np.zeros(3)
+                for stage in ("pregrasp", "postgrasp")
+            }
+            for _ in range(release_subtask_count)
+        ]
+        sqp_stage_release_sample_counts = [
+            {
+                stage: 0
+                for stage in (
+                    "pregrasp", "grasp", "postgrasp", "release",
+                )
             }
             for _ in range(release_subtask_count)
         ]
@@ -1487,6 +1534,13 @@ def run_counterfactual_trial(
                 )
                 tolerance_aware_rotation_error = None
                 if use_rotation_runtime:
+                    phase_sample_subtask_index = min(
+                        max(int(phase_classifier.subtask_index), 0),
+                        release_subtask_count - 1,
+                    )
+                    sqp_stage_release_sample_counts[
+                        phase_sample_subtask_index
+                    ][active_phase.key] += 1
                     # The projected target already contains only legal
                     # tolerance release, exactly as in the UI.  Measure the
                     # physical tracking residual to that target, rather than
@@ -1519,6 +1573,9 @@ def run_counterfactual_trial(
                             extrema["positive"],
                             np.maximum(cumulative_release, 0.0),
                         )
+                        sqp_stage_final_release[
+                            release_subtask_index
+                        ][sqp_stage] = cumulative_release.copy()
                         endpoint_index = (
                             plan.pregrasp_endpoint_index
                             if sqp_stage == "pregrasp"
@@ -1684,14 +1741,32 @@ def run_counterfactual_trial(
                 release_signs[stage] = signs.tolist()
                 fallback_axes[stage] = fallback.tolist()
             evaluation["controller_mode"] = spec.controller_mode
+            evaluation["sqp_unbounded_rotation"] = bool(
+                spec.sqp_unbounded_rotation,
+            )
+            evaluation["sqp_stage_rotation_masks"] = (
+                sqp_masks_array.astype(int).tolist()
+            )
             evaluation["sqp_symmetric_limits_deg"] = list(
                 spec.sqp_symmetric_limits_deg,
             )
             evaluation["sqp_stage_negative_limits_deg"] = (
-                sqp_negative_deg.tolist()
+                [
+                    [
+                        None if not np.isfinite(value) else float(value)
+                        for value in row
+                    ]
+                    for row in np.degrees(sqp_negative_rad)
+                ]
             )
             evaluation["sqp_stage_positive_limits_deg"] = (
-                sqp_positive_deg.tolist()
+                [
+                    [
+                        None if not np.isfinite(value) else float(value)
+                        for value in row
+                    ]
+                    for row in np.degrees(sqp_positive_rad)
+                ]
             )
             evaluation["sqp_stage_endpoint_release_deg"] = {
                 stage: np.degrees(values).tolist()
@@ -1719,6 +1794,27 @@ def run_counterfactual_trial(
                 }
                 for stage, sides in sqp_stage_release_extrema[0].items()
             }
+            evaluation["sqp_subtask_stage_final_release_deg"] = [
+                {
+                    "subtask_index": subtask_index,
+                    **{
+                        stage: np.degrees(values).tolist()
+                        for stage, values in stages.items()
+                    },
+                }
+                for subtask_index, stages in enumerate(
+                    sqp_stage_final_release
+                )
+            ]
+            evaluation["sqp_subtask_stage_release_sample_counts"] = [
+                {
+                    "subtask_index": subtask_index,
+                    **counts,
+                }
+                for subtask_index, counts in enumerate(
+                    sqp_stage_release_sample_counts
+                )
+            ]
             evaluation["sqp_release_measurement"] = (
                 "running positive and negative extrema of the UI-equivalent "
                 "bias-adjusted actual EE rotation error on every released "

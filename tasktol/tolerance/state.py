@@ -15,14 +15,14 @@ from ..geometry import (
 from .projection import projected_release_target, stage_handoff_target
 
 
-DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 45.0))
+DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 30.0))
 DEFAULT_STAGE_RANGED = np.array((
     (False, False, False),
     (False, False, False),
     (False, False, False),
     (False, False, False),
 ), dtype=bool)
-DEFAULT_STAGE_LIMITS_DEG = np.tile(np.array((30.0, 30.0, 45.0)), (4, 1))
+DEFAULT_STAGE_LIMITS_DEG = np.tile(np.array((30.0, 30.0, 30.0)), (4, 1))
 ROTATION_STAGE_COUNT = 4
 PREGRASP_STAGE = 0
 GRASP_STAGE = 1
@@ -618,6 +618,16 @@ class RotationalToleranceState:
                 if self._signed_limits_are_custom
                 else self.limits[axis]
             )
+            # An explicitly unbounded released axis is a genuinely free
+            # optimizer dimension.  Do not approximate infinity with a large
+            # Euler-angle interval: that creates artificial walls and chart
+            # singularities in the experiment intended to measure natural
+            # SQP release.
+            if np.isposinf(negative_limit) and np.isposinf(positive_limit):
+                return AxisTask(
+                    TaskKind.FREE,
+                    absolute_rotation_reference=fixed_stage_reference,
+                )
             # A counterfactual search that fails every discrete angle
             # reports a zero signed bound.  Translating that into a
             # FLAT_RANGE with ``lower == upper == 0`` would emit two

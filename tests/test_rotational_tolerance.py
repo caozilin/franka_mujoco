@@ -30,7 +30,7 @@ def run_checks() -> None:
     assert np.array_equal(DEFAULT_STAGE_RANGED[1], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[2], (False, False, False))
     assert np.array_equal(DEFAULT_STAGE_RANGED[3], (False, False, False))
-    assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 45.0), (4, 1)))
+    assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 30.0), (4, 1)))
 
     assert all(state.task(axis, frame).kind is TaskKind.SPECIFIC for axis in range(3))
     state.ranged[:] = (True, False, True)
@@ -43,6 +43,18 @@ def run_checks() -> None:
     )
     assert np.isclose(state.task(1, frame).goal, 0.0)
     assert np.isclose(state.task(2, frame).upper, state.limits[2])
+
+    state.limits[:] = np.inf
+    state.negative_limits[:] = np.inf
+    state.positive_limits[:] = np.inf
+    state.ranged[:] = True
+    assert all(
+        state.task(axis, frame).kind is TaskKind.FREE
+        for axis in range(3)
+    )
+    state.limits[:] = np.radians((30.0, 30.0, 30.0))
+    state.negative_limits[:] = state.limits
+    state.positive_limits[:] = state.limits
 
     # Grasp and Release close all tolerance. Post-grasp owns released bounds.
     assert not np.any(DEFAULT_STAGE_RANGED[1])

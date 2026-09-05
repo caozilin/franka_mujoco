@@ -116,7 +116,7 @@ def run_checks() -> None:
     assert set(first_annotation["stage_target_pose"]) == {"position_m", "rotation_vector_base_rad"}
     np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["pregrasp"], (0.0, 0.0, math.radians(30.0), math.radians(30.0), 0.0, 0.0))
     np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["grasp"], np.zeros(6))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["postgrasp"], (0.0, 0.0, 0.0, 0.0, math.radians(45.0), math.radians(45.0)))
+    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["postgrasp"], (0.0, 0.0, 0.0, 0.0, math.radians(30.0), math.radians(30.0)))
     np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["release"], np.zeros(6))
 
     metadata = _task_metadata(CollectionConfig(), "instructions.json")

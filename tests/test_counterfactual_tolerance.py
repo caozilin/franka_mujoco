@@ -1024,6 +1024,7 @@ def test_postgrasp_bounds_are_locked_while_pregrasp_is_searched() -> None:
                 minimum_success_rate=0.5,
                 axis_candidate_angles_deg=((1, 2, 3),) * 3,
                 stage_rotation_masks=((1, 0, 0), (0, 0, 1)),
+                scene_variant_index=2,
                 workers=1,
                 output_dir=Path(temporary),
             ))
@@ -1047,13 +1048,14 @@ def test_postgrasp_bounds_are_locked_while_pregrasp_is_searched() -> None:
     ]
     assert pre_calls
     assert all(spec.controller_mode == "hybrid_stage_release" for spec in pre_calls)
+    assert all(spec.scene_variant_index == 2 for spec in calls)
 
 
 def run_checks() -> None:
     assert CounterfactualSearchConfig().axis_candidate_angles_deg == (
         (10, 20, 30),
         (10, 20, 30),
-        (15, 30, 45),
+        (10, 20, 30),
     )
     assert CounterfactualSearchConfig().workers == 10
     bottle_config = CounterfactualSearchConfig(

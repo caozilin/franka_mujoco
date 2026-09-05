@@ -57,6 +57,7 @@ from .ui import KeyboardPanel
 from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
+from .contact_markers import GripperTableContactMarkers
 from ..tolerance.state import (
     RotationalToleranceState,
     ZeroToleranceOrientationState,
@@ -284,6 +285,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
+    contact_markers = (
+        None
+        if args.no_viewer or not has_workspace
+        else GripperTableContactMarkers(model, handles)
+    )
     home_hold = False
     active_dofs = np.ones(6, dtype=bool)
     rotation_in_base = False
@@ -845,6 +851,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             constrained_sqp.reset()
             joint_tracker.reset()
             gripper_phase_classifier.reset()
+            if contact_markers is not None:
+                contact_markers.clear()
             teleop_accumulator = TELEOP_DT
             gripper_phase_accumulator = TELEOP_DT
             reset = False
@@ -1079,6 +1087,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         gripper_ctrl += float(np.clip(gripper_target - gripper_ctrl, -max_step, max_step))
         data.ctrl[handles.gripper_id] = gripper_ctrl
         mujoco.mj_step(model, data)
+        if contact_markers is not None:
+            contact_markers.observe(data)
         if preset_evaluator is not None:
             preset_evaluator.observe_contacts(
                 data,
@@ -1201,10 +1211,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         viewer.cam.fixedcamid = front_camera_id
         boundary_surface: WorkspaceBoundarySurface | None = None
         reachability_view_key: tuple[bool, float, float] | None = None
+        base_user_geom_count = 0
 
         def update_reachability_view() -> None:
             nonlocal reachability_view_key
             nonlocal boundary_surface
+            nonlocal base_user_geom_count
             snapshot = cached_snapshot
             show = bool(
                 snapshot is not None
@@ -1219,10 +1231,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 return
             reachability_view_key = view_key
             if viewer.user_scn is None:
+                base_user_geom_count = 0
                 return
             if not show:
                 with viewer.lock():
                     clear_reachability_scene(viewer.user_scn)
+                    base_user_geom_count = 0
                 viewer.clear_texts()
                 if panel is not None:
                     panel.reachability_status("3D boundary hidden")
@@ -1237,13 +1251,22 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     boundary_surface = WorkspaceBoundarySurface.load(path)
                 with viewer.lock():
+                    marker_capacity = (
+                        0
+                        if contact_markers is None
+                        else contact_markers.maximum_points
+                    )
                     line_count = populate_workspace_boundary_surface_scene(
                         viewer.user_scn,
                         boundary_surface,
                         factor_lower=view_key[1],
                         factor_upper=view_key[2],
-                        maximum_lines=3000,
+                        maximum_lines=min(
+                            3000,
+                            int(viewer.user_scn.maxgeom) - marker_capacity,
+                        ),
                     )
+                    base_user_geom_count = int(viewer.user_scn.ngeom)
                 bounds = boundary_surface.search_bounds_xy_m
                 viewer.set_texts((
                     None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
@@ -1263,6 +1286,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             except (FileNotFoundError, ValueError) as error:
                 with viewer.lock():
                     clear_reachability_scene(viewer.user_scn)
+                    base_user_geom_count = 0
                 viewer.set_texts((
                     None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
                     "Workspace boundary unavailable", str(error),
@@ -1282,6 +1306,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             if stop_requested:
                 break
             update_reachability_view()
+            if viewer.user_scn is not None and contact_markers is not None:
+                with viewer.lock():
+                    contact_markers.append_to_scene(
+                        viewer.user_scn, base_user_geom_count,
+                    )
             viewer.sync()
             remaining = simulated_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:

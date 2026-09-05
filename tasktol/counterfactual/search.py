@@ -52,7 +52,7 @@ from .runner import (
 DEFAULT_DISCRETE_ANGLES_DEG = (
     (10, 20, 30),
     (10, 20, 30),
-    (15, 30, 45),
+    (10, 20, 30),
 )
 
 ENVIRONMENT_ROUTING_ANNOTATION_VERSION = 1
@@ -124,6 +124,7 @@ class CounterfactualSearchConfig:
     dataset_tolerance_output_dir: Path | None = None
     single_axis_only: tuple[str, ...] | None = None
     post_bounds_path: Path | None = None
+    scene_variant_index: int | None = None
     annotation_filename: str = "tolerance_annotation.json"
     training_scene_id: str = field(init=False)
     training_task_id: str = field(init=False)
@@ -223,6 +224,8 @@ class CounterfactualSearchConfig:
             )
         if self.workers <= 0:
             raise ValueError("workers must be positive")
+        if self.scene_variant_index is not None and self.scene_variant_index < 0:
+            raise ValueError("scene_variant_index must be non-negative")
         if not 0.0 <= self.kinematic_quantile <= 1.0:
             raise ValueError("kinematic_quantile must be in [0, 1]")
         if (
@@ -835,6 +838,7 @@ def _search_single_axis_only(
         return CounterfactualTrialSpec(
             seed=seed,
             environment_seed=routing.environment_seed,
+            scene_variant_index=config.scene_variant_index,
             **kwargs,  # type: ignore[arg-type]
         )
 
@@ -1180,6 +1184,7 @@ def _search_single_axis_only(
             "training_scene_id": config.training_scene_id,
             "training_task_id": config.training_task_id,
             "single_axis_only": list(config.single_axis_only),
+            "scene_variant_index": config.scene_variant_index,
             "post_bounds_source": str(config.post_bounds_path),
             "environment_randomization_probability": (
                 environment_randomization_probability
@@ -1244,6 +1249,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         return CounterfactualTrialSpec(
             seed=seed,
             environment_seed=routing.environment_seed,
+            scene_variant_index=config.scene_variant_index,
             trajectory_revision=(
                 1
                 if kwargs.get("task") in (

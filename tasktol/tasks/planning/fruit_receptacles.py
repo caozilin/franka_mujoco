@@ -36,8 +36,24 @@ _FRUIT_GEOMETRY = {
     # its side, so its long local-Z axis contributes to the planar radius.
     "banana": ((0.0, 0.0, 0.017), 0.017, 0.095),
     "strawberry": ((0.0, 0.0, 0.023), 0.023, 0.022),
-    "pear": ((0.0, 0.0, 0.050), 0.0335, 0.052),
+    "pear": ((0.0, 0.0, 0.036), 0.0335, 0.052),
 }
+_PEAR_SYMMETRY_AXIS_LOCAL = np.array((0.0, 0.0, 1.0))
+_PEAR_GRASP_AXIS_DISTANCE_M = 0.036
+# PCA of the segmented green silhouette in the zero-Z-rotation wrist image
+# gives a 20.12 degree major-axis tilt.  Positive local Y rotates the gripper
+# longitudinal axis onto that visible pear axis while leaving its grasp point
+# on the round bulb unchanged.
+_PEAR_MODEL_AXIS_YAW_BIAS_DEG = 20.1
+# Put the middle of the closed fingertip contact band near the lying pear's
+# centre-of-mass height.  The small positive margin leaves the Panda palm
+# about 10 mm above the top of the 67 mm-tall bulb at the nominal pose.
+_PEAR_GRASP_CONTACT_CENTER_ABOVE_COM_M = 0.0065
+
+
+def _pear_model_axis_local() -> np.ndarray:
+    angle = np.radians(_PEAR_MODEL_AXIS_YAW_BIAS_DEG)
+    return np.array((0.0, np.sin(angle), np.cos(angle)))
 
 
 def _required_id(
@@ -94,6 +110,38 @@ def _oriented_fruit_grasp_rotation(
     return np.column_stack((tool_x, closing_axis, tool_z))
 
 
+def _axisymmetric_pear_grasp_rotation(
+    object_rotation: np.ndarray,
+    current_rotation: np.ndarray,
+) -> np.ndarray:
+    """Align tool X with the lying pear axis and close exactly across it."""
+    symmetry_axis = (
+        np.asarray(object_rotation, dtype=float)
+        @ _pear_model_axis_local()
+    )
+    horizontal_axis = symmetry_axis.copy()
+    horizontal_axis[2] = 0.0
+    norm = float(np.linalg.norm(horizontal_axis))
+    if norm < 1e-9:
+        # The authored pear is a side-lying object. If physics ever tips it
+        # vertical, a downward grasp has no unique horizontal axial heading.
+        horizontal_axis = np.asarray(current_rotation, dtype=float)[:, 0].copy()
+        horizontal_axis[2] = 0.0
+        norm = float(np.linalg.norm(horizontal_axis))
+        if norm < 1e-9:
+            horizontal_axis = np.array((1.0, 0.0, 0.0))
+            norm = 1.0
+    tool_x = horizontal_axis / norm
+    # An axisymmetric pear has no directed head/tail requirement for the
+    # gripper. Pick the equivalent sign requiring the smaller wrist turn.
+    if tool_x @ np.asarray(current_rotation, dtype=float)[:, 0] < 0.0:
+        tool_x *= -1.0
+    tool_z = np.array((0.0, 0.0, -1.0))
+    closing_axis = np.cross(tool_z, tool_x)
+    closing_axis /= float(np.linalg.norm(closing_axis))
+    return np.column_stack((tool_x, closing_axis, tool_z))
+
+
 class PlaceFruit:
     """Pick the requested fruit and release it over the requested container."""
 
@@ -141,19 +189,44 @@ class PlaceFruit:
                 "fruit_task_banana_grasp_geom",
             )
             center = data.geom_xpos[grasp_geom].copy()
+        elif self.fruit == "pear":
+            # Treat the pear as a surface of revolution around body local Z.
+            # The grasp section is a point on that exact axis: no mesh-centroid
+            # or stem asymmetry is allowed to introduce a lateral offset.
+            symmetry_axis = object_rotation @ _PEAR_SYMMETRY_AXIS_LOCAL
+            center = (
+                data.xpos[fruit_body].copy()
+                + _PEAR_GRASP_AXIS_DISTANCE_M * symmetry_axis
+            )
+            # The long-axis point determines XY.  Its vertical component must
+            # follow the live centre of mass so a slightly rolled pear is not
+            # pinched high on its upper side.
+            center[2] = data.xipos[fruit_body, 2]
         else:
             center = data.xpos[fruit_body].copy()
             center += object_rotation @ np.asarray(center_offset, dtype=float)
         grasp_rotation = (
-            _oriented_fruit_grasp_rotation(
+            _axisymmetric_pear_grasp_rotation(
                 object_rotation,
                 current_rotation,
             )
-            if self.fruit in ("banana", "pear")
+            if self.fruit == "pear"
+            else _oriented_fruit_grasp_rotation(
+                object_rotation,
+                current_rotation,
+            )
+            if self.fruit == "banana"
             else _nearest_downward_rotation(current_rotation)
         )
         gripper_envelope = gripper_vertical_envelope(
             self.model, self.handles,
+        )
+        pear_gripper_offset_z = (
+            _PEAR_GRASP_CONTACT_CENTER_ABOVE_COM_M
+            - 0.5 * (
+                gripper_envelope.contact_upper_above_ee_m
+                - gripper_envelope.closed_finger_bottom_z_offset_m
+            )
         )
         pick = _plan_top_pick(
             center,
@@ -170,8 +243,12 @@ class PlaceFruit:
             fruit_body,
             descent_speed_m_s=0.075,
             lift_speed_m_s=0.090,
-            gripper_offset_z_m=gripper_envelope.safe_tabletop_center_offset(
-                vertical_half,
+            gripper_offset_z_m=(
+                pear_gripper_offset_z
+                if self.fruit == "pear"
+                else gripper_envelope.safe_tabletop_center_offset(
+                    vertical_half,
+                )
             ),
         )
 

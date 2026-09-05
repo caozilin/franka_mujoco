@@ -133,6 +133,17 @@ uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot ur5e --tr
 uv run python annotate_tolerance.py --scene adjust_rectangular_bottle  --task adjust_rectangular_bottle  --robot panda --output datasets/v1/panda/adjust_rectangular_bottle/adjust_rectangular_bottle --trials 50 --bs 10 --restart
 uv run python annotate_tolerance.py --output datasets/v1/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 50 --bs 10 --restart
 
+# ==================== 无限容差优化模拟 ====================
+
+# 全部训练任务各运行20个全轴无限旋转容差的SQP优化模拟，使用10个并发进程。
+# 记录每个episode各阶段的实际释放量和最终成功率，并为失败rollout保存视频。
+uv run python benchmark_unbounded_tolerance.py \
+  --all-training-tasks \
+  --episodes 20 \
+  --workers 10 \
+  --randomize-environment \
+  --output analysis_results/unbounded_tolerance/all_training
+
 # ==================== v3 混合观测数据集 ====================
 # 预检：每任务确定性抽取10%，使用最终CSV容差；重放后重新运行v2静止帧过滤逻辑。
 uv run python generate_v3_dataset.py --dry-run

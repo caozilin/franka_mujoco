@@ -142,7 +142,7 @@ def active_pot_lid_stage_rotation_masks(
 BOX_ROTATION_TOLERANCE_BOUNDS_RAD = {
     "pregrasp": symmetric_rotation_tolerance_bounds((0.0, math.radians(30.0), 0.0)),
     "grasp": np.zeros(6),
-    "postgrasp": symmetric_rotation_tolerance_bounds((0.0, 0.0, math.radians(45.0))),
+    "postgrasp": symmetric_rotation_tolerance_bounds((0.0, 0.0, math.radians(30.0))),
     "release": np.zeros(6),
 }
 

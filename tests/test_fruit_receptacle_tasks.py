@@ -179,7 +179,9 @@ def test_pear_starts_on_its_side_with_refined_fruit_colliders() -> None:
     expected_minimums = {
         "fruit_task_banana": 11,
         "fruit_task_strawberry": 4,
-        "fruit_task_pear": 6,
+        # Three visual-derived mesh hulls plus one inset table support patch.
+        # The former pair of invisible finger-side pinch boxes was removed.
+        "fruit_task_pear": 4,
     }
     for body_name, minimum in expected_minimums.items():
         body_id = model.body(body_name).id

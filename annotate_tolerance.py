@@ -210,6 +210,15 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--variant-index",
+        type=int,
+        default=None,
+        help=(
+            "fix every counterfactual rollout to one zero-based scene "
+            "variant; by default the seed selects the variant"
+        ),
+    )
+    parser.add_argument(
         "--annotation-filename",
         type=str,
         default="tolerance_annotation.json",
@@ -265,6 +274,7 @@ def _search_config(
         dataset_tolerance_output_dir=rollout_dir,
         single_axis_only=single_axis,
         post_bounds_path=getattr(args, "post_bounds_from", None),
+        scene_variant_index=getattr(args, "variant_index", None),
         annotation_filename=getattr(
             args, "annotation_filename", "tolerance_annotation.json",
         ),
