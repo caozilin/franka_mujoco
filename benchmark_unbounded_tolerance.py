@@ -140,8 +140,10 @@ def build_case(
     maximum_frames: int,
     object_clearance_m: float,
     randomize_environment: bool,
+    unbounded_rotation_tolerance_deg: float = 45.0,
 ) -> EpisodeCase:
     masks = task_rotation_masks(task)
+    tolerance = unbounded_rotation_tolerance_deg
     return EpisodeCase(
         task=task,
         episode_index=episode_index,
@@ -161,8 +163,18 @@ def build_case(
             maximum_frames=maximum_frames,
             object_clearance_m=object_clearance_m,
             controller_mode="sqp_release",
-            sqp_unbounded_rotation=True,
+            # Use the CLI-provided finite bounds for every stage.  The runner
+            # replaces masked axes with +/-inf when this flag is enabled.
+            sqp_unbounded_rotation=False,
             sqp_stage_rotation_masks=masks,
+            sqp_stage_negative_limits_deg=(
+                (tolerance, tolerance, tolerance),
+                (tolerance, tolerance, tolerance),
+            ),
+            sqp_stage_positive_limits_deg=(
+                (tolerance, tolerance, tolerance),
+                (tolerance, tolerance, tolerance),
+            ),
         ),
     )
 
@@ -286,8 +298,76 @@ def episode_record(
         "episode_index": case.episode_index,
         "stage_releases": _stage_release_records(result.evaluation),
         "failure_video": None,
+        "success_video": None,
+        "success_release_score_deg": None,
     })
     return _json_safe(payload)
+
+
+def two_stage_release_score(record: dict[str, Any]) -> float:
+    """Return the combined maximum absolute release for stable stages.
+
+    For every Pre-grasp/Post-grasp coordinate, use the larger absolute value
+    of its observed stage minimum/maximum, then sum those magnitudes. Grasp and
+    Release are intentionally excluded because they are Specific phases.
+    """
+    score = 0.0
+    for release in record.get("stage_releases", []):
+        if release.get("stage") not in _STABLE_PHASES:
+            continue
+        minimum = release.get("release_min_deg", [])
+        maximum = release.get("release_max_deg", [])
+        fallback = release.get("released_rotation_deg", [])
+        if not isinstance(minimum, (list, tuple)):
+            minimum = []
+        if not isinstance(maximum, (list, tuple)):
+            maximum = []
+        if not isinstance(fallback, (list, tuple)):
+            fallback = []
+        if not minimum and not maximum and not fallback:
+            continue
+        for index in range(3):
+            candidates = []
+            for values in (minimum, maximum):
+                if index < len(values) and values[index] is not None:
+                    candidates.append(values[index])
+            if not candidates and index < len(fallback):
+                candidates.append(fallback[index])
+            numeric = []
+            for value in candidates:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    numeric.append(abs(number))
+            if numeric:
+                score += max(numeric)
+    return score
+
+
+def select_success_video_records(
+    records: list[dict[str, Any]], *, per_task: int = 2,
+) -> list[dict[str, Any]]:
+    """Select the highest-scoring successful records for each task."""
+    if per_task <= 0:
+        return []
+    selected: list[dict[str, Any]] = []
+    task_ids = sorted({str(record["task_id"]) for record in records})
+    for task_id in task_ids:
+        candidates = [
+            record for record in records
+            if record.get("task_id") == task_id and bool(record.get("success"))
+        ]
+        candidates.sort(
+            key=lambda record: (
+                -two_stage_release_score(record),
+                int(record.get("episode_index", 0)),
+                int(record.get("spec", {}).get("seed", 0)),
+            )
+        )
+        selected.extend(candidates[:per_task])
+    return selected
 
 
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -336,7 +416,8 @@ def _write_outputs(
         "rx_min_release_deg", "ry_min_release_deg", "rz_min_release_deg",
         "rx_max_release_deg", "ry_max_release_deg", "rz_max_release_deg",
         "sample_count", "observed", "rotation_mode", "success",
-        "termination_reason", "failure_video",
+        "termination_reason", "failure_video", "success_video",
+        "success_release_score_deg",
     )
     with (output / "stage_releases.csv").open(
         "w", encoding="utf-8-sig", newline="",
@@ -377,6 +458,8 @@ def _write_outputs(
                     "success": record["success"],
                     "termination_reason": record["termination_reason"],
                     "failure_video": record["failure_video"],
+                    "success_video": record["success_video"],
+                    "success_release_score_deg": record["success_release_score_deg"],
                 })
 
     summary = {
@@ -415,6 +498,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--maximum-frames", type=int, default=600)
     parser.add_argument("--object-clearance", type=float, default=0.05)
     parser.add_argument(
+        "--unbounded-rotation-tolerance-deg",
+        type=float,
+        default=45.0,
+        help="Finite +/- rotation tolerance used instead of infinite release bounds.",
+    )
+    parser.add_argument(
         "--randomize-environment", action="store_true",
         help="Also randomize table, front camera and lighting from each episode seed",
     )
@@ -451,6 +540,10 @@ def main() -> None:
         raise ValueError("--maximum-frames must be positive")
     if args.object_clearance <= 0.0:
         raise ValueError("--object-clearance must be positive")
+    if not 0.0 <= args.unbounded_rotation_tolerance_deg <= 90.0:
+        raise ValueError(
+            "--unbounded-rotation-tolerance-deg must be in [0, 90] degrees"
+        )
     tasks = (
         training_tasks()
         if args.all_training_tasks
@@ -466,6 +559,7 @@ def main() -> None:
             maximum_frames=args.maximum_frames,
             object_clearance_m=args.object_clearance,
             randomize_environment=args.randomize_environment,
+            unbounded_rotation_tolerance_deg=args.unbounded_rotation_tolerance_deg,
         )
         for task in tasks
         for episode_index, seed in enumerate(seeds)
@@ -551,6 +645,51 @@ def main() -> None:
                 ),
             }
 
+    success_video_records = select_success_video_records(records)
+    task_video_ranks: dict[str, int] = {}
+    for index, record in enumerate(success_video_records, start=1):
+        case = next(
+            episode_case
+            for (episode_case, _result), candidate in zip(
+                completed, records, strict=True,
+            )
+            if candidate is record
+        )
+        score = two_stage_release_score(record)
+        record["success_release_score_deg"] = score
+        task_video_ranks[case.task.task_id] = (
+            task_video_ranks.get(case.task.task_id, 0) + 1
+        )
+        task_rank = task_video_ranks[case.task.task_id]
+        relative_path = Path("success_videos") / case.task.task_id / (
+            f"rank_{task_rank:02d}_epo_{case.episode_index:04d}_"
+            f"seed_{case.spec.seed}_score_{score:.6f}.mp4"
+        )
+        video_path = output / relative_path
+        print(
+            f"[success video {index}/{len(success_video_records)}] "
+            f"{case.task.task_id} epo={case.episode_index} score={score:.6f}",
+            flush=True,
+        )
+        replay = run_counterfactual_trial(
+            case.spec,
+            video_path=video_path,
+            video_width=args.video_width,
+            video_height=args.video_height,
+            video_view=args.video_view,
+        )
+        record["success_video"] = (
+            relative_path.as_posix() if video_path.is_file() else None
+        )
+        record["success_video_replay"] = {
+            "success": replay.success,
+            "termination_reason": replay.termination_reason,
+            "matches_first_pass": (
+                replay.success == bool(record["success"])
+                and replay.termination_reason == record["termination_reason"]
+            ),
+        }
+
     metadata = {
         "schema_version": "1.0",
         "experiment": "task_mask_unbounded_rotation_tolerance_sqp",
@@ -578,6 +717,11 @@ def main() -> None:
         "environment_randomization": bool(args.randomize_environment),
         "maximum_frames": args.maximum_frames,
         "failure_video_view": args.video_view,
+        "success_video_selection": {
+            "count_per_task": 2,
+            "score": "sum(max(abs(release_min_deg), abs(release_max_deg)) per coordinate) over pregrasp and postgrasp",
+            "videos": "success_videos/<task>/",
+        },
         "release_measurement": {
             "rx_release_deg/ry_release_deg/rz_release_deg": (
                 "final signed physical release in the stage"

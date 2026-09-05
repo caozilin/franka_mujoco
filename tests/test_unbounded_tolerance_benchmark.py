@@ -5,8 +5,10 @@ from benchmark_unbounded_tolerance import (
     build_case,
     episode_seeds,
     select_tasks,
+    select_success_video_records,
     summarize,
     task_rotation_masks,
+    two_stage_release_score,
     training_tasks,
 )
 
@@ -35,7 +37,7 @@ def test_case_keeps_task_mask_and_makes_only_masked_axes_unbounded() -> None:
     )
     assert case.episode_index == 2
     assert case.spec.controller_mode == "sqp_release"
-    assert case.spec.sqp_unbounded_rotation is True
+    assert case.spec.sqp_unbounded_rotation is False
     assert task_rotation_masks(task) == ((0, 1, 0), (1, 1, 1))
     assert case.spec.sqp_stage_rotation_masks == ((0, 1, 0), (1, 1, 1))
     assert case.spec.environment_seed == 123
@@ -101,3 +103,39 @@ def test_summary_reports_overall_and_per_task_success_rates() -> None:
         "success_rate": 2 / 3,
     }
     assert summary["by_task"]["a"]["success_rate"] == 0.5
+
+
+def test_success_video_selection_uses_two_stage_absolute_release_score() -> None:
+    def record(task_id: str, episode_index: int, success: bool, values: list[float]) -> dict:
+        return {
+            "task_id": task_id,
+            "episode_index": episode_index,
+            "success": success,
+            "spec": {"seed": episode_index},
+            "stage_releases": [
+                {
+                    "stage": "pregrasp",
+                    "released_rotation_deg": values[:3],
+                    "release_min_deg": [-abs(value) for value in values[:3]],
+                    "release_max_deg": [abs(value) for value in values[:3]],
+                },
+                {
+                    "stage": "postgrasp",
+                    "released_rotation_deg": values[3:],
+                    "release_min_deg": [-abs(value) for value in values[3:]],
+                    "release_max_deg": [abs(value) for value in values[3:]],
+                },
+                {"stage": "grasp", "released_rotation_deg": [999, 999, 999]},
+            ],
+        }
+
+    records = [
+        record("task", 0, True, [1, -2, 0, 3, 0, -4]),
+        record("task", 1, True, [8, 0, 0, 0, 0, 0]),
+        record("task", 2, True, [2, 0, 0, 0, 0, 0]),
+        record("task", 3, False, [100, 100, 100, 100, 100, 100]),
+    ]
+
+    assert two_stage_release_score(records[0]) == 10.0
+    selected = select_success_video_records(records)
+    assert [item["episode_index"] for item in selected] == [0, 1]

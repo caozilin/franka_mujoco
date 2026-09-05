@@ -32,6 +32,7 @@ from .context import (
     effective_rotation_specific_axes,
     resolve_task_tolerance_context,
 )
+from .release_state import RotationReleaseCandidate, RotationReleaseState
 
 __all__ = (
     "PlannedTaskTolerance",
@@ -60,4 +61,6 @@ __all__ = (
     "declared_stage_rotation_masks",
     "effective_rotation_specific_axes",
     "resolve_task_tolerance_context",
+    "RotationReleaseCandidate",
+    "RotationReleaseState",
 )

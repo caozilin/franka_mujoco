@@ -120,6 +120,35 @@ class RobotKinematics:
             )
         return np.vstack((state.jacobian[:3], rotation_jacobian))
 
+    @staticmethod
+    def rotation_increment_and_jacobian(
+        candidate_state: KinematicState,
+        anchor_rotation: np.ndarray,
+        tolerance_frame: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return an anchored SO(3) increment and its joint Jacobian."""
+        frame = np.asarray(tolerance_frame, dtype=float)
+        anchor = np.asarray(anchor_rotation, dtype=float)
+        if frame.shape != (3, 3) or anchor.shape != (3, 3):
+            raise ValueError("Anchor and tolerance frame must be 3x3 rotations")
+        relative = frame.T @ candidate_state.rotation @ anchor.T @ frame
+        increment = rotation_vector(relative)
+        angular_world = candidate_state.rotation @ candidate_state.jacobian[3:]
+        angle = float(np.linalg.norm(increment))
+        skew = np.array((
+            (0.0, -increment[2], increment[1]),
+            (increment[2], 0.0, -increment[0]),
+            (-increment[1], increment[0], 0.0),
+        ))
+        if angle < 1e-5:
+            coefficient = 1.0 / 12.0 + angle * angle / 720.0
+        else:
+            coefficient = (1.0 - 0.5 * angle / np.tan(0.5 * angle)) / (angle * angle)
+        left_inverse = np.eye(3) - 0.5 * skew + coefficient * (skew @ skew)
+        return increment, left_inverse @ (frame.T @ angular_world)
+
 
 # Backwards-compatible public name used by existing tests and imports.
 PandaKinematics = RobotKinematics
+
+rotation_increment_and_jacobian = RobotKinematics.rotation_increment_and_jacobian

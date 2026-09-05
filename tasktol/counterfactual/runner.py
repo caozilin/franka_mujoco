@@ -20,7 +20,7 @@ from ..config import (
 )
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings, RotationReleaseStep
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -77,6 +77,7 @@ from ..tolerance.state import (
     RotationalToleranceState,
     ZeroToleranceOrientationState,
 )
+from ..tolerance.release_state import RotationReleaseState
 from .intervention import (
     apply_counterfactual_action_interventions,
     CounterfactualPlan,
@@ -110,6 +111,7 @@ _RELAXED_FINGER_COLLISION_CATEGORIES = frozenset({
 _COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
     max_iterations=20,
     max_time_s=float("inf"),
+    trust_region=1.0,
 )
 
 # Keep the global cache version stable so compatible completed annotations stay
@@ -818,6 +820,16 @@ def run_counterfactual_trial(
         result_plan = plan
         runtime_interventions = list(updated_interventions)
         joint_command = data.qpos[handles.qpos_ids].copy()
+        joint_target = joint_command.copy()
+        release_state = RotationReleaseState(
+            rotation_for_joint=(
+                None
+                if sqp_ik is None
+                else lambda q: sqp_ik.kinematics.evaluate(
+                    q, include_manipulability=False, include_link_points=False,
+                ).rotation
+            ),
+        )
         joint_tracker = JointReferenceTracker(
             controller_handles.joint_lower,
             controller_handles.joint_upper,
@@ -971,6 +983,15 @@ def run_counterfactual_trial(
                 positive_limits=initial_positive[0],
             )
             rotational_tolerance.ranged = initial_masks[0].copy()
+            if sqp_ik is not None and spec.controller_mode in ("sqp_release", "hybrid_stage_release"):
+                release_state.begin_stage(
+                    "pregrasp",
+                    rotational_tolerance.frame,
+                    initial_masks[0],
+                    initial_negative[0],
+                    initial_positive[0],
+                    joint_target,
+                )
         sqp_endpoint_release = {
             "pregrasp": np.zeros(3),
             "postgrasp": np.zeros(3),
@@ -1182,20 +1203,52 @@ def run_counterfactual_trial(
                         rotational_tolerance.ranged = (
                             active_subtask_masks[stage_index].copy()
                         )
+                        if sqp_ik is not None and spec.controller_mode in ("sqp_release", "hybrid_stage_release"):
+                            release_state.begin_stage(
+                                (active_phase.key, int(phase_classifier.subtask_index)),
+                                rotational_tolerance.frame,
+                                active_subtask_masks[stage_index],
+                                active_subtask_negative[stage_index],
+                                active_subtask_positive[stage_index],
+                                joint_target,
+                            )
                     else:
                         # UI semantics: Grasp and Release retain the adjacent
                         # stable coordinate frame but force all rotations to
                         # Specific while the fingers are moving.
                         rotational_tolerance.active_stage = int(active_phase)
                         rotational_tolerance.ranged[:] = False
-                    target.rotation = handoff_rotation_phase(
-                        rotational_tolerance,
-                        int(previous_phase),
-                        int(active_phase),
-                        target.rotation,
-                        instantaneous_rotation_target,
-                        previous_ranged,
-                    )
+                        if (
+                            sqp_ik is not None
+                            and spec.controller_mode in (
+                                "sqp_release", "hybrid_stage_release",
+                            )
+                            and not (
+                                active_phase is ManipulationPhase.RELEASE
+                                and release_state.stage_key is not None
+                            )
+                        ):
+                            # Strict gripper phases use the same anchored
+                            # increment equations with an empty release mask.
+                            release_state.begin_stage(
+                                (active_phase.key, int(phase_classifier.subtask_index)),
+                                rotational_tolerance.frame,
+                                np.zeros(3, dtype=bool),
+                                rotational_tolerance.negative_limits,
+                                rotational_tolerance.positive_limits,
+                                joint_target,
+                            )
+                    if spec.controller_mode not in (
+                        "sqp_release", "hybrid_stage_release",
+                    ):
+                        target.rotation = handoff_rotation_phase(
+                            rotational_tolerance,
+                            int(previous_phase),
+                            int(active_phase),
+                            target.rotation,
+                            instantaneous_rotation_target,
+                            previous_ranged,
+                        )
                     previous_phase = active_phase
 
                 action = None
@@ -1217,32 +1270,40 @@ def run_counterfactual_trial(
                             action.value[3:6], TELEOP_DT,
                         )
                         target.position = target.position + action.value[:3]
-                        target.rotation, shadow_diagnostics = (
-                            advance_shadow_orientation_reference(
-                                rotational_tolerance,
-                                zero_tolerance_shadow,
-                                previous_optimized_rotation,
-                                action.value[3:6],
-                                semantic_key=(
-                                    int(active_phase),
-                                    int(phase_classifier.subtask_index),
-                                    tuple(
-                                        float(value)
-                                        for value in np.round(
-                                            rotational_tolerance.target.reshape(-1),
-                                            12,
-                                        )
-                                    ),
-                                ),
+                        if spec.controller_mode in (
+                            "sqp_release", "hybrid_stage_release",
+                        ):
+                            target.rotation = (
+                                rotation_matrix(action.value[3:6])
+                                @ target.rotation
                             )
-                        )
-                        shadow_anchor_resets += int(
-                            shadow_diagnostics.anchor_reset,
-                        )
-                        shadow_maximum_non_tolerance_residual_rad = max(
-                            shadow_maximum_non_tolerance_residual_rad,
-                            shadow_diagnostics.non_tolerance_residual_rad,
-                        )
+                        else:
+                            target.rotation, shadow_diagnostics = (
+                                advance_shadow_orientation_reference(
+                                    rotational_tolerance,
+                                    zero_tolerance_shadow,
+                                    previous_optimized_rotation,
+                                    action.value[3:6],
+                                    semantic_key=(
+                                        int(active_phase),
+                                        int(phase_classifier.subtask_index),
+                                        tuple(
+                                            float(value)
+                                            for value in np.round(
+                                                rotational_tolerance.target.reshape(-1),
+                                                12,
+                                            )
+                                        ),
+                                    ),
+                                )
+                            )
+                            shadow_anchor_resets += int(
+                                shadow_diagnostics.anchor_reset,
+                            )
+                            shadow_maximum_non_tolerance_residual_rad = max(
+                                shadow_maximum_non_tolerance_residual_rad,
+                                shadow_diagnostics.non_tolerance_residual_rad,
+                            )
                     else:
                         target.position, target.rotation = advance_reference_pose(
                             target.position,
@@ -1281,18 +1342,47 @@ def run_counterfactual_trial(
                     )
                     active_dofs[3:] = ~rotational_tolerance.ranged
                     cycle_rotation_target = target.rotation.copy()
-                    joint_target, diagnostics = controller.solve(
-                        data,
-                        target,
-                        active_dofs,
-                        rotational_tolerance.frame,
-                    )
+                    release_step = None
+                    if (
+                        sqp_ik is controller
+                        and spec.controller_mode in ("sqp_release", "hybrid_stage_release")
+                        and release_state.stage_key is not None
+                    ):
+                        release_step = RotationReleaseStep(
+                            release_state,
+                            np.asarray(
+                                np.zeros(3)
+                                if action is None
+                                else action.value[3:6],
+                                dtype=float,
+                            ),
+                        )
+                    if release_step is None:
+                        joint_target, diagnostics = controller.solve(
+                            data, target, active_dofs, rotational_tolerance.frame,
+                        )
+                    else:
+                        joint_target, diagnostics = controller.solve(
+                            data, target, active_dofs, rotational_tolerance.frame,
+                            rotation_release_step=release_step,
+                        )
+                    if release_step is not None and diagnostics.feasible:
+                        release_state.commit(joint_target, diagnostics.candidate_accumulated_release)
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
                         include_link_points=False,
                     )
-                    if sqp_stage is not None and np.any(
+                    if (
+                        spec.controller_mode in (
+                            "sqp_release", "hybrid_stage_release",
+                        )
+                    ):
+                        # The anchored SO(3) accumulator is the sole release
+                        # path. Do not project the SQP result into the legacy
+                        # target-relative chart.
+                        instantaneous_rotation_target = cycle_rotation_target.copy()
+                    elif sqp_stage is not None and np.any(
                         rotational_tolerance.ranged,
                     ):
                         instantaneous_rotation_target, _ = (
@@ -1541,23 +1631,17 @@ def run_counterfactual_trial(
                     sqp_stage_release_sample_counts[
                         phase_sample_subtask_index
                     ][active_phase.key] += 1
-                    # The projected target already contains only legal
-                    # tolerance release, exactly as in the UI.  Measure the
-                    # physical tracking residual to that target, rather than
-                    # charging the legal stage-level release as pose error.
+                    # The projected target is a user-facing expectation, but
+                    # release telemetry must use the optimizer-owned
+                    # accumulator. Physical FK lag and contact disturbance
+                    # are not tolerance release.
                     tolerance_aware_rotation_error = float(np.linalg.norm(
                         rotation_vector(target.rotation.T @ actual_rotation),
                     ))
                     if sqp_stage is not None:
                         assert rotational_tolerance is not None
-                        cumulative_release = (
-                            rotational_tolerance.boundary_tolerance(
-                                actual_rotation,
-                            )
-                        )
-                        cumulative_release[
-                            ~rotational_tolerance.ranged
-                        ] = 0.0
+                        cumulative_release = release_state.accumulated.copy()
+                        cumulative_release[~release_state.mask] = 0.0
                         release_subtask_index = min(
                             max(int(phase_classifier.subtask_index), 0),
                             release_subtask_count - 1,
@@ -1715,7 +1799,11 @@ def run_counterfactual_trial(
         evaluation["stage_target_rotation_errors_deg"] = finite_target_errors
         evaluation["orientation_reference"] = {
             "mode": (
-                "zero_tolerance_shadow"
+                "anchored_sqp_release"
+                if spec.controller_mode in (
+                    "sqp_release", "hybrid_stage_release",
+                )
+                else "zero_tolerance_shadow"
                 if rotational_tolerance is not None
                 else "not_applicable"
             ),
@@ -1816,10 +1904,9 @@ def run_counterfactual_trial(
                 )
             ]
             evaluation["sqp_release_measurement"] = (
-                "running positive and negative extrema of the UI-equivalent "
-                "bias-adjusted actual EE rotation error on every released "
-                "axis, sampled throughout each subtask stage relative to "
-                "that stage's fixed stable target"
+                "running positive and negative extrema of the optimizer-owned "
+                "stage cumulative release on every released axis; physical "
+                "FK lag and contact disturbance are excluded"
             )
             evaluation["sqp_release_signs"] = release_signs
             evaluation["sqp_zero_release_fallback_axes"] = fallback_axes

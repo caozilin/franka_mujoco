@@ -24,3 +24,4 @@ class SQPSettings:
     # Reuse their finite-difference gradient inside one SQP solve while the
     # iterate stays in this small joint-space neighbourhood.
     expensive_gradient_refresh_rad: float = 0.015
+    use_nullspace_reduction: bool = False

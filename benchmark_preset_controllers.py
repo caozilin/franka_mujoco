@@ -68,7 +68,7 @@ from tasktol.tolerance.state import (
 
 _SETTLE_TIME_S = 1.0
 _FINAL_HOLD_TICKS = 10
-_CONTROLLERS = ("ranged", "dls", "sqp")
+_CONTROLLERS = ("ranged", "dls", "sqp", "sqp_reduced")
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,7 @@ class Case:
     max_frames: int
     pregrasp_tolerance_deg: tuple[float, float, float] | None = None
     postgrasp_tolerance_deg: tuple[float, float, float] | None = None
+    tolerance_dimensions: int | None = None
 
 
 def _annotation(path: str) -> tuple[dict[str, tuple[float, ...]], dict[str, Any]]:
@@ -138,6 +139,14 @@ def _run(case: Case) -> dict[str, Any]:
                 np.radians(case.postgrasp_tolerance_deg),
             )
         ))
+    if case.tolerance_dimensions is not None:
+        dimensions = int(case.tolerance_dimensions)
+        for stage in ("pregrasp", "postgrasp"):
+            values = list(profiles[stage])
+            profiles[stage] = tuple(
+                value if index < dimensions else 0.0
+                for index, value in enumerate(values)
+            )
     model = load_scene_model(case.scene, "panda")
     configure_contact_solver(model, DEFAULT_MAX_PHYSICS_TIMESTEP)
     handles = find_handles(model)
@@ -175,6 +184,11 @@ def _run(case: Case) -> dict[str, Any]:
     dls = NullspaceIK(model, handles)
     sqp = ConstrainedSQPIK(
         model, handles, SQPSettings(max_iterations=20, max_time_s=0.095), objective,
+    )
+    sqp_reduced = ConstrainedSQPIK(
+        model, handles,
+        SQPSettings(max_iterations=20, max_time_s=0.095, use_nullspace_reduction=True),
+        objective,
     )
     tolerance = RotationalToleranceState(target=initial_rotation, frame=initial_rotation)
     shadow = ZeroToleranceOrientationState(initial_rotation)
@@ -258,6 +272,7 @@ def _run(case: Case) -> dict[str, Any]:
                     instantaneous_rotation,
                     semantic_key=semantic_key,
                     ranged_axes=tolerance.ranged,
+                    stage_target_rotation=tolerance.target,
                     tolerance_frame=tolerance.frame,
                 )
             tolerance.handle_phase_transition(
@@ -352,9 +367,10 @@ def _run(case: Case) -> dict[str, Any]:
                 tolerance_rotation=tolerance.frame,
             )
             previous_dls2, previous_dls = previous_dls, joint_target.copy()
-        elif case.controller == "sqp":
+        elif case.controller in ("sqp", "sqp_reduced"):
             solve_started = time.perf_counter()
-            joint_target, diagnostics = sqp.solve(data, target, active_dofs, tolerance.frame)
+            backend = sqp if case.controller == "sqp" else sqp_reduced
+            joint_target, diagnostics = backend.solve(data, target, active_dofs, tolerance.frame)
             solver_elapsed_ms = (time.perf_counter() - solve_started) * 1000.0
         else:
             solve_started = time.perf_counter()
@@ -433,6 +449,7 @@ def _run(case: Case) -> dict[str, Any]:
         "seed": case.seed,
         "controller": case.controller,
         "tolerance": case.tolerance,
+        "tolerance_dimensions": case.tolerance_dimensions,
         "orientation_reference_mode": case.orientation_reference_mode,
         "maximum_raw_non_tolerance_history_rad": (
             maximum_raw_non_tolerance_history_rad
@@ -475,23 +492,25 @@ def _aggregate(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     keys = sorted({
         (
             row["controller"], row["tolerance"],
-            row["orientation_reference_mode"],
+            row["orientation_reference_mode"], row.get("tolerance_dimensions"),
         )
         for row in rows
     })
-    for controller, tolerance, reference_mode in keys:
+    for controller, tolerance, reference_mode, tolerance_dimensions in keys:
         selected = [
             row for row in rows
             if (
                 row["controller"] == controller
                 and row["tolerance"] == tolerance
                 and row["orientation_reference_mode"] == reference_mode
+                and row.get("tolerance_dimensions") == tolerance_dimensions
             )
         ]
         item: dict[str, Any] = {
             "controller": controller,
             "tolerance": tolerance,
             "orientation_reference_mode": reference_mode,
+            "tolerance_dimensions": tolerance_dimensions,
             "episodes": len(selected),
             "success_rate": float(np.mean([row["success"] for row in selected])),
             "collision_rate": float(np.mean([
@@ -522,6 +541,10 @@ def main() -> None:
         help="Explicit seed; repeat to override annotation search seeds",
     )
     parser.add_argument("--max-frames", type=int, default=600)
+    parser.add_argument(
+        "--tolerance-dimensions", type=int, action="append", choices=(0, 1, 2, 3),
+        default=[], help="Run only selected 0/1/2/3-axis tolerance groups",
+    )
     parser.add_argument(
         "--pregrasp-tolerance-deg", type=float, nargs=3, default=None,
         metavar=("RX", "RY", "RZ"),
@@ -593,6 +616,7 @@ def main() -> None:
         ORIENTATION_REFERENCE_SHADOW,
     )
     tolerance_conditions = (True,) if args.tolerance_only else (False, True)
+    tolerance_dimension_groups = tuple(args.tolerance_dimensions) or (None,)
     cases = [
         Case(
             scene, task, str(path), seed, controller, tolerance,
@@ -608,12 +632,14 @@ def main() -> None:
                 if args.postgrasp_tolerance_deg is None
                 else tuple(args.postgrasp_tolerance_deg)
             ),
+            tolerance_dimensions,
         )
         for scene, task, path, seeds in task_specs
         for seed in seeds
         for controller in controllers
         for tolerance in tolerance_conditions
         for reference_mode in reference_modes
+        for tolerance_dimensions in tolerance_dimension_groups
     ]
     rows: list[dict[str, Any]] = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:

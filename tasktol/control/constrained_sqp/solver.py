@@ -162,6 +162,36 @@ class FullSpaceSQPSolver:
             <= self.settings.inequality_tolerance
         )
 
+    def _solve_reduced_qp(
+        self, hessian, gradient, equality_matrix, equality_rhs,
+        inequality_matrix, inequality_rhs, tolerance,
+    ):
+        """Eliminate linearized equalities and solve the reduced QP."""
+        particular, *_ = np.linalg.lstsq(equality_matrix, equality_rhs, rcond=1e-10)
+        _, singular, vt = np.linalg.svd(equality_matrix, full_matrices=True)
+        rank = int(np.sum(singular > 1e-10 * max(float(singular[0]), 1.0))) if singular.size else 0
+        null = vt[rank:].T
+        if null.shape[1] == 0:
+            from .qp import QPResult
+            residual = float(np.linalg.norm(equality_matrix @ particular - equality_rhs, ord=np.inf))
+            return QPResult(particular, np.zeros(equality_matrix.shape[0]), (), 1,
+                            residual <= max(1e-7, 10.0 * tolerance), "solved")
+        reduced_h = null.T @ hessian @ null
+        reduced_g = null.T @ (hessian @ particular + gradient)
+        reduced_a = inequality_matrix @ null
+        reduced_b = inequality_rhs - inequality_matrix @ particular
+        reduced = self.qp.solve(
+            reduced_h, reduced_g,
+            np.empty((0, null.shape[1])), np.empty(0),
+            reduced_a, reduced_b, tolerance=tolerance,
+        ) if reduced_a.size else self.qp.solve_box(
+            reduced_h, reduced_g,
+            np.full(null.shape[1], -np.inf), np.full(null.shape[1], np.inf),
+            tolerance=tolerance,
+        )
+        from dataclasses import replace
+        return replace(reduced, step=particular + null @ reduced.step)
+
     def solve(
         self,
         objective_with_breakdown: Callable[
@@ -282,6 +312,12 @@ class FullSpaceSQPSolver:
                 qp_equality_jacobian.shape[0] == 0
                 and inequality_jacobian.shape[0] == 0
             )
+            reduced_used = bool(
+                self.settings.use_nullspace_reduction
+                and qp_equality_jacobian.size
+                and not phase_one
+                and self._is_feasible(values)
+            )
             qp_result = (
                 self.qp.solve_box(
                     qp_hessian,
@@ -301,6 +337,12 @@ class FullSpaceSQPSolver:
                     tolerance=self.settings.inequality_tolerance,
                 )
             )
+            if reduced_used:
+                qp_result = self._solve_reduced_qp(
+                    qp_hessian, qp_gradient, qp_equality_jacobian,
+                    qp_equality_rhs, inequality_matrix, inequality_rhs,
+                    self.settings.inequality_tolerance,
+                )
             qp_iterations += qp_result.iterations
             if box_only and not qp_result.success:
                 # A stale/ill-conditioned cross-frame BFGS model must not
@@ -406,34 +448,23 @@ class FullSpaceSQPSolver:
                 hessian = np.eye(q.size)
             else:
                 # SLSQP updates an approximation of the Lagrangian Hessian.
-                equality_count = equality_jacobian.shape[0]
-                equality_multipliers = (
-                    qp_result.multipliers[:equality_count]
-                )
-                lagrangian_gradient = (
-                    gradient
-                    + equality_jacobian.T @ equality_multipliers
-                )
-                new_lagrangian_gradient = (
-                    new_gradient
-                    + new_equality_jacobian.T @ equality_multipliers
-                )
-                active_multipliers = (
-                    qp_result.multipliers[equality_count:]
-                )
-                for row, multiplier in zip(
-                    qp_result.active_set,
-                    active_multipliers,
-                    strict=True,
-                ):
-                    if row < inequality_jacobian.shape[0]:
-                        # NLP convention is h(q)>=0; QP uses -Jh.
-                        lagrangian_gradient -= (
-                            multiplier * inequality_jacobian[row]
-                        )
-                        new_lagrangian_gradient -= (
-                            multiplier * new_inequality_jacobian[row]
-                        )
+                if reduced_used:
+                    lagrangian_gradient = gradient
+                    new_lagrangian_gradient = new_gradient
+                else:
+                    equality_count = equality_jacobian.shape[0]
+                    equality_multipliers = qp_result.multipliers[:equality_count]
+                    lagrangian_gradient = gradient + equality_jacobian.T @ equality_multipliers
+                    new_lagrangian_gradient = new_gradient + new_equality_jacobian.T @ equality_multipliers
+                    for row, multiplier in zip(
+                        qp_result.active_set,
+                        qp_result.multipliers[equality_count:],
+                        strict=True,
+                    ):
+                        if row < inequality_jacobian.shape[0]:
+                            # NLP convention is h(q)>=0; QP uses -Jh.
+                            lagrangian_gradient -= multiplier * inequality_jacobian[row]
+                            new_lagrangian_gradient -= multiplier * new_inequality_jacobian[row]
                 hessian = self._damped_bfgs(
                     hessian,
                     candidate - q,

@@ -20,6 +20,7 @@ from ..ranged_ik.types import (
     validate_axis_task,
 )
 from ...simulation.robot import RobotHandles
+from ...tolerance.release_state import RotationReleaseState
 
 from .solver import ConstraintValues, FullSpaceSQPSolver
 from .types import SQPSettings
@@ -45,6 +46,15 @@ class ConstrainedSQPDiagnostics:
     status: str
     controller_mode: str = "sqp"
     tolerance_ema_weight: float = 0.05
+    candidate_accumulated_release: np.ndarray | None = None
+    release_increment_rad: np.ndarray | None = None
+    release_bound_utilization: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class RotationReleaseStep:
+    state: RotationReleaseState
+    nominal_increment_base: np.ndarray
 
 
 class ConstrainedSQPIK:
@@ -162,9 +172,10 @@ class ConstrainedSQPIK:
         target: TargetPose,
         tasks: tuple[AxisTask, ...],
         tolerance_rotation: np.ndarray | None,
+        rotation_release_step: RotationReleaseStep | None = None,
     ) -> ConstraintValues:
         return self._constraint_values_and_jacobian(
-            q, target, tasks, tolerance_rotation,
+            q, target, tasks, tolerance_rotation, rotation_release_step,
         )[0]
 
     def _constraint_values_and_jacobian(
@@ -173,21 +184,30 @@ class ConstrainedSQPIK:
         target: TargetPose,
         tasks: tuple[AxisTask, ...],
         tolerance_rotation: np.ndarray | None,
+        rotation_release_step: RotationReleaseStep | None = None,
     ) -> tuple[ConstraintValues, tuple[np.ndarray, np.ndarray]]:
         state = self.kinematics.evaluate(
             q,
             include_manipulability=False,
             include_link_points=False,
         )
-        error = self.kinematics.pose_error(
-            state,
-            target.position,
-            target.rotation,
-            tolerance_rotation,
-        )
-        pose_jacobian = self.kinematics.pose_error_jacobian(
-            state, target.rotation, tolerance_rotation,
-        )
+        if rotation_release_step is None:
+            error = self.kinematics.pose_error(state, target.position, target.rotation, tolerance_rotation)
+            pose_jacobian = self.kinematics.pose_error_jacobian(state, target.rotation, tolerance_rotation)
+            cumulative = None
+        else:
+            error = np.zeros(6, dtype=float)
+            error[:3] = state.position - target.position
+            increment, increment_jacobian = self.kinematics.rotation_increment_and_jacobian(
+                state, rotation_release_step.state.anchor_rotation,
+                rotation_release_step.state.frame,
+            )
+            nominal = rotation_release_step.state.frame.T @ np.asarray(
+                rotation_release_step.nominal_increment_base, dtype=float,
+            )
+            error[3:] = increment - nominal
+            pose_jacobian = np.vstack((state.jacobian[:3], increment_jacobian))
+            cumulative = rotation_release_step.state.accumulated + error[3:]
         equality_values: list[float] = list(error[:3])
         equality_rows: list[np.ndarray] = [
             pose_jacobian[index] for index in range(3)
@@ -199,7 +219,7 @@ class ConstrainedSQPIK:
             task = tasks[index]
             value = float(error[index])
             row = pose_jacobian[index]
-            if task.absolute_rotation_reference is not None:
+            if rotation_release_step is None and task.absolute_rotation_reference is not None:
                 absolute_reference = np.asarray(
                     task.absolute_rotation_reference, dtype=float,
                 )
@@ -216,7 +236,21 @@ class ConstrainedSQPIK:
                 )
                 value = float(absolute_error[index])
                 row = absolute_jacobian[index]
-            if task.kind is TaskKind.SPECIFIC:
+            if rotation_release_step is not None and rotation_release_step.state.mask[index - 3]:
+                lower = float(rotation_release_step.state.negative_limits[index - 3])
+                upper = float(rotation_release_step.state.positive_limits[index - 3])
+                inequality_values.extend((cumulative[index - 3] - lower, upper - cumulative[index - 3]))
+                inequality_rows.extend((row, -row))
+            elif rotation_release_step is not None and task.kind is TaskKind.SPECIFIC:
+                # Specific axes remain strict, but in release mode strictness
+                # is relative to this cycle's nominal increment. Their legacy
+                # fixed-stage chart goal is not a cycle residual and must not
+                # be subtracted here (especially at grasp -> postgrasp).
+                residual = value
+                equality_values.append(residual)
+                equality_rows.append(row)
+                strict_rotation_values.append(residual)
+            elif task.kind is TaskKind.SPECIFIC:
                 residual = value - task.goal
                 equality_values.append(residual)
                 equality_rows.append(row)
@@ -257,6 +291,7 @@ class ConstrainedSQPIK:
         target: TargetPose,
         active_dofs: np.ndarray,
         tolerance_rotation: np.ndarray | None = None,
+        rotation_release_step: RotationReleaseStep | None = None,
     ) -> tuple[np.ndarray, ConstrainedSQPDiagnostics]:
         measured_q = data.qpos[self.handles.qpos_ids].copy()
         seed = measured_q if self._xopt is None else self._xopt.copy()
@@ -272,6 +307,8 @@ class ConstrainedSQPIK:
             )
             else None
         )
+        if rotation_release_step is not None:
+            chart_rotation = None
         objective = make_controller_objective(
             self.kinematics,
             target,
@@ -280,6 +317,7 @@ class ConstrainedSQPIK:
             self.objective_settings,
             self._objective_tasks(tasks),
             chart_rotation,
+            rotation_release_step=rotation_release_step,
         )
 
         constraint_cache: dict[
@@ -294,7 +332,7 @@ class ConstrainedSQPIK:
             cached = constraint_cache.get(key)
             if cached is None:
                 cached = self._constraint_values_and_jacobian(
-                    q, target, tasks, chart_rotation,
+                    q, target, tasks, chart_rotation, rotation_release_step,
                 )
                 constraint_cache[key] = cached
             return cached
@@ -326,7 +364,7 @@ class ConstrainedSQPIK:
             result.constraints
             if result.feasible
             else self._constraint_values(
-                command, target, tasks, chart_rotation,
+                command, target, tasks, chart_rotation, rotation_release_step,
             )
         )
         command_state = self.kinematics.evaluate(
@@ -344,6 +382,11 @@ class ConstrainedSQPIK:
             command_cost, command_parts = objective.evaluate(
                 command, include_breakdown=True,
             )
+        release_candidate = (
+            None if rotation_release_step is None else rotation_release_step.state.candidate(
+                command, rotation_release_step.nominal_increment_base,
+            )
+        )
         diagnostics = ConstrainedSQPDiagnostics(
             sigma_min=float(singular_values[-1]),
             manipulability=command_state.manipulability,
@@ -362,5 +405,13 @@ class ConstrainedSQPIK:
             tolerance_violation=command_constraints.inequality_violation,
             status=result.status,
             tolerance_ema_weight=objective.tolerance_ema_weight,
+            candidate_accumulated_release=None if release_candidate is None else release_candidate.accumulated,
+            release_increment_rad=None if release_candidate is None else release_candidate.release_increment,
+            release_bound_utilization=(
+                None if release_candidate is None else np.divide(
+                    np.abs(release_candidate.accumulated),
+                    np.maximum(np.maximum(np.abs(rotation_release_step.state.negative_limits), rotation_release_step.state.positive_limits), 1e-12),
+                )
+            ),
         )
         return command, diagnostics

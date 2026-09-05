@@ -112,7 +112,7 @@ def tolerance_ema_weight_for_tasks(
 class RangedObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
-    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None, *, dynamic_tolerance_penalty: bool = False) -> None:
+    def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None, *, dynamic_tolerance_penalty: bool = False, rotation_release_step=None) -> None:
         self.kinematics = kinematics
         self.target = target
         self.active_dofs = active_dofs
@@ -129,6 +129,7 @@ class RangedObjective:
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
         self.tolerance_rotation = None if tolerance_rotation is None else np.asarray(tolerance_rotation, dtype=float).copy()
         self.dynamic_tolerance_penalty = bool(dynamic_tolerance_penalty)
+        self.rotation_release_step = rotation_release_step
         if len(self.axis_tasks) != 6:
             raise ValueError("RangedIK requires exactly six Cartesian axis tasks.")
         self.groove_loss = LossParameters(c=0.1, a2=10.0)
@@ -302,17 +303,49 @@ class RangedObjective:
         use_manipulability = self.settings.manipulability_weight != 0.0
         use_self_collision = self.settings.self_collision_weight != 0.0
         state = self._state(q, use_manipulability, use_self_collision)
-        pose_error = self.kinematics.pose_error(state, self.target.position, self.target.rotation, self.tolerance_rotation)
+        if self.rotation_release_step is None:
+            pose_error = self.kinematics.pose_error(
+                state, self.target.position, self.target.rotation,
+                self.tolerance_rotation,
+            )
+        else:
+            pose_error = np.zeros(6, dtype=float)
+            pose_error[:3] = state.position - self.target.position
+        release_error = None
+        if self.rotation_release_step is not None:
+            increment, _ = self.kinematics.rotation_increment_and_jacobian(
+                state, self.rotation_release_step.state.anchor_rotation,
+                self.rotation_release_step.state.frame,
+            )
+            nominal = self.rotation_release_step.state.frame.T @ np.asarray(
+                self.rotation_release_step.nominal_increment_base, dtype=float,
+            )
+            release_error = increment - nominal
         parts: dict[str, float] = {}
         for index in range(6):
             task = self.axis_tasks[index]
             if task.kind is TaskKind.FREE:
+                continue
+            # In cumulative-release mode the SQP constraints own all
+            # rotational admissibility. Do not reintroduce the legacy
+            # target-relative RANGE wall as a hidden steering force.
+            if (
+                self.rotation_release_step is not None
+                and index >= 3
+                and not self._uses_dynamic_tolerance_penalty(index, task)
+                and not (
+                    task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
+                    and task.preference_weight > 0.0
+                )
+            ):
                 continue
             weight = self.settings.position_weight if index < 3 else self.settings.rotation_weight
             # Rotational range bounds are signed coordinates in the fixed
             # tolerance frame.  Taking abs() here destroyed the distinction
             # between the lower and upper sides of a ranged/preferred task.
             nominal_error = float(pose_error[index])
+            if release_error is not None and index >= 3:
+                nominal_error = float(release_error[index - 3])
             value_error = self._task_rotation_error(
                 state, index, task, pose_error,
             )
@@ -433,21 +466,48 @@ class RangedObjective:
         use_manipulability = self.settings.manipulability_weight != 0.0
         use_self_collision = self.settings.self_collision_weight != 0.0
         state = self._state(q, use_manipulability, use_self_collision)
-        pose_error = self.kinematics.pose_error(
-            state,
-            self.target.position,
-            self.target.rotation,
-            self.tolerance_rotation,
-        )
-        pose_jacobian = self.kinematics.pose_error_jacobian(
-            state,
-            self.target.rotation,
-            self.tolerance_rotation,
-        )
+        if self.rotation_release_step is None:
+            pose_error = self.kinematics.pose_error(
+                state,
+                self.target.position,
+                self.target.rotation,
+                self.tolerance_rotation,
+            )
+        else:
+            pose_error = np.zeros(6, dtype=float)
+            pose_error[:3] = state.position - self.target.position
         gradient = np.zeros_like(q)
+        release_error = None
+        release_jacobian = None
+        if self.rotation_release_step is not None:
+            increment, release_jacobian = self.kinematics.rotation_increment_and_jacobian(
+                state, self.rotation_release_step.state.anchor_rotation,
+                self.rotation_release_step.state.frame,
+            )
+            nominal = self.rotation_release_step.state.frame.T @ np.asarray(
+                self.rotation_release_step.nominal_increment_base, dtype=float,
+            )
+            release_error = increment - nominal
+        pose_jacobian = (
+            self.kinematics.pose_error_jacobian(
+                state, self.target.rotation, self.tolerance_rotation,
+            )
+            if self.rotation_release_step is None
+            else np.vstack((state.jacobian[:3], release_jacobian))
+        )
 
         for index, task in enumerate(self.axis_tasks):
             if task.kind is TaskKind.FREE:
+                continue
+            if (
+                self.rotation_release_step is not None
+                and index >= 3
+                and not self._uses_dynamic_tolerance_penalty(index, task)
+                and not (
+                    task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
+                    and task.preference_weight > 0.0
+                )
+            ):
                 continue
             weight = (
                 self.settings.position_weight
@@ -455,12 +515,18 @@ class RangedObjective:
                 else self.settings.rotation_weight
             )
             nominal_value = float(pose_error[index])
+            if release_error is not None and index >= 3:
+                nominal_value = float(release_error[index - 3])
             value = self._task_rotation_error(
                 state, index, task, pose_error,
             )
+            if release_error is not None and index >= 3:
+                value = float(release_error[index - 3])
             task_jacobian = self._task_rotation_jacobian(
                 state, index, task, pose_jacobian,
             )
+            if release_jacobian is not None and index >= 3:
+                task_jacobian = release_jacobian[index - 3]
             derivative = 0.0
             if task.kind is TaskKind.SPECIFIC:
                 derivative = float(
@@ -743,6 +809,7 @@ def make_controller_objective(
     settings: ObjectiveSettings,
     axis_tasks: tuple[AxisTask, ...],
     tolerance_rotation: np.ndarray | None,
+    rotation_release_step=None,
 ) -> RangedObjective:
     """Build the identical live objective used by every optimizer backend."""
     return RangedObjective(
@@ -754,4 +821,5 @@ def make_controller_objective(
         axis_tasks,
         tolerance_rotation,
         dynamic_tolerance_penalty=True,
+        rotation_release_step=rotation_release_step,
     )

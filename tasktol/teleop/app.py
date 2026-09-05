@@ -21,7 +21,7 @@ from ..config import (
     TELEOP_DT,
     VIEWER_REFRESH_HZ,
 )
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings, RotationReleaseStep
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..tasks import create_task_evaluator
@@ -62,12 +62,10 @@ from ..tolerance.state import (
     RotationalToleranceState,
     ZeroToleranceOrientationState,
 )
+from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.runtime import (
     advance_reference_pose,
-    advance_shadow_orientation_reference,
     configure_rotation_axis_tasks,
-    handoff_rotation_phase,
-    project_rotation_cycle_target,
 )
 from ..tolerance.context import resolve_task_tolerance_context
 from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
@@ -252,6 +250,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     )
     objective_settings = constrained_sqp.objective_settings
     joint_target = robot_spec.home_q.copy()
+    release_state = RotationReleaseState(
+        rotation_for_joint=lambda q: constrained_sqp.kinematics.evaluate(
+            q, include_manipulability=False, include_link_points=False,
+        ).rotation,
+    )
     # A 10 Hz planner produces joint-space waypoints.  The physics loop
     # linearly interpolates the actuator command at every 1 kHz step.
     joint_command = robot_spec.home_q.copy()
@@ -463,7 +466,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             previous_active_stage = rotational_tolerance.active_stage
-            previous_ranged_axes = rotational_tolerance.ranged.copy()
             if snapshot.active_stage in (1, 3):
                 # Grasp and Release retain the preceding stable coordinate
                 # system but force every rotational axis to Specific.
@@ -769,6 +771,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     interpolation_elapsed = TELEOP_DT
                     constrained_sqp.reset()
                     joint_tracker.reset()
+                    release_state.reset()
                     teleop_accumulator = TELEOP_DT
                     start_evaluation()
                     preset_evaluation_active = True
@@ -797,23 +800,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.active_stage != previous_active_stage
             )
             if stage_changed:
-                _, transition_rotation = ee_pose(data, handles)
-                if np.any(previous_ranged_axes):
-                    # The stage-level release is measured once from the
-                    # endpoint pose versus its corresponding planned pose.
-                    last_rotation_task_error = (
-                        rotational_tolerance.error(
-                            transition_rotation, target.rotation,
-                        )
-                    )
-                target.rotation = handoff_rotation_phase(
-                    rotational_tolerance,
-                    previous_active_stage,
-                    snapshot.active_stage,
-                    target.rotation,
-                    instantaneous_rotation_target,
-                    previous_ranged_axes,
-                )
+                # Release state owns the rotational handoff. Keep the
+                # nominal target continuous across gripper phases instead of
+                # applying the legacy target-relative correction.
+                last_rotation_task_error[:] = 0.0
                 instantaneous_rotation_target = target.rotation.copy()
 
         if reset_scene:
@@ -849,6 +839,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             home_hold = True
             trajectory_previous_q = robot_spec.home_q.copy()
             constrained_sqp.reset()
+            release_state.reset()
             joint_tracker.reset()
             gripper_phase_classifier.reset()
             if contact_markers is not None:
@@ -877,6 +868,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             interpolation_goal = robot_spec.home_q.copy()
             interpolation_elapsed = 0.0
             constrained_sqp.reset()
+            release_state.reset()
             joint_tracker.reset()
             teleop_accumulator = 0.0
         if home_hold and _has_enabled_command(pressed, active_dofs):
@@ -904,7 +896,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             teleop_accumulator = 0.0
         else:
             while teleop_accumulator + 1e-12 >= TELEOP_DT:
-                previous_optimized_rotation = target.rotation.copy()
                 rotation_action = np.zeros(3)
                 evaluation_reference_start_position = (
                     evaluation_reference_goal_position.copy()
@@ -995,17 +986,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     movement = float(np.linalg.norm(current_q - trajectory_previous_q))
                     trajectory_previous_q = current_q.copy()
                     trajectory_recorder.append(raw_action, gripper_closed, include=evaluation_commanded or movement >= IDLE_JOINT_MOVEMENT_THRESHOLD_RAD)
-                target.rotation, _ = advance_shadow_orientation_reference(
-                    rotational_tolerance,
-                    zero_tolerance_shadow,
-                    previous_optimized_rotation,
-                    rotation_action,
-                    semantic_key=(
-                        active_scene_choice,
-                        int(rotational_tolerance.active_stage),
-                        int(observed_dynamic_replans),
-                    ),
-                )
+                # `target.rotation` was advanced from the action above. The
+                # anchored release path must not be overwritten by the old
+                # shadow/projection reference.
                 # The preset supplies only the Cartesian increment.
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
@@ -1020,34 +1003,69 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 cycle_rotation_target = target.rotation.copy()
                 cycle_position_target = target.position.copy()
-                joint_target, diagnostics = constrained_sqp.solve(
-                    data,
-                    target,
-                    active_dofs,
-                    rotational_tolerance.frame,
+                release_key = (
+                    active_scene_choice,
+                    # Physical RELEASE reuses the POSTGRASP release
+                    # accumulator while the fingers open.
+                    2 if int(rotational_tolerance.active_stage) == 3
+                    and release_state.stage_key is not None
+                    else int(rotational_tolerance.active_stage),
+                    tuple(np.round(rotational_tolerance.frame.reshape(-1), 12)),
+                    tuple((release_state.mask if int(rotational_tolerance.active_stage) == 3
+                           and release_state.stage_key is not None
+                           else rotational_tolerance.ranged).tolist()),
+                    tuple(np.round(
+                        release_state.negative_limits
+                        if int(rotational_tolerance.active_stage) == 3
+                        and release_state.stage_key is not None
+                        else rotational_tolerance.negative_limits, 12,
+                    )),
+                    tuple(np.round(
+                        release_state.positive_limits
+                        if int(rotational_tolerance.active_stage) == 3
+                        and release_state.stage_key is not None
+                        else rotational_tolerance.positive_limits, 12,
+                    )),
                 )
+                # The release controller owns the rotational command in every
+                # phase.  A zero mask means all axes are strict for this
+                # stage, but still uses the same anchored SO(3) increment
+                # path, so grasp/release cannot fall back to target-relative
+                # correction.
+                if release_state.stage_key != release_key:
+                    release_state.begin_stage(
+                        release_key,
+                        rotational_tolerance.frame,
+                        release_key[3],
+                        release_key[4],
+                        release_key[5],
+                        joint_target,
+                    )
+                release_step = RotationReleaseStep(
+                    release_state, np.asarray(rotation_action, dtype=float),
+                )
+                joint_target, diagnostics = constrained_sqp.solve(
+                    data, target, active_dofs, rotational_tolerance.frame,
+                    rotation_release_step=release_step,
+                )
+                if diagnostics.feasible:
+                    release_state.commit(
+                        joint_target, diagnostics.candidate_accumulated_release,
+                    )
                 optimized_pose = constrained_sqp.kinematics.evaluate(
                     joint_target,
                     include_manipulability=False,
                     include_link_points=False,
                 )
-                if np.any(rotational_tolerance.ranged):
-                    (
-                        instantaneous_rotation_target,
-                        last_rotation_task_error,
-                    ) = project_rotation_cycle_target(
-                        rotational_tolerance,
-                        cycle_rotation_target,
-                        optimized_pose.rotation,
-                        rotation_tasks,
-                    )
-                else:
-                    last_rotation_task_error[:] = 0.0
-                    instantaneous_rotation_target = cycle_rotation_target.copy()
+                last_rotation_task_error[:] = 0.0
+                # target.rotation remains the nominal action reference. The
+                # optimizer-owned release accumulator is the only legal
+                # rotational correction in this controller.
+                instantaneous_rotation_target = cycle_rotation_target.copy()
                 # Position never accepts FK error. Rotation accepts only the
                 # legal optimized coordinates on explicitly ranged axes.
                 target.position = cycle_position_target
-                target.rotation = instantaneous_rotation_target.copy()
+                target.rotation = cycle_rotation_target.copy()
                 evaluation_reference_goal_position = target.position.copy()
                 evaluation_reference_goal_rotation = (
                     instantaneous_rotation_target.copy()
@@ -1152,7 +1170,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             # Tolerance telemetry is the measured EE pose relative to the
             # controller's released target, not release relative to the VLA
             # nominal branch.  Keep the latter only for internal handoff.
-            tolerance_deg = np.degrees(rotation_goal_error)
+            # In the anchored SQP path tolerance telemetry is the optimizer's
+            # accepted cumulative release. Physical FK error and the legacy
+            # target-relative boundary coordinate are not release decisions.
+            tolerance_release = release_state.accumulated.copy()
+            tolerance_release[~release_state.mask] = 0.0
+            tolerance_deg = np.degrees(tolerance_release)
             goal_error = np.concatenate((target.position - position, rotation_goal_error))
             # Only released translations are omitted.  Ranged rotations remain
             # real tasks and their bounded error must stay visible.
@@ -1164,8 +1187,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # Bias-adjusted task statistics are always measured against
                 # the fixed stage target stored by the tolerance state. The
                 # moving VLA nominal target is a different diagnostic.
-                np.degrees(rotational_tolerance.boundary_tolerance(rotation)),
-                np.degrees(rotational_tolerance.postgrasp_error_bias),
+                tolerance_deg,
+                np.zeros(3),
                 live_tolerance_ema_weights,
             )
             panel.evaluation(
