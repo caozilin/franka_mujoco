@@ -3,7 +3,11 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.constrained_sqp import (
+    ConstrainedSQPIK,
+    RotationReleaseStep,
+    SQPSettings,
+)
 from tasktol.control.constrained_sqp.qp import SmallActiveSetQP
 from tasktol.control.constrained_sqp.solver import (
     ConstraintValues,
@@ -31,6 +35,7 @@ from tasktol.tolerance.projection import (
     stage_handoff_target,
 )
 from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.release_state import RotationReleaseState
 
 
 def _home():
@@ -406,6 +411,76 @@ def test_sqp_weighted_objective_optimizes_inside_rotation_tolerance() -> None:
     assert "Tolerance loss" in diagnostics.task_penalties
     assert np.max(np.abs(error[:3])) <= 0.01
     assert np.max(np.abs(error[4:])) <= 0.01
+
+
+def test_release_objective_uses_anchored_increment_not_stage_target() -> None:
+    model, data, handles, position, rotation = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    target = TargetPose(
+        position,
+        rotation @ rotation_matrix(np.array((1.0, 0.0, 0.0))),
+    )
+    active = np.ones(6, dtype=bool)
+    task = AxisTask(
+        TaskKind.FLAT_RANGE,
+        lower=-0.5,
+        upper=0.5,
+        preference_weight=1.0,
+        absolute_lower=-0.5,
+        absolute_upper=0.5,
+        absolute_rotation_reference=target.rotation,
+    )
+    controller.set_axis_task(3, task)
+    state = RotationReleaseState()
+    state.begin_stage(
+        "postgrasp",
+        rotation,
+        np.array((True, False, False)),
+        np.array((0.5, 0.5, 0.5)),
+        np.array((0.5, 0.5, 0.5)),
+        rotation,
+    )
+    objective = make_controller_objective(
+        controller.kinematics,
+        target,
+        active,
+        MotionState(data.qpos[handles.qpos_ids].copy(),
+                    data.qpos[handles.qpos_ids].copy(),
+                    data.qpos[handles.qpos_ids].copy()),
+        controller.objective_settings,
+        controller._resolve_axis_tasks(active),
+        None,
+        rotation_release_step=RotationReleaseStep(
+            state, np.zeros(3),
+        ),
+    )
+    cost, breakdown = objective.evaluate(
+        data.qpos[handles.qpos_ids].copy(), include_breakdown=True,
+    )
+    # The candidate has zero anchored release increment.  Its release-mode
+    # cost must depend on that increment, not on the unrelated fixed-stage
+    # target pose.  Rebuilding the objective with a different stage target
+    # must therefore leave the result unchanged.
+    shifted = TargetPose(
+        position,
+        rotation @ rotation_matrix(np.array((0.2, -0.1, 0.3))),
+    )
+    shifted_objective = make_controller_objective(
+        controller.kinematics,
+        shifted,
+        active,
+        objective.motion,
+        controller.objective_settings,
+        controller._resolve_axis_tasks(active),
+        None,
+        rotation_release_step=RotationReleaseStep(state, np.zeros(3)),
+    )
+    shifted_cost = shifted_objective.evaluate(
+        data.qpos[handles.qpos_ids].copy(),
+    )
+    assert np.isfinite(cost)
+    assert np.isclose(cost, shifted_cost, atol=1e-10)
+    assert np.isfinite(breakdown["pose_3_flat_range"])
 
 
 def test_cached_expensive_gradient_preserves_tolerance_solution() -> None:

@@ -407,6 +407,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal observed_dynamic_replans
         preset_task.cancel(reason)
         observed_dynamic_replans = 0
+        # A cancelled preset is a new manual-control context. Do not carry
+        # its stage-local cumulative release into the next command stream.
+        release_state.reset()
         stop_preset_evaluation()
 
     def step() -> bool:
@@ -1005,6 +1008,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 cycle_position_target = target.position.copy()
                 release_key = (
                     active_scene_choice,
+                    # A dynamic preset replan starts a new manipulation
+                    # subtask.  Its stage can be numerically identical to the
+                    # previous one, but the cumulative release budget belongs
+                    # to the old subtask and must not leak into the new one.
+                    int(observed_dynamic_replans),
                     # Physical RELEASE reuses the POSTGRASP release
                     # accumulator while the fingers open.
                     2 if int(rotational_tolerance.active_stage) == 3
@@ -1036,9 +1044,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_state.begin_stage(
                         release_key,
                         rotational_tolerance.frame,
-                        release_key[3],
                         release_key[4],
                         release_key[5],
+                        release_key[6],
                         joint_target,
                     )
                 release_step = RotationReleaseStep(
@@ -1058,10 +1066,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     include_link_points=False,
                 )
                 last_rotation_task_error[:] = 0.0
-                # target.rotation remains the nominal action reference. The
-                # optimizer-owned release accumulator is the only legal
-                # rotational correction in this controller.
-                instantaneous_rotation_target = cycle_rotation_target.copy()
+                # The cumulative release state is the only tolerance
+                # reference in this controller.  Do not project the
+                # optimized pose against the newly selected stage target:
+                # that legacy fixed-target chart creates a discontinuity when
+                # entering Post-grasp (often an apparent +/-30 degree jump).
+                # Telemetry error is the measured EE rotation relative to the
+                # pose actually selected by this SQP cycle.  The nominal VLA
+                # target remains in ``target.rotation`` for the next action
+                # integration, but it is not the optimizer target and must
+                # not be used as the live error reference.
+                instantaneous_rotation_target = optimized_pose.rotation.copy()
                 # Position never accepts FK error. Rotation accepts only the
                 # legal optimized coordinates on explicitly ranged axes.
                 target.position = cycle_position_target

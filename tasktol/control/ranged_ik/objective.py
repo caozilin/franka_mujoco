@@ -346,8 +346,18 @@ class RangedObjective:
             nominal_error = float(pose_error[index])
             if release_error is not None and index >= 3:
                 nominal_error = float(release_error[index - 3])
-            value_error = self._task_rotation_error(
-                state, index, task, pose_error,
+            # Release-mode constraints and gradients are expressed in the
+            # anchored cumulative-increment chart.  Reusing the fixed-stage
+            # absolute wall here makes the objective disagree with its
+            # gradient (and assigns a large cost to an otherwise admissible
+            # postgrasp pose), which can make the first release solve fail its
+            # merit line search immediately.
+            value_error = (
+                nominal_error
+                if release_error is not None and index >= 3
+                else self._task_rotation_error(
+                    state, index, task, pose_error,
+                )
             )
             if task.kind is TaskKind.SPECIFIC:
                 value = groove(value_error, task.goal, self.groove_loss)

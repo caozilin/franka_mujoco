@@ -352,17 +352,25 @@ class ConstrainedSQPIK:
                 self.solver.settings.expensive_gradient_refresh_rad,
             ),
         )
-        # Hard means hard: never publish an infeasible reference and never
-        # contaminate the motion history with a rejected SQP iterate.
-        command = result.q if result.feasible else seed
-        if result.feasible:
+        # A solve is committed atomically.  A line-search failure can happen
+        # after one or more accepted major iterations, leaving ``result.q``
+        # feasible but still an unfinished intermediate.  Publishing that
+        # point lets a failed solve create a large joint jump and advances the
+        # release accumulator from a non-final iterate.  Only a completed or
+        # time-limited feasible solve is publishable; all other failures retry
+        # from the previous accepted seed with a fresh Hessian model.
+        publishable = result.feasible and result.status != "merit line search failed"
+        command = result.q if publishable else seed
+        if publishable:
             self._previous_state2 = previous.copy()
             self._previous_state = seed.copy()
             self._xopt = result.q.copy()
+        elif result.status == "merit line search failed":
+            self.solver.reset()
 
         command_constraints = (
             result.constraints
-            if result.feasible
+            if publishable
             else self._constraint_values(
                 command, target, tasks, chart_rotation, rotation_release_step,
             )
@@ -375,7 +383,7 @@ class ConstrainedSQPIK:
         singular_values = np.linalg.svd(
             command_state.jacobian, compute_uv=False,
         )
-        if result.feasible:
+        if publishable:
             command_cost = result.cost
             command_parts = result.task_costs
         else:
@@ -398,7 +406,7 @@ class ConstrainedSQPIK:
             elapsed_ms=result.elapsed_ms,
             task_costs=command_parts,
             task_penalties=objective.penalty_breakdown(command_parts),
-            feasible=result.feasible,
+            feasible=publishable,
             converged=result.converged,
             position_residual=command_constraints.position_residual,
             strict_rotation_residual=command_constraints.rotation_residual,

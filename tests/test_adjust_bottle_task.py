@@ -571,6 +571,17 @@ def test_terminal_upright_pose_ignores_residual_bottle_velocity() -> None:
     assert "stable_now" not in result["final_conditions"], result
 
 
+def test_bottle_evaluator_uses_ten_degree_upright_threshold() -> None:
+    for scene in ("Adjust Cylindrical Bottle", "Adjust Rectangular Bottle"):
+        model = load_scene_model(scene, "panda")
+        data = mujoco.MjData(model)
+        manager = SceneManager(model, loaded_scene=scene)
+        manager.activate(data, scene)
+        ObjectLayoutRandomizer(model, manager).apply(data, -1)
+        evaluator = create_task_evaluator(scene, ADJUST_BOTTLE_TASK, model, data)
+        assert np.isclose(evaluator.upright_angle_rad, np.deg2rad(10.0))
+
+
 def main() -> None:
     check_seeded_bottle_variants()
     check_task_bottle_geometry()

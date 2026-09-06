@@ -142,7 +142,7 @@ uv run python benchmark_unbounded_tolerance.py \
   --episodes 20 \
   --workers 10 \
   --randomize-environment \
-  --output analysis_results/unbounded_tolerance/all_training_tol10_v3 \
+  --output analysis_results/unbounded_tolerance/all_training_tol10_v4 \
   --unbounded-rotation-tolerance-deg 30
 
 # ==================== v3 混合观测数据集 ====================

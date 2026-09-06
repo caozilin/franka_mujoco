@@ -433,10 +433,14 @@ class FullSpaceSQPSolver:
                     break
                 alpha *= 0.5
             if not accepted:
-                if best is None or best[0] >= merit:
-                    status = "merit line search failed"
-                    break
-                _, candidate, candidate_cost, candidate_values = best
+                # ``best`` is only a diagnostic fallback.  It may improve the
+                # scalar merit while still violating the Armijo condition;
+                # publishing it would turn a globalization failure into an
+                # unbounded joint-reference jump.  Keep the last accepted
+                # iterate so the caller can retry from a coherent command on
+                # the next control tick.
+                status = "merit line search failed"
+                break
 
             new_gradient = gradient_at(candidate)
             new_equality_jacobian, new_inequality_jacobian = (

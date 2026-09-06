@@ -41,7 +41,7 @@ class AdjustBottleEvaluator:
         model: mujoco.MjModel,
         data: mujoco.MjData | None = None,
         *,
-        upright_angle_rad: float = np.deg2rad(20.0),
+        upright_angle_rad: float = np.deg2rad(10.0),
         stable_frames: int = 5,
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
