@@ -42,6 +42,16 @@ def test_case_keeps_task_mask_and_makes_only_masked_axes_unbounded() -> None:
     assert case.spec.sqp_stage_rotation_masks == ((0, 1, 0), (1, 1, 1))
     assert case.spec.environment_seed == 123
 
+    zero_weight = build_case(
+        task, 0, 456,
+        robot_uid="ur5e",
+        maximum_frames=80,
+        object_clearance_m=0.04,
+        randomize_environment=False,
+        tolerance_weight=0.0,
+    )
+    assert zero_weight.spec.sqp_objective_weights[-1] == 0.0
+
 
 def test_release_rows_include_strict_zero_stages_and_observation_counts() -> None:
     evaluation = {

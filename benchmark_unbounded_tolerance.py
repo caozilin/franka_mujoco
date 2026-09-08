@@ -141,6 +141,7 @@ def build_case(
     object_clearance_m: float,
     randomize_environment: bool,
     unbounded_rotation_tolerance_deg: float = 45.0,
+    tolerance_weight: float = 1.0,
 ) -> EpisodeCase:
     masks = task_rotation_masks(task)
     tolerance = unbounded_rotation_tolerance_deg
@@ -174,6 +175,10 @@ def build_case(
             sqp_stage_positive_limits_deg=(
                 (tolerance, tolerance, tolerance),
                 (tolerance, tolerance, tolerance),
+            ),
+            sqp_objective_weights=(
+                50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01,
+                tolerance_weight,
             ),
         ),
     )
@@ -504,6 +509,12 @@ def parse_args() -> argparse.Namespace:
         help="Finite +/- rotation tolerance used instead of infinite release bounds.",
     )
     parser.add_argument(
+        "--tolerance-weight",
+        type=float,
+        default=1.0,
+        help="SQP tolerance/intent loss weight (default: 1.0).",
+    )
+    parser.add_argument(
         "--randomize-environment", action="store_true",
         help="Also randomize table, front camera and lighting from each episode seed",
     )
@@ -544,6 +555,8 @@ def main() -> None:
         raise ValueError(
             "--unbounded-rotation-tolerance-deg must be in [0, 90] degrees"
         )
+    if not np.isfinite(args.tolerance_weight) or args.tolerance_weight < 0.0:
+        raise ValueError("--tolerance-weight must be finite and non-negative")
     tasks = (
         training_tasks()
         if args.all_training_tasks
@@ -560,6 +573,7 @@ def main() -> None:
             object_clearance_m=args.object_clearance,
             randomize_environment=args.randomize_environment,
             unbounded_rotation_tolerance_deg=args.unbounded_rotation_tolerance_deg,
+            tolerance_weight=args.tolerance_weight,
         )
         for task in tasks
         for episode_index, seed in enumerate(seeds)
@@ -699,6 +713,7 @@ def main() -> None:
         "episodes_per_task": args.episodes,
         "episode_seeds": list(seeds),
         "controller": "sqp_release",
+        "tolerance_weight": float(args.tolerance_weight),
         "rotation_policy": {
             "pregrasp": "task-mask axes unbounded",
             "grasp": "Rx/Ry/Rz specific",

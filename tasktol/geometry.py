@@ -174,6 +174,36 @@ def rotation_tolerance_coordinates(
     )
 
 
+def nominal_rotation_coordinates(
+    actual: np.ndarray,
+    nominal: np.ndarray,
+    tolerance_frame: np.ndarray,
+) -> np.ndarray:
+    """Measure nominal-relative release in the declared tolerance axes.
+
+    R_nom defines the zero pose; F defines the axes. These are independent:
+    e = Euler_XYZ(F.T @ R_actual @ R_nom.T @ F).
+    Using R_nom.T @ R_actual instead silently measures in tool axes and can
+    swap gravity-Z with tool-X when the gripper is sideways. Require F
+    explicitly so constraints, gradients, bias and telemetry share this chart.
+    """
+    return rotation_tolerance_coordinates(actual, nominal, tolerance_frame)
+
+
+def rotation_increment_coordinates(
+    increment: np.ndarray,
+    frame: np.ndarray,
+) -> np.ndarray:
+    """Express a base-frame exponential increment in a fixed XYZ frame."""
+    value = np.asarray(increment, dtype=float)
+    frame_array = np.asarray(frame, dtype=float)
+    if value.shape != (3,) or frame_array.shape != (3, 3):
+        raise ValueError("Rotation increment coordinates require a 3-vector and 3x3 frame")
+    return fixed_xyz_rotation_angles(
+        frame_array.T @ rotation_matrix(value) @ frame_array,
+    )
+
+
 def rotation_from_tolerance_coordinates(
     target: np.ndarray,
     frame: np.ndarray,
@@ -203,10 +233,6 @@ def rotation_tolerance_coordinate_jacobian(
     _, pitch, yaw = (float(item) for item in coordinates)
     sy, cy = math.sin(pitch), math.cos(pitch)
     sz, cz = math.sin(yaw), math.cos(yaw)
-    if abs(cy) <= 1.0e-8:
-        raise ValueError(
-            "Fixed-axis XYZ tolerance Jacobian is singular at pitch +/- pi/2",
-        )
     # omega_F = E(q) qdot for q = [roll_x, pitch_y, yaw_z].
     rate_to_spatial = np.array((
         (cz * cy, -sz, 0.0),
@@ -216,7 +242,35 @@ def rotation_tolerance_coordinate_jacobian(
     angular = np.asarray(angular_world_jacobian, dtype=float)
     if angular.ndim != 2 or angular.shape[0] != 3:
         raise ValueError("Angular Jacobian must have shape (3, N)")
+    # At the Euler chart's gimbal line the three rates are not uniquely
+    # recoverable.  Keep the same Euler-coordinate residuals, but use the
+    # minimum-norm damped solve instead of aborting the whole IK cycle.
+    if abs(cy) <= 1.0e-8:
+        damping = 1.0e-8
+        gram = rate_to_spatial.T @ rate_to_spatial + damping * np.eye(3)
+        return np.linalg.solve(
+            gram, rate_to_spatial.T @ (np.asarray(frame).T @ angular),
+        )
     return np.linalg.solve(rate_to_spatial, np.asarray(frame).T @ angular)
+
+
+def nominal_rotation_coordinate_jacobian(
+    actual: np.ndarray,
+    nominal: np.ndarray,
+    angular_world_jacobian: np.ndarray,
+    tolerance_frame: np.ndarray,
+) -> np.ndarray:
+    """Jacobian for :func:`nominal_rotation_coordinates`."""
+    actual_array = np.asarray(actual, dtype=float)
+    nominal_array = np.asarray(nominal, dtype=float)
+    if actual_array.shape != (3, 3) or nominal_array.shape != (3, 3):
+        raise ValueError("Nominal rotation Jacobian requires two 3x3 rotations")
+    return rotation_tolerance_coordinate_jacobian(
+        actual_array,
+        nominal_array,
+        tolerance_frame,
+        angular_world_jacobian,
+    )
 
 
 def rotation_6d_to_matrix(value: np.ndarray, name: str = "rotation 6D") -> np.ndarray:

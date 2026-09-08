@@ -3,7 +3,7 @@
 **Task-Conditioned Tolerance Learning for Vision-Language-Action Models**
 
 This repository provides a Windows-native MuJoCo workcell for Franka Panda
-teleoperation, task-tolerance annotation, Shadow-SQP control, reproducible
+teleoperation, task-tolerance annotation, constrained SQP control, reproducible
 demonstration collection, and policy benchmarking.
 
 Task tolerance is an end-effector orientation offset from a VLA nominal target,
@@ -46,10 +46,10 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The main UI exposes one supported controller: constrained Shadow SQP. A
-zero-tolerance shadow carries the VLA-only nominal orientation, while SQP
-produces a separate feasible orientation without feeding released history back
-into that nominal branch. Legacy RangedIK, BlockSQP, DLS, impedance, and
+The main UI exposes one supported controller: constrained SQP with a pre-SQP rotation reference. The
+pre-SQP reference carries the projected nominal orientation, while SQP
+produces a separate feasible orientation and retains the cumulative release
+state. Legacy RangedIK, BlockSQP, DLS, impedance, and
 baseline-SQP modules remain only for reproducing older experiments and are no
 longer maintained by the interactive path.
 
@@ -97,7 +97,7 @@ with the same checkpoint. The exact server command is documented in
 [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 
 Older OpenPI controller-comparison switches are retained only to reproduce
-archived experiments. They are not part of the maintained Shadow-SQP runtime.
+archived experiments. They are not part of the maintained constrained-SQP runtime.
 
 For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
@@ -148,13 +148,13 @@ tasktol/
   config.py                  shared runtime constants and project paths
   geometry.py                SO(3), rotvec, fixed XYZ/RPY, and action math
   control/
-    constrained_sqp/         maintained Shadow-SQP optimizer and active-set QP
+    constrained_sqp/         maintained constrained-SQP optimizer and active-set QP
     ranged_ik/               shared kinematics/objective plus archived PANOC
     block_sqp/, dls.py,
     impedance.py             archived controller-comparison implementations
   tolerance/
     projection.py            generic fixed-chart 8-mask projection
-    state.py                 stage constraints, intent state, shadow reference
+    state.py                 stage constraints, intent state, pre-SQP reference
     runtime.py               controller-independent reference orchestration
   simulation/
     robot.py                 Panda handles, home pose, gripper/contact setup

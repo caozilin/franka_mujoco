@@ -53,15 +53,15 @@ from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.runtime import (
     advance_reference_pose,
-    advance_shadow_orientation_reference,
+    advance_pre_sqp_rotation_reference,
     project_rotation_cycle_target,
 )
 from tasktol.tolerance.state import (
     ORIENTATION_REFERENCE_BASELINE,
     ORIENTATION_REFERENCE_MODES,
-    ORIENTATION_REFERENCE_SHADOW,
+    ORIENTATION_REFERENCE_PRE_SQP,
     RotationalToleranceState,
-    ZeroToleranceOrientationState,
+    PreSQPReferenceState,
     stage_handoff_target,
 )
 
@@ -191,7 +191,7 @@ def _run(case: Case) -> dict[str, Any]:
         objective,
     )
     tolerance = RotationalToleranceState(target=initial_rotation, frame=initial_rotation)
-    shadow = ZeroToleranceOrientationState(initial_rotation)
+    pre_sqp_reference_state = PreSQPReferenceState(initial_rotation)
     active_dofs = np.ones(6, dtype=bool)
     target = TargetPose(initial_position.copy(), initial_rotation.copy())
     instantaneous_rotation = initial_rotation.copy()
@@ -266,13 +266,13 @@ def _run(case: Case) -> dict[str, Any]:
             instantaneous_rotation = target.rotation.copy()
             if (
                 case.orientation_reference_mode
-                == ORIENTATION_REFERENCE_SHADOW
+                == ORIENTATION_REFERENCE_PRE_SQP
             ):
-                shadow.reset(
+                pre_sqp_reference_state.reset(
                     instantaneous_rotation,
                     semantic_key=semantic_key,
                     ranged_axes=tolerance.ranged,
-                    stage_target_rotation=tolerance.target,
+                    nominal_rotation_reference=tolerance.target,
                     tolerance_frame=tolerance.frame,
                 )
             tolerance.handle_phase_transition(
@@ -287,16 +287,16 @@ def _run(case: Case) -> dict[str, Any]:
         if tick < len(actions):
             if (
                 case.orientation_reference_mode
-                == ORIENTATION_REFERENCE_SHADOW
+                == ORIENTATION_REFERENCE_PRE_SQP
             ):
                 tolerance.update_intent(action.value[3:6], TELEOP_DT)
                 target.position = target.position + action.value[:3]
                 (
                     target.rotation,
-                    shadow_diagnostics,
-                ) = advance_shadow_orientation_reference(
+                    pre_sqp_diagnostics,
+                ) = advance_pre_sqp_rotation_reference(
                     tolerance,
-                    shadow,
+                    pre_sqp_reference_state,
                     previous_optimized_rotation,
                     action.value[3:6],
                     semantic_key=semantic_key,
@@ -309,9 +309,9 @@ def _run(case: Case) -> dict[str, Any]:
                     tolerance=tolerance,
                     dt=TELEOP_DT,
                 )
-                _, shadow_diagnostics = advance_shadow_orientation_reference(
+                _, pre_sqp_diagnostics = advance_pre_sqp_rotation_reference(
                     tolerance,
-                    shadow,
+                    pre_sqp_reference_state,
                     previous_optimized_rotation,
                     action.value[3:6],
                     semantic_key=semantic_key,
@@ -321,16 +321,16 @@ def _run(case: Case) -> dict[str, Any]:
                 maximum_raw_non_tolerance_history_rad = max(
                     maximum_raw_non_tolerance_history_rad,
                     float(np.max(np.abs(
-                        shadow_diagnostics.raw_bias_tolerance_frame[
+                        pre_sqp_diagnostics.candidate_error_tolerance_frame[
                             non_tolerance
                         ],
                     ))),
                 )
                 applied = (
-                    shadow_diagnostics.corrected_bias_tolerance_frame
+                    pre_sqp_diagnostics.pre_sqp_error_tolerance_frame
                     if case.orientation_reference_mode
-                    == ORIENTATION_REFERENCE_SHADOW
-                    else shadow_diagnostics.raw_bias_tolerance_frame
+                    == ORIENTATION_REFERENCE_PRE_SQP
+                    else pre_sqp_diagnostics.candidate_error_tolerance_frame
                 )
                 maximum_applied_non_tolerance_history_rad = max(
                     maximum_applied_non_tolerance_history_rad,
@@ -568,7 +568,7 @@ def main() -> None:
         default=[],
         help=(
             "Reference propagation to benchmark; repeat to select modes. "
-            "The default runs the old baseline and zero-tolerance shadow."
+            "The default runs the baseline and pre-SQP reference controller."
         ),
     )
     parser.add_argument("--task", action="append", default=[], help="Exact task label; repeatable")
@@ -613,7 +613,7 @@ def main() -> None:
     controllers = tuple(args.controller) or _CONTROLLERS
     reference_modes = tuple(args.orientation_reference) or (
         ORIENTATION_REFERENCE_BASELINE,
-        ORIENTATION_REFERENCE_SHADOW,
+        ORIENTATION_REFERENCE_PRE_SQP,
     )
     tolerance_conditions = (True,) if args.tolerance_only else (False, True)
     tolerance_dimension_groups = tuple(args.tolerance_dimensions) or (None,)

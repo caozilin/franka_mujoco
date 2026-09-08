@@ -11,6 +11,7 @@ from ..geometry import (
     rotation_error_in_frame,
     rotation_matrix,
     rotation_tolerance_coordinates,
+    nominal_rotation_coordinates,
 )
 from .projection import projected_release_target, stage_handoff_target
 
@@ -42,71 +43,57 @@ _INSTANT_PREFERENCE_FLOOR = 0.15
 
 
 ORIENTATION_REFERENCE_BASELINE = "baseline"
-ORIENTATION_REFERENCE_SHADOW = "zero_tolerance_shadow"
+ORIENTATION_REFERENCE_PRE_SQP = "pre_sqp_rotation_reference"
 ORIENTATION_REFERENCE_MODES = frozenset((
     ORIENTATION_REFERENCE_BASELINE,
-    ORIENTATION_REFERENCE_SHADOW,
+    ORIENTATION_REFERENCE_PRE_SQP,
 ))
 
 
 @dataclass(frozen=True)
-class ShadowOrientationDiagnostics:
-    """One step of historical tolerance-bias projection telemetry."""
+class PreSQPReferenceDiagnostics:
+    """Telemetry for one pre-SQP candidate projection."""
 
-    raw_bias_tolerance_frame: np.ndarray
-    kept_bias_tolerance_frame: np.ndarray
-    corrected_bias_tolerance_frame: np.ndarray
+    candidate_error_tolerance_frame: np.ndarray
+    projected_release_tolerance_frame: np.ndarray
+    pre_sqp_error_tolerance_frame: np.ndarray
     non_tolerance_residual_rad: float
-    anchor_reset: bool
+    reference_reset: bool
 
 
-def project_historical_tolerance_bias(
-    raw_rotation: np.ndarray,
-    shadow_rotation: np.ndarray,
-    stage_target_rotation: np.ndarray,
+def project_pre_sqp_reference(
+    pre_sqp_rotation_candidate: np.ndarray,
+    nominal_rotation_reference: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
-) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
-    """Remove only non-tolerant components of propagated SQP history.
-
-    Raw and zero-tolerance shadow proposals are decomposed in the same ordered
-    XYZ chart about the fixed stage target. Released coordinates retain the
-    optimized history; locked coordinates come from the VLA-only shadow.
-    """
-    raw = np.asarray(raw_rotation, dtype=float)
-    shadow = np.asarray(shadow_rotation, dtype=float)
-    stage_target = np.asarray(stage_target_rotation, dtype=float)
+) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
+    """Project a candidate onto the current nominal reference's strict axes."""
+    candidate = np.asarray(pre_sqp_rotation_candidate, dtype=float)
+    nominal = np.asarray(nominal_rotation_reference, dtype=float)
     frame = np.asarray(tolerance_frame, dtype=float)
     mask = np.asarray(ranged_axes, dtype=bool)
     if (
-        raw.shape != (3, 3)
-        or shadow.shape != (3, 3)
-        or stage_target.shape != (3, 3)
+        candidate.shape != (3, 3)
+        or nominal.shape != (3, 3)
         or frame.shape != (3, 3)
         or mask.shape != (3,)
-        or not np.all(np.isfinite(raw))
-        or not np.all(np.isfinite(shadow))
-        or not np.all(np.isfinite(stage_target))
+        or not np.all(np.isfinite(candidate))
+        or not np.all(np.isfinite(nominal))
         or not np.all(np.isfinite(frame))
     ):
-        raise ValueError("Invalid zero-tolerance shadow projection state")
+        raise ValueError("Invalid pre-SQP reference projection state")
 
-    raw_coordinates = rotation_tolerance_coordinates(
-        raw, stage_target, frame,
-    )
-    shadow_coordinates = rotation_tolerance_coordinates(
-        shadow, stage_target, frame,
-    )
-    corrected, corrected_bias_coordinates = projected_release_target(
-        shadow,
-        raw,
+    candidate_coordinates = rotation_tolerance_coordinates(candidate, nominal, frame)
+    corrected, projected_release_coordinates = projected_release_target(
+        nominal,
+        candidate,
         frame,
         mask,
-        reference_rotation=stage_target,
+        reference_rotation=nominal,
     )
-    raw_bias_coordinates = raw_coordinates - shadow_coordinates
+    candidate_error_coordinates = candidate_coordinates
     residual = (
-        float(np.max(np.abs(corrected_bias_coordinates[~mask])))
+        float(np.max(np.abs(projected_release_coordinates[~mask])))
         if np.any(~mask) else 0.0
     )
     # This is an invariant of the mask-only reconstruction, not a tolerance
@@ -114,23 +101,24 @@ def project_historical_tolerance_bias(
     # at the reference boundary before it reaches SQP.
     if residual > 1.0e-9:
         raise AssertionError(
-            "Zero-tolerance shadow retained a non-tolerance component: "
+            "Pre-SQP reference retained a non-tolerance component: "
             f"{residual:.3e} rad",
         )
-    return corrected, ShadowOrientationDiagnostics(
-        raw_bias_tolerance_frame=raw_bias_coordinates.copy(),
-        kept_bias_tolerance_frame=corrected_bias_coordinates.copy(),
-        corrected_bias_tolerance_frame=corrected_bias_coordinates.copy(),
+    return corrected, PreSQPReferenceDiagnostics(
+        candidate_error_tolerance_frame=candidate_error_coordinates.copy(),
+        projected_release_tolerance_frame=projected_release_coordinates.copy(),
+        pre_sqp_error_tolerance_frame=projected_release_coordinates.copy(),
         non_tolerance_residual_rad=residual,
-        anchor_reset=False,
+        reference_reset=False,
     )
 
 
 @dataclass
-class ZeroToleranceOrientationState:
-    """Propagate the optimized reference without tolerance-history leakage."""
+class PreSQPReferenceState:
+    """Build the reference supplied to SQP from nominal and optimized poses."""
 
-    shadow_rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
+    pre_sqp_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
+    nominal_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
     _initialized: bool = field(default=False, init=False, repr=False)
     _semantic_key: Hashable | None = field(default=None, init=False, repr=False)
     _ranged_axes: np.ndarray = field(
@@ -143,60 +131,63 @@ class ZeroToleranceOrientationState:
         init=False,
         repr=False,
     )
-    _stage_target: np.ndarray = field(
-        default_factory=lambda: np.eye(3),
-        init=False,
-        repr=False,
-    )
 
     def __post_init__(self) -> None:
-        rotation = np.asarray(self.shadow_rotation, dtype=float)
+        rotation = np.asarray(self.pre_sqp_rotation_reference, dtype=float)
         if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
-            raise ValueError("Shadow orientation must be a finite 3x3 matrix")
-        self.shadow_rotation = rotation.copy()
+            raise ValueError("Pre-SQP reference must be a finite 3x3 matrix")
+        self.pre_sqp_rotation_reference = rotation.copy()
+        nominal = np.asarray(self.nominal_rotation_reference, dtype=float)
+        if nominal.shape != (3, 3) or not np.all(np.isfinite(nominal)):
+            raise ValueError("Nominal rotation reference must be a finite 3x3 matrix")
+        self.nominal_rotation_reference = nominal.copy()
 
     def reset(
         self,
-        optimized_rotation: np.ndarray,
+        optimized_rotation_reference: np.ndarray,
         *,
         semantic_key: Hashable,
         ranged_axes: np.ndarray,
-        stage_target_rotation: np.ndarray,
+        nominal_rotation_reference: np.ndarray,
         tolerance_frame: np.ndarray,
     ) -> None:
-        """Anchor a new task-stage context at the optimized orientation."""
-        optimized = np.asarray(optimized_rotation, dtype=float)
+        """Start a task-stage context from its nominal rotation reference."""
+        optimized = np.asarray(optimized_rotation_reference, dtype=float)
         mask = np.asarray(ranged_axes, dtype=bool)
-        stage_target = np.asarray(stage_target_rotation, dtype=float)
+        nominal = np.asarray(nominal_rotation_reference, dtype=float)
         frame = np.asarray(tolerance_frame, dtype=float)
         if (
             optimized.shape != (3, 3)
             or mask.shape != (3,)
-            or stage_target.shape != (3, 3)
+            or nominal.shape != (3, 3)
             or frame.shape != (3, 3)
             or not np.all(np.isfinite(optimized))
-            or not np.all(np.isfinite(stage_target))
+            or not np.all(np.isfinite(nominal))
             or not np.all(np.isfinite(frame))
         ):
-            raise ValueError("Invalid zero-tolerance shadow anchor")
-        self.shadow_rotation = optimized.copy()
+            raise ValueError("Invalid pre-SQP reference anchor")
+        # Re-anchor the pre-SQP reference to this stage's chart. Coordinates that are
+        # not released by the new stage must come from its nominal target;
+        # otherwise a release made in the previous stage leaks into the new
+        # strict axes (e.g. Pre-grasp roll/pitch into Post-grasp yaw-only).
+        self.pre_sqp_rotation_reference = nominal.copy()
+        self.nominal_rotation_reference = nominal.copy()
         self._semantic_key = semantic_key
         self._ranged_axes = mask.copy()
-        self._stage_target = stage_target.copy()
         self._tolerance_frame = frame.copy()
         self._initialized = True
 
     def _ensure_context(
         self,
-        optimized_rotation: np.ndarray,
+        optimized_rotation_reference: np.ndarray,
         *,
         semantic_key: Hashable,
         ranged_axes: np.ndarray,
-        stage_target_rotation: np.ndarray,
+        nominal_rotation_reference: np.ndarray,
         tolerance_frame: np.ndarray,
     ) -> bool:
         mask = np.asarray(ranged_axes, dtype=bool)
-        stage_target = np.asarray(stage_target_rotation, dtype=float)
+        nominal = np.asarray(nominal_rotation_reference, dtype=float)
         frame = np.asarray(tolerance_frame, dtype=float)
         anchor_changed = (
             not self._initialized
@@ -205,68 +196,74 @@ class ZeroToleranceOrientationState:
         )
         if anchor_changed:
             self.reset(
-                optimized_rotation,
+                optimized_rotation_reference,
                 semantic_key=semantic_key,
                 ranged_axes=mask,
-                stage_target_rotation=stage_target,
+                nominal_rotation_reference=nominal,
                 tolerance_frame=frame,
             )
         else:
-            # The shadow and optimized references are absolute rotations.
+            # The pre-SQP and optimized references are absolute rotations.
             # Keeping them unchanged while replacing the chart origin/frame
             # re-expresses both poses in the updated tolerance coordinates on
             # the next projection. A chart update is not a new stage anchor.
-            self._stage_target = stage_target.copy()
             self._tolerance_frame = frame.copy()
         return anchor_changed
 
     def advance(
         self,
-        optimized_rotation: np.ndarray,
+        optimized_rotation_reference: np.ndarray,
         rotation_action: np.ndarray,
-        stage_target_rotation: np.ndarray,
+        nominal_rotation_reference: np.ndarray,
         tolerance_frame: np.ndarray,
         ranged_axes: np.ndarray,
         *,
         semantic_key: Hashable,
-    ) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
-        """Advance raw and shadow proposals with the same base-left action."""
-        optimized = np.asarray(optimized_rotation, dtype=float)
+    ) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
+        """Build the pre-SQP reference from the current optimized candidate."""
+        optimized = np.asarray(optimized_rotation_reference, dtype=float)
         action = np.asarray(rotation_action, dtype=float)
+        nominal_seed = np.asarray(nominal_rotation_reference, dtype=float)
         if optimized.shape != (3, 3) or action.shape != (3,):
-            raise ValueError("Shadow propagation requires a 3x3 pose and 3-vector")
-        anchor_reset = self._ensure_context(
+            raise ValueError("Pre-SQP propagation requires a 3x3 pose and 3-vector")
+        reference_reset = self._ensure_context(
             optimized,
             semantic_key=semantic_key,
             ranged_axes=ranged_axes,
-            stage_target_rotation=stage_target_rotation,
+            nominal_rotation_reference=nominal_rotation_reference,
             tolerance_frame=tolerance_frame,
         )
         increment = rotation_matrix(action)
-        raw_proposal = increment @ optimized
-        shadow_proposal = increment @ self.shadow_rotation
-        corrected, diagnostics = project_historical_tolerance_bias(
-            raw_proposal,
-            shadow_proposal,
-            stage_target_rotation,
+        pre_sqp_rotation_candidate = increment @ optimized
+        # Callers provide the already accumulated nominal reference for this
+        # cycle. On an initialized stage it is the authoritative value;
+        # thereafter the state may advance it from the previous nominal pose.
+        self.nominal_rotation_reference = (
+            nominal_seed
+            if reference_reset
+            else increment @ self.nominal_rotation_reference
+        )
+        corrected, diagnostics = project_pre_sqp_reference(
+            pre_sqp_rotation_candidate,
+            self.nominal_rotation_reference,
             tolerance_frame,
             ranged_axes,
         )
-        self.shadow_rotation = shadow_proposal
-        return corrected, ShadowOrientationDiagnostics(
-            raw_bias_tolerance_frame=(
-                diagnostics.raw_bias_tolerance_frame.copy()
+        self.pre_sqp_rotation_reference = corrected.copy()
+        return corrected, PreSQPReferenceDiagnostics(
+            candidate_error_tolerance_frame=(
+                diagnostics.candidate_error_tolerance_frame.copy()
             ),
-            kept_bias_tolerance_frame=(
-                diagnostics.kept_bias_tolerance_frame.copy()
+            projected_release_tolerance_frame=(
+                diagnostics.projected_release_tolerance_frame.copy()
             ),
-            corrected_bias_tolerance_frame=(
-                diagnostics.corrected_bias_tolerance_frame.copy()
+            pre_sqp_error_tolerance_frame=(
+                diagnostics.pre_sqp_error_tolerance_frame.copy()
             ),
             non_tolerance_residual_rad=(
                 diagnostics.non_tolerance_residual_rad
             ),
-            anchor_reset=anchor_reset,
+            reference_reset=reference_reset,
         )
 
 
@@ -476,10 +473,42 @@ class RotationalToleranceState:
             and new_stage == POSTGRASP_STAGE
             and not self._postgrasp_bias_captured
         ):
+            # Legacy API fallback. New controllers set the bias explicitly
+            # from optimizer-vs-nominal rotations; stage targets are not a
+            # release reference.
             self._postgrasp_error_bias = self.actual_tolerance(
                 current_rotation, target_rotation,
             )
             self._postgrasp_bias_captured = True
+
+    def set_postgrasp_release_bias(
+        self,
+        optimized_rotation: np.ndarray,
+        nominal_rotation: np.ndarray,
+    ) -> None:
+        """Capture optimizer-minus-nominal release bias at stage handoff."""
+        bias = nominal_rotation_coordinates(
+            np.asarray(optimized_rotation, dtype=float),
+            np.asarray(nominal_rotation, dtype=float),
+            self.frame,
+        )
+        self._postgrasp_error_bias = bias.copy()
+        self._postgrasp_bias_captured = True
+
+    def release_error_from_rotations(
+        self,
+        optimized_rotation: np.ndarray,
+        nominal_rotation: np.ndarray,
+    ) -> np.ndarray:
+        """Return bias-adjusted optimizer-vs-nominal XYZ release error."""
+        value = nominal_rotation_coordinates(
+            np.asarray(optimized_rotation, dtype=float),
+            np.asarray(nominal_rotation, dtype=float),
+            self.frame,
+        )
+        if self.postgrasp_bias_active:
+            value = value - self._postgrasp_error_bias
+        return value
 
     def boundary_tolerance(
         self,
@@ -572,42 +601,20 @@ class RotationalToleranceState:
         target_rotation: np.ndarray | None = None,
         reference_rotation: np.ndarray | None = None,
     ) -> AxisTask:
+        """Build the per-axis task from stage coefficients only.
+
+        ``current_rotation``, ``target_rotation`` and ``reference_rotation``
+        remain accepted for API compatibility with older callers.  They are
+        intentionally ignored: release is measured by ``RotationReleaseState``
+        from the current nominal-versus-optimized SO(3) residual.
+        """
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
-        fixed_stage_reference = (
-            self.target.copy() if np.any(self.ranged) else None
-        )
-        planned_coordinates = (
-            self.actual_tolerance(current_rotation)
-            if fixed_stage_reference is not None
-            else None
-        )
         if self.ranged[axis]:
-            # ``target_rotation`` is already the previous projected expected
-            # pose advanced by this cycle's unfiltered VLA increment. In the
-            # live path ``previous_reference`` is therefore the same pose and
-            # the minimum-intervention candidate error is exactly zero.
-            previous_reference = (
-                current_rotation
-                if reference_rotation is None
-                else np.asarray(reference_rotation, dtype=float)
-            )
-            if previous_reference.shape != (3, 3):
-                raise ValueError("Previous rotation reference must be 3x3.")
-            reference_value = float(self.actual_tolerance(
-                previous_reference, target_rotation,
-            )[axis])
-            # Membership is always evaluated directly in the fixed stage
-            # target's ordered-XYZ chart. Nominal/VLA preference remains
-            # relative to this cycle's planned target, so no component-wise
-            # translation between two non-commuting charts is performed.
-            fixed_boundary_value = float(self.boundary_tolerance(
-                current_rotation,
-            )[axis])
-            fixed_value = float(self.actual_tolerance(
-                current_rotation,
-            )[axis])
-            fixed_center = fixed_value - fixed_boundary_value
+            # Release tolerance is measured from the current nominal-relative
+            # SO(3) residual.  It is deliberately not expressed as an
+            # absolute error around a fixed stage pose: that old chart created
+            # a second, contradictory reference for the same rotational axis.
             negative_limit = float(
                 self.negative_limits[axis]
                 if self._signed_limits_are_custom
@@ -624,84 +631,25 @@ class RotationalToleranceState:
             # singularities in the experiment intended to measure natural
             # SQP release.
             if np.isposinf(negative_limit) and np.isposinf(positive_limit):
-                return AxisTask(
-                    TaskKind.FREE,
-                    absolute_rotation_reference=fixed_stage_reference,
-                )
-            # A counterfactual search that fails every discrete angle
-            # reports a zero signed bound.  Translating that into a
-            # FLAT_RANGE with ``lower == upper == 0`` would emit two
-            # linearly dependent hard inequalities (``value >= 0`` and
-            # ``-value >= 0``); the SQP active-set QP rejects them with
-            # ``dependent violated constraint`` and the controller stalls.
-            # Collapse the task to a strict Specific goal at this cycle's
-            # nominal coordinate in the same fixed-stage chart. This matches
-            # the user-visible effect of clearing the ranged mask without
-            # resetting the VLA command to the stage target.
+                return AxisTask(TaskKind.FREE)
+            # A zero coefficient must not become a degenerate flat range:
+            # the SQP active-set QP would receive two dependent inequalities.
+            # Collapse it to a strict zero-increment task.
             if negative_limit <= 0.0 and positive_limit <= 0.0:
-                assert planned_coordinates is not None
-                goal = float(planned_coordinates[axis])
-                if abs(goal) <= 1.0e-12:
-                    goal = 0.0
-                return AxisTask(
-                    TaskKind.SPECIFIC,
-                    goal=goal,
-                    absolute_rotation_reference=fixed_stage_reference,
-                )
-            if fixed_boundary_value > positive_limit:
-                fixed_lower = fixed_center - negative_limit
-                fixed_upper = fixed_value
-            elif fixed_boundary_value < -negative_limit:
-                fixed_lower = fixed_value
-                fixed_upper = fixed_center + positive_limit
-            else:
-                fixed_lower = fixed_center - negative_limit
-                fixed_upper = fixed_center + positive_limit
-            absolute_lower = fixed_lower
-            absolute_upper = fixed_upper
-            instantaneous_release_goal = float(np.clip(
-                reference_value,
-                -negative_limit,
-                positive_limit,
-            ))
-            at_fixed_boundary = (
-                fixed_boundary_value >= positive_limit - 1e-6
-                or fixed_boundary_value <= -negative_limit + 1e-6
-            )
+                return AxisTask(TaskKind.SPECIFIC, goal=0.0)
             instantaneous_activity = float(
                 self._instant_activity[self.active_stage, axis]
             )
             preference_weight = float(self.intent_preference[axis])
-            if at_fixed_boundary:
-                # Hold only this rotational coordinate strongly at/outside its
-                # fixed-stage bound. Joint-space translation and null-space
-                # motion remain available to the optimizer.
-                instantaneous_activity = 1.0
-                preference_weight = 1.0
             return AxisTask(
                 TaskKind.FLAT_RANGE,
-                lower=absolute_lower,
-                upper=absolute_upper,
+                lower=-negative_limit,
+                upper=positive_limit,
                 preference_goal=0.0,
-                instantaneous_release_goal=instantaneous_release_goal,
                 preference_weight=preference_weight,
                 instantaneous_activity=instantaneous_activity,
-                absolute_lower=absolute_lower,
-                absolute_upper=absolute_upper,
-                absolute_rotation_reference=fixed_stage_reference,
             )
-        # In a mixed tolerance mask, locked and released coordinates must be
-        # evaluated about the same fixed stage target.  Locking this axis to
-        # the cycle's VLA-updated target would silently admit any current-cycle
-        # command on the supposedly Specific axis (e.g. roll leakage in 011).
-        if fixed_stage_reference is None:
-            return AxisTask(TaskKind.SPECIFIC, goal=0.0)
-        assert planned_coordinates is not None
-        return AxisTask(
-            TaskKind.SPECIFIC,
-            goal=float(planned_coordinates[axis]),
-            absolute_rotation_reference=fixed_stage_reference,
-        )
+        return AxisTask(TaskKind.SPECIFIC, goal=0.0)
 
     def error(self, current_rotation: np.ndarray, target_rotation: np.ndarray) -> np.ndarray:
         """Return current-minus-target rotation error in this stage's frame."""

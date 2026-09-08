@@ -1147,7 +1147,7 @@ def _search_single_axis_only(
             "object pose is not directly rotated"
         ),
         "orientation_reference": {
-            "default_for_new_rollouts": "zero_tolerance_shadow",
+            "default_for_new_rollouts": "pre_sqp_rotation_reference",
             "legacy_cache_compatibility": (
                 "existing records without orientation_reference telemetry "
                 "remain readable and retain their original cache keys"
@@ -2702,7 +2702,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "object pose is not directly rotated"
         ),
         "orientation_reference": {
-            "default_for_new_rollouts": "zero_tolerance_shadow",
+            "default_for_new_rollouts": "pre_sqp_rotation_reference",
             "legacy_cache_compatibility": (
                 "existing records without orientation_reference telemetry "
                 "remain readable and retain their original cache keys"
@@ -2759,7 +2759,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "optimizer_reference": {
                 "sqp_max_iterations": 20,
                 "sqp_wall_clock_deadline": None,
-                "orientation_reference_mode": "zero_tolerance_shadow",
+                "orientation_reference_mode": "pre_sqp_rotation_reference",
                 "ui_equivalent_arguments": [
                     "--sqp-max-iterations", "20",
                     "--sqp-max-time", "0",

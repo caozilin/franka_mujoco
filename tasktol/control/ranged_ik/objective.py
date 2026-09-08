@@ -6,6 +6,11 @@ from functools import lru_cache
 import numpy as np
 
 from ..dls import TargetPose
+from ...geometry import (
+    nominal_rotation_coordinate_jacobian,
+    nominal_rotation_coordinates,
+    rotation_increment_coordinates,
+)
 
 from .kinematics import PandaKinematics
 from .losses import (
@@ -45,6 +50,8 @@ class ObjectiveSettings:
     # Optimizer-independent instantaneous-release penalty for symmetric
     # rotational tolerance. ``a`` is the current normalized EMA activity,
     # so the default live multiplier shown in the UI is ``0.05+0.95a^2``.
+    # Released coordinates remain admissible throughout the interval, while
+    # this weight controls preference for the commanded nominal increment.
     tolerance_weight: float = 1.0
     tolerance_ema_offset: float = 0.05
     tolerance_ema_gain: float = 0.95
@@ -313,20 +320,36 @@ class RangedObjective:
             pose_error[:3] = state.position - self.target.position
         release_error = None
         if self.rotation_release_step is not None:
-            increment, _ = self.kinematics.rotation_increment_and_jacobian(
-                state, self.rotation_release_step.state.anchor_rotation,
-                self.rotation_release_step.state.frame,
-            )
-            nominal = self.rotation_release_step.state.frame.T @ np.asarray(
-                self.rotation_release_step.nominal_increment_base, dtype=float,
-            )
-            release_error = increment - nominal
+            bias = np.asarray(self.rotation_release_step.state.release_bias, dtype=float)
+            if self.rotation_release_step.nominal_rotation is not None:
+                nominal_rotation = np.asarray(self.rotation_release_step.nominal_rotation, dtype=float)
+                if nominal_rotation.shape != (3, 3):
+                    raise ValueError("Nominal rotation must have shape (3, 3)")
+                release_error = (
+                    nominal_rotation_coordinates(
+                        state.rotation, nominal_rotation, self.rotation_release_step.state.frame,
+                    )
+                    - bias
+                )
+            else:
+                increment, _ = self.kinematics.rotation_increment_and_jacobian(
+                    state, self.rotation_release_step.state.anchor_rotation,
+                    self.rotation_release_step.state.frame,
+                )
+                nominal = self.rotation_release_step.nominal_increment_base
+                if nominal is None:
+                    nominal = np.zeros(3, dtype=float)
+                nominal_frame = rotation_increment_coordinates(
+                    np.asarray(nominal, dtype=float),
+                    self.rotation_release_step.state.frame,
+                )
+                release_error = increment - nominal_frame - bias
         parts: dict[str, float] = {}
         for index in range(6):
             task = self.axis_tasks[index]
             if task.kind is TaskKind.FREE:
                 continue
-            # In cumulative-release mode the SQP constraints own all
+            # In single-step release mode the SQP constraints own all
             # rotational admissibility. Do not reintroduce the legacy
             # target-relative RANGE wall as a hidden steering force.
             if (
@@ -340,14 +363,14 @@ class RangedObjective:
             ):
                 continue
             weight = self.settings.position_weight if index < 3 else self.settings.rotation_weight
-            # Rotational range bounds are signed coordinates in the fixed
-            # tolerance frame.  Taking abs() here destroyed the distinction
-            # between the lower and upper sides of a ranged/preferred task.
+            # Rotational range bounds are signed coordinates in the active
+            # chart. Taking abs() here destroys the distinction between the
+            # lower and upper sides of a ranged/preferred task.
             nominal_error = float(pose_error[index])
             if release_error is not None and index >= 3:
                 nominal_error = float(release_error[index - 3])
             # Release-mode constraints and gradients are expressed in the
-            # anchored cumulative-increment chart.  Reusing the fixed-stage
+            # current cycle chart. Reusing the fixed-stage
             # absolute wall here makes the objective disagree with its
             # gradient (and assigns a large cost to an otherwise admissible
             # postgrasp pose), which can make the first release solve fail its
@@ -490,14 +513,37 @@ class RangedObjective:
         release_error = None
         release_jacobian = None
         if self.rotation_release_step is not None:
-            increment, release_jacobian = self.kinematics.rotation_increment_and_jacobian(
-                state, self.rotation_release_step.state.anchor_rotation,
-                self.rotation_release_step.state.frame,
-            )
-            nominal = self.rotation_release_step.state.frame.T @ np.asarray(
-                self.rotation_release_step.nominal_increment_base, dtype=float,
-            )
-            release_error = increment - nominal
+            bias = np.asarray(self.rotation_release_step.state.release_bias, dtype=float)
+            if self.rotation_release_step.nominal_rotation is not None:
+                nominal_rotation = np.asarray(self.rotation_release_step.nominal_rotation, dtype=float)
+                if nominal_rotation.shape != (3, 3):
+                    raise ValueError("Nominal rotation must have shape (3, 3)")
+                angular_world = state.rotation @ state.jacobian[3:]
+                release_error = (
+                    nominal_rotation_coordinates(
+                        state.rotation, nominal_rotation, self.rotation_release_step.state.frame,
+                    )
+                    - bias
+                )
+                release_jacobian = nominal_rotation_coordinate_jacobian(
+                    state.rotation,
+                    nominal_rotation,
+                    angular_world,
+                    self.rotation_release_step.state.frame,
+                )
+            else:
+                increment, release_jacobian = self.kinematics.rotation_increment_and_jacobian(
+                    state, self.rotation_release_step.state.anchor_rotation,
+                    self.rotation_release_step.state.frame,
+                )
+                nominal = self.rotation_release_step.nominal_increment_base
+                if nominal is None:
+                    nominal = np.zeros(3, dtype=float)
+                nominal_frame = rotation_increment_coordinates(
+                    np.asarray(nominal, dtype=float),
+                    self.rotation_release_step.state.frame,
+                )
+                release_error = increment - nominal_frame - bias
         pose_jacobian = (
             self.kinematics.pose_error_jacobian(
                 state, self.target.rotation, self.tolerance_rotation,

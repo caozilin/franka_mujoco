@@ -9,23 +9,23 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_tolerance_coordinates,
 )
-from tasktol.tolerance.runtime import advance_shadow_orientation_reference
+from tasktol.tolerance.runtime import advance_pre_sqp_rotation_reference
 from tasktol.tolerance.state import (
     RotationalToleranceState,
-    ZeroToleranceOrientationState,
-    project_historical_tolerance_bias,
+    PreSQPReferenceState,
+    project_pre_sqp_reference,
 )
 
 
 def _bias_coordinates(
     rotation: np.ndarray,
-    shadow: np.ndarray,
+    nominal: np.ndarray,
     stage_target: np.ndarray,
     frame: np.ndarray,
 ) -> np.ndarray:
     return (
         rotation_tolerance_coordinates(rotation, stage_target, frame)
-        - rotation_tolerance_coordinates(shadow, stage_target, frame)
+        - rotation_tolerance_coordinates(nominal, stage_target, frame)
     )
 
 
@@ -46,10 +46,10 @@ def _with_released_coordinates(
 def test_mask_projection_is_generic_for_all_eight_masks() -> None:
     frame = rotation_matrix(np.array((0.31, -0.24, 0.17)))
     stage_target = rotation_matrix(np.array((0.18, -0.13, 0.22)))
-    shadow_coordinates = np.array((-0.22, 0.09, 0.14))
+    nominal_coordinates = np.array((-0.22, 0.09, 0.14))
     raw_coordinates = np.array((0.43, -0.36, 0.28))
-    shadow = rotation_from_tolerance_coordinates(
-        stage_target, frame, shadow_coordinates,
+    nominal = rotation_from_tolerance_coordinates(
+        stage_target, frame, nominal_coordinates,
     )
     raw = rotation_from_tolerance_coordinates(
         stage_target, frame, raw_coordinates,
@@ -57,19 +57,19 @@ def test_mask_projection_is_generic_for_all_eight_masks() -> None:
 
     for values in itertools.product((False, True), repeat=3):
         mask = np.asarray(values, dtype=bool)
-        corrected, diagnostics = project_historical_tolerance_bias(
-            raw, shadow, stage_target, frame, mask,
+        corrected, diagnostics = project_pre_sqp_reference(
+            raw, nominal, frame, mask,
         )
         coordinates = rotation_tolerance_coordinates(
             corrected, stage_target, frame,
         )
-        expected = np.where(mask, raw_coordinates, shadow_coordinates)
+        expected = np.where(mask, raw_coordinates, nominal_coordinates)
         np.testing.assert_allclose(
             coordinates, expected, atol=1e-10,
         )
         np.testing.assert_allclose(
-            diagnostics.kept_bias_tolerance_frame,
-            expected - shadow_coordinates,
+            diagnostics.projected_release_tolerance_frame,
+            expected - nominal_coordinates,
             atol=1e-10,
         )
         assert diagnostics.non_tolerance_residual_rad <= 1e-10
@@ -88,7 +88,7 @@ def test_single_and_double_axis_history_never_leak_after_base_left_actions() -> 
         (np.array((True, False, True)), np.array((0.41, 0.0, -0.47))),
     ):
         executed = rotation_matrix(np.array((0.13, -0.21, 0.08)))
-        state = ZeroToleranceOrientationState(executed)
+        state = PreSQPReferenceState(executed)
         semantic_key = ("adjust_bottle", "pregrasp")
         for index, action in enumerate(actions):
             corrected, diagnostics = state.advance(
@@ -100,7 +100,7 @@ def test_single_and_double_axis_history_never_leak_after_base_left_actions() -> 
                 semantic_key=semantic_key,
             )
             coordinates = _bias_coordinates(
-                corrected, state.shadow_rotation, stage_target, frame,
+                corrected, state.pre_sqp_rotation_reference, stage_target, frame,
             )
             np.testing.assert_allclose(coordinates[~mask], 0.0, atol=1e-10)
             assert diagnostics.non_tolerance_residual_rad <= 1e-10
@@ -110,41 +110,41 @@ def test_single_and_double_axis_history_never_leak_after_base_left_actions() -> 
             )
             if index:
                 assert np.linalg.norm(
-                    diagnostics.raw_bias_tolerance_frame[~mask],
+                    diagnostics.candidate_error_tolerance_frame[~mask],
                 ) > 1e-5
 
 
 def test_zero_and_full_tolerance_are_exact_limit_cases() -> None:
     frame = rotation_matrix(np.array((0.14, 0.29, -0.17)))
     stage_target = rotation_matrix(np.array((0.17, -0.12, 0.23)))
-    shadow = rotation_from_tolerance_coordinates(
+    nominal = rotation_from_tolerance_coordinates(
         stage_target, frame, np.array((-0.11, 0.07, 0.31)),
     )
     raw = rotation_from_tolerance_coordinates(
         stage_target, frame, np.array((0.33, -0.26, 0.19)),
     )
 
-    zero, _ = project_historical_tolerance_bias(
-        raw, shadow, stage_target, frame, np.zeros(3, dtype=bool),
+    zero, _ = project_pre_sqp_reference(
+        raw, nominal, frame, np.zeros(3, dtype=bool),
     )
-    full, _ = project_historical_tolerance_bias(
-        raw, shadow, stage_target, frame, np.ones(3, dtype=bool),
+    full, _ = project_pre_sqp_reference(
+        raw, nominal, frame, np.ones(3, dtype=bool),
     )
-    np.testing.assert_allclose(zero, shadow, atol=1e-10)
+    np.testing.assert_allclose(zero, nominal, atol=1e-10)
     np.testing.assert_allclose(full, raw, atol=1e-10)
 
 
-def test_mask_011_shadow_removes_accumulated_stage_roll_leakage() -> None:
+def test_mask_011_pre_sqp_reference_removes_strict_axis_leakage() -> None:
     frame = rotation_matrix(np.array((0.0, 0.0, 0.47)))
     stage_target = frame @ np.diag((-1.0, 1.0, -1.0))
     mask = np.array((False, True, True))
-    shadow = ZeroToleranceOrientationState(stage_target)
+    pre_sqp_state = PreSQPReferenceState(stage_target)
     semantic_key = ("upright_cylinder", "pregrasp")
-    shadow.reset(
+    pre_sqp_state.reset(
         stage_target,
         semantic_key=semantic_key,
         ranged_axes=mask,
-        stage_target_rotation=stage_target,
+        nominal_rotation_reference=stage_target,
         tolerance_frame=frame,
     )
     # This is the characteristic old mixed-chart result: relative-nominal
@@ -154,7 +154,7 @@ def test_mask_011_shadow_removes_accumulated_stage_roll_leakage() -> None:
         frame,
         np.radians((31.32, 30.0, 42.0)),
     )
-    corrected, diagnostics = shadow.advance(
+    corrected, diagnostics = pre_sqp_state.advance(
         leaked,
         np.zeros(3),
         stage_target,
@@ -189,18 +189,18 @@ def test_zero_rotation_preserves_optimized_rz_release_despite_fk_lag() -> None:
         frame=frame,
         ranged=mask,
     )
-    shadow = ZeroToleranceOrientationState(zero_tolerance)
-    shadow.reset(
+    pre_sqp_state = PreSQPReferenceState(zero_tolerance)
+    pre_sqp_state.reset(
         zero_tolerance,
         semantic_key=semantic_key,
         ranged_axes=mask,
-        stage_target_rotation=zero_tolerance,
+        nominal_rotation_reference=zero_tolerance,
         tolerance_frame=frame,
     )
 
-    corrected, diagnostics = advance_shadow_orientation_reference(
+    corrected, diagnostics = advance_pre_sqp_rotation_reference(
         tolerance,
-        shadow,
+        pre_sqp_state,
         previous_optimized,
         np.zeros(3),
         semantic_key=semantic_key,
@@ -209,7 +209,7 @@ def test_zero_rotation_preserves_optimized_rz_release_despite_fk_lag() -> None:
     np.testing.assert_allclose(corrected, previous_optimized, atol=1e-10)
     assert not np.allclose(corrected, measured_with_lag, atol=1e-6)
     np.testing.assert_allclose(
-        diagnostics.corrected_bias_tolerance_frame,
+        diagnostics.pre_sqp_error_tolerance_frame,
         np.radians((0.0, 0.0, 36.0)),
         atol=1e-10,
     )
@@ -223,7 +223,7 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
     first_mask = np.array((True, False, False))
     second_mask = np.array((False, False, True))
     executed = rotation_matrix(np.array((0.16, -0.23, 0.11)))
-    state = ZeroToleranceOrientationState(executed)
+    state = PreSQPReferenceState(executed)
     corrected, first = state.advance(
         executed,
         np.array((0.08, -0.03, 0.04)),
@@ -232,7 +232,7 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
         first_mask,
         semantic_key=(0, 0),
     )
-    assert first.anchor_reset
+    assert first.reference_reset
     executed = _with_released_coordinates(
         corrected,
         first_target,
@@ -249,11 +249,11 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
         second_mask,
         semantic_key=(2, 0),
     )
-    assert changed.anchor_reset
+    assert changed.reference_reset
     np.testing.assert_allclose(corrected, executed, atol=1e-10)
     np.testing.assert_allclose(
         _bias_coordinates(
-            corrected, state.shadow_rotation, second_target, second_frame,
+            corrected, state.pre_sqp_rotation_reference, second_target, second_frame,
         ),
         np.zeros(3),
         atol=1e-10,
@@ -269,7 +269,7 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
         next_mask,
         semantic_key=(2, 0),
     )
-    assert mask_changed.anchor_reset
+    assert mask_changed.reference_reset
     np.testing.assert_allclose(corrected, executed, atol=1e-10)
 
 
@@ -281,7 +281,7 @@ def test_same_stage_target_and_frame_update_reexpresses_without_reset() -> None:
     mask = np.array((False, True, True))
     semantic_key = ("upright_cylinder", "pregrasp")
     optimized = rotation_matrix(np.array((0.16, -0.23, 0.11)))
-    state = ZeroToleranceOrientationState(optimized)
+    state = PreSQPReferenceState(optimized)
 
     corrected, initialized = state.advance(
         optimized,
@@ -291,8 +291,8 @@ def test_same_stage_target_and_frame_update_reexpresses_without_reset() -> None:
         mask,
         semantic_key=semantic_key,
     )
-    assert initialized.anchor_reset
-    old_absolute_shadow = state.shadow_rotation.copy()
+    assert initialized.reference_reset
+    old_pre_sqp_reference = state.pre_sqp_rotation_reference.copy()
     optimized = _with_released_coordinates(
         corrected,
         first_target,
@@ -309,22 +309,22 @@ def test_same_stage_target_and_frame_update_reexpresses_without_reset() -> None:
         mask,
         semantic_key=semantic_key,
     )
-    assert not chart_updated.anchor_reset
+    assert not chart_updated.reference_reset
     np.testing.assert_allclose(
-        state.shadow_rotation, old_absolute_shadow, atol=1e-12,
+        state.pre_sqp_rotation_reference, old_pre_sqp_reference, atol=1e-12,
     )
     corrected_coordinates = rotation_tolerance_coordinates(
         corrected, second_target, second_frame,
     )
-    shadow_coordinates = rotation_tolerance_coordinates(
-        old_absolute_shadow, second_target, second_frame,
+    nominal_coordinates = rotation_tolerance_coordinates(
+        old_pre_sqp_reference, second_target, second_frame,
     )
     optimized_coordinates = rotation_tolerance_coordinates(
         optimized, second_target, second_frame,
     )
     np.testing.assert_allclose(
         corrected_coordinates,
-        np.where(mask, optimized_coordinates, shadow_coordinates),
+        np.where(mask, optimized_coordinates, nominal_coordinates),
         atol=1e-10,
     )
 
@@ -334,7 +334,7 @@ def test_adjust_bottle_max_release_respects_pre_and_post_masks() -> None:
     frame = rotation_matrix(np.array((0.34, -0.27, 0.12)))
     stage_target = rotation_matrix(np.array((0.09, -0.16, 0.21)))
     executed = rotation_matrix(np.array((-0.18, 0.24, -0.09)))
-    state = ZeroToleranceOrientationState(executed)
+    state = PreSQPReferenceState(executed)
 
     pre_mask = np.array((True, True, False))
     # Cylindrical-bottle task maxima: Pre-grasp Rx/Ry up to 10 deg and
@@ -355,11 +355,11 @@ def test_adjust_bottle_max_release_respects_pre_and_post_masks() -> None:
             semantic_key=("adjust_bottle", "pregrasp"),
         )
         coordinates = _bias_coordinates(
-            corrected, state.shadow_rotation, stage_target, frame,
+            corrected, state.pre_sqp_rotation_reference, stage_target, frame,
         )
         assert abs(coordinates[2]) <= 1e-10
         baseline_leakage.append(
-            abs(float(diagnostics.raw_bias_tolerance_frame[2]))
+            abs(float(diagnostics.candidate_error_tolerance_frame[2]))
         )
         executed = _with_released_coordinates(
             corrected, stage_target, frame, pre_release, pre_mask,
@@ -375,10 +375,10 @@ def test_adjust_bottle_max_release_respects_pre_and_post_masks() -> None:
         post_mask,
         semantic_key=("adjust_bottle", "postgrasp"),
     )
-    assert reset.anchor_reset
+    assert reset.reference_reset
     np.testing.assert_allclose(
         _bias_coordinates(
-            corrected, state.shadow_rotation, stage_target, frame,
+            corrected, state.pre_sqp_rotation_reference, stage_target, frame,
         ),
         np.zeros(3),
         atol=1e-10,
@@ -399,6 +399,6 @@ def test_adjust_bottle_max_release_respects_pre_and_post_masks() -> None:
         semantic_key=("adjust_bottle", "postgrasp"),
     )
     coordinates = _bias_coordinates(
-        corrected, state.shadow_rotation, stage_target, frame,
+        corrected, state.pre_sqp_rotation_reference, stage_target, frame,
     )
     np.testing.assert_allclose(coordinates[:2], 0.0, atol=1e-10)

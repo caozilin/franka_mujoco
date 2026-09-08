@@ -413,7 +413,7 @@ def test_sqp_weighted_objective_optimizes_inside_rotation_tolerance() -> None:
     assert np.max(np.abs(error[4:])) <= 0.01
 
 
-def test_release_objective_uses_anchored_increment_not_stage_target() -> None:
+def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
     model, data, handles, position, rotation = _home()
     controller = ConstrainedSQPIK(model, handles)
     target = TargetPose(
@@ -451,16 +451,15 @@ def test_release_objective_uses_anchored_increment_not_stage_target() -> None:
         controller._resolve_axis_tasks(active),
         None,
         rotation_release_step=RotationReleaseStep(
-            state, np.zeros(3),
+            state, nominal_rotation=rotation,
         ),
     )
     cost, breakdown = objective.evaluate(
         data.qpos[handles.qpos_ids].copy(), include_breakdown=True,
     )
-    # The candidate has zero anchored release increment.  Its release-mode
-    # cost must depend on that increment, not on the unrelated fixed-stage
-    # target pose.  Rebuilding the objective with a different stage target
-    # must therefore leave the result unchanged.
+    # Release-mode cost depends on the explicit nominal rotation, not on the
+    # unrelated fixed-stage target pose.  Rebuilding the objective with a
+    # different stage target must therefore leave the result unchanged.
     shifted = TargetPose(
         position,
         rotation @ rotation_matrix(np.array((0.2, -0.1, 0.3))),
@@ -473,7 +472,9 @@ def test_release_objective_uses_anchored_increment_not_stage_target() -> None:
         controller.objective_settings,
         controller._resolve_axis_tasks(active),
         None,
-        rotation_release_step=RotationReleaseStep(state, np.zeros(3)),
+        rotation_release_step=RotationReleaseStep(
+            state, nominal_rotation=rotation,
+        ),
     )
     shifted_cost = shifted_objective.evaluate(
         data.qpos[handles.qpos_ids].copy(),

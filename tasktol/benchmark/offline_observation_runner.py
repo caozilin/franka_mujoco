@@ -55,7 +55,7 @@ class OfflineObservationBenchmarkConfig:
     api_key: str | None = None
     replan_steps: int = 10
     maximum_steps: int | None = None
-    controller_mode: str = "shadow_sqp"
+    controller_mode: str = "constrained_sqp"
     run_name: str = "preset_observation_pair"
 
     def __post_init__(self) -> None:
@@ -67,8 +67,8 @@ class OfflineObservationBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.maximum_steps is not None and self.maximum_steps <= 0:
             raise ValueError("maximum_steps must be positive")
-        if self.controller_mode != "shadow_sqp":
-            raise ValueError("Shadow SQP is the sole maintained controller")
+        if self.controller_mode != "constrained_sqp":
+            raise ValueError("Pre-SQP reference is the sole maintained controller")
         get_robot_spec(self.robot_uid)
 
 

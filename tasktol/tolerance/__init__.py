@@ -4,10 +4,11 @@ from .specification import StageTolerance, TaskTolerance
 from .state import (
     ORIENTATION_REFERENCE_BASELINE,
     ORIENTATION_REFERENCE_MODES,
-    ORIENTATION_REFERENCE_SHADOW,
+    ORIENTATION_REFERENCE_PRE_SQP,
     RotationalToleranceState,
-    ZeroToleranceOrientationState,
-    project_historical_tolerance_bias,
+    PreSQPReferenceState,
+    project_pre_sqp_reference,
+    PreSQPReferenceDiagnostics,
 )
 from .projection import projected_release_target, stage_handoff_target
 from .oracle import (
@@ -38,12 +39,13 @@ __all__ = (
     "PlannedTaskTolerance",
     "PlannedSubtaskTolerance",
     "RotationalToleranceState",
-    "ZeroToleranceOrientationState",
-    "project_historical_tolerance_bias",
+    "PreSQPReferenceState",
+    "project_pre_sqp_reference",
+    "PreSQPReferenceDiagnostics",
     "projected_release_target",
     "stage_handoff_target",
     "ORIENTATION_REFERENCE_BASELINE",
-    "ORIENTATION_REFERENCE_SHADOW",
+    "ORIENTATION_REFERENCE_PRE_SQP",
     "ORIENTATION_REFERENCE_MODES",
     "StageTolerance",
     "TaskTolerance",

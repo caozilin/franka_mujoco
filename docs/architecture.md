@@ -26,7 +26,7 @@ At each 10 Hz action step:
    tolerance coordinates, including the fixed Attached transition bias;
 4. ranged directions receive one- or two-sided per-step intervals according
    to their measured position relative to the task bounds;
-5. constrained Shadow SQP enforces Cartesian tasks and optimizes motion
+5. constrained SQP uses the pre-SQP rotation reference, enforces Cartesian tasks, and optimizes motion
    smoothness, joint limits, manipulability, and self-collision;
 6. the resulting joint target is interpolated at the MuJoCo physics rate.
 

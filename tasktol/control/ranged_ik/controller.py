@@ -217,7 +217,7 @@ class RangedIK:
         active_dofs: np.ndarray,
         tolerance_rotation: np.ndarray | None = None,
     ) -> tuple[np.ndarray, RangedIKDiagnostics]:
-        """Solve an all-Specific rotational shadow without advancing state.
+        """Solve an all-Specific rotational reference without advancing state.
 
         The live Ranged solve that follows starts from the exact same PANOC
         warm start and motion history.  The resulting FK difference therefore

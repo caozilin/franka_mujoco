@@ -1,6 +1,5 @@
 """Offline demonstration collection and dataset interchange."""
 
-from .collector import CollectionConfig, collect_batch
 from .task_sets import (
     DATASET_SCENES,
     TRAINING_DATASET_SCENES,
@@ -26,3 +25,13 @@ __all__ = (
     "task_instruction_record",
     "weighted_training_plan",
 )
+
+
+def __getattr__(name: str):
+    if name in {"CollectionConfig", "collect_batch"}:
+        from .collector import CollectionConfig, collect_batch
+
+        globals()["CollectionConfig"] = CollectionConfig
+        globals()["collect_batch"] = collect_batch
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

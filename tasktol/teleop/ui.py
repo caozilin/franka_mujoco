@@ -83,7 +83,7 @@ class InputSnapshot:
 
 
 class KeyboardPanel:
-    """Keyboard input panel for the maintained Shadow-SQP controller."""
+    """Keyboard input panel for the maintained pre-SQP reference controller."""
 
     PANEL_WIDTH = 1040
     PANEL_HEIGHT = 1010
@@ -119,7 +119,7 @@ class KeyboardPanel:
         ("filtered_100hz", "LP20 -> 100 Hz", "#bb8fce"),
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
-    CONTROLLER_LABEL = "Shadow SQP"
+    CONTROLLER_LABEL = "Pre-SQP reference"
     def __init__(
         self,
         initial_weights: np.ndarray,
@@ -563,7 +563,7 @@ class KeyboardPanel:
 
         errors = tk.Frame(self.root, bg="#18202a")
         errors.grid(row=7, column=0, sticky="ew", padx=12, pady=(4, 0))
-        tk.Label(errors, text="Goal error (Base XYZ / fixed stage XYZ-RPY)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
+        tk.Label(errors, text="Goal error (bias-adjusted optimized target / nominal reference)", font=("Segoe UI", 10, "bold"), fg="#85c1e9", bg="#18202a").pack(anchor="w")
         self.error_state = tk.StringVar(value="Waiting for simulation...")
         tk.Label(errors, textvariable=self.error_state, font=("Consolas", 8), fg="#d7dee7", bg="#18202a").pack(anchor="w", pady=(0, 1))
         self.error_chart = tk.Canvas(errors, width=self.CHART_WIDTH, height=84, bg="#101820", highlightthickness=0); self.error_chart.pack()
@@ -671,7 +671,7 @@ class KeyboardPanel:
             self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 14, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 7, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
-        """Draw position and orientation errors as two compact 3-row columns."""
+        """Draw position and axis-angle errors as two compact 3-row columns."""
         self.error_chart.delete("all")
         labels = ("X", "Y", "Z", "Rx", "Ry", "Rz")
         scales = (0.05, 0.05, 0.05, *([np.deg2rad(15.0)] * 3))
@@ -1237,7 +1237,7 @@ class KeyboardPanel:
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]
-        self.joints.set("  ".join(joint_fields[:4]) + "\n" + "  ".join(joint_fields[4:])); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
+        self.joints.set("  ".join(joint_fields[:4]) + "\n" + "  ".join(joint_fields[4:])); self.pose.set(f"X: {position[0]:+7.4f} m  Y: {position[1]:+7.4f} m  Z: {position[2]:+7.4f} m\nRx: {rotvec_deg[0]:+7.2f} deg  Ry: {rotvec_deg[1]:+7.2f} deg  Rz: {rotvec_deg[2]:+7.2f} deg"); self.error_state.set("Left: XYZ (mm)     Right: axis-angle Rx/Ry/Rz (deg)     green: positive     red: negative"); self._draw_goal_error(goal_error)
         if tolerance_deg is None:
             self.rotation_tolerance_state.set("Rotation tolerance: inactive")
         else:
@@ -1271,7 +1271,7 @@ class KeyboardPanel:
             self.rotation_tolerance_state.set(
                 f"{self.STAGE_NAMES[self.active_stage]} controller-target error | " + "   ".join(fields)
                 + ("" if actual_tolerance_deg is None else
-                   "\nBias-adjusted EE minus fixed stage target | " + "   ".join(actual_fields))
+                   "\nBias-adjusted optimized target minus nominal reference | " + "   ".join(actual_fields))
                 + ("" if postgrasp_bias_deg is None or not np.any(np.abs(postgrasp_bias_deg) > 1e-9) else
                    "\nPost-grasp error bias | " + "   ".join(
                        f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), postgrasp_bias_deg, strict=True)
@@ -1284,7 +1284,7 @@ class KeyboardPanel:
         elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
             self.ik_state.set(
-                f"Shadow SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
+                f"Pre-SQP reference  {feasibility}  cost={diagnostics.cost:.3f}   "
                 f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
                 f"|ep|={diagnostics.position_residual:.2e}   "
                 f"|eR|={diagnostics.strict_rotation_residual:.2e}"

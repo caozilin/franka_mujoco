@@ -28,7 +28,7 @@ from ..tolerance.oracle import (
     TOLERANCE_MODE_POLICY_PREDICTED,
     TOLERANCE_MODES,
 )
-from ..tolerance.state import ORIENTATION_REFERENCE_SHADOW
+from ..tolerance.state import ORIENTATION_REFERENCE_PRE_SQP
 from ..simulation.robots import get_robot_spec
 from ..reachability.layout import (
     WORKSPACE_BOUNDARY_DISTANCE_MAX,
@@ -85,8 +85,8 @@ class OpenPIBenchmarkConfig:
     environment_randomization_probability: float = 0.0
     # Compatibility for existing Python callers; new CLI code uses probability.
     environment_randomization: bool | None = None
-    controller_mode: str = "shadow_sqp"
-    orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
+    controller_mode: str = "constrained_sqp"
+    orientation_reference_mode: str = ORIENTATION_REFERENCE_PRE_SQP
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
     workspace_boundary: bool = False
@@ -107,11 +107,11 @@ class OpenPIBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
-        if self.controller_mode != "shadow_sqp":
-            raise ValueError("Shadow SQP is the sole maintained controller")
-        if self.orientation_reference_mode != ORIENTATION_REFERENCE_SHADOW:
+        if self.controller_mode != "constrained_sqp":
+            raise ValueError("Pre-SQP reference is the sole maintained controller")
+        if self.orientation_reference_mode != ORIENTATION_REFERENCE_PRE_SQP:
             raise ValueError(
-                "Shadow orientation propagation is the sole maintained "
+                "Pre-SQP orientation propagation is the sole maintained "
                 "reference mode",
             )
         probability = float(self.environment_randomization_probability)
@@ -326,7 +326,7 @@ def _write_summary(
                 )
             ),
             "replan_steps": config.replan_steps,
-            "controller": "TaskTol single-step Shadow SQP",
+            "controller": "TaskTol single-step pre-SQP reference",
             "tolerance_mode": config.tolerance_mode,
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
             "orientation_reference_mode": config.orientation_reference_mode,

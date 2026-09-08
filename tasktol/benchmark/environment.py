@@ -68,7 +68,7 @@ from ..tolerance.oracle import (
 )
 from ..tolerance.runtime import (
     advance_reference_pose,
-    advance_shadow_orientation_reference,
+    advance_pre_sqp_rotation_reference,
     project_rotation_cycle_target,
 )
 from ..tolerance.annotations import box_tolerance_frame
@@ -78,10 +78,10 @@ from ..tolerance.prediction import (
     ground_truth_tolerance_bounds_rad,
 )
 from ..tolerance.state import (
-    ORIENTATION_REFERENCE_SHADOW,
+    ORIENTATION_REFERENCE_PRE_SQP,
     RotationalToleranceState,
-    ShadowOrientationDiagnostics,
-    ZeroToleranceOrientationState,
+    PreSQPReferenceDiagnostics,
+    PreSQPReferenceState,
     stage_handoff_target,
 )
 from .metrics import (
@@ -103,7 +103,7 @@ def _orientation_semantic_key(
     phase: ManipulationPhase,
     subtask_index: int,
 ) -> tuple[int, int]:
-    """Identify the task-stage constraint that owns one shadow anchor."""
+    """Identify the task-stage constraint that owns one pre-SQP reference."""
     return int(phase), int(subtask_index)
 
 
@@ -140,8 +140,8 @@ class BenchmarkEnvironmentConfig:
     dataset_task_id: str | None = None
     scene_variant_index: int | None = None
     environment_randomization: bool = False
-    controller_mode: str = "shadow_sqp"
-    orientation_reference_mode: str = ORIENTATION_REFERENCE_SHADOW
+    controller_mode: str = "constrained_sqp"
+    orientation_reference_mode: str = ORIENTATION_REFERENCE_PRE_SQP
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
     workspace_boundary_mode: str | None = None
@@ -159,14 +159,14 @@ class BenchmarkEnvironmentConfig:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.scene_variant_index is not None and self.scene_variant_index < 0:
             raise ValueError("scene_variant_index must be non-negative")
-        if self.controller_mode != "shadow_sqp":
+        if self.controller_mode != "constrained_sqp":
             raise ValueError(
-                "Shadow SQP is the sole maintained benchmark controller; "
+                "Pre-SQP reference is the sole maintained benchmark controller; "
                 f"got {self.controller_mode!r}",
             )
-        if self.orientation_reference_mode != ORIENTATION_REFERENCE_SHADOW:
+        if self.orientation_reference_mode != ORIENTATION_REFERENCE_PRE_SQP:
             raise ValueError(
-                "Shadow orientation propagation is the sole maintained "
+                "Pre-SQP orientation propagation is the sole maintained "
                 "benchmark reference mode",
             )
         if not 0.0 <= self.placement_difficulty <= 1.0:
@@ -200,7 +200,7 @@ class BenchmarkEnvironmentConfig:
 
 
 class MuJoCoVLABenchmarkEnvironment:
-    """Execute VLA actions with the maintained single-step Shadow SQP."""
+    """Execute VLA actions with the maintained single-step pre-SQP reference."""
 
     def __init__(self, config: BenchmarkEnvironmentConfig) -> None:
         self.config = config
@@ -223,8 +223,8 @@ class MuJoCoVLABenchmarkEnvironment:
         self._rotational_tolerance: RotationalToleranceState | None = None
         self._active_phase: ManipulationPhase | None = None
         self._active_subtask_index = 0
-        self._zero_tolerance_shadow = ZeroToleranceOrientationState()
-        self._shadow_diagnostics: ShadowOrientationDiagnostics | None = None
+        self._pre_sqp_reference_state = PreSQPReferenceState()
+        self._pre_sqp_diagnostics: PreSQPReferenceDiagnostics | None = None
         self._prediction_filter = StagePredictionEMA()
         self._filtered_prediction: FilteredStagePrediction | None = None
         self._ground_truth_stage_plan: PlannedTaskTolerance | None = None
@@ -624,12 +624,29 @@ class MuJoCoVLABenchmarkEnvironment:
                     (bounds[0::2] > 0.0) | (bounds[1::2] > 0.0)
                 )
             if phase is not self._active_phase or semantic_changed:
-                self.target.rotation = stage_handoff_target(
-                    self.target.rotation,
-                    self._instantaneous_rotation_target,
-                    previous_ranged_axes,
-                    stage_changed=True,
+                # A phase transition must inherit the last accepted Cartesian
+                # command.  ``target`` is the nominal planner branch and may
+                # still point at the pre-release orientation; using it as the
+                # Specific goal would immediately restore a released offset.
+                # ``joint_command`` is the command currently accepted by the
+                # interpolation/tracking loop, so its FK is the authoritative
+                # handoff pose.
+                accepted_state = self.ik.kinematics.evaluate(
+                    self.joint_command,
+                    include_manipulability=False,
+                    include_link_points=False,
                 )
+                handoff_rotation = accepted_state.rotation
+                if not np.all(np.isfinite(handoff_rotation)):
+                    # Keep the old pure-reference fallback defensive for
+                    # malformed external controllers.
+                    handoff_rotation = stage_handoff_target(
+                        self.target.rotation,
+                        self._instantaneous_rotation_target,
+                        previous_ranged_axes,
+                        stage_changed=True,
+                    )
+                self.target.rotation = handoff_rotation.copy()
                 self._instantaneous_rotation_target = (
                     self.target.rotation.copy()
                 )
@@ -673,20 +690,31 @@ class MuJoCoVLABenchmarkEnvironment:
             "rotation_tolerance_rad": np.column_stack((
                 state.negative_limits, state.positive_limits,
             )).reshape(6).tolist(),
-            "actual_task_error_rad": state.actual_tolerance(
+            # Full matrix-derived error for every axis.  Do not mask strict
+            # axes here: a [0,0,1] Post-grasp mask releases only Rz, while
+            # Rx/Ry may still visibly differ from the stage target.
+            "actual_task_error_rad": rotation_error_in_frame(
                 measured_rotation,
+                self._instantaneous_rotation_target,
+                state.frame,
             ).tolist(),
-            "boundary_error_rad": state.boundary_tolerance(
+            "boundary_error_rad": rotation_error_in_frame(
                 measured_rotation,
+                self._instantaneous_rotation_target,
+                state.frame,
+            ).tolist(),
+            "optimizer_release_error_rad": np.asarray(
+                release_xyz, dtype=float,
             ).tolist(),
             "controller_target_error_rad": state.target_error(
                 measured_rotation, self._instantaneous_rotation_target,
             ).tolist(),
-            "nominal_task_error_rad": state.actual_tolerance(
-                measured_rotation, self.target.rotation,
+            "nominal_task_error_rad": rotation_error_in_frame(
+                measured_rotation, self.target.rotation, state.frame,
             ).tolist(),
             "counterfactual_release_rad":
                 np.asarray(release_xyz, dtype=float).tolist(),
+            "release_axes": state.ranged.tolist(),
             "intent_preference": state.intent_preference.tolist(),
             "postgrasp_error_bias_rad": state.postgrasp_error_bias.tolist(),
         }
@@ -766,10 +794,10 @@ class MuJoCoVLABenchmarkEnvironment:
             self.target.position = self.target.position + action[:3]
             (
                 self.target.rotation,
-                self._shadow_diagnostics,
-            ) = advance_shadow_orientation_reference(
+                self._pre_sqp_diagnostics,
+            ) = advance_pre_sqp_rotation_reference(
                 state,
-                self._zero_tolerance_shadow,
+                self._pre_sqp_reference_state,
                 previous_optimized_rotation,
                 action[3:6],
                 semantic_key=_orientation_semantic_key(
@@ -948,39 +976,39 @@ class MuJoCoVLABenchmarkEnvironment:
             ),
             "orientation_reference": {
                 "mode": self.config.orientation_reference_mode,
-                "shadow_anchor_reset": (
+                "pre_sqp_reference_reset": (
                     False
-                    if self._shadow_diagnostics is None
-                    else self._shadow_diagnostics.anchor_reset
+                    if self._pre_sqp_diagnostics is None
+                    else self._pre_sqp_diagnostics.reference_reset
                 ),
-                "raw_historical_bias_tolerance_frame_rad": (
+                "candidate_error_tolerance_frame_rad": (
                     [0.0, 0.0, 0.0]
-                    if self._shadow_diagnostics is None
-                    else self._shadow_diagnostics
-                    .raw_bias_tolerance_frame.tolist()
+                    if self._pre_sqp_diagnostics is None
+                    else self._pre_sqp_diagnostics
+                    .candidate_error_tolerance_frame.tolist()
                 ),
-                "kept_historical_bias_tolerance_frame_rad": (
+                "projected_release_tolerance_frame_rad": (
                     [0.0, 0.0, 0.0]
-                    if self._shadow_diagnostics is None
-                    else self._shadow_diagnostics
-                    .kept_bias_tolerance_frame.tolist()
+                    if self._pre_sqp_diagnostics is None
+                    else self._pre_sqp_diagnostics
+                    .projected_release_tolerance_frame.tolist()
                 ),
                 "non_tolerance_residual_rad": (
                     0.0
-                    if self._shadow_diagnostics is None
-                    else self._shadow_diagnostics
+                    if self._pre_sqp_diagnostics is None
+                    else self._pre_sqp_diagnostics
                     .non_tolerance_residual_rad
                 ),
                 "applied_non_tolerance_residual_rad": (
                     0.0
                     if (
-                        self._shadow_diagnostics is None
+                        self._pre_sqp_diagnostics is None
                         or self._rotational_tolerance is None
                         or not np.any(~self._rotational_tolerance.ranged)
                     )
                     else float(np.max(np.abs(
-                        self._shadow_diagnostics
-                        .corrected_bias_tolerance_frame[
+                        self._pre_sqp_diagnostics
+                        .pre_sqp_error_tolerance_frame[
                             ~self._rotational_tolerance.ranged
                         ]
                     )))
@@ -1102,7 +1130,7 @@ class MuJoCoVLABenchmarkEnvironment:
                     "rotation": "base-frame rotation-vector delta RxRyRz in radians; left-multiplied",
                     "gripper": "negative open, non-negative close",
                 },
-                "controller": "TaskTol single-step Shadow SQP",
+                "controller": "TaskTol single-step pre-SQP reference",
                 "tolerance_mode": self.config.tolerance_mode,
                 "rotation_tolerance_coordinate_convention": (
                     "fixed_axis_xyz_rpy"

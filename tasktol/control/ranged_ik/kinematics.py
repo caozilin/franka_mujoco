@@ -125,15 +125,24 @@ class RobotKinematics:
         candidate_state: KinematicState,
         anchor_rotation: np.ndarray,
         tolerance_frame: np.ndarray,
+        nominal_increment_base: np.ndarray | None = None,
+        nominal_rotation: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Return an anchored SO(3) increment and its joint Jacobian."""
+        """Return the accepted-anchor increment and its joint Jacobian.
+
+        Release is a *single-cycle* quantity.  The candidate increment is
+        measured from the previously accepted command (``anchor_rotation``);
+        callers subtract this cycle's nominal action separately.  An absolute
+        nominal pose must not be used here because that turns the loss into a
+        cumulative release error.
+        """
         frame = np.asarray(tolerance_frame, dtype=float)
         anchor = np.asarray(anchor_rotation, dtype=float)
         if frame.shape != (3, 3) or anchor.shape != (3, 3):
             raise ValueError("Anchor and tolerance frame must be 3x3 rotations")
+        angular_world = candidate_state.rotation @ candidate_state.jacobian[3:]
         relative = frame.T @ candidate_state.rotation @ anchor.T @ frame
         increment = rotation_vector(relative)
-        angular_world = candidate_state.rotation @ candidate_state.jacobian[3:]
         angle = float(np.linalg.norm(increment))
         skew = np.array((
             (0.0, -increment[2], increment[1]),
@@ -143,7 +152,9 @@ class RobotKinematics:
         if angle < 1e-5:
             coefficient = 1.0 / 12.0 + angle * angle / 720.0
         else:
-            coefficient = (1.0 - 0.5 * angle / np.tan(0.5 * angle)) / (angle * angle)
+            coefficient = (
+                1.0 - 0.5 * angle / np.tan(0.5 * angle)
+            ) / (angle * angle)
         left_inverse = np.eye(3) - 0.5 * skew + coefficient * (skew @ skew)
         return increment, left_inverse @ (frame.T @ angular_world)
 

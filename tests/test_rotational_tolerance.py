@@ -6,6 +6,7 @@ import numpy as np
 
 from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.geometry import (
+    fixed_xyz_rotation_angles,
     rotation_from_tolerance_coordinates,
     rotation_matrix,
     rotation_tolerance_coordinates,
@@ -407,6 +408,32 @@ def run_checks() -> None:
 
 def test_rotational_tolerance_state_checks() -> None:
     run_checks()
+
+
+def test_release_error_from_rotations_uses_cumulative_nominal_reference_and_bias() -> None:
+    frame = rotation_matrix(np.array((0.31, -0.22, 0.18)))
+    state = RotationalToleranceState(target=frame, frame=frame)
+    state.active_stage = 2
+
+    nominal_reference = rotation_matrix(np.array((0.09, -0.04, 0.06)))
+    optimized_bias = nominal_reference @ rotation_matrix(
+        np.array((0.02, -0.01, 0.03)),
+    )
+    state.set_postgrasp_release_bias(optimized_bias, nominal_reference)
+    optimized_later = nominal_reference @ rotation_matrix(
+        np.array((0.05, -0.02, 0.01)),
+    )
+    expected_release = (
+        fixed_xyz_rotation_angles(nominal_reference.T @ optimized_later)
+        - state.postgrasp_error_bias
+    )
+    np.testing.assert_allclose(
+        state.release_error_from_rotations(
+            optimized_later, nominal_reference,
+        ),
+        expected_release,
+        atol=1e-10,
+    )
 
 
 def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:

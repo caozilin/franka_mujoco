@@ -11,8 +11,8 @@ from ..control.ranged_ik.types import AxisTask
 from ..geometry import rotation_matrix
 from .state import (
     RotationalToleranceState,
-    ShadowOrientationDiagnostics,
-    ZeroToleranceOrientationState,
+    PreSQPReferenceDiagnostics,
+    PreSQPReferenceState,
 )
 from .projection import projected_release_target, stage_handoff_target
 
@@ -24,7 +24,7 @@ def advance_reference_pose(
     *,
     tolerance: RotationalToleranceState | None = None,
     dt: float | None = None,
-    shadow: ZeroToleranceOrientationState | None = None,
+    pre_sqp_reference_state: PreSQPReferenceState | None = None,
     semantic_key: Hashable | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Advance the sole controller reference by one base-frame increment.
@@ -35,9 +35,8 @@ def advance_reference_pose(
     action from the previously released reference.  When tolerance is active,
     this records rotational intent before applying the nominal increment; the
     optimizer projection is performed separately after the solve.  Supplying
-    ``shadow`` switches only the orientation-reference propagation: the same
-    action is applied to the previous optimized pose and the zero-tolerance
-    shadow, then historical bias is projected by the active mask. Physical FK
+    ``pre_sqp_reference_state`` builds the pre-SQP orientation reference from the
+    previous optimized pose and the nominal reference. Physical FK
     feedback remains an observation input and never replaces this reference.
     """
     position_array = np.asarray(position, dtype=float)
@@ -52,16 +51,16 @@ def advance_reference_pose(
         if dt is None or not np.isfinite(dt) or dt <= 0.0:
             raise ValueError("A positive finite dt is required with tolerance")
         tolerance.update_intent(rotation_action, float(dt))
-        if shadow is None:
+        if pre_sqp_reference_state is None:
             advanced_rotation = tolerance.apply_increment(
                 rotation_array, rotation_action,
             )
         else:
             if semantic_key is None:
                 raise ValueError(
-                    "Shadow propagation requires semantic_key",
+                    "Pre-SQP reference propagation requires semantic_key",
                 )
-            advanced_rotation, _ = shadow.advance(
+            advanced_rotation, _ = pre_sqp_reference_state.advance(
                 rotation_array,
                 rotation_action,
                 tolerance.target,
@@ -69,25 +68,25 @@ def advance_reference_pose(
                 tolerance.ranged,
                 semantic_key=semantic_key,
             )
-    elif shadow is not None:
-        raise ValueError("Shadow propagation requires rotational tolerance state")
+    elif pre_sqp_reference_state is not None:
+        raise ValueError("Pre-SQP propagation requires rotational tolerance state")
     else:
         delta = rotation_matrix(rotation_action)
         advanced_rotation = delta @ rotation_array
     return position_array + action_array[:3], advanced_rotation
 
 
-def advance_shadow_orientation_reference(
+def advance_pre_sqp_rotation_reference(
     tolerance: RotationalToleranceState,
-    shadow: ZeroToleranceOrientationState,
-    optimized_rotation: np.ndarray,
+    pre_sqp_reference_state: PreSQPReferenceState,
+    optimized_rotation_reference: np.ndarray,
     rotation_action: np.ndarray,
     *,
     semantic_key: Hashable,
-) -> tuple[np.ndarray, ShadowOrientationDiagnostics]:
-    """Expose shadow propagation and diagnostics without pose translation."""
-    return shadow.advance(
-        optimized_rotation,
+) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
+    """Build the pre-SQP rotation reference without pose translation."""
+    return pre_sqp_reference_state.advance(
+        optimized_rotation_reference,
         rotation_action,
         tolerance.target,
         tolerance.frame,
@@ -177,7 +176,7 @@ def handoff_rotation_phase(
 
 __all__ = (
     "advance_reference_pose",
-    "advance_shadow_orientation_reference",
+    "advance_pre_sqp_rotation_reference",
     "configure_rotation_axis_tasks",
     "handoff_rotation_phase",
     "project_rotation_cycle_target",

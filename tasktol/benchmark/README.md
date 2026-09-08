@@ -119,7 +119,7 @@ geometry tasks.
 
 `benchmark_preset_handoff.py` is a separate experiment entrypoint. It keeps
 environment randomization off, enables dataset-oracle tolerance, and uses the
-single-step Shadow SQP controller. For each seed it executes the seeded preset trajectory
+single-step constrained SQP controller with a pre-SQP rotation reference. For each seed it executes the seeded preset trajectory
 until the requested number of frames before its first gripper-close command,
 then continues in the same simulation episode with closed-loop OpenPI actions.
 
@@ -138,7 +138,7 @@ uv run python benchmark_preset_handoff.py click_bell 20 \
 ```
 
 Every episode's `rollout.json` records `episode.preset_handoff` and labels each
-frame's `action_source` as either `preset_shadow_sqp` or `vla_closed_loop`.
+frame's `action_source` as either `preset_constrained_sqp` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
 Specific. This remains true even when the joint19 server returns predicted
@@ -218,7 +218,7 @@ The returned action is:
 ```
 
 Actions are integrated at 10 Hz. The maintained controller is the same
-single-step constrained Shadow SQP used by `main.py`; with tolerance disabled,
+single-step constrained SQP with a pre-SQP rotation reference used by `main.py`; with tolerance disabled,
 all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.

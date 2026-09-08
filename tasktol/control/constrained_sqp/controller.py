@@ -19,6 +19,11 @@ from ..ranged_ik.types import (
     resolve_axis_tasks,
     validate_axis_task,
 )
+from ...geometry import (
+    nominal_rotation_coordinate_jacobian,
+    nominal_rotation_coordinates,
+    rotation_increment_coordinates,
+)
 from ...simulation.robot import RobotHandles
 from ...tolerance.release_state import RotationReleaseState
 
@@ -46,15 +51,20 @@ class ConstrainedSQPDiagnostics:
     status: str
     controller_mode: str = "sqp"
     tolerance_ema_weight: float = 0.05
-    candidate_accumulated_release: np.ndarray | None = None
+    candidate_cumulative_tolerance_release: np.ndarray | None = None
     release_increment_rad: np.ndarray | None = None
+    nominal_rotation_error_rad: np.ndarray | None = None
     release_bound_utilization: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
 class RotationReleaseStep:
     state: RotationReleaseState
-    nominal_increment_base: np.ndarray
+    # One-cycle nominal action in base coordinates. This is the legacy
+    # fallback when an absolute nominal rotation is not supplied.
+    nominal_increment_base: np.ndarray | None = None
+    # Absolute cumulative nominal reference for the current cycle.
+    nominal_rotation: np.ndarray | None = None
 
 
 class ConstrainedSQPIK:
@@ -194,20 +204,42 @@ class ConstrainedSQPIK:
         if rotation_release_step is None:
             error = self.kinematics.pose_error(state, target.position, target.rotation, tolerance_rotation)
             pose_jacobian = self.kinematics.pose_error_jacobian(state, target.rotation, tolerance_rotation)
-            cumulative = None
         else:
             error = np.zeros(6, dtype=float)
             error[:3] = state.position - target.position
-            increment, increment_jacobian = self.kinematics.rotation_increment_and_jacobian(
-                state, rotation_release_step.state.anchor_rotation,
-                rotation_release_step.state.frame,
-            )
-            nominal = rotation_release_step.state.frame.T @ np.asarray(
-                rotation_release_step.nominal_increment_base, dtype=float,
-            )
-            error[3:] = increment - nominal
-            pose_jacobian = np.vstack((state.jacobian[:3], increment_jacobian))
-            cumulative = rotation_release_step.state.accumulated + error[3:]
+            bias = np.asarray(rotation_release_step.state.release_bias, dtype=float)
+            if rotation_release_step.nominal_rotation is not None:
+                nominal_rotation = np.asarray(rotation_release_step.nominal_rotation, dtype=float)
+                if nominal_rotation.shape != (3, 3):
+                    raise ValueError("Nominal rotation must have shape (3, 3)")
+                angular_world = state.rotation @ state.jacobian[3:]
+                error[3:] = (
+                    nominal_rotation_coordinates(
+                        state.rotation, nominal_rotation, rotation_release_step.state.frame,
+                    )
+                    - bias
+                )
+                rotation_jacobian = nominal_rotation_coordinate_jacobian(
+                    state.rotation,
+                    nominal_rotation,
+                    angular_world,
+                    rotation_release_step.state.frame,
+                )
+            else:
+                increment, increment_jacobian = self.kinematics.rotation_increment_and_jacobian(
+                    state, rotation_release_step.state.anchor_rotation,
+                    rotation_release_step.state.frame,
+                )
+                nominal = rotation_release_step.nominal_increment_base
+                if nominal is None:
+                    nominal = np.zeros(3, dtype=float)
+                nominal_frame = rotation_increment_coordinates(
+                    np.asarray(nominal, dtype=float),
+                    rotation_release_step.state.frame,
+                )
+                error[3:] = increment - nominal_frame - bias
+                rotation_jacobian = increment_jacobian
+            pose_jacobian = np.vstack((state.jacobian[:3], rotation_jacobian))
         equality_values: list[float] = list(error[:3])
         equality_rows: list[np.ndarray] = [
             pose_jacobian[index] for index in range(3)
@@ -237,13 +269,30 @@ class ConstrainedSQPIK:
                 value = float(absolute_error[index])
                 row = absolute_jacobian[index]
             if rotation_release_step is not None and rotation_release_step.state.mask[index - 3]:
-                lower = float(rotation_release_step.state.negative_limits[index - 3])
-                upper = float(rotation_release_step.state.positive_limits[index - 3])
-                inequality_values.extend((cumulative[index - 3] - lower, upper - cumulative[index - 3]))
-                inequality_rows.extend((row, -row))
+                axis = index - 3
+                # Cumulative release is telemetry/state, not a hard bound.
+                # Once this cycle starts outside a tolerance, keep the SQP
+                # correction one-sided so it cannot move farther out on the
+                # same axis.  Inside tolerance there is no extra inequality;
+                # the existing joint/Cartesian tasks remain unchanged.
+                direction = int(
+                    rotation_release_step.state.cycle_correction_direction[axis]
+                )
+                if direction < 0:
+                    current_error = float(
+                        rotation_release_step.state.cycle_nominal_error[axis]
+                    )
+                    inequality_values.append(current_error - value)
+                    inequality_rows.append(-row)
+                elif direction > 0:
+                    current_error = float(
+                        rotation_release_step.state.cycle_nominal_error[axis]
+                    )
+                    inequality_values.append(value - current_error)
+                    inequality_rows.append(row)
             elif rotation_release_step is not None and task.kind is TaskKind.SPECIFIC:
                 # Specific axes remain strict, but in release mode strictness
-                # is relative to this cycle's nominal increment. Their legacy
+                # is relative to this cycle's nominal rotation. Their legacy
                 # fixed-stage chart goal is not a cycle residual and must not
                 # be subtracted here (especially at grasp -> postgrasp).
                 residual = value
@@ -392,7 +441,9 @@ class ConstrainedSQPIK:
             )
         release_candidate = (
             None if rotation_release_step is None else rotation_release_step.state.candidate(
-                command, rotation_release_step.nominal_increment_base,
+                command,
+                rotation_release_step.nominal_increment_base,
+                rotation_release_step.nominal_rotation,
             )
         )
         diagnostics = ConstrainedSQPDiagnostics(
@@ -413,11 +464,12 @@ class ConstrainedSQPIK:
             tolerance_violation=command_constraints.inequality_violation,
             status=result.status,
             tolerance_ema_weight=objective.tolerance_ema_weight,
-            candidate_accumulated_release=None if release_candidate is None else release_candidate.accumulated,
+            candidate_cumulative_tolerance_release=None if release_candidate is None else release_candidate.cumulative_tolerance_release,
             release_increment_rad=None if release_candidate is None else release_candidate.release_increment,
+            nominal_rotation_error_rad=None if release_candidate is None else release_candidate.release_increment,
             release_bound_utilization=(
                 None if release_candidate is None else np.divide(
-                    np.abs(release_candidate.accumulated),
+                    np.abs(release_candidate.cumulative_tolerance_release),
                     np.maximum(np.maximum(np.abs(rotation_release_step.state.negative_limits), rotation_release_step.state.positive_limits), 1e-12),
                 )
             ),

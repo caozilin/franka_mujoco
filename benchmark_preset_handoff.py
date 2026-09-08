@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run preset Shadow SQP until pre-grasp handoff, then closed-loop OpenPI."""
+"""Run preset pre-SQP reference controller until handoff, then OpenPI."""
 
 from __future__ import annotations
 

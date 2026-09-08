@@ -139,11 +139,22 @@ uv run python annotate_tolerance.py --output datasets/v1/panda/adjust_cylindrica
 # 记录每个episode各阶段的实际释放量和最终成功率，并为失败rollout保存视频。
 uv run python benchmark_unbounded_tolerance.py \
   --all-training-tasks \
-  --episodes 20 \
+  --episodes 200 \
   --workers 10 \
   --randomize-environment \
-  --output analysis_results/unbounded_tolerance/all_training_tol10_v4 \
-  --unbounded-rotation-tolerance-deg 30
+  --output analysis_results/unbounded_tolerance/all_training_tol \
+  --unbounded-rotation-tolerance-deg 60 \
+  --tolerance-weight 0
+  
+uv run python benchmark_unbounded_tolerance.py \
+--task adjust_cylindrical_bottle \
+--task adjust_rectangular_bottle \
+--episodes 100 \
+--workers 10 \
+--randomize-environment \
+--output analysis_results/unbounded_tolerance/bottle_tasks_tol_0.5 \
+--unbounded-rotation-tolerance-deg 60 \
+--tolerance-weight 0.5
 
 # ==================== v3 混合观测数据集 ====================
 # 预检：每任务确定性抽取10%，使用最终CSV容差；重放后重新运行v2静止帧过滤逻辑。
