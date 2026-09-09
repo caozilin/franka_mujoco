@@ -46,12 +46,10 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The main UI exposes one supported controller: constrained SQP with a pre-SQP rotation reference. The
-pre-SQP reference carries the projected nominal orientation, while SQP
-produces a separate feasible orientation and retains the cumulative release
-state. Legacy RangedIK, BlockSQP, DLS, impedance, and
-baseline-SQP modules remain only for reproducing older experiments and are no
-longer maintained by the interactive path.
+The main UI exposes two constrained-SQP controllers: `Single-step SQP` and
+`Block SQP (10-step)`. Both use the current nominal-relative rotation-release
+reference; Block SQP jointly optimizes a preset chunk and consumes its cached
+joint waypoints until a phase/gripper boundary or replan invalidates it.
 
 Headless smoke test:
 

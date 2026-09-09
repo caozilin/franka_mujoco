@@ -62,6 +62,7 @@ class InputSnapshot:
     toggle_trajectory: bool
     play_trajectory: bool
     objective_weights: np.ndarray
+    controller_mode: str
     robot_uid: str
     scene_name: str
     scene_group: str
@@ -119,7 +120,13 @@ class KeyboardPanel:
         ("filtered_100hz", "LP20 -> 100 Hz", "#bb8fce"),
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
+    CONTROLLER_CHOICES = {
+        "Single-step SQP": "sqp",
+        "Block SQP (10-step)": "block_sqp",
+    }
+    # Backwards-compatible name used by UI smoke tests and external launchers.
     CONTROLLER_LABEL = "Pre-SQP reference"
+    DEFAULT_CONTROLLER_LABEL = "Single-step SQP"
     def __init__(
         self,
         initial_weights: np.ndarray,
@@ -339,18 +346,23 @@ class KeyboardPanel:
         actions.grid(row=3, column=0, sticky="ew", padx=12, pady=4)
         actions.columnconfigure(0, weight=1)
         self.status = tk.StringVar()
+        self._controller_mode = tk.StringVar(
+            master=self.root, value=self.DEFAULT_CONTROLLER_LABEL,
+        )
         controller_row = tk.Frame(actions, bg="#18202a")
         controller_row.grid(row=0, column=0, sticky="w")
         tk.Label(controller_row, text="Controller:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(7, 8))
-        tk.Label(
+        self._controller_selector = ttk.Combobox(
             controller_row,
-            text=self.CONTROLLER_LABEL,
+            textvariable=self._controller_mode,
+            values=tuple(self.CONTROLLER_CHOICES),
+            state="readonly",
             width=21,
-            anchor="w",
-            font=("Segoe UI", 9, "bold"),
-            fg="#58d68d",
-            bg="#18202a",
-        ).pack(side="left")
+        )
+        self._controller_selector.pack(side="left")
+        self._controller_selector.bind(
+            "<<ComboboxSelected>>", lambda _event: self.root.focus_force(),
+        )
         tk.Label(controller_row, text="Robot:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
         self._robot_selector = ttk.Combobox(
             controller_row, textvariable=self._robot_label,
@@ -1194,8 +1206,9 @@ class KeyboardPanel:
             self.active_stage
         ].copy()
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
+        controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -1281,10 +1294,25 @@ class KeyboardPanel:
         if home_hold:
             self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume")
             self._draw_penalty_chart({})
+        elif (
+            diagnostics is not None
+            and getattr(diagnostics, "controller_mode", "") == "block_sqp"
+        ):
+            if not diagnostics.block_feasible:
+                self._ik_state_label.configure(fg="#ff6b6b")
+            state = "feasible" if diagnostics.block_feasible else "FALLBACK"
+            self.ik_state.set(
+                f"Block SQP  {state}  cost={diagnostics.cost:.3f}   "
+                f"iter={diagnostics.iterations:02d}   "
+                f"{diagnostics.elapsed_ms:.1f} ms   "
+                f"horizon={diagnostics.feasible_horizon}/"
+                f"{diagnostics.requested_horizon}   {diagnostics.status}"
+            )
+            self._draw_penalty_chart(diagnostics.task_penalties)
         elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
             self.ik_state.set(
-                f"Pre-SQP reference  {feasibility}  cost={diagnostics.cost:.3f}   "
+                f"Single-step SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
                 f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
                 f"|ep|={diagnostics.position_residual:.2e}   "
                 f"|eR|={diagnostics.strict_rotation_residual:.2e}"

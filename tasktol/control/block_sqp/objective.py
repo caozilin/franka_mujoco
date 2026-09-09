@@ -28,6 +28,7 @@ class BlockObjective:
         upper: np.ndarray,
         derivative_epsilon: float,
         expensive_refresh_distance: float,
+        release_steps: tuple[object | None, ...] | None = None,
     ) -> None:
         self.kinematics = kinematics
         self.targets = targets
@@ -39,6 +40,10 @@ class BlockObjective:
         self.upper = upper
         self.derivative_epsilon = derivative_epsilon
         self.expensive_refresh_distance = expensive_refresh_distance
+        if release_steps is None:
+            release_steps = (None,) * len(targets)
+        if len(release_steps) != len(targets):
+            raise ValueError("Every block target needs a release context.")
         spatial_settings = replace(
             settings,
             velocity_weight=0.0,
@@ -54,10 +59,12 @@ class BlockObjective:
                 spatial_settings,
                 step_tasks,
                 frame,
+                dynamic_tolerance_penalty=True,
+                rotation_release_step=release_steps[index],
             )
-            for target, step_tasks, frame in zip(
+            for index, (target, step_tasks, frame) in enumerate(zip(
                 targets, tasks, tolerance_frames, strict=True,
-            )
+            ))
         )
         self.groove_loss = self.spatial[0].groove_loss
 

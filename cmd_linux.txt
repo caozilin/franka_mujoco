@@ -152,9 +152,9 @@ uv run python benchmark_unbounded_tolerance.py \
 --episodes 100 \
 --workers 10 \
 --randomize-environment \
---output analysis_results/unbounded_tolerance/bottle_tasks_tol_0.5 \
+--output analysis_results/unbounded_tolerance/bottle_tasks_tol_0.05_v2 \
 --unbounded-rotation-tolerance-deg 60 \
---tolerance-weight 0.5
+--tolerance-weight 0.05
 
 # ==================== v3 混合观测数据集 ====================
 # 预检：每任务确定性抽取10%，使用最终CSV容差；重放后重新运行v2静止帧过滤逻辑。

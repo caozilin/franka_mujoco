@@ -19,9 +19,13 @@ from tasktol.control.dls import TargetPose
 from tasktol.geometry import rotation_matrix, rotation_vector
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.joint_tracker import JointReferenceTracker
+from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.teleop.runtime import solve_preset_target
 from tasktol.control.ranged_ik.types import OptimizerSettings
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.randomization.table import TableRandomizer
 from tasktol.simulation.robot import (
     configure_contact_solver,
     configure_gripper,
@@ -46,6 +50,12 @@ from tasktol.tasks.planning.adjust_bottle import (
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import MotionLimits, TaskFrame
+from tasktol.teleop.runtime import (
+    advance_preset_physics_step,
+    observe_preset_frame,
+    observe_preset_physics,
+    solve_preset_target,
+)
 
 
 def test_grasp_ee_rotation_over_100_degrees_forces_opposite_branch() -> None:
@@ -84,14 +94,14 @@ def test_low_joint_margin_forces_other_90_degree_turn() -> None:
     )
     assert _select_joint_safe_placement_candidates(
         [safe_turn, safer_turn],
-    ) == [safer_turn]
+    ) == [safe_turn, safer_turn]
 
     also_near_limit = SimpleNamespace(
         minimum_joint_margin_rad=math.radians(5.0),
     )
     assert _select_joint_safe_placement_candidates(
         [near_limit, also_near_limit],
-    ) == [near_limit, also_near_limit]
+    ) == []
 
 
 def check_seeded_bottle_variants() -> None:
@@ -149,9 +159,10 @@ def run_episode(
     robot_uid: str = "panda",
     seed: int = -1,
     hold_frames: int = 20,
+    scene_name: str = "Adjust Bottle",
 ) -> dict:
     spec = get_robot_spec(robot_uid)
-    model = load_scene_model("Adjust Bottle", robot_uid)
+    model = load_scene_model(scene_name, robot_uid)
     configure_contact_solver(model, 0.001)
     handles = find_handles(model, spec)
     configure_gripper(
@@ -163,8 +174,19 @@ def run_episode(
     )
     data = mujoco.MjData(model)
     set_home(model, data, handles)
-    manager = SceneManager(model, loaded_scene="Adjust Bottle")
-    manager.activate(data, "Adjust Bottle")
+    manager = SceneManager(model, loaded_scene=scene_name)
+    manager.activate(data, scene_name)
+    # Match the UI's domain-randomization order: move the work surface first,
+    # then place scene objects in the translated workspace.
+    work_surface_id = mujoco.mj_name2id(
+        model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
+    )
+    if work_surface_id >= 0:
+        randomized_table = TableRandomizer(
+            model.body_pos[work_surface_id],
+        ).sample(seed)
+        model.body_pos[work_surface_id] = randomized_table.position
+        manager.set_workspace_offset(data, randomized_table.offset)
     ObjectLayoutRandomizer(model, manager).apply(data, seed)
     set_gripper_fully_open(model, data, handles)
     for _ in range(int(round(1.0 / model.opt.timestep))):
@@ -177,7 +199,7 @@ def run_episode(
     position, rotation = ee_pose(data, handles)
     executor.start(
         ADJUST_BOTTLE_TASK,
-        "Adjust Bottle",
+        scene_name,
         data,
         position,
         rotation,
@@ -220,15 +242,16 @@ def run_episode(
     )
     assert np.isfinite(upright_rotation).all()
 
-    ik = RangedIK(
+    ik = ConstrainedSQPIK(
         model,
         handles,
-        OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
+        SQPSettings(max_iterations=24, max_time_s=float("inf")),
         ObjectiveSettings.reference_defaults(),
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
     gripper_ctrl = spec.gripper_open_ctrl
+    tracker = JointReferenceTracker(handles.joint_lower, handles.joint_upper)
     gripper_speed = abs(
         spec.gripper_open_ctrl - spec.gripper_closed_ctrl
     ) / GRIPPER_TRAVEL_TIME
@@ -274,7 +297,9 @@ def run_episode(
             final_action.phase,
         )
         target = TargetPose(frame.position.copy(), frame.rotation.copy())
-        joint_target, diagnostics = ik.solve(data, target, active_dofs)
+        joint_target, diagnostics = solve_preset_target(
+            ik, data, target, active_dofs,
+        )
         minimum_joint_margin_rad = min(
             minimum_joint_margin_rad,
             float(np.min(np.minimum(
@@ -287,23 +312,14 @@ def run_episode(
             float(diagnostics.task_penalties.get("Self collision", 0.0)),
         )
         start = joint_command.copy()
+        interpolation_elapsed = 0.0
         for physics_index in range(physics_steps):
-            alpha = (physics_index + 1) / physics_steps
-            joint_command = (1.0 - alpha) * start + alpha * joint_target
-            data.ctrl[handles.actuator_ids] = joint_command
-            gripper_goal = (
-                spec.gripper_closed_ctrl
-                if frame.gripper_closed
-                else spec.gripper_open_ctrl
+            joint_command, gripper_ctrl, interpolation_elapsed = advance_preset_physics_step(
+                model, data, handles, tracker, joint_command, start,
+                joint_target, interpolation_elapsed, gripper_ctrl,
+                frame.gripper_closed, gripper_speed, float(model.opt.timestep),
+                1.0,
             )
-            maximum_step = gripper_speed * float(model.opt.timestep)
-            gripper_ctrl += float(np.clip(
-                gripper_goal - gripper_ctrl,
-                -maximum_step,
-                maximum_step,
-            ))
-            data.ctrl[handles.gripper_id] = gripper_ctrl
-            mujoco.mj_step(model, data)
             if first_self_collision is None:
                 for contact_index in range(data.ncon):
                     contact = data.contact[contact_index]
@@ -351,18 +367,8 @@ def run_episode(
                                 ),
                             }
                             break
-            evaluator.observe_contacts(
-                data,
-                frame_index,
-                frame_index * TELEOP_DT
-                + (physics_index + 1) * float(model.opt.timestep),
-            )
-        evaluator.observe_frame(
-            data,
-            frame.gripper_closed,
-            frame_index,
-            (frame_index + 1) * TELEOP_DT,
-        )
+            observe_preset_physics(evaluator, data, frame_index)
+        observe_preset_frame(evaluator, data, frame.gripper_closed, frame_index)
         if (
             frame.phase != previous_phase
             or frame_index == len(actions) - 1
@@ -437,15 +443,17 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         24,
         stats["filtered_candidates"],
     )
-    assert 1 <= stats["closed_loop_candidates_tested"] <= min(
-        4,
-        stats["rrt_candidates_attempted"],
-    )
-    assert stats["closed_loop_candidate_attempts"][-1]["passed"] is True
-    assert stats["selected_candidate_serial"] == (
-        stats["closed_loop_candidate_attempts"][-1]["serial"]
-    )
+    assert "closed_loop_candidates_tested" not in stats
+    assert "closed_loop_candidate_attempts" not in stats
     assert np.isfinite(stats["selected_cost"])
+    excursions = stats["planned_postgrasp_max_normalized_joint_excursion"]
+    assert excursions
+    assert stats["selected_postgrasp_max_normalized_joint_excursion"] == min(
+        excursions
+    )
+    assert stats["selected_candidate_serial"] == stats[
+        "planned_candidate_serials"
+    ][0]
     if stats["reachable_grasp_branches"] == 1:
         assert stats["selected_grasp_ee_rotation_deg"] <= 100.0 + 1e-8
     margins = stats["candidate_min_joint_margin_deg"]

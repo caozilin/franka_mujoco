@@ -67,6 +67,48 @@ class RotationReleaseStep:
     nominal_rotation: np.ndarray | None = None
 
 
+def rotation_release_error_and_jacobian(
+    kinematics: RobotKinematics,
+    state,
+    step: RotationReleaseStep,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return nominal-relative fixed-XYZ release coordinates and Jacobian.
+
+    Both online SQP controllers use this function so a block knot cannot fall
+    back to the legacy fixed-target rotation chart.
+    """
+    bias = np.asarray(step.state.release_bias, dtype=float)
+    if step.nominal_rotation is not None:
+        nominal_rotation = np.asarray(step.nominal_rotation, dtype=float)
+        if nominal_rotation.shape != (3, 3):
+            raise ValueError("Nominal rotation must have shape (3, 3)")
+        angular_world = state.rotation @ state.jacobian[3:]
+        error = (
+            nominal_rotation_coordinates(
+                state.rotation, nominal_rotation, step.state.frame,
+            )
+            - bias
+        )
+        jacobian = nominal_rotation_coordinate_jacobian(
+            state.rotation,
+            nominal_rotation,
+            angular_world,
+            step.state.frame,
+        )
+        return error, jacobian
+
+    increment, jacobian = kinematics.rotation_increment_and_jacobian(
+        state, step.state.anchor_rotation, step.state.frame,
+    )
+    nominal = step.nominal_increment_base
+    if nominal is None:
+        nominal = np.zeros(3, dtype=float)
+    nominal_frame = rotation_increment_coordinates(
+        np.asarray(nominal, dtype=float), step.state.frame,
+    )
+    return increment - nominal_frame - bias, jacobian
+
+
 class ConstrainedSQPIK:
     """SQP backend with hard Cartesian tasks and shared RangedIK losses.
 
@@ -207,38 +249,9 @@ class ConstrainedSQPIK:
         else:
             error = np.zeros(6, dtype=float)
             error[:3] = state.position - target.position
-            bias = np.asarray(rotation_release_step.state.release_bias, dtype=float)
-            if rotation_release_step.nominal_rotation is not None:
-                nominal_rotation = np.asarray(rotation_release_step.nominal_rotation, dtype=float)
-                if nominal_rotation.shape != (3, 3):
-                    raise ValueError("Nominal rotation must have shape (3, 3)")
-                angular_world = state.rotation @ state.jacobian[3:]
-                error[3:] = (
-                    nominal_rotation_coordinates(
-                        state.rotation, nominal_rotation, rotation_release_step.state.frame,
-                    )
-                    - bias
-                )
-                rotation_jacobian = nominal_rotation_coordinate_jacobian(
-                    state.rotation,
-                    nominal_rotation,
-                    angular_world,
-                    rotation_release_step.state.frame,
-                )
-            else:
-                increment, increment_jacobian = self.kinematics.rotation_increment_and_jacobian(
-                    state, rotation_release_step.state.anchor_rotation,
-                    rotation_release_step.state.frame,
-                )
-                nominal = rotation_release_step.nominal_increment_base
-                if nominal is None:
-                    nominal = np.zeros(3, dtype=float)
-                nominal_frame = rotation_increment_coordinates(
-                    np.asarray(nominal, dtype=float),
-                    rotation_release_step.state.frame,
-                )
-                error[3:] = increment - nominal_frame - bias
-                rotation_jacobian = increment_jacobian
+            error[3:], rotation_jacobian = rotation_release_error_and_jacobian(
+                self.kinematics, state, rotation_release_step,
+            )
             pose_jacobian = np.vstack((state.jacobian[:3], rotation_jacobian))
         equality_values: list[float] = list(error[:3])
         equality_rows: list[np.ndarray] = [

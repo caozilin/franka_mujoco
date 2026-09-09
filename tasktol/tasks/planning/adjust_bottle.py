@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import os
 
 import mujoco
 import numpy as np
@@ -44,18 +45,13 @@ _RRT_MAX_ITERATIONS = 320
 _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
 _GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
 _CANDIDATE_MIN_JOINT_MARGIN_RAD = math.radians(15.0)
-_CANDIDATE_JOINT_MARGIN_BAND_RAD = math.radians(5.0)
 _BOTTLE_TRANSFER_SPEED_M_S = 0.100
 _BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
 _BOTTLE_ACCELERATION_TIME_S = 0.500
 _BOTTLE_TRANSFER_DECELERATION_TIME_S = 1.000
 _BOTTLE_LOWER_DECELERATION_TIME_S = 2.000
-# Candidate preflight is deliberately conservative and uses the same
-# closed-loop position-reference controller as dataset collection.  It is
-# bounded so planning remains responsive when all four bottle candidates need
-# to be tested.
-_ROLLOUT_MAX_CANDIDATES = 4
-_ROLLOUT_SQP_MAX_ITERATIONS = 20
+# Candidate ranking is deliberately conservative; execution is owned by the
+# preset runtime shared with the UI.
 
 
 def _is_allowed_final_body_rotation(
@@ -140,26 +136,11 @@ class _PlacementCandidate:
 def _select_joint_safe_placement_candidates(
     candidates: list[_PlacementCandidate],
 ) -> list[_PlacementCandidate]:
-    """Apply the joint-margin tier before comparing ordinary path costs."""
-    if len(candidates) < 2:
-        return candidates
-    safe = [
+    """Keep candidates that satisfy the minimum joint-margin constraint."""
+    return [
         candidate for candidate in candidates
         if candidate.minimum_joint_margin_rad
         >= _CANDIDATE_MIN_JOINT_MARGIN_RAD
-    ]
-    if not safe:
-        return candidates
-    best_margin = max(
-        candidate.minimum_joint_margin_rad for candidate in safe
-    )
-    # Avoid unstable decisions over insignificant IK margin differences while
-    # preventing a short/cheap path from defeating a substantially safer arm
-    # configuration. Ordinary prescore and RRT cost decide inside this band.
-    return [
-        candidate for candidate in safe
-        if candidate.minimum_joint_margin_rad
-        >= best_margin - _CANDIDATE_JOINT_MARGIN_BAND_RAD
     ]
 
 
@@ -686,7 +667,7 @@ class _CpuMotionPlanner:
 
 
 class StandFallenBottle:
-    """Select a fixed top-down side grasp and a lowest-cost CPU path."""
+    """Select a fixed grasp with safe joints and small post-grasp excursion."""
 
     def __init__(
         self,
@@ -732,6 +713,36 @@ class StandFallenBottle:
             if len(deltas) > 1 else 0.0
         )
         return length + 0.25 * smoothness
+
+    def _postgrasp_joint_excursion(
+        self,
+        item: _PlannedCandidate,
+    ) -> tuple[float, int, float]:
+        """Return the planned post-grasp joint excursion and its joint delta."""
+        candidate = item.candidate
+        q_points = np.asarray((
+            candidate.branch.grasp_ik.q,
+            candidate.branch.lifted_ik.q,
+            *candidate.transfer_path,
+            *candidate.rotation_path,
+            candidate.place_ik.q,
+        ), dtype=float)
+        q_ref = q_points[0]
+        joint_range = self.handles.joint_upper - self.handles.joint_lower
+        normalized_delta = (q_points - q_ref) / joint_range
+        max_index = np.unravel_index(
+            int(np.argmax(np.abs(normalized_delta))),
+            normalized_delta.shape,
+        )
+        joint_index = int(max_index[1])
+        joint_delta_deg = math.degrees(
+            float(q_points[max_index[0], joint_index] - q_ref[joint_index]),
+        )
+        return (
+            float(np.max(np.abs(normalized_delta))),
+            joint_index,
+            joint_delta_deg,
+        )
 
     def _redundant_ik_seeds(
         self,
@@ -1020,8 +1031,24 @@ class StandFallenBottle:
                     prescore,
                     serial,
                 ))
+                if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_MARGINS"):
+                    margin_vec = np.minimum(
+                        place_ik.q - self.handles.joint_lower,
+                        self.handles.joint_upper - place_ik.q,
+                    )
+                    mi = int(np.argmin(margin_vec))
+                    print(
+                        "Adjust Bottle margin debug: "
+                        f"branch={branch.index} serial={serial} "
+                        f"min_joint={mi} margin_deg={math.degrees(float(margin_vec[mi])):.6f} "
+                        f"all_margin_deg={[round(math.degrees(float(x)), 6) for x in margin_vec]}"
+                    )
                 serial += 1
-        candidates = _select_joint_safe_placement_candidates(candidates)
+        # Debug experiment: keep all placement candidates so RRT can evaluate
+        # each trajectory; the formal selector remains unchanged when this
+        # diagnostic override is disabled.
+        if not os.environ.get("FRANKA_DEBUG_KEEP_ALL_CANDIDATES"):
+            candidates = _select_joint_safe_placement_candidates(candidates)
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
 
@@ -1064,6 +1091,13 @@ class StandFallenBottle:
                 "CPU RRTConnect found no collision-free Adjust Bottle path",
             )
         solved.sort(key=lambda item: (item.cost, item.candidate.serial))
+        if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SELECTION"):
+            print(
+                "Adjust Bottle RRT cost debug: "
+                f"candidates={[(int(item.candidate.serial), int(item.candidate.branch.index), float(item.cost)) for item in solved]} "
+                f"cost_ranked_serial={int(solved[0].candidate.serial)} "
+                f"start_q_deg={np.degrees(current_q).round(3).tolist()}"
+            )
         return tuple(solved), attempted
 
     def _build_frames(
@@ -1181,166 +1215,6 @@ class StandFallenBottle:
             gripper_release_frames,
         )
         return tuple(frames)
-
-    @staticmethod
-    def _copy_data(model: mujoco.MjModel, source: mujoco.MjData) -> mujoco.MjData:
-        """Copy the dynamic state needed for an isolated candidate rollout."""
-        data = mujoco.MjData(model)
-        data.qpos[:] = source.qpos
-        data.qvel[:] = source.qvel
-        if data.act.size:
-            data.act[:] = source.act
-        if data.ctrl.size:
-            data.ctrl[:] = source.ctrl
-        mujoco.mj_forward(model, data)
-        return data
-
-    def _closed_loop_rollout(
-        self,
-        data: mujoco.MjData,
-        frames: tuple[TaskFrame, ...],
-    ) -> tuple[bool, str]:
-        """Run one candidate through the same SQP/servo/physics loop as data collection."""
-        # Keep these imports local.  ``control.constrained_sqp`` imports the
-        # tolerance package, whose oracle imports the preset registry; eager
-        # imports here would create a planning/registry cycle during startup.
-        from ...control.constrained_sqp import ConstrainedSQPIK, SQPSettings
-        from ...control.dls import TargetPose
-        from ...control.joint_tracker import JointReferenceTracker
-        from ...control.ranged_ik.objective import ObjectiveSettings
-        from ..evaluation.adjust_bottle import AdjustBottleEvaluator
-
-        if not frames:
-            return False, "empty_trajectory"
-        rollout = self._copy_data(self.model, data)
-        # Candidate rollouts share the immutable model but must not mutate the
-        # caller's temporary CPU-planner state through derived contact data.
-        mujoco.mj_forward(self.model, rollout)
-        controller_handles = self.handles
-        # Keep the preflight controller's hard bounds identical to the
-        # collection controller for this task.  No task-specific bound
-        # tightening is currently needed for Adjust Bottle.
-        controller = ConstrainedSQPIK(
-            self.model,
-            controller_handles,
-            SQPSettings(
-                max_iterations=_ROLLOUT_SQP_MAX_ITERATIONS,
-                max_time_s=float("inf"),
-            ),
-            ObjectiveSettings.reference_defaults(),
-        )
-        tracker = JointReferenceTracker(
-            self.handles.joint_lower,
-            self.handles.joint_upper,
-        )
-        evaluator = AdjustBottleEvaluator(self.model, rollout)
-        joint_command = rollout.qpos[self.handles.qpos_ids].copy()
-        gripper_ctrl = float(self.handles.spec.gripper_open_ctrl)
-        gripper_speed = abs(
-            self.handles.spec.gripper_open_ctrl
-            - self.handles.spec.gripper_closed_ctrl
-        ) / GRIPPER_TRAVEL_TIME
-        physics_steps = max(
-            1,
-            int(round(
-                (1.0 / 10.0) / float(self.model.opt.timestep),
-            )),
-        )
-        active_dofs = np.ones(6, dtype=bool)
-        for frame_index, frame in enumerate(frames):
-            target = TargetPose(frame.position.copy(), frame.rotation.copy())
-            try:
-                joint_target, diagnostics = controller.solve(
-                    rollout, target, active_dofs,
-                )
-            except Exception as error:  # pragma: no cover - defensive rollout guard
-                return False, f"ik_exception:{type(error).__name__}"
-            # The production collector intentionally accepts a finite SQP
-            # reference even when the bounded solver reports an unfinished
-            # iteration (the controller falls back to its last accepted
-            # state).  Mirror that command contract here; the rollout outcome
-            # and collision monitor, rather than the diagnostic flag alone,
-            # decide whether this candidate is usable.
-            if not np.all(np.isfinite(joint_target)):
-                return False, "ik_infeasible"
-            interpolation_start = joint_command.copy()
-            for physics_index in range(physics_steps):
-                alpha = (physics_index + 1) / physics_steps
-                joint_command = (
-                    (1.0 - alpha) * interpolation_start
-                    + alpha * joint_target
-                )
-                actuator_command, _ = tracker.update(
-                    joint_command,
-                    rollout.qpos[self.handles.qpos_ids],
-                    float(self.model.opt.timestep),
-                    rollout.qvel[self.handles.dof_ids],
-                )
-                rollout.ctrl[self.handles.actuator_ids] = actuator_command
-                gripper_goal = (
-                    self.handles.spec.gripper_closed_ctrl
-                    if frame.gripper_closed
-                    else self.handles.spec.gripper_open_ctrl
-                )
-                maximum_step = gripper_speed * float(self.model.opt.timestep)
-                gripper_ctrl += float(np.clip(
-                    gripper_goal - gripper_ctrl,
-                    -maximum_step,
-                    maximum_step,
-                ))
-                rollout.ctrl[self.handles.gripper_id] = gripper_ctrl
-                mujoco.mj_step(self.model, rollout)
-                evaluator.observe_contacts(
-                    rollout,
-                    frame_index,
-                    float(rollout.time),
-                )
-                if evaluator.should_abort:
-                    return False, "blocking_collision"
-            evaluator.observe_frame(
-                rollout,
-                frame.gripper_closed,
-                frame_index,
-                float(rollout.time),
-            )
-            if evaluator.should_abort:
-                return False, "blocking_collision"
-        # Require the gripper to have completed its release dwell and then
-        # check the same terminal predicate used by the collector.
-        result = evaluator.result(executor_finished=True, timed_out=False)
-        if bool(result.get("success")):
-            return True, "success"
-        conditions = result.get("final_conditions", {})
-        if not conditions.get("upright", False):
-            return False, "bottle_not_upright"
-        if not conditions.get("table_contact", False):
-            return False, "bottle_not_on_table"
-        return False, str(result.get("termination_reason", "terminal_pose_failed"))
-
-    def _closed_loop_select(
-        self,
-        data: mujoco.MjData,
-        planner: _CpuMotionPlanner,
-        planned: tuple[_PlannedCandidate, ...],
-        limits: MotionLimits,
-    ) -> tuple[_PlannedCandidate, tuple[TaskFrame, ...], list[dict[str, object]]]:
-        """Try ranked candidates in isolated rollouts and return the first pass."""
-        attempts: list[dict[str, object]] = []
-        for item in planned[:_ROLLOUT_MAX_CANDIDATES]:
-            # Attach the CPU planner only while expanding frames.  It is not
-            # part of the public candidate record and never escapes this call.
-            frames = self._build_frames(item, planner, limits)
-            passed, reason = self._closed_loop_rollout(data, frames)
-            attempts.append({
-                "serial": int(item.candidate.serial),
-                "passed": bool(passed),
-                "reason": reason,
-            })
-            if passed:
-                return item, frames, attempts
-        raise RuntimeError(
-            "All Adjust Bottle candidates failed closed-loop simulation",
-        )
 
     @staticmethod
     def _append_joint_path(
@@ -1557,12 +1431,55 @@ class StandFallenBottle:
             current_q,
             candidates,
         )
-        selected, frames_tuple, rollout_attempts = self._closed_loop_select(
-            data,
-            planner,
+        forced_branch_env = os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH")
+        if forced_branch_env is not None:
+            try:
+                forced_branch = int(forced_branch_env)
+            except ValueError as exc:
+                raise ValueError("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH must be 0 or 1") from exc
+            if forced_branch not in (0, 1):
+                raise ValueError("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH must be 0 or 1")
+            planned = tuple(item for item in planned if int(item.candidate.branch.index) == forced_branch)
+            if not planned:
+                raise RuntimeError(f"forced grasp branch {forced_branch} has no planned candidate")
+        forced_serial_env = os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SERIAL")
+        if forced_serial_env is not None:
+            try:
+                forced_serial = int(forced_serial_env)
+            except ValueError as exc:
+                raise ValueError("FRANKA_DEBUG_ADJUST_BOTTLE_SERIAL must be an integer") from exc
+            planned = tuple(
+                item for item in planned
+                if int(item.candidate.serial) == forced_serial
+            )
+            if not planned:
+                raise RuntimeError(
+                    f"forced candidate serial {forced_serial} has no planned candidate"
+                )
+        postgrasp_metrics = {
+            int(item.candidate.serial): self._postgrasp_joint_excursion(item)
+            for item in planned
+        }
+        planned = tuple(sorted(
             planned,
-            limits,
-        )
+            key=lambda item: (
+                postgrasp_metrics[int(item.candidate.serial)][0],
+                item.cost,
+                item.candidate.serial,
+            ),
+        ))
+        if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SELECTION"):
+            print(
+                "Adjust Bottle configuration selection debug: "
+                f"candidates={[(int(item.candidate.serial), *postgrasp_metrics[int(item.candidate.serial)]) for item in planned]} "
+                f"selected_serial={int(planned[0].candidate.serial)}"
+            )
+        # Physical execution belongs to the preset runtime used by the UI.
+        # The planner only ranks collision-free candidates and compiles the
+        # lowest-excursion one into TaskFrames; it must not run a second
+        # controller and evaluator implementation as a preflight.
+        selected = planned[0]
+        frames_tuple = self._build_frames(selected, planner, limits)
         candidate = selected.candidate
         if not _is_allowed_final_body_rotation(
             candidate.body_rotation,
@@ -1601,10 +1518,35 @@ class StandFallenBottle:
             ],
             "candidate_prescore": [item.prescore for item in candidates],
             "rrt_candidates_attempted": rrt_attempted,
-            "closed_loop_candidate_attempts": rollout_attempts,
-            "closed_loop_candidates_tested": len(rollout_attempts),
+            "planned_candidate_serials": [
+                int(item.candidate.serial) for item in planned
+            ],
+            "planned_candidate_costs": [
+                float(item.cost) for item in planned
+            ],
+            "planned_postgrasp_max_normalized_joint_excursion": [
+                postgrasp_metrics[int(item.candidate.serial)][0]
+                for item in planned
+            ],
+            "planned_postgrasp_max_excursion_joint": [
+                postgrasp_metrics[int(item.candidate.serial)][1]
+                for item in planned
+            ],
+            "planned_postgrasp_joint_delta_deg": [
+                postgrasp_metrics[int(item.candidate.serial)][2]
+                for item in planned
+            ],
             "selected_candidate_serial": int(candidate.serial),
             "selected_cost": selected.cost,
+            "selected_postgrasp_max_normalized_joint_excursion": (
+                postgrasp_metrics[int(candidate.serial)][0]
+            ),
+            "selected_postgrasp_max_excursion_joint": (
+                postgrasp_metrics[int(candidate.serial)][1]
+            ),
+            "selected_postgrasp_joint_delta_deg": (
+                postgrasp_metrics[int(candidate.serial)][2]
+            ),
             "selected_grasp_wrist_deg": math.degrees(float(
                 candidate.branch.grasp_ik.q[-1]
             )),

@@ -8,6 +8,7 @@ import numpy as np
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
 from tasktol.control.block_sqp.objective import BlockObjective
 from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.constrained_sqp import RotationReleaseStep
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
@@ -16,6 +17,7 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction
+from tasktol.tolerance.release_state import RotationReleaseState
 
 
 def _home():
@@ -63,6 +65,53 @@ def test_horizon_one_and_soft_single_step_remain_bounded() -> None:
     assert np.all(plan[0] <= handles.joint_upper)
     assert np.linalg.norm(single_q - data.qpos[handles.qpos_ids]) > 0.0
     assert np.linalg.norm(plan[0] - data.qpos[handles.qpos_ids]) > 0.0
+
+
+def test_block_constraints_use_nominal_relative_release_rotation() -> None:
+    model, data, handles, position, rotation = _home()
+    controller = BlockSQPIK(model, handles)
+    q = data.qpos[handles.qpos_ids].copy()
+    state = RotationReleaseState(
+        rotation_for_joint=lambda value: controller.kinematics.evaluate(
+            value,
+            include_manipulability=False,
+            include_link_points=False,
+        ).rotation,
+    )
+    state.begin_stage(
+        "strict",
+        rotation,
+        np.zeros(3, dtype=bool),
+        np.zeros(3),
+        np.zeros(3),
+        q,
+    )
+    state.prepare_cycle(rotation, rotation)
+    target = TargetPose(
+        position,
+        rotation @ rotation_matrix(np.array((0.25, 0.0, 0.0))),
+    )
+    tasks = (controller._tasks(np.ones(6, dtype=bool)),)
+
+    legacy, _ = controller._constraints(
+        q,
+        (target,),
+        tasks,
+        (rotation,),
+        (None,),
+        jacobian=False,
+    )
+    released, _ = controller._constraints(
+        q,
+        (target,),
+        tasks,
+        (rotation,),
+        (RotationReleaseStep(state, nominal_rotation=rotation),),
+        jacobian=False,
+    )
+
+    assert legacy.rotation_residual > 0.2
+    assert released.rotation_residual <= 1e-12
 
 
 def test_ten_step_block_has_hard_pose_and_unbounded_tolerance() -> None:
@@ -122,6 +171,57 @@ def test_ten_step_block_has_hard_pose_and_unbounded_tolerance() -> None:
     # The nominal Rx error greatly exceeds the configured +/-0.01 value, but
     # BlockSQP deliberately treats every tolerance value as unbounded.
     assert diagnostics.tolerance_violation == 0.0
+
+
+def test_block_can_refine_a_ten_step_single_sqp_warm_start() -> None:
+    """Use ten receding single-step solutions as a block optimizer seed."""
+    model, data, handles, position, rotation = _home()
+    single = ConstrainedSQPIK(
+        model,
+        handles,
+        SQPSettings(max_iterations=12, max_time_s=3.0),
+    )
+    block = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(
+            horizon=10,
+            sqp=SQPSettings(max_iterations=3, max_time_s=3.0),
+        ),
+    )
+    targets = tuple(
+        TargetPose(
+            position + np.array((0.00015 * step, 0.00005 * step, 0.0)),
+            rotation @ rotation_matrix(np.array((0.012 * step, 0.0, 0.0))),
+        )
+        for step in range(1, 11)
+    )
+    active = np.ones(6, dtype=bool)
+    single_plan = np.asarray(tuple(
+        single.solve(data, target, active, rotation)[0]
+        for target in targets
+    ))
+
+    refined_plan, diagnostics = block.solve_block(
+        data,
+        targets,
+        (active,) * len(targets),
+        (rotation,) * len(targets),
+        initial_plan=single_plan,
+    )
+
+    assert diagnostics.block_feasible, diagnostics.status
+    assert refined_plan.shape == single_plan.shape
+    assert np.all(refined_plan >= handles.joint_lower)
+    assert np.all(refined_plan <= handles.joint_upper)
+    for q, target in zip(refined_plan, targets, strict=True):
+        state = block.kinematics.evaluate(
+            q, include_manipulability=False, include_link_points=False,
+        )
+        error = block.kinematics.pose_error(
+            state, target.position, target.rotation, rotation,
+        )
+        assert np.max(np.abs(error)) <= 2e-4
 
 
 def test_chunk_local_rollout_handles_nine_adjacent_15mm_targets() -> None:
@@ -336,6 +436,7 @@ def test_rate_scaled_block_preview_does_not_consume_preset() -> None:
     executor.index = 1
     executor._trajectory_credit = 0.0
     executor._last_gripper_closed = False
+    executor._deferred_replan_index = None
     preview = executor.peek_rate_scaled_trajectory_actions(2.0, 2)
     assert len(preview) == 2
     np.testing.assert_allclose(preview[0].value[0], 0.003)

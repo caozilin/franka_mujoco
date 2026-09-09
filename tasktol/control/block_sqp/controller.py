@@ -8,6 +8,7 @@ import mujoco
 import numpy as np
 
 from ..constrained_sqp.solver import ConstraintValues, FullSpaceSQPSolver
+from ..constrained_sqp.controller import RotationReleaseStep, rotation_release_error_and_jacobian
 from ..dls import TargetPose
 from ..ranged_ik.kinematics import RobotKinematics
 from ..ranged_ik.objective import ObjectiveSettings
@@ -194,6 +195,7 @@ class BlockSQPIK:
         targets: tuple[TargetPose, ...],
         tasks: tuple[tuple[AxisTask, ...], ...],
         frames: tuple[np.ndarray | None, ...],
+        release_steps: tuple[RotationReleaseStep | None, ...],
         *,
         jacobian: bool,
     ) -> tuple[
@@ -204,28 +206,40 @@ class BlockSQPIK:
         blocks = np.asarray(flat, dtype=float).reshape(len(targets), dof)
         equality_values: list[float] = []
         equality_rows: list[np.ndarray] = []
+        inequality_values: list[float] = []
+        inequality_rows: list[np.ndarray] = []
         position_residual = 0.0
         rotation_residual = 0.0
-        for knot, (q, target, knot_tasks, frame) in enumerate(
-            zip(blocks, targets, tasks, frames, strict=True),
+        for knot, (q, target, knot_tasks, frame, release_step) in enumerate(
+            zip(blocks, targets, tasks, frames, release_steps, strict=True),
         ):
             state = self.kinematics.evaluate(
                 q,
                 include_manipulability=False,
                 include_link_points=False,
             )
-            error = self.kinematics.pose_error(
-                state, target.position, target.rotation, frame,
-            )
+            if release_step is None:
+                error = self.kinematics.pose_error(
+                    state, target.position, target.rotation, frame,
+                )
+                pose_jacobian = (
+                    self.kinematics.pose_error_jacobian(
+                        state, target.rotation, frame,
+                    )
+                    if jacobian else None
+                )
+            else:
+                error = np.zeros(6, dtype=float)
+                error[:3] = state.position - target.position
+                error[3:], release_jacobian = rotation_release_error_and_jacobian(
+                    self.kinematics, state, release_step,
+                )
+                pose_jacobian = (
+                    np.vstack((state.jacobian[:3], release_jacobian))
+                    if jacobian else None
+                )
             position_residual = max(
                 position_residual, float(np.max(np.abs(error[:3]))),
-            )
-            pose_jacobian = (
-                self.kinematics.pose_error_jacobian(
-                    state, target.rotation, frame,
-                )
-                if jacobian
-                else None
             )
             for axis in range(3):
                 equality_values.append(float(error[axis]))
@@ -235,11 +249,28 @@ class BlockSQPIK:
                     equality_rows.append(row)
             for axis in range(3, 6):
                 task = knot_tasks[axis]
-                if task.kind is not TaskKind.SPECIFIC:
-                    continue
                 axis_error = error
                 axis_jacobian = pose_jacobian
-                if task.absolute_rotation_reference is not None:
+                if release_step is not None and task.kind is not TaskKind.SPECIFIC:
+                    if release_step.state.mask[axis - 3]:
+                        direction = int(release_step.state.cycle_correction_direction[axis - 3])
+                        current_error = float(release_step.state.cycle_nominal_error[axis - 3])
+                        if direction < 0:
+                            inequality_values.append(current_error - float(axis_error[axis]))
+                            if axis_jacobian is not None:
+                                row = np.zeros(flat.size)
+                                row[knot * dof:(knot + 1) * dof] = -axis_jacobian[axis]
+                                inequality_rows.append(row)
+                        elif direction > 0:
+                            inequality_values.append(float(axis_error[axis]) - current_error)
+                            if axis_jacobian is not None:
+                                row = np.zeros(flat.size)
+                                row[knot * dof:(knot + 1) * dof] = axis_jacobian[axis]
+                                inequality_rows.append(row)
+                    continue
+                if task.kind is not TaskKind.SPECIFIC:
+                    continue
+                if release_step is None and task.absolute_rotation_reference is not None:
                     reference = np.asarray(
                         task.absolute_rotation_reference, dtype=float,
                     )
@@ -250,7 +281,11 @@ class BlockSQPIK:
                         axis_jacobian = self.kinematics.pose_error_jacobian(
                             state, reference, frame,
                         )
-                residual = float(axis_error[axis] - task.goal)
+                residual = float(
+                    axis_error[axis]
+                    if release_step is not None
+                    else axis_error[axis] - task.goal
+                )
                 equality_values.append(residual)
                 rotation_residual = max(rotation_residual, abs(residual))
                 if axis_jacobian is not None:
@@ -259,16 +294,19 @@ class BlockSQPIK:
                     equality_rows.append(row)
         values = ConstraintValues(
             equality=np.asarray(equality_values, dtype=float),
-            inequality=np.empty(0),
+            inequality=np.asarray(inequality_values, dtype=float),
             position_residual=position_residual,
             rotation_residual=rotation_residual,
-            inequality_violation=0.0,
+            inequality_violation=(
+                float(np.max(np.maximum(-np.asarray(inequality_values), 0.0)))
+                if inequality_values else 0.0
+            ),
         )
         if not jacobian:
             return values, None
         return values, (
             np.asarray(equality_rows, dtype=float).reshape(-1, flat.size),
-            np.empty((0, flat.size)),
+            np.asarray(inequality_rows, dtype=float).reshape(-1, flat.size),
         )
 
     def _rollout_seed(
@@ -277,12 +315,13 @@ class BlockSQPIK:
         targets: tuple[TargetPose, ...],
         tasks: tuple[tuple[AxisTask, ...], ...],
         frames: tuple[np.ndarray | None, ...],
+        release_steps: tuple[RotationReleaseStep | None, ...],
     ) -> np.ndarray:
         """Build a chunk-local seed by following adjacent hard poses."""
         q = measured_q.copy()
         result: list[np.ndarray] = []
-        for target, knot_tasks, frame in zip(
-            targets, tasks, frames, strict=True,
+        for target, knot_tasks, frame, release_step in zip(
+            targets, tasks, frames, release_steps, strict=True,
         ):
             for _ in range(2):
                 state = self.kinematics.evaluate(
@@ -290,19 +329,27 @@ class BlockSQPIK:
                     include_manipulability=False,
                     include_link_points=False,
                 )
-                error = self.kinematics.pose_error(
-                    state, target.position, target.rotation, frame,
-                )
-                jacobian = self.kinematics.pose_error_jacobian(
-                    state, target.rotation, frame,
-                )
+                if release_step is None:
+                    error = self.kinematics.pose_error(
+                        state, target.position, target.rotation, frame,
+                    )
+                    jacobian = self.kinematics.pose_error_jacobian(
+                        state, target.rotation, frame,
+                    )
+                else:
+                    error = np.zeros(6, dtype=float)
+                    error[:3] = state.position - target.position
+                    error[3:], jacobian_rot = rotation_release_error_and_jacobian(
+                        self.kinematics, state, release_step,
+                    )
+                    jacobian = np.vstack((state.jacobian[:3], jacobian_rot))
                 rows = [0, 1, 2]
                 residual = [float(value) for value in error[:3]]
                 for axis in range(3, 6):
                     task = knot_tasks[axis]
                     if task.kind is TaskKind.SPECIFIC:
                         rows.append(axis)
-                        if task.absolute_rotation_reference is None:
+                        if release_step is not None or task.absolute_rotation_reference is None:
                             axis_error = error
                             axis_jacobian = jacobian
                         else:
@@ -317,7 +364,11 @@ class BlockSQPIK:
                                     state, reference, frame,
                                 )
                             )
-                        residual.append(float(axis_error[axis] - task.goal))
+                        residual.append(float(
+                            axis_error[axis]
+                            if release_step is not None
+                            else axis_error[axis] - task.goal
+                        ))
                         jacobian[axis] = axis_jacobian[axis]
                 residual_array = np.asarray(residual)
                 if (
@@ -359,6 +410,8 @@ class BlockSQPIK:
         targets: tuple[TargetPose, ...],
         active_dofs: tuple[np.ndarray, ...],
         frames: tuple[np.ndarray | None, ...],
+        release_steps: tuple[RotationReleaseStep | None, ...],
+        initial_plan: np.ndarray | None = None,
     ):
         horizon = len(targets)
         tasks = tuple(self._tasks(active) for active in active_dofs)
@@ -377,13 +430,21 @@ class BlockSQPIK:
         )
         lower = np.tile(self.handles.joint_lower, horizon)
         upper = np.tile(self.handles.joint_upper, horizon)
-        seed = np.clip(
-            self._rollout_seed(
-                measured_q, targets, tasks, frames,
-            ).reshape(-1),
-            lower,
-            upper,
-        )
+        if initial_plan is None:
+            seed_plan = self._rollout_seed(
+                measured_q, targets, tasks, frames, release_steps,
+            )
+        else:
+            seed_plan = np.asarray(initial_plan, dtype=float)
+            expected_shape = (horizon, self.handles.spec.arm_dof)
+            if seed_plan.shape != expected_shape:
+                raise ValueError(
+                    "BlockSQP initial_plan must have shape "
+                    f"{expected_shape}, got {seed_plan.shape}."
+                )
+            if not np.all(np.isfinite(seed_plan)):
+                raise ValueError("BlockSQP initial_plan must contain finite values.")
+        seed = np.clip(seed_plan.reshape(-1), lower, upper)
         objective = BlockObjective(
             self.kinematics,
             targets,
@@ -397,6 +458,7 @@ class BlockSQPIK:
             self.handles.joint_upper,
             self.solver.settings.derivative_epsilon,
             self.solver.settings.expensive_gradient_refresh_rad,
+            release_steps,
         )
         cache: dict[
             bytes,
@@ -407,7 +469,7 @@ class BlockSQPIK:
             key = np.ascontiguousarray(value).tobytes()
             if key not in cache:
                 cache[key] = self._constraints(
-                    value, targets, tasks, frames, jacobian=True,
+                    value, targets, tasks, frames, release_steps, jacobian=True,
                 )
             return cache[key][0]
 
@@ -417,7 +479,7 @@ class BlockSQPIK:
             key = np.ascontiguousarray(value).tobytes()
             if key not in cache:
                 cache[key] = self._constraints(
-                    value, targets, tasks, frames, jacobian=True,
+                    value, targets, tasks, frames, release_steps, jacobian=True,
                 )
             result = cache[key][1]
             assert result is not None
@@ -455,7 +517,15 @@ class BlockSQPIK:
         targets: Sequence[TargetPose],
         active_dofs: Sequence[np.ndarray],
         tolerance_frames: Sequence[np.ndarray | None],
+        rotation_release_steps: Sequence[RotationReleaseStep | None] | None = None,
+        initial_plan: np.ndarray | None = None,
     ) -> tuple[np.ndarray, BlockSQPDiagnostics]:
+        """Solve a block, optionally refining a precomputed joint-plan seed.
+
+        ``initial_plan`` is intended for controlled comparisons: callers can
+        first run the same targets through single-step SQP and pass the ten
+        resulting knots here.  Omitting it preserves the normal rollout seed.
+        """
         requested = min(len(targets), self.settings.horizon)
         if requested <= 0:
             raise ValueError("BlockSQP requires at least one target.")
@@ -472,6 +542,24 @@ class BlockSQPIK:
             None if value is None else np.asarray(value, dtype=float).copy()
             for value in tolerance_frames[:requested]
         )
+        release_tuple = (
+            tuple(rotation_release_steps[:requested])
+            if rotation_release_steps is not None
+            else (None,) * requested
+        )
+        if len(release_tuple) != requested:
+            raise ValueError("Every BlockSQP target needs a release context.")
+        initial_plan_array = None
+        if initial_plan is not None:
+            initial_plan_array = np.asarray(initial_plan, dtype=float)
+            expected_shape = (requested, self.handles.spec.arm_dof)
+            if initial_plan_array.shape != expected_shape:
+                raise ValueError(
+                    "BlockSQP initial_plan must have shape "
+                    f"{expected_shape}, got {initial_plan_array.shape}."
+                )
+            if not np.all(np.isfinite(initial_plan_array)):
+                raise ValueError("BlockSQP initial_plan must contain finite values.")
         measured_q = data.qpos[self.handles.qpos_ids].copy()
         previous_q = (
             measured_q if self._previous_q is None else self._previous_q
@@ -509,6 +597,8 @@ class BlockSQPIK:
                 target_tuple[:horizon],
                 active_tuple[:horizon],
                 frame_tuple[:horizon],
+                release_tuple[:horizon],
+                None if initial_plan_array is None else initial_plan_array[:horizon],
             )
             chosen_result, chosen_objective = result, objective
             if result.feasible:
@@ -534,6 +624,8 @@ class BlockSQPIK:
                 target_tuple[:1],
                 active_tuple[:1],
                 frame_tuple[:1],
+                release_tuple[:1],
+                None if initial_plan_array is None else initial_plan_array[:1],
             )
             chosen_result, chosen_objective = result, objective
             feasible_horizon = 1 if result.feasible else 0
@@ -603,7 +695,7 @@ class BlockSQPIK:
             converged=result.converged,
             position_residual=result.constraints.position_residual,
             strict_rotation_residual=result.constraints.rotation_residual,
-            tolerance_violation=0.0,
+            tolerance_violation=result.constraints.inequality_violation,
             status=status,
             requested_horizon=requested,
             feasible_horizon=feasible_horizon,
