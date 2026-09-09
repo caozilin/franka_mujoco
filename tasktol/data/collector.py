@@ -1060,6 +1060,7 @@ def _collect_episode(
                 + 1
             ),
             "effective_maximum_frames": episode_frame_limit,
+            "preset_planning": dict(executor.last_planning_stats),
             "domain_randomization": {
                 "seed_routing": seed_routing.as_dict(),
                 "table_offset_m": _json_array(table_pose.offset),

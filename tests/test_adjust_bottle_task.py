@@ -437,6 +437,14 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         24,
         stats["filtered_candidates"],
     )
+    assert 1 <= stats["closed_loop_candidates_tested"] <= min(
+        4,
+        stats["rrt_candidates_attempted"],
+    )
+    assert stats["closed_loop_candidate_attempts"][-1]["passed"] is True
+    assert stats["selected_candidate_serial"] == (
+        stats["closed_loop_candidate_attempts"][-1]["serial"]
+    )
     assert np.isfinite(stats["selected_cost"])
     if stats["reachable_grasp_branches"] == 1:
         assert stats["selected_grasp_ee_rotation_deg"] <= 100.0 + 1e-8

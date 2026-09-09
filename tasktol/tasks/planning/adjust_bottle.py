@@ -50,6 +50,12 @@ _BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
 _BOTTLE_ACCELERATION_TIME_S = 0.500
 _BOTTLE_TRANSFER_DECELERATION_TIME_S = 1.000
 _BOTTLE_LOWER_DECELERATION_TIME_S = 2.000
+# Candidate preflight is deliberately conservative and uses the same
+# closed-loop position-reference controller as dataset collection.  It is
+# bounded so planning remains responsive when all four bottle candidates need
+# to be tested.
+_ROLLOUT_MAX_CANDIDATES = 4
+_ROLLOUT_SQP_MAX_ITERATIONS = 20
 
 
 def _is_allowed_final_body_rotation(
@@ -1024,7 +1030,7 @@ class StandFallenBottle:
         planner: _CpuMotionPlanner,
         current_q: np.ndarray,
         candidates: list[_PlacementCandidate],
-    ) -> tuple[_PlannedCandidate, int]:
+    ) -> tuple[tuple[_PlannedCandidate, ...], int]:
         solved: list[_PlannedCandidate] = []
         attempted = min(_RRT_TOP_K, len(candidates))
         for candidate in candidates[:_RRT_TOP_K]:
@@ -1058,7 +1064,283 @@ class StandFallenBottle:
                 "CPU RRTConnect found no collision-free Adjust Bottle path",
             )
         solved.sort(key=lambda item: (item.cost, item.candidate.serial))
-        return solved[0], attempted
+        return tuple(solved), attempted
+
+    def _build_frames(
+        self,
+        selected: _PlannedCandidate,
+        planner: _CpuMotionPlanner,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        """Expand one CPU candidate into the exact Cartesian frame sequence."""
+        candidate = selected.candidate
+        frames: list[TaskFrame] = []
+        self._append_joint_path(
+            frames,
+            planner,
+            selected.approach_path,
+            False,
+            "CPU RRTConnect approach",
+        )
+        precision_limits = MotionLimits(
+            linear_speed_m_s=min(limits.linear_speed_m_s, 0.045),
+            angular_speed_rad_s=min(
+                limits.angular_speed_rad_s,
+                math.radians(18.0),
+            ),
+            command_rate_hz=limits.command_rate_hz,
+        )
+        transfer_limits = MotionLimits(
+            linear_speed_m_s=min(limits.linear_speed_m_s, 0.100),
+            angular_speed_rad_s=min(
+                limits.angular_speed_rad_s,
+                math.radians(30.0),
+            ),
+            command_rate_hz=limits.command_rate_hz,
+        )
+        append_blended_motion(
+            frames,
+            candidate.branch.pregrasp_position,
+            candidate.branch.grasp_rotation,
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
+            False,
+            "Descend to fixed bottle grasp",
+            precision_limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=0.0,
+        )
+        append_dwell(
+            frames,
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
+            False,
+            "Align at bottle",
+            gripper_preclose_dwell_ticks(limits),
+        )
+        append_dwell(
+            frames,
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
+            True,
+            "Close gripper on bottle",
+            gripper_close_dwell_ticks(limits),
+        )
+        append_blended_motion(
+            frames,
+            candidate.branch.grasp_position,
+            candidate.branch.grasp_rotation,
+            candidate.branch.lifted_position,
+            candidate.branch.grasp_rotation,
+            True,
+            "Lift bottle without rotation",
+            limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
+        )
+        self._append_transfer_and_turn(
+            frames,
+            candidate,
+            transfer_limits,
+            start_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
+            end_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
+        )
+        append_blended_motion(
+            frames,
+            candidate.rotated_position,
+            candidate.rotated_rotation,
+            candidate.place_position,
+            candidate.place_rotation,
+            True,
+            "Lower bottle at unified release point",
+            precision_limits,
+            start_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
+            end_speed_m_s=0.0,
+            deceleration_time_s=_BOTTLE_LOWER_DECELERATION_TIME_S,
+        )
+        append_dwell(
+            frames,
+            candidate.place_position,
+            candidate.place_rotation,
+            True,
+            "Hold bottle upright",
+            10,
+        )
+        gripper_release_frames = max(
+            1,
+            int(math.ceil(
+                GRIPPER_TRAVEL_TIME * limits.command_rate_hz,
+            )),
+        )
+        append_dwell(
+            frames,
+            candidate.place_position,
+            candidate.place_rotation,
+            False,
+            "Release bottle",
+            gripper_release_frames,
+        )
+        return tuple(frames)
+
+    @staticmethod
+    def _copy_data(model: mujoco.MjModel, source: mujoco.MjData) -> mujoco.MjData:
+        """Copy the dynamic state needed for an isolated candidate rollout."""
+        data = mujoco.MjData(model)
+        data.qpos[:] = source.qpos
+        data.qvel[:] = source.qvel
+        if data.act.size:
+            data.act[:] = source.act
+        if data.ctrl.size:
+            data.ctrl[:] = source.ctrl
+        mujoco.mj_forward(model, data)
+        return data
+
+    def _closed_loop_rollout(
+        self,
+        data: mujoco.MjData,
+        frames: tuple[TaskFrame, ...],
+    ) -> tuple[bool, str]:
+        """Run one candidate through the same SQP/servo/physics loop as data collection."""
+        # Keep these imports local.  ``control.constrained_sqp`` imports the
+        # tolerance package, whose oracle imports the preset registry; eager
+        # imports here would create a planning/registry cycle during startup.
+        from ...control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+        from ...control.dls import TargetPose
+        from ...control.joint_tracker import JointReferenceTracker
+        from ...control.ranged_ik.objective import ObjectiveSettings
+        from ..evaluation.adjust_bottle import AdjustBottleEvaluator
+
+        if not frames:
+            return False, "empty_trajectory"
+        rollout = self._copy_data(self.model, data)
+        # Candidate rollouts share the immutable model but must not mutate the
+        # caller's temporary CPU-planner state through derived contact data.
+        mujoco.mj_forward(self.model, rollout)
+        controller_handles = self.handles
+        # Keep the preflight controller's hard bounds identical to the
+        # collection controller for this task.  No task-specific bound
+        # tightening is currently needed for Adjust Bottle.
+        controller = ConstrainedSQPIK(
+            self.model,
+            controller_handles,
+            SQPSettings(
+                max_iterations=_ROLLOUT_SQP_MAX_ITERATIONS,
+                max_time_s=float("inf"),
+            ),
+            ObjectiveSettings.reference_defaults(),
+        )
+        tracker = JointReferenceTracker(
+            self.handles.joint_lower,
+            self.handles.joint_upper,
+        )
+        evaluator = AdjustBottleEvaluator(self.model, rollout)
+        joint_command = rollout.qpos[self.handles.qpos_ids].copy()
+        gripper_ctrl = float(self.handles.spec.gripper_open_ctrl)
+        gripper_speed = abs(
+            self.handles.spec.gripper_open_ctrl
+            - self.handles.spec.gripper_closed_ctrl
+        ) / GRIPPER_TRAVEL_TIME
+        physics_steps = max(
+            1,
+            int(round(
+                (1.0 / 10.0) / float(self.model.opt.timestep),
+            )),
+        )
+        active_dofs = np.ones(6, dtype=bool)
+        for frame_index, frame in enumerate(frames):
+            target = TargetPose(frame.position.copy(), frame.rotation.copy())
+            try:
+                joint_target, diagnostics = controller.solve(
+                    rollout, target, active_dofs,
+                )
+            except Exception as error:  # pragma: no cover - defensive rollout guard
+                return False, f"ik_exception:{type(error).__name__}"
+            # The production collector intentionally accepts a finite SQP
+            # reference even when the bounded solver reports an unfinished
+            # iteration (the controller falls back to its last accepted
+            # state).  Mirror that command contract here; the rollout outcome
+            # and collision monitor, rather than the diagnostic flag alone,
+            # decide whether this candidate is usable.
+            if not np.all(np.isfinite(joint_target)):
+                return False, "ik_infeasible"
+            interpolation_start = joint_command.copy()
+            for physics_index in range(physics_steps):
+                alpha = (physics_index + 1) / physics_steps
+                joint_command = (
+                    (1.0 - alpha) * interpolation_start
+                    + alpha * joint_target
+                )
+                actuator_command, _ = tracker.update(
+                    joint_command,
+                    rollout.qpos[self.handles.qpos_ids],
+                    float(self.model.opt.timestep),
+                    rollout.qvel[self.handles.dof_ids],
+                )
+                rollout.ctrl[self.handles.actuator_ids] = actuator_command
+                gripper_goal = (
+                    self.handles.spec.gripper_closed_ctrl
+                    if frame.gripper_closed
+                    else self.handles.spec.gripper_open_ctrl
+                )
+                maximum_step = gripper_speed * float(self.model.opt.timestep)
+                gripper_ctrl += float(np.clip(
+                    gripper_goal - gripper_ctrl,
+                    -maximum_step,
+                    maximum_step,
+                ))
+                rollout.ctrl[self.handles.gripper_id] = gripper_ctrl
+                mujoco.mj_step(self.model, rollout)
+                evaluator.observe_contacts(
+                    rollout,
+                    frame_index,
+                    float(rollout.time),
+                )
+                if evaluator.should_abort:
+                    return False, "blocking_collision"
+            evaluator.observe_frame(
+                rollout,
+                frame.gripper_closed,
+                frame_index,
+                float(rollout.time),
+            )
+            if evaluator.should_abort:
+                return False, "blocking_collision"
+        # Require the gripper to have completed its release dwell and then
+        # check the same terminal predicate used by the collector.
+        result = evaluator.result(executor_finished=True, timed_out=False)
+        if bool(result.get("success")):
+            return True, "success"
+        conditions = result.get("final_conditions", {})
+        if not conditions.get("upright", False):
+            return False, "bottle_not_upright"
+        if not conditions.get("table_contact", False):
+            return False, "bottle_not_on_table"
+        return False, str(result.get("termination_reason", "terminal_pose_failed"))
+
+    def _closed_loop_select(
+        self,
+        data: mujoco.MjData,
+        planner: _CpuMotionPlanner,
+        planned: tuple[_PlannedCandidate, ...],
+        limits: MotionLimits,
+    ) -> tuple[_PlannedCandidate, tuple[TaskFrame, ...], list[dict[str, object]]]:
+        """Try ranked candidates in isolated rollouts and return the first pass."""
+        attempts: list[dict[str, object]] = []
+        for item in planned[:_ROLLOUT_MAX_CANDIDATES]:
+            # Attach the CPU planner only while expanding frames.  It is not
+            # part of the public candidate record and never escapes this call.
+            frames = self._build_frames(item, planner, limits)
+            passed, reason = self._closed_loop_rollout(data, frames)
+            attempts.append({
+                "serial": int(item.candidate.serial),
+                "passed": bool(passed),
+                "reason": reason,
+            })
+            if passed:
+                return item, frames, attempts
+        raise RuntimeError(
+            "All Adjust Bottle candidates failed closed-loop simulation",
+        )
 
     @staticmethod
     def _append_joint_path(
@@ -1270,10 +1552,16 @@ class StandFallenBottle:
         )
         if not candidates:
             raise RuntimeError("No placement candidate passed CPU filters")
-        selected, rrt_attempted = self._select_rrt_candidate(
+        planned, rrt_attempted = self._select_rrt_candidate(
             planner,
             current_q,
             candidates,
+        )
+        selected, frames_tuple, rollout_attempts = self._closed_loop_select(
+            data,
+            planner,
+            planned,
+            limits,
         )
         candidate = selected.candidate
         if not _is_allowed_final_body_rotation(
@@ -1313,6 +1601,9 @@ class StandFallenBottle:
             ],
             "candidate_prescore": [item.prescore for item in candidates],
             "rrt_candidates_attempted": rrt_attempted,
+            "closed_loop_candidate_attempts": rollout_attempts,
+            "closed_loop_candidates_tested": len(rollout_attempts),
+            "selected_candidate_serial": int(candidate.serial),
             "selected_cost": selected.cost,
             "selected_grasp_wrist_deg": math.degrees(float(
                 candidate.branch.grasp_ik.q[-1]
@@ -1341,113 +1632,7 @@ class StandFallenBottle:
             ))),
         }
 
-        frames: list[TaskFrame] = []
-        self._append_joint_path(
-            frames,
-            planner,
-            selected.approach_path,
-            False,
-            "CPU RRTConnect approach",
-        )
-        precision_limits = MotionLimits(
-            linear_speed_m_s=min(limits.linear_speed_m_s, 0.045),
-            angular_speed_rad_s=min(
-                limits.angular_speed_rad_s,
-                math.radians(18.0),
-            ),
-            command_rate_hz=limits.command_rate_hz,
-        )
-        transfer_limits = MotionLimits(
-            linear_speed_m_s=min(limits.linear_speed_m_s, 0.100),
-            angular_speed_rad_s=min(
-                limits.angular_speed_rad_s,
-                math.radians(30.0),
-            ),
-            command_rate_hz=limits.command_rate_hz,
-        )
-        append_blended_motion(
-            frames,
-            candidate.branch.pregrasp_position,
-            candidate.branch.grasp_rotation,
-            candidate.branch.grasp_position,
-            candidate.branch.grasp_rotation,
-            False,
-            "Descend to fixed bottle grasp",
-            precision_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=0.0,
-        )
-        append_dwell(
-            frames,
-            candidate.branch.grasp_position,
-            candidate.branch.grasp_rotation,
-            False,
-            "Align at bottle",
-            gripper_preclose_dwell_ticks(limits),
-        )
-        append_dwell(
-            frames,
-            candidate.branch.grasp_position,
-            candidate.branch.grasp_rotation,
-            True,
-            "Close gripper on bottle",
-            gripper_close_dwell_ticks(limits),
-        )
-        append_blended_motion(
-            frames,
-            candidate.branch.grasp_position,
-            candidate.branch.grasp_rotation,
-            candidate.branch.lifted_position,
-            candidate.branch.grasp_rotation,
-            True,
-            "Lift bottle without rotation",
-            limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
-        )
-        self._append_transfer_and_turn(
-            frames,
-            candidate,
-            transfer_limits,
-            start_speed_m_s=_BOTTLE_TRANSFER_SPEED_M_S,
-            end_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
-        )
-        append_blended_motion(
-            frames,
-            candidate.rotated_position,
-            candidate.rotated_rotation,
-            candidate.place_position,
-            candidate.place_rotation,
-            True,
-            "Lower bottle at unified release point",
-            precision_limits,
-            start_speed_m_s=_BOTTLE_LOWER_HANDOFF_SPEED_M_S,
-            end_speed_m_s=0.0,
-            deceleration_time_s=_BOTTLE_LOWER_DECELERATION_TIME_S,
-        )
-        append_dwell(
-            frames,
-            candidate.place_position,
-            candidate.place_rotation,
-            True,
-            "Hold bottle upright",
-            10,
-        )
-        gripper_release_frames = max(
-            1,
-            int(math.ceil(
-                GRIPPER_TRAVEL_TIME * limits.command_rate_hz,
-            )),
-        )
-        append_dwell(
-            frames,
-            candidate.place_position,
-            candidate.place_rotation,
-            False,
-            "Release bottle",
-            gripper_release_frames,
-        )
-        return tuple(frames)
+        return frames_tuple
 
 
 __all__ = ("StandFallenBottle", "_bottle_local_geometry")

@@ -222,6 +222,7 @@ class PresetTaskExecutor:
         self._deferred_replan_index: int | None = None
         self._awaiting_deferred_replan = False
         self.dynamic_replan_count = 0
+        self.last_planning_stats: dict[str, object] = {}
         self._live_data: mujoco.MjData | None = None
         self.active = False
         self.status = "Preset task: idle"
@@ -243,6 +244,7 @@ class PresetTaskExecutor:
         self._deferred_replan_index = None
         self._awaiting_deferred_replan = False
         self.dynamic_replan_count = 0
+        self.last_planning_stats = {}
         self._live_data = None
         self.active = False
         self.status = f"Preset task: {reason}"
@@ -261,6 +263,7 @@ class PresetTaskExecutor:
         self._deferred_replan_index = None
         self._awaiting_deferred_replan = False
         self.dynamic_replan_count = 0
+        self.last_planning_stats = {}
         self._live_data = data
         self._end_at_release = (
             scene_name, task_name,
@@ -279,14 +282,16 @@ class PresetTaskExecutor:
             assert task_name == ADJUST_BOTTLE_TASK
             if self.handles is None:
                 raise RuntimeError("Adjust Bottle requires explicit robot handles")
-            self.frames = list(StandFallenBottle(
+            bottle_planner = StandFallenBottle(
                 self.model, self.handles,
-            ).plan(
+            )
+            self.frames = list(bottle_planner.plan(
                 data,
                 current_position,
                 current_rotation,
                 motion_limits,
             ))
+            self.last_planning_stats = dict(bottle_planner.last_planning_stats)
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
