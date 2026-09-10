@@ -23,7 +23,6 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     assert KeyboardPanel.CONTROLLER_LABEL == "Pre-SQP reference"
     assert KeyboardPanel.CONTROLLER_CHOICES == {
         "Single-step SQP": "sqp",
-        "Block SQP (10-step)": "block_sqp",
     }
     assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == "Single-step SQP"
 

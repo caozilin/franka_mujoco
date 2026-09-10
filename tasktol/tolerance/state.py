@@ -11,8 +11,9 @@ from ..geometry import (
     rotation_error_in_frame,
     rotation_matrix,
     rotation_tolerance_coordinates,
-    nominal_rotation_coordinates,
+    stage_reference_rotation,
 )
+from .frame import ToleranceFrameEMA
 from .projection import projected_release_target, stage_handoff_target
 
 
@@ -63,33 +64,33 @@ class PreSQPReferenceDiagnostics:
 
 def project_pre_sqp_reference(
     pre_sqp_rotation_candidate: np.ndarray,
-    nominal_rotation_reference: np.ndarray,
+    stage_rotation_reference: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
 ) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
-    """Project a candidate onto the current nominal reference's strict axes."""
+    """Project a candidate onto the current stage reference's strict axes."""
     candidate = np.asarray(pre_sqp_rotation_candidate, dtype=float)
-    nominal = np.asarray(nominal_rotation_reference, dtype=float)
+    reference = np.asarray(stage_rotation_reference, dtype=float)
     frame = np.asarray(tolerance_frame, dtype=float)
     mask = np.asarray(ranged_axes, dtype=bool)
     if (
         candidate.shape != (3, 3)
-        or nominal.shape != (3, 3)
+        or reference.shape != (3, 3)
         or frame.shape != (3, 3)
         or mask.shape != (3,)
         or not np.all(np.isfinite(candidate))
-        or not np.all(np.isfinite(nominal))
+        or not np.all(np.isfinite(reference))
         or not np.all(np.isfinite(frame))
     ):
         raise ValueError("Invalid pre-SQP reference projection state")
 
-    candidate_coordinates = rotation_tolerance_coordinates(candidate, nominal, frame)
+    candidate_coordinates = rotation_tolerance_coordinates(candidate, reference, frame)
     corrected, projected_release_coordinates = projected_release_target(
-        nominal,
+        reference,
         candidate,
         frame,
         mask,
-        reference_rotation=nominal,
+        reference_rotation=reference,
     )
     candidate_error_coordinates = candidate_coordinates
     residual = (
@@ -119,6 +120,7 @@ class PreSQPReferenceState:
 
     pre_sqp_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
     nominal_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
+    stage_handoff_relative_rotation_base: np.ndarray = field(default_factory=lambda: np.eye(3))
     _initialized: bool = field(default=False, init=False, repr=False)
     _semantic_key: Hashable | None = field(default=None, init=False, repr=False)
     _ranged_axes: np.ndarray = field(
@@ -166,11 +168,8 @@ class PreSQPReferenceState:
             or not np.all(np.isfinite(frame))
         ):
             raise ValueError("Invalid pre-SQP reference anchor")
-        # Re-anchor the pre-SQP reference to this stage's chart. Coordinates that are
-        # not released by the new stage must come from its nominal target;
-        # otherwise a release made in the previous stage leaks into the new
-        # strict axes (e.g. Pre-grasp roll/pitch into Post-grasp yaw-only).
-        self.pre_sqp_rotation_reference = nominal.copy()
+        self.stage_handoff_relative_rotation_base = optimized @ nominal.T
+        self.pre_sqp_rotation_reference = optimized.copy()
         self.nominal_rotation_reference = nominal.copy()
         self._semantic_key = semantic_key
         self._ranged_axes = mask.copy()
@@ -243,9 +242,13 @@ class PreSQPReferenceState:
             if reference_reset
             else increment @ self.nominal_rotation_reference
         )
+        cycle_stage_reference = stage_reference_rotation(
+            self.stage_handoff_relative_rotation_base,
+            self.nominal_rotation_reference,
+        )
         corrected, diagnostics = project_pre_sqp_reference(
             pre_sqp_rotation_candidate,
-            self.nominal_rotation_reference,
+            cycle_stage_reference,
             tolerance_frame,
             ranged_axes,
         )
@@ -299,6 +302,9 @@ class RotationalToleranceState:
     ranged: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=bool))
     target: np.ndarray = field(default_factory=lambda: np.eye(3))
     frame: np.ndarray = field(default_factory=lambda: np.eye(3))
+    raw_tolerance_frame: np.ndarray = field(default_factory=lambda: np.eye(3))
+    ema_tolerance_frame: np.ndarray = field(default_factory=lambda: np.eye(3))
+    tolerance_frame_ema_alpha: float = 0.25
     active_stage: int = 0
     _intent_signed: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_magnitude: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
@@ -307,8 +313,7 @@ class RotationalToleranceState:
     _instant_action: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _stage_targets: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
-    _postgrasp_error_bias: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
-    _postgrasp_bias_captured: bool = field(default=False, init=False, repr=False)
+    _frame_ema: ToleranceFrameEMA = field(init=False, repr=False)
     _signed_limits_are_custom: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -327,6 +332,9 @@ class RotationalToleranceState:
         self.ranged = np.asarray(self.ranged, dtype=bool).copy()
         self.target = np.asarray(self.target, dtype=float).copy()
         self.frame = np.asarray(self.frame, dtype=float).copy()
+        self.raw_tolerance_frame = self.frame.copy()
+        self.ema_tolerance_frame = self.frame.copy()
+        self._frame_ema = ToleranceFrameEMA(self.tolerance_frame_ema_alpha)
         if (
             self.limits.shape != (3,)
             or self.negative_limits.shape != (3,)
@@ -340,6 +348,21 @@ class RotationalToleranceState:
         self._stage_targets[:] = self.target
         self._stage_frames[:] = self.frame
 
+    def update_tolerance_frame(
+        self,
+        raw_tolerance_frame: np.ndarray,
+        *,
+        stage_key: Hashable | None = None,
+    ) -> np.ndarray:
+        """Update the stage-local SO(3) EMA once per outer control cycle."""
+        key = self.active_stage if stage_key is None else stage_key
+        self.ema_tolerance_frame = self._frame_ema.update(
+            raw_tolerance_frame, stage_key=key,
+        )
+        self.raw_tolerance_frame = self._frame_ema.raw_tolerance_frame.copy()
+        self.frame = self.ema_tolerance_frame.copy()
+        return self.frame.copy()
+
     def configure_stage(
         self,
         stage: int,
@@ -347,7 +370,6 @@ class RotationalToleranceState:
         frame: np.ndarray,
         limits: np.ndarray,
         *,
-        preserve_postgrasp_bias: bool = False,
         negative_limits: np.ndarray | None = None,
         positive_limits: np.ndarray | None = None,
     ) -> None:
@@ -379,22 +401,15 @@ class RotationalToleranceState:
             or np.any(positive < 0.0)
         ):
             raise ValueError("Invalid signed stage tolerance limits.")
-        coordinates_changed = (
-            not np.allclose(target, self._stage_targets[stage], atol=1e-10)
-            or not np.allclose(frame, self._stage_frames[stage], atol=1e-10)
-        )
-        if coordinates_changed:
+        target_changed = not np.allclose(target, self._stage_targets[stage], atol=1e-10)
+        if target_changed:
             self._stage_targets[stage] = target
-            self._stage_frames[stage] = frame
             self._intent_signed[stage] = 0.0
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
             self._instant_activity[stage] = 0.0
             self._instant_action[stage] = 0.0
-            # A recorded Post-grasp offset belongs to one exact goal/frame
-            # pair. Editing either coordinate system invalidates it.
-            if stage == POSTGRASP_STAGE and not preserve_postgrasp_bias:
-                self.clear_postgrasp_bias()
+        self._stage_frames[stage] = frame
         self.active_stage = stage
         self.target = target.copy()
         self.frame = frame.copy()
@@ -404,6 +419,7 @@ class RotationalToleranceState:
         self._signed_limits_are_custom = bool(
             negative_limits is not None or positive_limits is not None
         )
+        self.update_tolerance_frame(frame, stage_key=stage)
 
     def actual_tolerance(
         self,
@@ -421,7 +437,7 @@ class RotationalToleranceState:
         )
         if goal.shape != (3, 3):
             raise ValueError("Target EE rotation must be a 3x3 matrix.")
-        return rotation_error_in_frame(current_rotation, goal, self.frame)
+        return rotation_error_in_frame(current_rotation, goal, self.ema_tolerance_frame)
 
     def target_error(
         self,
@@ -430,110 +446,6 @@ class RotationalToleranceState:
     ) -> np.ndarray:
         """Target-minus-actual error for telemetry and recorded statistics."""
         return -self.actual_tolerance(current_rotation, target_rotation)
-
-    @property
-    def postgrasp_error_bias(self) -> np.ndarray:
-        """Fixed post-grasp boundary offset in tolerance coordinates."""
-        return self._postgrasp_error_bias.copy()
-
-    @property
-    def postgrasp_bias_active(self) -> bool:
-        return (
-            self.active_stage == POSTGRASP_STAGE
-            and self._postgrasp_bias_captured
-        )
-
-    def clear_postgrasp_bias(self) -> None:
-        """Start a new grasp subtask without an inherited post-grasp offset."""
-        self._postgrasp_error_bias[:] = 0.0
-        self._postgrasp_bias_captured = False
-
-    def handle_phase_transition(
-        self,
-        previous_stage: int,
-        new_stage: int,
-        current_rotation: np.ndarray,
-        target_rotation: np.ndarray | None = None,
-    ) -> None:
-        """Capture once after grasp and reset only after release completes.
-
-        The bias does not alter the commanded orientation or add an objective
-        term. It only changes the error coordinate used to choose the live
-        one-/two-sided ranged interval. It remains fixed through release and
-        is cleared on Release -> Pre-grasp, i.e. after release is complete.
-        """
-        if not 0 <= previous_stage < ROTATION_STAGE_COUNT:
-            raise IndexError("Previous tolerance stage is out of range.")
-        if not 0 <= new_stage < ROTATION_STAGE_COUNT:
-            raise IndexError("New tolerance stage is out of range.")
-        if previous_stage == RELEASE_STAGE and new_stage == PREGRASP_STAGE:
-            self.clear_postgrasp_bias()
-        elif (
-            previous_stage == GRASP_STAGE
-            and new_stage == POSTGRASP_STAGE
-            and not self._postgrasp_bias_captured
-        ):
-            # Legacy API fallback. New controllers set the bias explicitly
-            # from optimizer-vs-nominal rotations; stage targets are not a
-            # release reference.
-            self._postgrasp_error_bias = self.actual_tolerance(
-                current_rotation, target_rotation,
-            )
-            self._postgrasp_bias_captured = True
-
-    def set_postgrasp_release_bias(
-        self,
-        optimized_rotation: np.ndarray,
-        nominal_rotation: np.ndarray,
-    ) -> None:
-        """Capture optimizer-minus-nominal release bias at stage handoff."""
-        bias = nominal_rotation_coordinates(
-            np.asarray(optimized_rotation, dtype=float),
-            np.asarray(nominal_rotation, dtype=float),
-            self.frame,
-        )
-        self._postgrasp_error_bias = bias.copy()
-        self._postgrasp_bias_captured = True
-
-    def release_error_from_rotations(
-        self,
-        optimized_rotation: np.ndarray,
-        nominal_rotation: np.ndarray,
-    ) -> np.ndarray:
-        """Return bias-adjusted optimizer-vs-nominal XYZ release error."""
-        value = nominal_rotation_coordinates(
-            np.asarray(optimized_rotation, dtype=float),
-            np.asarray(nominal_rotation, dtype=float),
-            self.frame,
-        )
-        if self.postgrasp_bias_active:
-            value = value - self._postgrasp_error_bias
-        return value
-
-    def boundary_tolerance(
-        self,
-        current_rotation: np.ndarray,
-        target_rotation: np.ndarray | None = None,
-    ) -> np.ndarray:
-        """Error used only for live ranged-boundary construction."""
-        actual = self.actual_tolerance(current_rotation, target_rotation)
-        if self.postgrasp_bias_active:
-            actual = actual - self._postgrasp_error_bias
-        return actual
-
-    def bias_adjusted_target_error(
-        self,
-        current_rotation: np.ndarray,
-        target_rotation: np.ndarray | None = None,
-    ) -> np.ndarray:
-        """Target-minus-actual telemetry after removing captured bias.
-
-        ``boundary_tolerance`` deliberately retains the controller's
-        actual-minus-target coordinate. This method exposes its exact inverse
-        for human-facing statistics, where a positive unmet target command
-        should be displayed as positive.
-        """
-        return -self.boundary_tolerance(current_rotation, target_rotation)
 
     @staticmethod
     def _smoothstep(value: np.ndarray, lower: float, upper: float) -> np.ndarray:
@@ -597,24 +509,15 @@ class RotationalToleranceState:
     def task(
         self,
         axis: int,
-        current_rotation: np.ndarray,
-        target_rotation: np.ndarray | None = None,
-        reference_rotation: np.ndarray | None = None,
     ) -> AxisTask:
-        """Build the per-axis task from stage coefficients only.
-
-        ``current_rotation``, ``target_rotation`` and ``reference_rotation``
-        remain accepted for API compatibility with older callers.  They are
-        intentionally ignored: release is measured by ``RotationReleaseState``
-        from the current nominal-versus-optimized SO(3) residual.
-        """
+        """Build the per-axis task from stage coefficients only."""
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
         if self.ranged[axis]:
             # Release tolerance is measured from the current nominal-relative
             # SO(3) residual.  It is deliberately not expressed as an
-            # absolute error around a fixed stage pose: that old chart created
-            # a second, contradictory reference for the same rotational axis.
+            # absolute error around a stage pose: that chart created a second,
+            # contradictory reference for the same rotational axis.
             negative_limit = float(
                 self.negative_limits[axis]
                 if self._signed_limits_are_custom

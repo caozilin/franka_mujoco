@@ -21,8 +21,8 @@ from ..ranged_ik.types import (
 )
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
-    nominal_rotation_coordinates,
-    rotation_increment_coordinates,
+    stage_relative_rotation_coordinates,
+    stage_reference_rotation,
 )
 from ...simulation.robot import RobotHandles
 from ...tolerance.release_state import RotationReleaseState
@@ -51,20 +51,14 @@ class ConstrainedSQPDiagnostics:
     status: str
     controller_mode: str = "sqp"
     tolerance_ema_weight: float = 0.05
-    candidate_cumulative_tolerance_release: np.ndarray | None = None
-    release_increment_rad: np.ndarray | None = None
-    nominal_rotation_error_rad: np.ndarray | None = None
-    release_bound_utilization: np.ndarray | None = None
+    current_tolerance_release_rad: np.ndarray | None = None
+    stage_relative_rotation_error_rad: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
 class RotationReleaseStep:
     state: RotationReleaseState
-    # One-cycle nominal action in base coordinates. This is the legacy
-    # fallback when an absolute nominal rotation is not supplied.
-    nominal_increment_base: np.ndarray | None = None
-    # Absolute cumulative nominal reference for the current cycle.
-    nominal_rotation: np.ndarray | None = None
+    nominal_rotation: np.ndarray
 
 
 def rotation_release_error_and_jacobian(
@@ -77,36 +71,19 @@ def rotation_release_error_and_jacobian(
     Both online SQP controllers use this function so a block knot cannot fall
     back to the legacy fixed-target rotation chart.
     """
-    bias = np.asarray(step.state.release_bias, dtype=float)
-    if step.nominal_rotation is not None:
-        nominal_rotation = np.asarray(step.nominal_rotation, dtype=float)
-        if nominal_rotation.shape != (3, 3):
-            raise ValueError("Nominal rotation must have shape (3, 3)")
-        angular_world = state.rotation @ state.jacobian[3:]
-        error = (
-            nominal_rotation_coordinates(
-                state.rotation, nominal_rotation, step.state.frame,
-            )
-            - bias
-        )
-        jacobian = nominal_rotation_coordinate_jacobian(
-            state.rotation,
-            nominal_rotation,
-            angular_world,
-            step.state.frame,
-        )
-        return error, jacobian
-
-    increment, jacobian = kinematics.rotation_increment_and_jacobian(
-        state, step.state.anchor_rotation, step.state.frame,
+    nominal_rotation = np.asarray(step.nominal_rotation, dtype=float)
+    reference = stage_reference_rotation(
+        step.state.stage_handoff_relative_rotation_base, nominal_rotation,
     )
-    nominal = step.nominal_increment_base
-    if nominal is None:
-        nominal = np.zeros(3, dtype=float)
-    nominal_frame = rotation_increment_coordinates(
-        np.asarray(nominal, dtype=float), step.state.frame,
+    angular_world = state.rotation @ state.jacobian[3:]
+    error = stage_relative_rotation_coordinates(
+        state.rotation, nominal_rotation,
+        step.state.stage_handoff_relative_rotation_base, step.state.frame,
     )
-    return increment - nominal_frame - bias, jacobian
+    jacobian = nominal_rotation_coordinate_jacobian(
+        state.rotation, reference, angular_world, step.state.frame,
+    )
+    return error, jacobian
 
 
 class ConstrainedSQPIK:
@@ -130,6 +107,8 @@ class ConstrainedSQPIK:
         handles: RobotHandles,
         settings: SQPSettings = SQPSettings(),
         objective_settings: ObjectiveSettings | None = None,
+        *,
+        hard_tolerance_constraints: bool = True,
     ) -> None:
         self.handles = handles
         self.kinematics = RobotKinematics(model, handles)
@@ -137,6 +116,7 @@ class ConstrainedSQPIK:
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
         )
+        self.hard_tolerance_constraints = hard_tolerance_constraints
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
@@ -283,31 +263,23 @@ class ConstrainedSQPIK:
                 row = absolute_jacobian[index]
             if rotation_release_step is not None and rotation_release_step.state.mask[index - 3]:
                 axis = index - 3
-                # Cumulative release is telemetry/state, not a hard bound.
-                # Once this cycle starts outside a tolerance, keep the SQP
-                # correction one-sided so it cannot move farther out on the
-                # same axis.  Inside tolerance there is no extra inequality;
-                # the existing joint/Cartesian tasks remain unchanged.
                 direction = int(
                     rotation_release_step.state.cycle_correction_direction[axis]
                 )
                 if direction < 0:
                     current_error = float(
-                        rotation_release_step.state.cycle_nominal_error[axis]
+                        rotation_release_step.state.cycle_stage_relative_error[axis]
                     )
                     inequality_values.append(current_error - value)
                     inequality_rows.append(-row)
                 elif direction > 0:
                     current_error = float(
-                        rotation_release_step.state.cycle_nominal_error[axis]
+                        rotation_release_step.state.cycle_stage_relative_error[axis]
                     )
                     inequality_values.append(value - current_error)
                     inequality_rows.append(row)
             elif rotation_release_step is not None and task.kind is TaskKind.SPECIFIC:
-                # Specific axes remain strict, but in release mode strictness
-                # is relative to this cycle's nominal rotation. Their legacy
-                # fixed-stage chart goal is not a cycle residual and must not
-                # be subtracted here (especially at grasp -> postgrasp).
+                # Specific axes remain strict in this cycle's stage-relative chart.
                 residual = value
                 equality_values.append(residual)
                 equality_rows.append(row)
@@ -318,10 +290,10 @@ class ConstrainedSQPIK:
                 equality_rows.append(row)
                 strict_rotation_values.append(residual)
             elif task.kind in self._RANGED_KINDS:
-                if np.isfinite(task.lower):
+                if self.hard_tolerance_constraints and np.isfinite(task.lower):
                     inequality_values.append(value - task.lower)
                     inequality_rows.append(row)
-                if np.isfinite(task.upper):
+                if self.hard_tolerance_constraints and np.isfinite(task.upper):
                     inequality_values.append(task.upper - value)
                     inequality_rows.append(-row)
 
@@ -452,12 +424,8 @@ class ConstrainedSQPIK:
             command_cost, command_parts = objective.evaluate(
                 command, include_breakdown=True,
             )
-        release_candidate = (
-            None if rotation_release_step is None else rotation_release_step.state.candidate(
-                command,
-                rotation_release_step.nominal_increment_base,
-                rotation_release_step.nominal_rotation,
-            )
+        release_candidate = None if rotation_release_step is None else rotation_release_step.state.candidate(
+            command, rotation_release_step.nominal_rotation,
         )
         diagnostics = ConstrainedSQPDiagnostics(
             sigma_min=float(singular_values[-1]),
@@ -477,14 +445,7 @@ class ConstrainedSQPIK:
             tolerance_violation=command_constraints.inequality_violation,
             status=result.status,
             tolerance_ema_weight=objective.tolerance_ema_weight,
-            candidate_cumulative_tolerance_release=None if release_candidate is None else release_candidate.cumulative_tolerance_release,
-            release_increment_rad=None if release_candidate is None else release_candidate.release_increment,
-            nominal_rotation_error_rad=None if release_candidate is None else release_candidate.release_increment,
-            release_bound_utilization=(
-                None if release_candidate is None else np.divide(
-                    np.abs(release_candidate.cumulative_tolerance_release),
-                    np.maximum(np.maximum(np.abs(rotation_release_step.state.negative_limits), rotation_release_step.state.positive_limits), 1e-12),
-                )
-            ),
+            current_tolerance_release_rad=None if release_candidate is None else release_candidate.current_tolerance_release_rad,
+            stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
         )
         return command, diagnostics

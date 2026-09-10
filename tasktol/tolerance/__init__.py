@@ -34,6 +34,7 @@ from .context import (
     resolve_task_tolerance_context,
 )
 from .release_state import RotationReleaseCandidate, RotationReleaseState
+from .frame import ToleranceFrameEMA
 
 __all__ = (
     "PlannedTaskTolerance",
@@ -65,4 +66,5 @@ __all__ = (
     "resolve_task_tolerance_context",
     "RotationReleaseCandidate",
     "RotationReleaseState",
+    "ToleranceFrameEMA",
 )

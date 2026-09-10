@@ -157,7 +157,7 @@ def rotation_tolerance_coordinates(
 ) -> np.ndarray:
     """Return actual-minus-target fixed-axis XYZ coordinates in ``frame``.
 
-    ``frame`` is fixed in base/world coordinates for the manipulation stage::
+    ``frame`` is the current (outer-cycle frozen) tolerance frame in base/world coordinates::
 
         Delta_F = F.T @ actual @ target.T @ F
         Delta_F = Rz(yaw) @ Ry(pitch) @ Rx(roll)
@@ -188,6 +188,37 @@ def nominal_rotation_coordinates(
     explicitly so constraints, gradients, bias and telemetry share this chart.
     """
     return rotation_tolerance_coordinates(actual, nominal, tolerance_frame)
+
+
+def stage_reference_rotation(
+    stage_handoff_relative_rotation_base: np.ndarray,
+    nominal_rotation: np.ndarray,
+) -> np.ndarray:
+    """Return the physical nominal reference adjusted at stage handoff.
+
+    The handoff snapshot is an absolute SO(3) offset ``Q`` captured as
+    ``R_optimized @ R_nominal.T``.  It is applied in base coordinates before
+    the current nominal planner rotation is compared with the optimized pose.
+    """
+    snapshot = np.asarray(stage_handoff_relative_rotation_base, dtype=float)
+    nominal = np.asarray(nominal_rotation, dtype=float)
+    if snapshot.shape != (3, 3) or nominal.shape != (3, 3):
+        raise ValueError("Stage reference requires two 3x3 rotations")
+    return snapshot @ nominal
+
+
+def stage_relative_rotation_coordinates(
+    actual_rotation: np.ndarray,
+    nominal_rotation: np.ndarray,
+    stage_handoff_relative_rotation_base: np.ndarray,
+    tolerance_frame: np.ndarray,
+) -> np.ndarray:
+    """Return the current stage-relative fixed-XYZ rotation coordinates."""
+    reference = stage_reference_rotation(
+        stage_handoff_relative_rotation_base,
+        nominal_rotation,
+    )
+    return rotation_tolerance_coordinates(actual_rotation, reference, tolerance_frame)
 
 
 def rotation_increment_coordinates(

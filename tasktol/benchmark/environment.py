@@ -25,6 +25,7 @@ from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
+    rotation_error_in_frame,
     rotation_matrix,
     rotation_vector,
 )
@@ -616,7 +617,6 @@ class MuJoCoVLABenchmarkEnvironment:
                     target_rotation,
                     tolerance_frame,
                     np.maximum(bounds[0::2], bounds[1::2]),
-                    preserve_postgrasp_bias=True,
                     negative_limits=bounds[0::2],
                     positive_limits=bounds[1::2],
                 )
@@ -650,12 +650,6 @@ class MuJoCoVLABenchmarkEnvironment:
                 self._instantaneous_rotation_target = (
                     self.target.rotation.copy()
                 )
-                state.handle_phase_transition(
-                    previous_stage,
-                    state.active_stage,
-                    self._instantaneous_rotation_target,
-                    self.target.rotation,
-                )
             self._active_phase = phase
             return
         raise AssertionError("Unexpected tolerance mode")
@@ -686,7 +680,9 @@ class MuJoCoVLABenchmarkEnvironment:
             "rotation_composition": "Rz(yaw) @ Ry(pitch) @ Rx(roll)",
             "ranged_axes": state.ranged.tolist(),
             "stage_target_rotation_matrix": state.target.tolist(),
-            "tolerance_frame_rotation_matrix": state.frame.tolist(),
+            "raw_tolerance_frame": state.raw_tolerance_frame.tolist(),
+            "ema_tolerance_frame": state.ema_tolerance_frame.tolist(),
+            "tolerance_frame_rotation_matrix": state.ema_tolerance_frame.tolist(),
             "rotation_tolerance_rad": np.column_stack((
                 state.negative_limits, state.positive_limits,
             )).reshape(6).tolist(),
@@ -716,7 +712,6 @@ class MuJoCoVLABenchmarkEnvironment:
                 np.asarray(release_xyz, dtype=float).tolist(),
             "release_axes": state.ranged.tolist(),
             "intent_preference": state.intent_preference.tolist(),
-            "postgrasp_error_bias_rad": state.postgrasp_error_bias.tolist(),
         }
 
     def _make_observation(self) -> dict[str, Any]:
@@ -811,9 +806,6 @@ class MuJoCoVLABenchmarkEnvironment:
             for axis in range(3):
                 axis_task = state.task(
                     axis,
-                    self.target.rotation,
-                    self.target.rotation,
-                    self.target.rotation,
                 )
                 rotation_tasks.append(axis_task)
                 self.ik.set_axis_task(axis + 3, axis_task)

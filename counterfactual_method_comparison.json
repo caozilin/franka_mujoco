@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.0",
+  "definition": "same reverse-stage counterfactual intervention; simulation includes task interaction, kinematic excludes it",
+  "cases": [
+    {
+      "scene": "Geometry Plate - Upright Box",
+      "task": "Blue block -> plate",
+      "tolerance_mask": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "method": "simulation",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 2.112888248733331,
+      "termination_reasons": {
+        "success": 30
+      }
+    },
+    {
+      "scene": "Geometry Plate - Upright Box",
+      "task": "Blue block -> plate",
+      "tolerance_mask": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "method": "kinematic",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 1.0304625534333733,
+      "termination_reasons": {
+        "kinematic_success": 30
+      }
+    },
+    {
+      "scene": "Geometry Plate - Ball",
+      "task": "Ball -> plate",
+      "tolerance_mask": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "method": "simulation",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 1.6624376106666887,
+      "termination_reasons": {
+        "success": 30
+      }
+    },
+    {
+      "scene": "Geometry Plate - Ball",
+      "task": "Ball -> plate",
+      "tolerance_mask": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "method": "kinematic",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 1.0285682277999817,
+      "termination_reasons": {
+        "kinematic_success": 30
+      }
+    },
+    {
+      "scene": "Geometry Region - Upright Box",
+      "task": "Place the object on the paper region",
+      "tolerance_mask": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "method": "simulation",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 2.3969857110333197,
+      "termination_reasons": {
+        "success": 30
+      }
+    },
+    {
+      "scene": "Geometry Region - Upright Box",
+      "task": "Place the object on the paper region",
+      "tolerance_mask": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "method": "kinematic",
+      "trials": 30,
+      "angle_deg": 20,
+      "successes": 30,
+      "success_rate": 1.0,
+      "mean_runtime_s": 1.115851336966648,
+      "termination_reasons": {
+        "kinematic_success": 30
+      }
+    }
+  ]
+}

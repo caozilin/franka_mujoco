@@ -211,6 +211,7 @@ def _run(case: Case) -> dict[str, Any]:
         handles,
         SQPSettings(max_iterations=20, max_time_s=0.095),
         objective,
+        hard_tolerance_constraints=case.controller != "sqp_soft",
     )
     tolerance = RotationalToleranceState(
         target=initial_rotation,
@@ -297,7 +298,7 @@ def _run(case: Case) -> dict[str, Any]:
             sqp.set_axis_task(axis + 3, axis_task)
 
         solve_started = time.perf_counter()
-        if case.controller == "sqp":
+        if case.controller in ("sqp", "sqp_soft", "sqp_hard"):
             joint_target, diagnostics = sqp.solve(
                 data, target, active_dofs, tolerance.frame,
             )
@@ -427,6 +428,8 @@ def main() -> None:
     parser.add_argument("--max-ticks", type=int, default=600)
     parser.add_argument("--pregrasp-dy-deg", type=float, default=45.0)
     parser.add_argument("--postgrasp-dz-deg", type=float, default=60.0)
+    parser.add_argument("--sqp-tolerance-backend-comparison", action="store_true",
+                        help="Compare SQP soft-range objective against hard QP bounds.")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.workers <= 0 or args.max_ticks <= 0:
@@ -438,6 +441,10 @@ def main() -> None:
     )
     if len(set(seeds)) != len(seeds):
         raise ValueError("Explicit --seed-value entries must be unique")
+    controllers = (
+        ("sqp_soft", "sqp_hard")
+        if args.sqp_tolerance_backend_comparison else _CONTROLLERS
+    )
     cases = [
         Case(
             scene,
@@ -451,8 +458,8 @@ def main() -> None:
         )
         for scene, task in _TASKS
         for seed in seeds
-        for controller in _CONTROLLERS
-        for tolerance in (False, True)
+        for controller in controllers
+        for tolerance in ((True,) if args.sqp_tolerance_backend_comparison else (False, True))
     ]
 
     rows: list[dict[str, Any]] = []
@@ -484,7 +491,7 @@ def main() -> None:
         "seeds": list(seeds),
         "configuration": {
             "tasks": [task for _, task in _TASKS],
-            "controllers": list(_CONTROLLERS),
+            "controllers": list(controllers),
             "tolerance_conditions": [False, True],
             "pregrasp_rotation_tolerance_rad": [
                 0.0, 0.0,

@@ -108,6 +108,14 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--robot", choices=ROBOT_CHOICES, default="panda")
     parser.add_argument(
+        "--execution-mode", choices=("simulation", "kinematic"),
+        default="simulation",
+        help=(
+            "counterfactual backend: simulation uses the full task rollout; "
+            "kinematic uses bounded FK/IK and robot self-collision only"
+        ),
+    )
+    parser.add_argument(
         "--trials", type=int, default=20,
         help="number of random seeds per single-axis search panel",
     )
@@ -257,6 +265,7 @@ def _search_config(
         scene=scene,
         task=task,
         robot_uid=args.robot,
+        execution_mode=args.execution_mode,
         trials_per_value=args.trials,
         sqp_evaluation_trials=args.sqp_episodes,
         minimum_success_rate=args.success_rate,

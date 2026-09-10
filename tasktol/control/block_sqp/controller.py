@@ -51,6 +51,21 @@ class BlockSQPIK:
         self._previous_q2 = None
         self.solver.reset()
 
+    def commit_history(self, plan: np.ndarray) -> None:
+        """Commit a fully executed plan for offline whole-block rollouts.
+
+        ``solve_block`` keeps realtime receding-horizon history (the measured
+        state at solve time).  Offline benchmarks execute every returned knot,
+        so they must explicitly stitch the terminal three states instead.
+        """
+        plan = np.asarray(plan, dtype=float)
+        if plan.ndim != 2 or plan.shape[1] != self.handles.spec.arm_dof:
+            raise ValueError("plan must have shape (horizon, arm_dof)")
+        if len(plan) == 0:
+            return
+        self._previous_q = plan[-1].copy()
+        self._previous_q2 = plan[-2].copy() if len(plan) >= 2 else plan[-1].copy()
+
     def _failure_description(self, result) -> tuple[str, str]:
         """Translate a low-level SQP failure into an actionable UI message."""
         status = result.status.lower()
@@ -253,8 +268,9 @@ class BlockSQPIK:
                 axis_jacobian = pose_jacobian
                 if release_step is not None and task.kind is not TaskKind.SPECIFIC:
                     if release_step.state.mask[axis - 3]:
+                        value = float(axis_error[axis])
                         direction = int(release_step.state.cycle_correction_direction[axis - 3])
-                        current_error = float(release_step.state.cycle_nominal_error[axis - 3])
+                        current_error = float(release_step.state.cycle_stage_relative_error[axis - 3])
                         if direction < 0:
                             inequality_values.append(current_error - float(axis_error[axis]))
                             if axis_jacobian is not None:
@@ -269,6 +285,20 @@ class BlockSQPIK:
                                 inequality_rows.append(row)
                     continue
                 if task.kind is not TaskKind.SPECIFIC:
+                    if task.kind is not TaskKind.FREE:
+                        value = float(axis_error[axis])
+                        if np.isfinite(task.lower):
+                            inequality_values.append(value - task.lower)
+                            if axis_jacobian is not None:
+                                row = np.zeros(flat.size)
+                                row[knot * dof:(knot + 1) * dof] = axis_jacobian[axis]
+                                inequality_rows.append(row)
+                        if np.isfinite(task.upper):
+                            inequality_values.append(task.upper - value)
+                            if axis_jacobian is not None:
+                                row = np.zeros(flat.size)
+                                row[knot * dof:(knot + 1) * dof] = -axis_jacobian[axis]
+                                inequality_rows.append(row)
                     continue
                 if release_step is None and task.absolute_rotation_reference is not None:
                     reference = np.asarray(
@@ -323,7 +353,11 @@ class BlockSQPIK:
         for target, knot_tasks, frame, release_step in zip(
             targets, tasks, frames, release_steps, strict=True,
         ):
-            for _ in range(2):
+            max_seed_iterations = (
+                2 if self.settings.seed_mode == "rollout"
+                else self.settings.seed_max_iterations
+            )
+            for _ in range(max_seed_iterations):
                 state = self.kinematics.evaluate(
                     q,
                     include_manipulability=False,
@@ -399,6 +433,9 @@ class BlockSQPIK:
                     self.handles.joint_lower,
                     self.handles.joint_upper,
                 )
+                # In offline mode keep iterating until the hard pose is
+                # reached; this isolates feasibility of the initial seed from
+                # the subsequent block-SQP major iterations.
             result.append(q.copy())
         return np.asarray(result)
 
@@ -509,7 +546,7 @@ class BlockSQPIK:
             objective_gradient,
             elastic_phase_one=True,
         )
-        return result, objective
+        return result, objective, seed
 
     def solve_block(
         self,
@@ -570,6 +607,7 @@ class BlockSQPIK:
         started = time.perf_counter()
         chosen_result = None
         chosen_objective = None
+        chosen_seed = None
         feasible_horizon = 0
         failed_result = None
         failed_horizon = None
@@ -590,7 +628,7 @@ class BlockSQPIK:
                 max_time_s=remaining,
             )
             attempted_horizons.add(horizon)
-            result, objective = self._solve_prefix(
+            result, objective, seed = self._solve_prefix(
                 measured_q,
                 previous_q,
                 previous_q2,
@@ -600,7 +638,7 @@ class BlockSQPIK:
                 release_tuple[:horizon],
                 None if initial_plan_array is None else initial_plan_array[:horizon],
             )
-            chosen_result, chosen_objective = result, objective
+            chosen_result, chosen_objective, chosen_seed = result, objective, seed
             if result.feasible:
                 feasible_horizon = horizon
                 break
@@ -617,7 +655,7 @@ class BlockSQPIK:
                 original_settings,
                 max_time_s=min(original_settings.max_time_s, 0.020),
             )
-            result, objective = self._solve_prefix(
+            result, objective, seed = self._solve_prefix(
                 measured_q,
                 previous_q,
                 previous_q2,
@@ -627,7 +665,7 @@ class BlockSQPIK:
                 release_tuple[:1],
                 None if initial_plan_array is None else initial_plan_array[:1],
             )
-            chosen_result, chosen_objective = result, objective
+            chosen_result, chosen_objective, chosen_seed = result, objective, seed
             feasible_horizon = 1 if result.feasible else 0
             if not result.feasible:
                 failed_result = result
@@ -658,6 +696,10 @@ class BlockSQPIK:
             result.q if feasible_horizon else np.tile(
                 measured_q, len(objective.targets),
             ),
+            include_breakdown=True,
+        )
+        seed_cost, seed_parts = objective.evaluate(
+            np.asarray(chosen_seed, dtype=float).reshape(-1),
             include_breakdown=True,
         )
         full_feasible = feasible_horizon == requested
@@ -720,5 +762,7 @@ class BlockSQPIK:
             execution_index=1,
             plan_length=feasible_horizon,
             solved_this_cycle=True,
+            seed_cost=float(seed_cost),
+            seed_task_costs=seed_parts,
         )
         return plan, diagnostics

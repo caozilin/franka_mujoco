@@ -125,17 +125,8 @@ class RobotKinematics:
         candidate_state: KinematicState,
         anchor_rotation: np.ndarray,
         tolerance_frame: np.ndarray,
-        nominal_increment_base: np.ndarray | None = None,
-        nominal_rotation: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Return the accepted-anchor increment and its joint Jacobian.
-
-        Release is a *single-cycle* quantity.  The candidate increment is
-        measured from the previously accepted command (``anchor_rotation``);
-        callers subtract this cycle's nominal action separately.  An absolute
-        nominal pose must not be used here because that turns the loss into a
-        cumulative release error.
-        """
+        """Return the accepted-anchor increment and its joint Jacobian."""
         frame = np.asarray(tolerance_frame, dtype=float)
         anchor = np.asarray(anchor_rotation, dtype=float)
         if frame.shape != (3, 3) or anchor.shape != (3, 3):

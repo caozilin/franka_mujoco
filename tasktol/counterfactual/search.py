@@ -100,6 +100,7 @@ class CounterfactualSearchConfig:
     scene: str = "geometry_plate_box_upright"
     task: str = "geometry_plate_box_upright"
     robot_uid: str = "panda"
+    execution_mode: str = "simulation"
     trials_per_value: int = 20
     sqp_evaluation_trials: int = 20
     minimum_success_rate: float = 0.90
@@ -141,6 +142,8 @@ class CounterfactualSearchConfig:
         object.__setattr__(self, "scene", training_scene.runtime_scene)
         object.__setattr__(self, "task", training_task.runtime_task)
         get_robot_spec(self.robot_uid)
+        if self.execution_mode not in ("simulation", "kinematic"):
+            raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
         if (
             self.task not in PresetTaskExecutor.task_names(self.scene)
             or (self.scene, self.task) not in registered_tasks()
@@ -679,9 +682,6 @@ def _result_from_payload(payload: dict[str, object]) -> CounterfactualTrialResul
                 "tolerance_frame_rotation_vector_base_rad", (0, 0, 0),
             ),
         ),
-        postgrasp_error_bias_rad=tuple(
-            payload.get("postgrasp_error_bias_rad", (0, 0, 0)),
-        ),
         evaluation=dict(payload.get("evaluation", {})),  # type: ignore[arg-type]
         hard_failure_reasons=tuple(
             payload.get("hard_failure_reasons", ()),
@@ -837,6 +837,7 @@ def _search_single_axis_only(
         )
         return CounterfactualTrialSpec(
             seed=seed,
+            execution_mode=config.execution_mode,
             environment_seed=routing.environment_seed,
             scene_variant_index=config.scene_variant_index,
             **kwargs,  # type: ignore[arg-type]
@@ -1141,7 +1142,7 @@ def _search_single_axis_only(
         ),
         "rotation_intervention": (
             "gripper end-effector target rotation vector is expressed in each "
-            "fixed tolerance frame and injected only into that stage's "
+            "stage-local tolerance frame and injected only into that stage's "
             "precompiled actions through the SO(3) exponential map; all "
             "later nominal base-frame increments remain unchanged and the "
             "object pose is not directly rotated"
@@ -1248,6 +1249,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         )
         return CounterfactualTrialSpec(
             seed=seed,
+            execution_mode=config.execution_mode,
             environment_seed=routing.environment_seed,
             scene_variant_index=config.scene_variant_index,
             trajectory_revision=(
@@ -2696,7 +2698,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         ),
         "rotation_intervention": (
             "gripper end-effector target rotation vector is expressed in each "
-            "fixed tolerance frame and injected only into that stage's "
+            "stage-local tolerance frame and injected only into that stage's "
             "precompiled actions through the SO(3) exponential map; all "
             "later nominal base-frame increments remain unchanged and the "
             "object pose is not directly rotated"

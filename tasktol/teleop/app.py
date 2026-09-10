@@ -515,7 +515,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 rotational_tolerance.active_stage = snapshot.active_stage
                 rotational_tolerance.ranged[:] = False
             else:
-                # Always switch the fixed stage target/frame, even when
+                # Always switch the stage target/frame, even when
                 # tolerance is disabled.  Otherwise Stage 2 telemetry is
                 # accidentally measured against Stage 0's stale target.
                 rotational_tolerance.configure_stage(
@@ -554,7 +554,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
             rotation_in_base = snapshot.rotation_in_base
             teleop_speed_scale = snapshot.teleop_speed_scale
-            controller_mode = snapshot.controller_mode
+            # BlockSQP is temporarily sealed off from every interactive
+            # control path.  Persisted/legacy UI snapshots are normalized to
+            # the maintained single-step SQP backend as well.
+            controller_mode = "sqp"
             if ui_refreshed:
                 sqp_max_time = scaled_solver_time_budget(
                     sqp_time_budget,
@@ -890,7 +893,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             trajectory_recorder.recording = False
             evaluation_recorder.stop()
             rotational_tolerance.reset_intent()
-            rotational_tolerance.clear_postgrasp_bias()
             set_home(model, data, handles)
             set_gripper_fully_open(model, data, handles)
             data.qvel[handles.dof_ids] = 0.0
@@ -927,7 +929,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         if reset:
             cancel_preset("cancelled by Home")
             rotational_tolerance.reset_intent()
-            rotational_tolerance.clear_postgrasp_bias()
             home_hold = True
             target.position, target.rotation = home_position.copy(), home_rotation.copy()
             instantaneous_rotation_target = target.rotation.copy()
@@ -1001,7 +1002,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     ):
                         # A new grasp subtask must not inherit the released
                         # orientation error offset from the previous object.
-                        rotational_tolerance.clear_postgrasp_bias()
                         clear_block_plan()
                         observed_dynamic_replans = (
                             preset_task.dynamic_replan_count
@@ -1087,7 +1087,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     # to the old subtask and must not leak into the new one.
                     int(observed_dynamic_replans),
                     int(rotational_tolerance.active_stage),
-                    tuple(np.round(rotational_tolerance.frame.reshape(-1), 12)),
                     tuple(rotational_tolerance.ranged.tolist()),
                     tuple(np.round(rotational_tolerance.negative_limits, 12)),
                     tuple(np.round(rotational_tolerance.positive_limits, 12)),
@@ -1101,16 +1100,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_state.begin_stage(
                         release_key,
                         rotational_tolerance.frame,
+                        release_key[3],
                         release_key[4],
                         release_key[5],
-                        release_key[6],
                         joint_command,
+                        optimized_rotation=release_state.rotation_for_joint(joint_command),
+                        nominal_rotation=cycle_rotation_target,
                     )
-                release_state.release_bias = (
-                    rotational_tolerance.postgrasp_error_bias.copy()
-                    if rotational_tolerance.active_stage == 2
-                    else np.zeros(3, dtype=float)
-                )
                 current_release_rotation = release_state.rotation_for_joint(
                     joint_command,
                 )
@@ -1120,7 +1116,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 release_step = RotationReleaseStep(
                     release_state,
-                    nominal_increment_base=rotation_action.copy(),
                     nominal_rotation=cycle_rotation_target.copy(),
                 )
                 if controller_mode == "sqp":
@@ -1131,7 +1126,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     if diagnostics.feasible:
                         release_state.commit(
-                            joint_target, diagnostics.candidate_cumulative_tolerance_release,
+                            joint_target,
                         )
                 elif controller_mode == "block_sqp":
                     if (
@@ -1151,10 +1146,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         if diagnostics.feasible:
                             release_state.commit(
                                 joint_target,
-                                release_state.candidate(
-                                    joint_target,
-                                    nominal_rotation=cycle_rotation_target,
-                                ),
                             )
                     else:
                         block_targets = [TargetPose(cycle_position_target.copy(), cycle_rotation_target.copy())]
@@ -1184,10 +1175,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         if diagnostics.feasible:
                             release_state.commit(
                                 joint_target,
-                                release_state.candidate(
-                                    joint_target,
-                                    nominal_rotation=cycle_rotation_target,
-                                ),
                             )
                         if task_action is not None and diagnostics.feasible and len(block_plan) > 1:
                             block_cached_plan = block_plan.copy()
@@ -1278,7 +1265,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # Physical Release -> Pre-grasp is the generic grasp-cycle
                 # boundary. Never carry a captured post-grasp offset into
                 # the next object, even if the UI snapshot updates later.
-                rotational_tolerance.clear_postgrasp_bias()
                 clear_block_plan()
             if panel is not None:
                 panel.set_gripper_phase(phase_observation)
@@ -1303,13 +1289,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             # must not also be used as the displayed pose error: strict axes
             # can have a real FK error even when their release amount is
             # exactly zero.
-            tolerance_release = release_state.cumulative_tolerance_release.copy()
+            tolerance_release = release_state.cycle_stage_relative_error.copy()
             tolerance_release[~release_state.mask] = 0.0
             tolerance_deg = np.degrees(tolerance_release)
-            stage_release_error = rotational_tolerance.release_error_from_rotations(
-                instantaneous_rotation_target,
-                target.rotation,
-            )
+            stage_release_error = release_state.cycle_stage_relative_error.copy()
             goal_error = np.concatenate((target.position - position, rotation_goal_error))
             # Only released translations are omitted.  Ranged rotations remain
             # real tasks and their bounded error must stay visible.
@@ -1321,7 +1304,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # This line is the bias-adjusted optimizer-vs-nominal
                 # release in the stage's tolerance coordinates.
                 np.degrees(stage_release_error),
-                np.degrees(rotational_tolerance.postgrasp_error_bias),
                 live_tolerance_ema_weights,
             )
             panel.evaluation(

@@ -24,10 +24,18 @@ class BlockSQPSettings:
         rotation_tolerance=BLOCK_ROTATION_TOLERANCE_RAD,
     )
     allow_feasible_prefix: bool = True
+    # ``rollout`` is the realtime-compatible two-step seed.  Offline
+    # trajectory studies can use DLS iterations until the knot is feasible.
+    seed_mode: str = "rollout"
+    seed_max_iterations: int = 50
 
     def __post_init__(self) -> None:
         if self.horizon <= 0:
             raise ValueError("BlockSQP horizon must be positive.")
+        if self.seed_mode not in {"rollout", "dls_until_feasible"}:
+            raise ValueError("seed_mode must be 'rollout' or 'dls_until_feasible'.")
+        if self.seed_max_iterations <= 0:
+            raise ValueError("seed_max_iterations must be positive.")
 
 
 @dataclass(frozen=True)
@@ -62,3 +70,5 @@ class BlockSQPDiagnostics:
     plan_length: int = 1
     solved_this_cycle: bool = True
     controller_mode: str = "block_sqp"
+    seed_cost: float | None = None
+    seed_task_costs: dict[str, float] | None = None

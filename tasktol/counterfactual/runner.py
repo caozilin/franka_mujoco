@@ -151,6 +151,10 @@ class CounterfactualTrialSpec:
     pregrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     postgrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     controller_mode: str = "ranged"
+    # ``simulation`` is the historical closed-loop task rollout.  ``kinematic``
+    # runs the same stage-local counterfactual over FK/IK only: no physics
+    # stepping and no object/environment task evaluator.
+    execution_mode: str = "simulation"
     # Release every enabled stable-stage rotation axis without a finite wall.
     # This is an experiment-only mode; normal UI/dataset tolerances remain
     # bounded by their configured directional limits.
@@ -190,7 +194,6 @@ class CounterfactualTrialResult:
     nominal_target_rotation_vector_base_rad: tuple[float, float, float]
     counterfactual_target_rotation_vector_base_rad: tuple[float, float, float]
     tolerance_frame_rotation_vector_base_rad: tuple[float, float, float]
-    postgrasp_error_bias_rad: tuple[float, float, float]
     evaluation: dict[str, Any]
     domain_randomization: dict[str, Any] = field(default_factory=dict)
     hard_failure_reasons: tuple[str, ...] = ()
@@ -442,6 +445,8 @@ def _has_robot_self_collision(
 
 def _setup_trial(
     spec: CounterfactualTrialSpec,
+    *,
+    kinematic_only: bool = False,
 ) -> tuple[
     mujoco.MjModel,
     mujoco.MjData,
@@ -535,8 +540,12 @@ def _setup_trial(
     lighting = light_randomizer.sample(spec.environment_seed)
     light_randomizer.apply(model, lighting)
     set_gripper_fully_open(model, data, handles)
-    for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
-        mujoco.mj_step(model, data)
+    # Kinematic annotation deliberately has no dynamics/physics phase.  The
+    # planner only needs a forward-kinematic scene snapshot to derive the same
+    # scripted frames used by the normal counterfactual path.
+    if not kinematic_only:
+        for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
+            mujoco.mj_step(model, data)
 
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
@@ -599,6 +608,133 @@ def _setup_trial(
     return model, data, handles, plan, executor, environment
 
 
+def _run_kinematic_only_trial(
+    spec: CounterfactualTrialSpec,
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: Any,
+    plan: CounterfactualPlan,
+    executor: PresetTaskExecutor,
+    environment: dict[str, Any],
+) -> CounterfactualTrialResult:
+    """Evaluate a counterfactual without dynamics or task interaction.
+
+    The scripted frames and stage-local intervention are identical to the
+    normal runner.  Only the arm's bounded IK, FK, joint limits and
+    robot-vs-robot contacts participate in the result.  In particular, no
+    evaluator is constructed and ``mj_step`` is never called here.
+    """
+    robot = handles.spec
+    target = TargetPose(*ee_pose(data, handles))
+    actions = compile_task_actions(plan.frames, target.position, target.rotation)
+    actions, interventions = apply_counterfactual_action_interventions(
+        actions, target.rotation, plan.interventions,
+    )
+    if interventions:
+        plan = replace(
+            plan,
+            counterfactual_target_rotation=interventions[-1].counterfactual_target_rotation.copy(),
+            interventions=interventions,
+        )
+    controller_handles = trajectory_controller_handles(handles, spec.scene)
+    ik = RangedIK(
+        model,
+        controller_handles,
+        OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
+        ObjectiveSettings.reference_defaults(),
+    )
+    q = data.qpos[handles.qpos_ids].copy()
+    active_dofs = np.ones(6, dtype=bool)
+    recorder = _TrajectoryRecorder()
+    hard_failures: list[str] = []
+    target_error_deg = float("inf")
+    max_position_error = 0.0
+    max_rotation_error = 0.0
+    executed = 0
+    nominal_position = target.position.copy()
+    nominal_rotation = target.rotation.copy()
+    nominal_target = TargetPose(nominal_position, nominal_rotation)
+    robot_bodies = _robot_body_ids(model, handles.spec.base_body)
+    for frame_index, action in enumerate(actions[:spec.maximum_frames]):
+        delta = np.asarray(action.value[:6], dtype=float)
+        target.position = target.position + delta[:3]
+        target.rotation = rotation_matrix(delta[3:6]) @ target.rotation
+        data.qpos[handles.qpos_ids] = q
+        mujoco.mj_forward(model, data)
+        try:
+            q_next, diagnostics = ik.solve(data, target, active_dofs)
+        except (FloatingPointError, ValueError, RuntimeError) as error:
+            hard_failures.append(f"ik_exception:{type(error).__name__}")
+            break
+        q_next = np.asarray(q_next, dtype=float)
+        if q_next.shape != q.shape or not np.all(np.isfinite(q_next)):
+            hard_failures.append("ik_non_finite")
+            break
+        if np.any(q_next < handles.joint_lower - _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD) or np.any(
+            q_next > handles.joint_upper + _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
+        ):
+            hard_failures.append("joint_limit_violation")
+            break
+        q = np.clip(q_next, handles.joint_lower, handles.joint_upper)
+        data.qpos[handles.qpos_ids] = q
+        mujoco.mj_forward(model, data)
+        state = ik.kinematics.evaluate(q, include_manipulability=True, include_link_points=False)
+        position_error = float(np.linalg.norm(target.position - state.position))
+        rotation_error = float(np.linalg.norm(rotation_vector(target.rotation.T @ state.rotation)))
+        max_position_error = max(max_position_error, position_error)
+        max_rotation_error = max(max_rotation_error, rotation_error)
+        recorder.sample(target, state.position, state.rotation, q, state.manipulability)
+        if _has_robot_self_collision(model, data, robot_bodies):
+            hard_failures.append("robot_self_collision")
+            break
+        # A bounded IK point that cannot realize the requested frame is not
+        # reachable, even though the optimizer returned a legal joint vector.
+        if position_error > _STAGNATION_POSITION_ERROR_M or rotation_error > _STAGNATION_ROTATION_ERROR_RAD:
+            hard_failures.append("ik_target_unreachable")
+            break
+        executed = frame_index + 1
+        if interventions:
+            for intervention in interventions:
+                if frame_index == intervention.verification_index:
+                    target_error_deg = min(
+                        target_error_deg,
+                        float(np.degrees(np.linalg.norm(
+                            rotation_vector(intervention.counterfactual_target_rotation.T @ state.rotation)
+                        ))),
+                    )
+    success = not hard_failures and executed == min(len(actions), spec.maximum_frames)
+    if not np.isfinite(target_error_deg):
+        target_error_deg = float(np.degrees(max_rotation_error))
+    metrics = recorder.result().as_dict()
+    evaluation = {
+        "backend": "kinematic_only",
+        "physics_steps": 0,
+        "task_interaction": False,
+        "objects_considered": False,
+        "self_collision_scope": "robot_links_only",
+        "executed_frames": executed,
+        "max_position_error_m": max_position_error,
+        "max_rotation_error_rad": max_rotation_error,
+        "ik_converged": not bool(hard_failures),
+        "trajectory_kinematics": metrics,
+    }
+    return CounterfactualTrialResult(
+        spec=spec,
+        success=success,
+        task_success=success,
+        target_reached=success,
+        termination_reason=("kinematic_success" if success else hard_failures[0]),
+        target_rotation_error_deg=float(target_error_deg),
+        nominal_target_rotation_vector_base_rad=tuple(rotation_vector(nominal_rotation)),
+        counterfactual_target_rotation_vector_base_rad=tuple(rotation_vector(plan.counterfactual_target_rotation)),
+        tolerance_frame_rotation_vector_base_rad=tuple(rotation_vector(plan.tolerance_frame_rotation)),
+        evaluation=evaluation,
+        domain_randomization={"execution_mode": "kinematic", "task_interaction": False},
+        hard_failure_reasons=tuple(hard_failures),
+        trajectory_kinematics=metrics,
+    )
+
+
 def run_counterfactual_trial(
     spec: CounterfactualTrialSpec,
     *,
@@ -656,8 +792,11 @@ def run_counterfactual_trial(
         raise ValueError(
             "dataset_nominal_frames must match supplied source indices",
         )
+    if spec.execution_mode not in ("simulation", "kinematic"):
+        raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
     if spec.controller_mode not in (
         "ranged",
+        "kinematic",
         "ranged_release",
         "sqp_specific",
         "sqp_release",
@@ -744,7 +883,17 @@ def run_counterfactual_trial(
         )
 
     try:
-        model, data, handles, plan, executor, environment = _setup_trial(spec)
+        model, data, handles, plan, executor, environment = _setup_trial(
+            spec,
+            kinematic_only=(
+                spec.execution_mode == "kinematic"
+                or spec.controller_mode == "kinematic"
+            ),
+        )
+        if spec.execution_mode == "kinematic" or spec.controller_mode == "kinematic":
+            return _run_kinematic_only_trial(
+                spec, model, data, handles, plan, executor, environment,
+            )
         runtime_frames = list(plan.frames)
         deferred_replan_index = executor.deferred_replan_index
         robot = handles.spec
@@ -873,7 +1022,6 @@ def run_counterfactual_trial(
             intervention.stage: float("inf")
             for intervention in runtime_interventions
         }
-        postgrasp_bias = np.zeros(3)
         intervention_delta = (
             plan.counterfactual_target_rotation
             @ plan.nominal_target_rotation.T
@@ -992,6 +1140,8 @@ def run_counterfactual_trial(
                     initial_negative[0],
                     initial_positive[0],
                     joint_target,
+                    optimized_rotation=release_state.rotation_for_joint(joint_target),
+                    nominal_rotation=target.rotation,
                 )
         sqp_endpoint_release = {
             "pregrasp": np.zeros(3),
@@ -1193,7 +1343,6 @@ def run_counterfactual_trial(
                                 active_subtask_negative[stage_index]
                                 + active_subtask_positive[stage_index]
                             ),
-                            preserve_postgrasp_bias=True,
                             negative_limits=(
                                 active_subtask_negative[stage_index]
                             ),
@@ -1212,6 +1361,8 @@ def run_counterfactual_trial(
                                 active_subtask_negative[stage_index],
                                 active_subtask_positive[stage_index],
                                 joint_target,
+                                optimized_rotation=release_state.rotation_for_joint(joint_target),
+                                nominal_rotation=target.rotation,
                             )
                     else:
                         # UI semantics: Grasp and Release retain the adjacent
@@ -1234,37 +1385,23 @@ def run_counterfactual_trial(
                                 rotational_tolerance.negative_limits,
                                 rotational_tolerance.positive_limits,
                                 joint_target,
+                                optimized_rotation=release_state.rotation_for_joint(joint_target),
+                                nominal_rotation=target.rotation,
                             )
                     if spec.controller_mode in (
                         "sqp_release", "hybrid_stage_release",
                     ):
-                        # Preserve the last command actually being executed
-                        # when entering a strict gripper phase.  The nominal
-                        # planner branch must be rebased here; otherwise the
-                        # new Specific constraints pull the object back to
-                        # the pre-release nominal orientation.
+                        # Preserve the last accepted optimized orientation as
+                        # the stage handoff snapshot without rebasing the
+                        # independent nominal planner branch.
                         assert sqp_ik is not None
-                        nominal_handoff_rotation = target.rotation.copy()
                         handoff_state = sqp_ik.kinematics.evaluate(
                             joint_target,
                             include_manipulability=False,
                             include_link_points=False,
                         )
-                        target.rotation = handoff_state.rotation.copy()
                         instantaneous_rotation_target = (
                             handoff_state.rotation.copy()
-                        )
-                        if active_phase is ManipulationPhase.POSTGRASP:
-                            rotational_tolerance.set_postgrasp_release_bias(
-                                handoff_state.rotation,
-                                nominal_handoff_rotation,
-                            )
-                        # Post-grasp optimizer release is measured after
-                        # removing the bias captured at the Grasp handoff.
-                        release_state.release_bias = (
-                            rotational_tolerance.postgrasp_error_bias.copy()
-                            if active_phase is ManipulationPhase.POSTGRASP
-                            else np.zeros(3, dtype=float)
                         )
                     else:
                         target.rotation = handoff_rotation_phase(
@@ -1383,11 +1520,6 @@ def run_counterfactual_trial(
                         )
                         release_step = RotationReleaseStep(
                             release_state,
-                            nominal_increment_base=(
-                                np.zeros(3, dtype=float)
-                                if action is None
-                                else np.asarray(action.value[3:6], dtype=float)
-                            ),
                             nominal_rotation=cycle_rotation_target.copy(),
                         )
                     if release_step is None:
@@ -1400,7 +1532,7 @@ def run_counterfactual_trial(
                             rotation_release_step=release_step,
                         )
                     if release_step is not None and diagnostics.feasible:
-                        release_state.commit(joint_target, diagnostics.candidate_cumulative_tolerance_release)
+                        release_state.commit(joint_target)
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
@@ -1679,7 +1811,7 @@ def run_counterfactual_trial(
                     ))
                     if sqp_stage is not None:
                         assert rotational_tolerance is not None
-                        cumulative_release = release_state.cumulative_tolerance_release.copy()
+                        cumulative_release = release_state.cycle_stage_relative_error.copy()
                         cumulative_release[~release_state.mask] = 0.0
                         release_subtask_index = min(
                             max(int(phase_classifier.subtask_index), 0),
@@ -1775,17 +1907,6 @@ def run_counterfactual_trial(
                 rotation_error = float(np.linalg.norm(
                     rotation_vector(target.rotation.T @ actual_rotation),
                 ))
-                if frame_index == plan.postgrasp_start_index - 1:
-                    if rotational_tolerance is not None:
-                        postgrasp_bias = (
-                            rotational_tolerance.postgrasp_error_bias
-                        )
-                    else:
-                        postgrasp_bias = rotation_error_in_frame(
-                            actual_rotation,
-                            postgrasp_nominal,
-                            postgrasp_frame,
-                        )
                 for intervention in runtime_interventions:
                     if frame_index == intervention.verification_index:
                         verification_rotation = (
@@ -1805,10 +1926,6 @@ def run_counterfactual_trial(
                     gripper_closed,
                 )
                 active_phase = phase_observation.phase
-                if rotational_tolerance is not None:
-                    postgrasp_bias = (
-                        rotational_tolerance.postgrasp_error_bias
-                    )
                 if evaluator.should_abort:
                     break
         finally:
@@ -2050,7 +2167,6 @@ def run_counterfactual_trial(
                     result_plan.tolerance_frame_rotation,
                 )
             ),
-            postgrasp_error_bias_rad=tuple(float(x) for x in postgrasp_bias),
             evaluation=evaluation,
             domain_randomization=environment,
             hard_failure_reasons=tuple(hard_failure_reasons),
@@ -2073,7 +2189,6 @@ def run_counterfactual_trial(
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={
                 "error": str(error),
                 "hard_failure_reasons": ["ik_or_runner_exception"],

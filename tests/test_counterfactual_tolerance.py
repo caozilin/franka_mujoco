@@ -110,7 +110,6 @@ def test_cache_keeps_legacy_baseline_but_recomputes_old_nonzero_intervention() -
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={"success": True},
         )
 
@@ -210,7 +209,6 @@ def test_dataset_tolerance_video_export_mirrors_actions_and_replaces_videos() ->
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation={"success": True},
             )
 
@@ -420,7 +418,6 @@ def test_long_task_search_locks_later_stages_in_reverse_order() -> None:
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation={"success": success},
                 trajectory_kinematics=metrics,
             )
@@ -531,7 +528,6 @@ def test_joint_validation_greedily_reduces_bounds_on_dataset_episodes() -> None:
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation={
                     "success": True,
                     "optimized_10hz_trajectory_kinematics": metrics,
@@ -624,7 +620,6 @@ def test_episode_refinement_accepts_successful_release_when_specific_baseline_fa
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation={
                     "success": successful_release,
                     "optimized_10hz_trajectory_kinematics": metrics,
@@ -706,7 +701,6 @@ def test_joint_validation_prunes_bounds_above_measured_release_peak() -> None:
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation={
                     "success": True,
                     "optimized_10hz_trajectory_kinematics": metrics,
@@ -820,7 +814,6 @@ def test_lowest_failure_triggers_five_degree_fallback() -> None:
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={"success": success},
             trajectory_kinematics=TrajectoryKinematicMetrics(
                 samples=1,
@@ -885,7 +878,6 @@ def test_five_degree_fallback_failure_collapses_to_zero() -> None:
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={"success": success},
             trajectory_kinematics=TrajectoryKinematicMetrics(
                 samples=1,
@@ -938,7 +930,6 @@ def test_single_axis_search_accepts_task_success_only() -> None:
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={"success": True},
             trajectory_kinematics=TrajectoryKinematicMetrics(samples=1).as_dict(),
         )
@@ -1006,7 +997,6 @@ def test_postgrasp_bounds_are_locked_while_pregrasp_is_searched() -> None:
             nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
             tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-            postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
             evaluation={"success": success},
             trajectory_kinematics=TrajectoryKinematicMetrics(samples=1).as_dict(),
         )
@@ -1249,7 +1239,6 @@ def run_checks() -> None:
                 nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
                 tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
-                postgrasp_error_bias_rad=(0.0, 0.0, 0.0),
                 evaluation=evaluation,
                 trajectory_kinematics=TrajectoryKinematicMetrics(
                     samples=1,

@@ -33,24 +33,22 @@ def run_checks() -> None:
     assert np.array_equal(DEFAULT_STAGE_RANGED[3], (False, False, False))
     assert np.allclose(DEFAULT_STAGE_LIMITS_DEG, np.tile((30.0, 30.0, 30.0), (4, 1)))
 
-    assert all(state.task(axis, frame).kind is TaskKind.SPECIFIC for axis in range(3))
+    assert all(state.task(axis).kind is TaskKind.SPECIFIC for axis in range(3))
     state.ranged[:] = (True, False, True)
-    assert state.task(0, frame).kind is TaskKind.FLAT_RANGE
-    assert np.isclose(state.task(0, frame).lower, -state.limits[0])
-    assert np.isclose(state.task(0, frame).upper, state.limits[0])
-    assert state.task(1, frame).kind is TaskKind.SPECIFIC
-    np.testing.assert_allclose(
-        state.task(1, frame).absolute_rotation_reference, state.target,
-    )
-    assert np.isclose(state.task(1, frame).goal, 0.0)
-    assert np.isclose(state.task(2, frame).upper, state.limits[2])
+    assert state.task(0).kind is TaskKind.FLAT_RANGE
+    assert np.isclose(state.task(0).lower, -state.limits[0])
+    assert np.isclose(state.task(0).upper, state.limits[0])
+    assert state.task(1).kind is TaskKind.SPECIFIC
+    assert state.task(1).absolute_rotation_reference is None
+    assert np.isclose(state.task(1).goal, 0.0)
+    assert np.isclose(state.task(2).upper, state.limits[2])
 
     state.limits[:] = np.inf
     state.negative_limits[:] = np.inf
     state.positive_limits[:] = np.inf
     state.ranged[:] = True
     assert all(
-        state.task(axis, frame).kind is TaskKind.FREE
+        state.task(axis).kind is TaskKind.FREE
         for axis in range(3)
     )
     state.limits[:] = np.radians((30.0, 30.0, 30.0))
@@ -64,14 +62,14 @@ def run_checks() -> None:
         state.active_stage = strict_stage
         state.ranged[:] = True
         assert all(
-            state.task(axis, frame).kind is TaskKind.SPECIFIC
+            state.task(axis).kind is TaskKind.SPECIFIC
             for axis in range(3)
         )
     state.active_stage = 0
     state.ranged[:] = True
     state.limits = np.radians(np.array((12.0, 18.0, 27.0)))
-    assert all(state.task(axis, frame).kind is TaskKind.FLAT_RANGE for axis in range(3))
-    assert all(np.isclose(state.task(axis, frame).upper, state.limits[axis]) for axis in range(3))
+    assert all(state.task(axis).kind is TaskKind.FLAT_RANGE for axis in range(3))
+    assert all(np.isclose(state.task(axis).upper, state.limits[axis]) for axis in range(3))
 
     # Every runtime increment is expressed in base and left-multiplied.
     target = rotation_from_tolerance_coordinates(
@@ -206,23 +204,12 @@ def run_checks() -> None:
     )
     np.testing.assert_allclose(untouched, planned_next)
 
-    # The projected expected orientation relative to the fixed stage centre
-    # determines the next candidate interval. No measured pose is involved.
+    # Released tasks expose only the current stage-relative interval.
     state.ranged[:] = True
     state.limits = np.radians(np.array((30.0, 30.0, 45.0)))
-    expected = rotation_from_tolerance_coordinates(
-        frame, frame, np.array((0.20, 0.0, 0.0)),
-    )
-    task = state.task(0, expected, expected, expected)
-    assert np.isclose(task.absolute_lower, -state.limits[0])
-    assert np.isclose(task.absolute_upper, state.limits[0])
-    assert np.isclose(task.instantaneous_release_goal, 0.0, atol=1e-12)
-    expected = rotation_from_tolerance_coordinates(
-        frame, frame, np.array((0.60, 0.0, 0.0)),
-    )
-    task = state.task(0, expected, expected, expected)
-    assert np.isclose(task.absolute_lower, -state.limits[0])
-    assert np.isclose(task.absolute_upper, 0.60)
+    task = state.task(0)
+    assert np.isclose(task.lower, -state.limits[0])
+    assert np.isclose(task.upper, state.limits[0])
 
     # Fixed-stage OUT and the RangedIK nominal-error interval must describe
     # the same physical boundary even after the VLA nominal target has moved.
@@ -234,21 +221,11 @@ def run_checks() -> None:
     identity_state.limits[:] = 0.30
     outside_expected = rotation_matrix(np.array((0.0, 0.0, -0.40)))
     identity_state._instant_action[0, 2] = -0.10
-    outside_task = identity_state.task(
-        2, outside_expected, outside_expected, outside_expected,
-    )
-    assert np.isclose(outside_task.absolute_lower, -0.40)
-    assert np.isclose(outside_task.absolute_upper, 0.30)
-    assert np.isclose(
-        outside_task.instantaneous_release_goal, 0.0, atol=1e-12,
-    )
-    assert outside_task.instantaneous_activity == 1.0
-    assert outside_task.preference_weight == 1.0
+    outside_task = identity_state.task(2)
+    assert np.isclose(outside_task.lower, -identity_state.limits[2])
+    assert np.isclose(outside_task.upper, identity_state.limits[2])
 
-    # OUT makes tolerance release one-sided, but it must never consume the
-    # nominal command itself. A scripted action simulates the same VLA action
-    # used as the nominal command, so it advances the strong release reference
-    # by exactly that step instead of pinning the measured Rz pose.
+    # Nominal actions do not change the task interval itself.
     identity_state.reset_intent()
     nominal_step = np.array((0.0, 0.0, 0.05))
     identity_state.update_intent(
@@ -256,21 +233,11 @@ def run_checks() -> None:
         dt=0.1,
     )
     advanced_expected = rotation_matrix(nominal_step) @ outside_expected
-    advancing_task = identity_state.task(
-        2,
-        advanced_expected,
-        advanced_expected,
-        advanced_expected,
-    )
-    assert np.isclose(
-        advancing_task.instantaneous_release_goal, 0.0, atol=1e-12,
-    )
-    assert advancing_task.instantaneous_activity == 1.0
-    assert advancing_task.preference_weight == 1.0
+    advancing_task = identity_state.task(2)
     # Holding the projected expectation is admissible; only inward motion is
     # available while it remains outside the fixed-stage tolerance.
-    assert advancing_task.absolute_lower < 0.0
-    assert np.isclose(advancing_task.absolute_upper, 0.30)
+    assert np.isclose(advancing_task.lower, -identity_state.limits[2])
+    assert np.isclose(advancing_task.upper, identity_state.limits[2])
 
     # Each stage frame evaluates the same measured pose in its own coordinates.
     state.configure_stage(2, frame, frame, state.limits)
@@ -295,19 +262,19 @@ def run_checks() -> None:
     state.configure_stage(2, frame, frame, state.limits)
     state.ranged[:] = True
     full_step_in_world = state.frame @ np.array((np.radians(4.5), 0.0, 0.0))
-    initial_weight = state.task(0, optimized).preference_weight
+    initial_weight = state.task(0).preference_weight
     for _ in range(8):
         state.update_intent(full_step_in_world, dt=0.1)
-    coherent_weight = state.task(0, optimized).preference_weight
+    coherent_weight = state.task(0).preference_weight
     assert initial_weight == 0.0
     assert coherent_weight > 0.75
-    assert state.task(1, optimized).preference_weight == 0.0
+    assert state.task(1).preference_weight == 0.0
 
     # Long zero output releases the preference gradually and leaves the range
     # available to the remaining optimisation objectives.
     for _ in range(30):
         state.update_intent(np.zeros(3), dt=0.1)
-    assert state.task(0, optimized).preference_weight < 0.10
+    assert state.task(0).preference_weight < 0.10
 
     # Alternating directions retain only the weak instantaneous response and
     # never acquire the strong coherent-intent weight above.
@@ -317,13 +284,13 @@ def run_checks() -> None:
             full_step_in_world * (1.0 if tick % 2 == 0 else -1.0),
             dt=0.1,
         )
-    assert state.task(0, optimized).preference_weight < 0.35
+    assert state.task(0).preference_weight < 0.35
 
     # Intent memories are stage-local, so switching stages cannot inherit a
     # stale strong direction from the other stage.
-    stage_two_weight = state.task(0, optimized).preference_weight
+    stage_two_weight = state.task(0).preference_weight
     state.active_stage = 0
-    assert state.task(0, optimized).preference_weight < stage_two_weight
+    assert state.task(0).preference_weight < stage_two_weight
 
     # The post-grasp stage owns a third independent target/frame and intent
     # memory rather than aliasing the grasp/release stage.
@@ -332,108 +299,22 @@ def run_checks() -> None:
     state.configure_stage(2, post_target, post_frame, state.limits)
     assert state.active_stage == 2
     assert np.allclose(state.actual_tolerance(post_target), np.zeros(3), atol=1e-10)
-    assert state.task(0, post_target).preference_weight == 0.0
+    assert state.task(0).preference_weight == 0.0
 
-    # Grasp -> Post-grasp captures a fixed coordinate bias. It re-zeros
-    # only boundary selection; the configured target itself is untouched.
-    postgrasp_actual = rotation_from_tolerance_coordinates(
-        post_target, post_frame, np.array((0.16, -0.08, 0.05)),
-    )
-    state.active_stage = 1
-    state.configure_stage(2, post_target, post_frame, state.limits)
-    state.handle_phase_transition(1, 2, postgrasp_actual)
-    captured = state.postgrasp_error_bias
-    assert state.postgrasp_bias_active
-    assert np.allclose(captured, state.actual_tolerance(postgrasp_actual), atol=1e-10)
-    assert np.allclose(state.boundary_tolerance(postgrasp_actual), np.zeros(3), atol=1e-10)
-    assert np.allclose(
-        state.bias_adjusted_target_error(postgrasp_actual),
-        np.zeros(3),
-        atol=1e-10,
-    )
-    assert np.allclose(state.target, post_target, atol=1e-12)
-    at_capture = state.task(0, postgrasp_actual)
-    assert np.isclose(at_capture.lower, captured[0] - state.limits[0])
-    assert np.isclose(at_capture.upper, captured[0] + state.limits[0])
-    assert np.isclose(
-        at_capture.absolute_lower,
-        captured[0] - state.limits[0],
-    )
-    assert np.isclose(
-        at_capture.absolute_upper,
-        captured[0] + state.limits[0],
-    )
-
-    # The offset is latched for this grasp; a phase-classifier bounce cannot
-    # redefine it every 100 ms and create reference drift.
-    later_actual = rotation_from_tolerance_coordinates(
-        post_target, post_frame, np.array((0.25, -0.03, 0.01)),
-    )
-    state.active_stage = 1
-    state.configure_stage(2, post_target, post_frame, state.limits)
-    state.handle_phase_transition(1, 2, later_actual)
-    assert np.allclose(state.postgrasp_error_bias, captured, atol=1e-12)
-    assert np.allclose(
-        state.boundary_tolerance(later_actual),
-        state.actual_tolerance(later_actual) - captured,
-        atol=1e-10,
-    )
-    assert np.allclose(
-        state.bias_adjusted_target_error(later_actual),
-        captured - state.actual_tolerance(later_actual),
-        atol=1e-10,
-    )
-
-    beyond_coordinates = captured + np.array((
-        state.limits[0] + 0.02, 0.0, 0.0,
-    ))
-    beyond_positive = rotation_from_tolerance_coordinates(
-        post_target, post_frame, beyond_coordinates,
-    )
-    positive_task = state.task(0, beyond_positive)
-    assert np.isclose(
-        positive_task.lower, captured[0] - state.limits[0],
-    )
-    assert np.isclose(positive_task.upper, beyond_coordinates[0])
-
-    # Release retains the bias; only Release -> Pre-grasp clears it.
-    state.active_stage = 3
-    state.handle_phase_transition(2, 3, frame)
-    assert np.allclose(state.postgrasp_error_bias, captured, atol=1e-12)
-    state.configure_stage(0, frame, frame, state.limits)
-    state.handle_phase_transition(3, 0, frame)
-    assert not state.postgrasp_bias_active
-    assert np.allclose(state.postgrasp_error_bias, np.zeros(3))
+    # A frame-only update is a normal outer-cycle chart update. It must not
+    # reset stage-local intent or reinterpret the stage as a lifecycle handoff.
+    state.ranged[:] = True
+    state.update_intent(full_step_in_world, dt=0.1)
+    weight_before_frame_update = state.task(0).preference_weight
+    raw_frame_update = rotation_matrix(np.array((0.0, 0.03, -0.02))) @ post_frame
+    accepted_frame = state.update_tolerance_frame(raw_frame_update)
+    assert state.active_stage == 2
+    assert np.allclose(state.frame, accepted_frame)
+    assert state.task(0).preference_weight == weight_before_frame_update
 
 
 def test_rotational_tolerance_state_checks() -> None:
     run_checks()
-
-
-def test_release_error_from_rotations_uses_cumulative_nominal_reference_and_bias() -> None:
-    frame = rotation_matrix(np.array((0.31, -0.22, 0.18)))
-    state = RotationalToleranceState(target=frame, frame=frame)
-    state.active_stage = 2
-
-    nominal_reference = rotation_matrix(np.array((0.09, -0.04, 0.06)))
-    optimized_bias = nominal_reference @ rotation_matrix(
-        np.array((0.02, -0.01, 0.03)),
-    )
-    state.set_postgrasp_release_bias(optimized_bias, nominal_reference)
-    optimized_later = nominal_reference @ rotation_matrix(
-        np.array((0.05, -0.02, 0.01)),
-    )
-    expected_release = (
-        fixed_xyz_rotation_angles(nominal_reference.T @ optimized_later)
-        - state.postgrasp_error_bias
-    )
-    np.testing.assert_allclose(
-        state.release_error_from_rotations(
-            optimized_later, nominal_reference,
-        ),
-        expected_release,
-        atol=1e-10,
-    )
 
 
 def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
@@ -457,7 +338,7 @@ def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
             mask,
             reference_rotation=reference,
         )
-        expected = np.where(mask, optimized_coordinates, planned_coordinates)
+        expected = np.where(mask, optimized_coordinates, 0.0)
         np.testing.assert_allclose(
             rotation_tolerance_coordinates(projected, reference, frame),
             expected,
@@ -465,7 +346,7 @@ def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
         )
         np.testing.assert_allclose(
             release,
-            expected - planned_coordinates,
+            expected,
             atol=1e-10,
         )
 
@@ -485,20 +366,18 @@ def test_runtime_tasks_use_one_fixed_stage_chart_for_all_eight_masks() -> None:
             frame=frame,
             ranged=mask,
         )
-        tasks = tuple(state.task(axis, planned, planned, planned) for axis in range(3))
+        tasks = tuple(state.task(axis) for axis in range(3))
         if not np.any(mask):
             assert all(task.absolute_rotation_reference is None for task in tasks)
             assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
             continue
         for axis, task in enumerate(tasks):
-            np.testing.assert_allclose(
-                task.absolute_rotation_reference, stage_target, atol=1e-12,
-            )
+            assert task.absolute_rotation_reference is None
             if mask[axis]:
                 assert task.kind is TaskKind.FLAT_RANGE
             else:
                 assert task.kind is TaskKind.SPECIFIC
-                assert np.isclose(task.goal, planned_coordinates[axis])
+                assert np.isclose(task.goal, 0.0)
 
 
 def test_mask_011_releases_only_euler_pitch_and_yaw_delta() -> None:
@@ -525,7 +404,7 @@ def test_mask_011_releases_only_euler_pitch_and_yaw_delta() -> None:
         projected, stage_target, frame,
     )
     np.testing.assert_allclose(
-        np.degrees(coordinates), (18.0, 30.0, 42.0), atol=1e-9,
+        np.degrees(coordinates), (0.0, 30.0, 42.0), atol=1e-9,
     )
 
 

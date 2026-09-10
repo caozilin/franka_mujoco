@@ -122,7 +122,6 @@ class KeyboardPanel:
     )
     CONTROLLER_CHOICES = {
         "Single-step SQP": "sqp",
-        "Block SQP (10-step)": "block_sqp",
     }
     # Backwards-compatible name used by UI smoke tests and external launchers.
     CONTROLLER_LABEL = "Pre-SQP reference"
@@ -1238,7 +1237,7 @@ class KeyboardPanel:
         )
         self._draw_evaluation_chart(summary)
 
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, postgrasp_bias_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
         live_ema_weights = np.asarray(
             np.full(3, np.nan)
             if tolerance_ema_weights is None else tolerance_ema_weights,
@@ -1284,11 +1283,7 @@ class KeyboardPanel:
             self.rotation_tolerance_state.set(
                 f"{self.STAGE_NAMES[self.active_stage]} controller-target error | " + "   ".join(fields)
                 + ("" if actual_tolerance_deg is None else
-                   "\nBias-adjusted optimized target minus nominal reference | " + "   ".join(actual_fields))
-                + ("" if postgrasp_bias_deg is None or not np.any(np.abs(postgrasp_bias_deg) > 1e-9) else
-                   "\nPost-grasp error bias | " + "   ".join(
-                       f"{label} {value:+.2f} deg" for label, value in zip(("Rx", "Ry", "Rz"), postgrasp_bias_deg, strict=True)
-                   ))
+                   "\nStage-relative optimized target minus nominal reference | " + "   ".join(actual_fields))
             )
         self._ik_state_label.configure(fg="#d7dee7")
         if home_hold:

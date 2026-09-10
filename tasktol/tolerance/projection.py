@@ -19,12 +19,7 @@ def projected_release_target(
     upper: np.ndarray | None = None,
     reference_rotation: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Merge a candidate into a nominal pose using one fixed XYZ chart.
-
-    Every one of the eight masks uses the same formula: retain the planned
-    coordinate on locked axes and take the optimized coordinate on released
-    axes. Optional bounds clip only released coordinates.
-    """
+    """Project a candidate onto the stage reference in one fixed XYZ chart."""
     planned = np.asarray(planned_rotation, dtype=float)
     optimized = np.asarray(optimized_rotation, dtype=float)
     frame = np.asarray(tolerance_frame, dtype=float)
@@ -43,13 +38,13 @@ def projected_release_target(
     ):
         raise ValueError("Invalid projected release state")
 
-    planned_coordinates = rotation_tolerance_coordinates(
-        planned, reference, frame,
-    )
     optimized_coordinates = rotation_tolerance_coordinates(
         optimized, reference, frame,
     )
-    projected_coordinates = planned_coordinates.copy()
+    # The stage reference is the zero for every axis.  Released coordinates
+    # retain the candidate value; Specific coordinates are always forced to
+    # zero, independent of the incoming planned pose.
+    projected_coordinates = np.zeros(3, dtype=float)
     projected_coordinates[ranged] = optimized_coordinates[ranged]
 
     if lower is not None or upper is not None:
@@ -68,7 +63,7 @@ def projected_release_target(
     projected = rotation_from_tolerance_coordinates(
         reference, frame, projected_coordinates,
     )
-    return projected, projected_coordinates - planned_coordinates
+    return projected, projected_coordinates.copy()
 
 
 def stage_handoff_target(

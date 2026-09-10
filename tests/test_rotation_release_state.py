@@ -17,6 +17,8 @@ def _state(
         np.full(3, 0.5),
         np.full(3, 0.5),
         anchor,
+        optimized_rotation=anchor,
+        nominal_rotation=anchor,
     )
     return state
 
@@ -38,18 +40,22 @@ def test_candidate_measures_nominal_relative_error_not_anchor_increment() -> Non
         nominal_rotation=nominal,
     )
 
-    # Release coordinates are expressed in the declared tolerance frame F,
-    # never in the tool/nominal frame: e = XYZ(F.T R_opt R_nom.T F).
+    # Release coordinates are expressed in the declared tolerance frame F
+    # against the stage-adjusted nominal reference.
     frame = state.frame
     expected = fixed_xyz_rotation_angles(frame.T @ optimized @ nominal.T @ frame)
-    np.testing.assert_allclose(candidate.release_increment, expected, atol=1e-12)
     np.testing.assert_allclose(
-        candidate.cumulative_tolerance_release,
+        candidate.stage_relative_error_fixed_xyz_rad,
+        expected,
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        candidate.current_tolerance_release_rad,
         np.array((0.0, 0.0, expected[2])),
         atol=1e-12,
     )
-    assert abs(candidate.release_increment[0]) > np.radians(10.0)
-    assert abs(candidate.release_increment[1]) > np.radians(1.0)
+    assert abs(candidate.stage_relative_error_fixed_xyz_rad[0]) > np.radians(10.0)
+    assert abs(candidate.stage_relative_error_fixed_xyz_rad[1]) > np.radians(1.0)
 
 
 def test_committed_anchor_does_not_change_next_nominal_relative_measurement() -> None:
@@ -61,13 +67,16 @@ def test_committed_anchor_does_not_change_next_nominal_relative_measurement() ->
     )
 
     first = state.candidate(optimized, nominal_rotation=nominal)
-    state.commit(optimized, first)
+    state.commit(optimized)
     second = state.candidate(optimized, nominal_rotation=nominal)
 
-    np.testing.assert_allclose(second.release_increment, first.release_increment)
     np.testing.assert_allclose(
-        second.cumulative_tolerance_release,
-        first.release_increment + second.release_increment,
+        second.stage_relative_error_fixed_xyz_rad,
+        first.stage_relative_error_fixed_xyz_rad,
+    )
+    np.testing.assert_allclose(
+        second.current_tolerance_release_rad,
+        first.current_tolerance_release_rad,
     )
 
 

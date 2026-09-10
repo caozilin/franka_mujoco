@@ -104,9 +104,6 @@ def configure_rotation_axis_tasks(
     tasks = tuple(
         tolerance.task(
             axis,
-            target_rotation,
-            target_rotation,
-            target_rotation,
         )
         for axis in range(3)
     )
@@ -142,7 +139,7 @@ def project_rotation_cycle_target(
         tolerance.ranged,
         lower,
         upper,
-        reference_rotation=tolerance.target,
+        reference_rotation=planned_rotation,
     )
 
 
@@ -165,12 +162,7 @@ def handoff_rotation_phase(
         ),
         stage_changed=previous_stage != new_stage,
     )
-    tolerance.handle_phase_transition(
-        previous_stage,
-        new_stage,
-        handed_off,
-        handed_off,
-    )
+    tolerance.active_stage = int(new_stage)
     return handed_off
 
 
