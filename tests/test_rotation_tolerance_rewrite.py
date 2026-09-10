@@ -43,6 +43,33 @@ def test_frame_update_does_not_change_stage_handoff_snapshot() -> None:
     assert state.stage_key == "stage"
 
 
+def test_cycle_update_refreshes_frame_and_limits_without_rebasing_stage() -> None:
+    nominal = np.eye(3)
+    optimized = rotation_matrix(np.array((0.2, -0.1, 0.3)))
+    state = RotationReleaseState()
+    state.begin_stage(
+        "stage", np.eye(3), np.array((True, False, True)),
+        np.full(3, 0.2), np.full(3, 0.2), optimized,
+        optimized_rotation=optimized, nominal_rotation=nominal,
+    )
+    snapshot = state.stage_handoff_relative_rotation_base.copy()
+    new_frame = rotation_matrix(np.array((0.0, 0.0, 0.4)))
+    state.update_cycle(
+        new_frame,
+        np.array((False, True, True)),
+        np.array((-0.1, -0.3, -0.2)),
+        np.array((0.4, 0.5, 0.6)),
+    )
+    np.testing.assert_allclose(state.frame, new_frame)
+    np.testing.assert_array_equal(state.mask, (False, True, True))
+    np.testing.assert_allclose(state.negative_limits, (-0.1, -0.3, -0.2))
+    np.testing.assert_allclose(state.positive_limits, (0.4, 0.5, 0.6))
+    np.testing.assert_allclose(
+        state.stage_handoff_relative_rotation_base, snapshot,
+    )
+    assert state.stage_key == "stage"
+
+
 def test_handoff_reference_zeroes_error_at_capture() -> None:
     nominal = rotation_matrix(np.array((0.1, 0.2, -0.1)))
     optimized = rotation_matrix(np.array((0.3, -0.2, 0.4)))

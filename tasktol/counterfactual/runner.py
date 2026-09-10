@@ -1134,7 +1134,7 @@ def run_counterfactual_trial(
             rotational_tolerance.ranged = initial_masks[0].copy()
             if sqp_ik is not None and spec.controller_mode in ("sqp_release", "hybrid_stage_release"):
                 release_state.begin_stage(
-                    "pregrasp",
+                    ("pregrasp", 0),
                     rotational_tolerance.frame,
                     initial_masks[0],
                     initial_negative[0],
@@ -1511,6 +1511,12 @@ def run_counterfactual_trial(
                         and spec.controller_mode in ("sqp_release", "hybrid_stage_release")
                         and release_state.stage_key is not None
                     ):
+                        release_state.update_cycle(
+                            rotational_tolerance.frame,
+                            rotational_tolerance.ranged,
+                            rotational_tolerance.negative_limits,
+                            rotational_tolerance.positive_limits,
+                        )
                         current_release_rotation = release_state.rotation_for_joint(
                             joint_target,
                         )

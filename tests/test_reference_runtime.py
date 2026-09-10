@@ -129,7 +129,7 @@ def test_released_reference_is_the_origin_of_the_next_increment() -> None:
         dt=0.1,
     )
     tasks = tuple(
-        tolerance.task(axis, nominal_rotation, nominal_rotation, nominal_rotation)
+        tolerance.task(axis)
         for axis in range(3)
     )
     # The optimizer has a legal x release and an illegal y residual.  Only x

@@ -86,6 +86,34 @@ class RotationReleaseState:
         self.stage_key = stage_key
         self.rotation_for_joint = evaluator
 
+    def update_cycle(
+        self,
+        tolerance_frame: np.ndarray,
+        mask: np.ndarray,
+        negative_limits: np.ndarray,
+        positive_limits: np.ndarray,
+    ) -> None:
+        """Refresh cycle-varying tolerance data without rebasing the stage.
+
+        The handoff snapshot and ``stage_key`` identify the physical stage and
+        therefore remain unchanged while the tolerance estimator evolves.  The
+        EMA frame, released-axis mask, and signed limits are observations for
+        the current outer cycle and must be visible to both release triggering
+        and the SQP Jacobian.
+        """
+        frame = np.asarray(tolerance_frame, dtype=float)
+        mask_array = np.asarray(mask, dtype=bool)
+        negative = np.asarray(negative_limits, dtype=float)
+        positive = np.asarray(positive_limits, dtype=float)
+        if frame.shape != (3, 3) or mask_array.shape != (3,):
+            raise ValueError("Release frame must be 3x3 and mask must have shape (3,)")
+        if negative.shape != (3,) or positive.shape != (3,):
+            raise ValueError("Release limits must have shape (3,)")
+        self.frame = frame.copy()
+        self.mask = mask_array.copy()
+        self.negative_limits = -np.abs(negative)
+        self.positive_limits = np.abs(positive)
+
     def prepare_cycle(self, current_rotation: np.ndarray, nominal_rotation: np.ndarray) -> np.ndarray:
         """Freeze this cycle's stage-relative error and trigger directions."""
         error = stage_relative_rotation_coordinates(

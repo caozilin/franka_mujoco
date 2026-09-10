@@ -1081,15 +1081,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 cycle_position_target = target.position.copy()
                 release_key = (
                     active_scene_choice,
+                    # Task selection is part of the semantic stage context.
+                    # A task change can keep the same scene/stage numbers but
+                    # must capture a fresh handoff snapshot.
+                    snapshot.preset_task_name,
                     # A dynamic preset replan starts a new manipulation
                     # subtask.  Its stage can be numerically identical to the
                     # previous one, but the release budget belongs
                     # to the old subtask and must not leak into the new one.
                     int(observed_dynamic_replans),
                     int(rotational_tolerance.active_stage),
-                    tuple(rotational_tolerance.ranged.tolist()),
-                    tuple(np.round(rotational_tolerance.negative_limits, 12)),
-                    tuple(np.round(rotational_tolerance.positive_limits, 12)),
                 )
                 # The release controller owns the rotational command in every
                 # phase.  A zero mask means all axes are strict for this
@@ -1100,13 +1101,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_state.begin_stage(
                         release_key,
                         rotational_tolerance.frame,
-                        release_key[3],
-                        release_key[4],
-                        release_key[5],
+                        rotational_tolerance.ranged,
+                        rotational_tolerance.negative_limits,
+                        rotational_tolerance.positive_limits,
                         joint_command,
                         optimized_rotation=release_state.rotation_for_joint(joint_command),
                         nominal_rotation=cycle_rotation_target,
                     )
+                release_state.update_cycle(
+                    rotational_tolerance.frame,
+                    rotational_tolerance.ranged,
+                    rotational_tolerance.negative_limits,
+                    rotational_tolerance.positive_limits,
+                )
                 current_release_rotation = release_state.rotation_for_joint(
                     joint_command,
                 )
