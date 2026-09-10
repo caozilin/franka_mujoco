@@ -1561,7 +1561,6 @@ def run_counterfactual_trial(
                                 rotational_tolerance,
                                 cycle_rotation_target,
                                 optimized_state.rotation,
-                                rotation_tasks,
                             )
                         )
                     else:

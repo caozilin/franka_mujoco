@@ -116,7 +116,7 @@ def test_released_reference_is_the_origin_of_the_next_increment() -> None:
     identity = np.eye(3)
     tolerance = RotationalToleranceState(target=identity, frame=identity)
     tolerance.ranged = np.array((True, False, False))
-    tolerance.limits = np.radians((30.0, 30.0, 30.0))
+    tolerance.limits = np.radians((5.0, 30.0, 30.0))
     tolerance.negative_limits = tolerance.limits.copy()
     tolerance.positive_limits = tolerance.limits.copy()
 
@@ -128,16 +128,13 @@ def test_released_reference_is_the_origin_of_the_next_increment() -> None:
         tolerance=tolerance,
         dt=0.1,
     )
-    tasks = tuple(
-        tolerance.task(axis)
-        for axis in range(3)
-    )
-    # The optimizer has a legal x release and an illegal y residual.  Only x
-    # may become part of the persistent reference.
+    # The optimizer has an x release beyond the trigger limit and a Specific
+    # y residual. Only x is retained, without clipping it back to the limit.
     optimized_rotation = rotation_matrix(np.array((0.2, 0.12, 0.0))) @ nominal_rotation
     released_rotation, release = project_rotation_cycle_target(
-        tolerance, nominal_rotation, optimized_rotation, tasks,
+        tolerance, nominal_rotation, optimized_rotation,
     )
+    assert release[0] > tolerance.positive_limits[0]
     np.testing.assert_allclose(release[1:], np.zeros(2), atol=1e-12)
 
     second_action = np.array((0.0, 0.02, 0.0, 0.0, -0.08, 0.0))
@@ -173,3 +170,14 @@ def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
         assert "task_action.rotation_in_base" not in source, relative_path
         assert "future_action.rotation_in_base" not in source, relative_path
         assert "action.rotation_in_base" not in source, relative_path
+
+    # Stage handoff observes the accepted pose for Q_s/telemetry but must not
+    # replace the independent action-integrated nominal branch.
+    teleop_source = (PROJECT_ROOT / "tasktol/teleop/app.py").read_text(
+        encoding="utf-8",
+    )
+    benchmark_source = (
+        PROJECT_ROOT / "tasktol/benchmark/environment.py"
+    ).read_text(encoding="utf-8")
+    assert "target.rotation = handoff_rotation.copy()" not in teleop_source
+    assert "self.target.rotation = handoff_rotation.copy()" not in benchmark_source

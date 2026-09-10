@@ -191,7 +191,6 @@ class PreSQPReferenceState:
         anchor_changed = (
             not self._initialized
             or semantic_key != self._semantic_key
-            or not np.array_equal(mask, self._ranged_axes)
         )
         if anchor_changed:
             self.reset(
@@ -207,6 +206,7 @@ class PreSQPReferenceState:
             # re-expresses both poses in the updated tolerance coordinates on
             # the next projection. A chart update is not a new stage anchor.
             self._tolerance_frame = frame.copy()
+            self._ranged_axes = mask.copy()
         return anchor_changed
 
     def advance(

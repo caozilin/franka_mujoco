@@ -117,28 +117,15 @@ def project_rotation_cycle_target(
     tolerance: RotationalToleranceState,
     planned_rotation: np.ndarray,
     optimized_rotation: np.ndarray,
-    tasks: tuple[AxisTask, AxisTask, AxisTask],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Apply the UI's sole-target projection after one optimizer cycle."""
+    """Apply mask-only release projection after one optimizer cycle."""
     if not np.any(tolerance.ranged):
         return np.asarray(planned_rotation, dtype=float).copy(), np.zeros(3)
-    lower = np.asarray([
-        task.absolute_lower
-        if task.absolute_lower is not None else -np.inf
-        for task in tasks
-    ])
-    upper = np.asarray([
-        task.absolute_upper
-        if task.absolute_upper is not None else np.inf
-        for task in tasks
-    ])
     return projected_release_target(
         planned_rotation,
         optimized_rotation,
         tolerance.frame,
         tolerance.ranged,
-        lower,
-        upper,
         reference_rotation=planned_rotation,
     )
 

@@ -85,6 +85,8 @@ def test_block_constraints_use_nominal_relative_release_rotation() -> None:
         np.zeros(3),
         np.zeros(3),
         q,
+        optimized_rotation=rotation,
+        nominal_rotation=rotation,
     )
     state.prepare_cycle(rotation, rotation)
     target = TargetPose(

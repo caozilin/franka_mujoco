@@ -646,10 +646,10 @@ class MuJoCoVLABenchmarkEnvironment:
                         previous_ranged_axes,
                         stage_changed=True,
                     )
-                self.target.rotation = handoff_rotation.copy()
-                self._instantaneous_rotation_target = (
-                    self.target.rotation.copy()
-                )
+                # Keep the nominal planner branch independent.  The next
+                # pre-SQP cycle captures optimized-vs-nominal from this
+                # accepted handoff pose instead of rebasing ``target``.
+                self._instantaneous_rotation_target = handoff_rotation.copy()
             self._active_phase = phase
             return
         raise AssertionError("Unexpected tolerance mode")
@@ -834,7 +834,6 @@ class MuJoCoVLABenchmarkEnvironment:
                 self._rotational_tolerance,
                 nominal_target_rotation,
                 optimized_pose.rotation,
-                tuple(rotation_tasks),
             )
         else:
             release_xyz = np.zeros(3)

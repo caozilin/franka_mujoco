@@ -387,7 +387,6 @@ def _run(case: Case) -> dict[str, Any]:
                 tolerance,
                 target.rotation,
                 optimized.rotation,
-                tuple(rotation_tasks),
             )
         else:
             instantaneous_rotation = target.rotation.copy()

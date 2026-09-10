@@ -320,7 +320,6 @@ def _run(case: Case) -> dict[str, Any]:
                 tolerance,
                 target.rotation,
                 optimized.rotation,
-                tuple(rotation_tasks),
             )
         else:
             optimized_rotation_target = target.rotation.copy()

@@ -8,6 +8,7 @@ from tasktol.geometry import (
     rotation_from_tolerance_coordinates,
     rotation_matrix,
     rotation_tolerance_coordinates,
+    stage_reference_rotation,
 )
 from tasktol.tolerance.runtime import advance_pre_sqp_rotation_reference
 from tasktol.tolerance.state import (
@@ -61,15 +62,18 @@ def test_mask_projection_is_generic_for_all_eight_masks() -> None:
             raw, nominal, frame, mask,
         )
         coordinates = rotation_tolerance_coordinates(
-            corrected, stage_target, frame,
+            corrected, nominal, frame,
         )
-        expected = np.where(mask, raw_coordinates, nominal_coordinates)
+        candidate_coordinates = rotation_tolerance_coordinates(
+            raw, nominal, frame,
+        )
+        expected = np.where(mask, candidate_coordinates, 0.0)
         np.testing.assert_allclose(
             coordinates, expected, atol=1e-10,
         )
         np.testing.assert_allclose(
             diagnostics.projected_release_tolerance_frame,
-            expected - nominal_coordinates,
+            expected,
             atol=1e-10,
         )
         assert diagnostics.non_tolerance_residual_rad <= 1e-10
@@ -215,7 +219,7 @@ def test_zero_rotation_preserves_optimized_rz_release_despite_fk_lag() -> None:
     )
 
 
-def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
+def test_only_semantic_stage_changes_reanchor_at_executed_pose() -> None:
     first_frame = rotation_matrix(np.array((0.21, -0.12, 0.06)))
     second_frame = rotation_matrix(np.array((-0.09, 0.18, 0.15)))
     first_target = rotation_matrix(np.array((-0.13, 0.07, 0.16)))
@@ -259,7 +263,8 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
         atol=1e-10,
     )
 
-    # A mask-only change inside one semantic stage is also a new anchor.
+    # A mask-only change is cycle context and must retain the stage snapshot.
+    stage_snapshot = state.stage_handoff_relative_rotation_base.copy()
     next_mask = np.array((True, False, True))
     corrected, mask_changed = state.advance(
         executed,
@@ -269,8 +274,10 @@ def test_stage_mask_and_frame_changes_reanchor_at_executed_pose() -> None:
         next_mask,
         semantic_key=(2, 0),
     )
-    assert mask_changed.reference_reset
-    np.testing.assert_allclose(corrected, executed, atol=1e-10)
+    assert not mask_changed.reference_reset
+    np.testing.assert_allclose(
+        state.stage_handoff_relative_rotation_base, stage_snapshot,
+    )
 
 
 def test_same_stage_target_and_frame_update_reexpresses_without_reset() -> None:
@@ -310,21 +317,19 @@ def test_same_stage_target_and_frame_update_reexpresses_without_reset() -> None:
         semantic_key=semantic_key,
     )
     assert not chart_updated.reference_reset
-    np.testing.assert_allclose(
+    assert not np.allclose(
         state.pre_sqp_rotation_reference, old_pre_sqp_reference, atol=1e-12,
     )
+    cycle_reference = stage_reference_rotation(
+        state.stage_handoff_relative_rotation_base,
+        state.nominal_rotation_reference,
+    )
     corrected_coordinates = rotation_tolerance_coordinates(
-        corrected, second_target, second_frame,
-    )
-    nominal_coordinates = rotation_tolerance_coordinates(
-        old_pre_sqp_reference, second_target, second_frame,
-    )
-    optimized_coordinates = rotation_tolerance_coordinates(
-        optimized, second_target, second_frame,
+        corrected, cycle_reference, second_frame,
     )
     np.testing.assert_allclose(
         corrected_coordinates,
-        np.where(mask, optimized_coordinates, nominal_coordinates),
+        chart_updated.projected_release_tolerance_frame,
         atol=1e-10,
     )
 

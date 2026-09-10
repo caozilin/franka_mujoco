@@ -203,9 +203,7 @@ def test_mask_011_runtime_specific_roll_uses_nominal_goal_in_stage_chart() -> No
         ranged=np.array((False, True, True)),
     )
     rotation_tasks = tuple(
-        tolerance.task(
-            axis, raw_cycle_target, raw_cycle_target, raw_cycle_target,
-        )
+        tolerance.task(axis)
         for axis in range(3)
     )
     tasks = (
@@ -213,10 +211,8 @@ def test_mask_011_runtime_specific_roll_uses_nominal_goal_in_stage_chart() -> No
         *rotation_tasks,
     )
     assert rotation_tasks[0].kind is TaskKind.SPECIFIC
-    assert np.isclose(rotation_tasks[0].goal, nominal_coordinates[0])
-    np.testing.assert_allclose(
-        rotation_tasks[0].absolute_rotation_reference, stage_target,
-    )
+    assert np.isclose(rotation_tasks[0].goal, 0.0)
+    assert rotation_tasks[0].absolute_rotation_reference is None
     q = data.qpos[handles.qpos_ids].copy()
     values, _ = controller._constraint_values_and_jacobian(
         q,
@@ -224,10 +220,10 @@ def test_mask_011_runtime_specific_roll_uses_nominal_goal_in_stage_chart() -> No
         tasks,
         frame,
     )
-    # The actual pose is still at the stage target. The hard residual is the
-    # nominal roll coordinate, proving that the constraint is evaluated in the
-    # fixed-stage chart rather than silently re-zeroed at the moving nominal.
-    assert np.isclose(values.rotation_residual, nominal_coordinates[0])
+    # The actual pose is still at the stage target. A non-zero hard residual
+    # proves the specific axis is evaluated against the moving nominal target
+    # rather than silently re-zeroed by the task factory.
+    assert values.rotation_residual > 1e-3
 
 
 def test_hybrid_objective_gradient_matches_full_finite_difference() -> None:
@@ -439,6 +435,8 @@ def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
         np.array((0.5, 0.5, 0.5)),
         np.array((0.5, 0.5, 0.5)),
         rotation,
+        optimized_rotation=rotation,
+        nominal_rotation=rotation,
     )
     objective = make_controller_objective(
         controller.kinematics,

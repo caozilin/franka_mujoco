@@ -15,11 +15,13 @@ def projected_release_target(
     optimized_rotation: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
-    lower: np.ndarray | None = None,
-    upper: np.ndarray | None = None,
     reference_rotation: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Project a candidate onto the stage reference in one fixed XYZ chart."""
+    """Keep Released coordinates and zero Specific ones in a fixed chart.
+
+    Tolerance limits are correction triggers, not projection bounds, so this
+    operation deliberately has no clipping inputs.
+    """
     planned = np.asarray(planned_rotation, dtype=float)
     optimized = np.asarray(optimized_rotation, dtype=float)
     frame = np.asarray(tolerance_frame, dtype=float)
@@ -46,19 +48,6 @@ def projected_release_target(
     # zero, independent of the incoming planned pose.
     projected_coordinates = np.zeros(3, dtype=float)
     projected_coordinates[ranged] = optimized_coordinates[ranged]
-
-    if lower is not None or upper is not None:
-        if lower is None or upper is None:
-            raise ValueError("Projected release bounds must be supplied together")
-        lower_array = np.asarray(lower, dtype=float)
-        upper_array = np.asarray(upper, dtype=float)
-        if lower_array.shape != (3,) or upper_array.shape != (3,):
-            raise ValueError("Projected release bounds must contain three axes")
-        projected_coordinates[ranged] = np.clip(
-            projected_coordinates[ranged],
-            lower_array[ranged],
-            upper_array[ranged],
-        )
 
     projected = rotation_from_tolerance_coordinates(
         reference, frame, projected_coordinates,

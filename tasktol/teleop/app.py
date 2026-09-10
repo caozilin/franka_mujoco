@@ -867,20 +867,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             )
             if stage_changed:
                 clear_block_plan()
-                # A gripper phase must inherit the last accepted Cartesian
-                # pose.  Otherwise Grasp/Release become Specific relative to
-                # the old nominal branch and immediately erase a released
-                # Post-grasp offset.
+                # Keep the action-integrated nominal branch unchanged.  The
+                # next outer cycle captures optimized-vs-nominal as Q_s in
+                # ``release_state.begin_stage`` and constructs Q_s R_nom,k.
+                # Telemetry may follow the currently executed handoff pose,
+                # but that observation must not replace R_nom.
                 handoff_rotation = release_state.rotation_for_joint(
-                    # ``joint_command`` is the command currently being
-                    # interpolated/executed by the physics loop.  The
-                    # previous SQP waypoint (``joint_target``) can be
-                    # ahead of the robot when the UI changes stage, so
-                    # using it would fabricate a handoff pose and may
-                    # restore the old released tolerance.
-                    joint_target,
+                    joint_command,
                 )
-                target.rotation = handoff_rotation.copy()
                 last_rotation_task_error[:] = 0.0
                 instantaneous_rotation_target = handoff_rotation.copy()
 

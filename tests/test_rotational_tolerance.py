@@ -162,26 +162,6 @@ def run_checks() -> None:
         ),
         atol=1e-10,
     )
-    bounded, bounded_vector = projected_release_target(
-        planned_next,
-        optimized,
-        frame,
-        np.array((True, False, True)),
-        np.array((-0.02, -np.inf, -0.01)),
-        np.array((0.03, np.inf, 0.01)),
-    )
-    bounded_release = np.array((0.03, 0.0, 0.01))
-    np.testing.assert_allclose(
-        bounded_vector, bounded_release, atol=1e-10,
-    )
-    np.testing.assert_allclose(
-        bounded,
-        rotation_from_tolerance_coordinates(
-            planned_next, frame, bounded_release,
-        ),
-        atol=1e-10,
-    )
-
     # A Ranged -> Specific handoff merges the last instantaneous target once
     # into the sole action target, preventing a return to the planned branch.
     handed_off = stage_handoff_target(
