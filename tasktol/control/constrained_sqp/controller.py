@@ -28,8 +28,22 @@ from ...tolerance.release_state import (
     RotationReleaseStep,
 )
 
-from .solver import ConstraintValues, FullSpaceSQPSolver
+from .solver import ConstraintValues, FullSpaceSQPSolver, SQPSolverResult
 from .types import SQPSettings
+
+
+_PUBLISHABLE_SOLVER_STATUSES = frozenset({
+    "converged",
+    "feasible (time limit)",
+    "feasible (major iteration limit)",
+})
+
+
+def _is_publishable_result(result: SQPSolverResult) -> bool:
+    """Accept only nonlinear-feasible results with an approved termination."""
+    return bool(
+        result.feasible and result.status in _PUBLISHABLE_SOLVER_STATUSES
+    )
 
 
 @dataclass(frozen=True)
@@ -372,20 +386,16 @@ class ConstrainedSQPIK:
                 self.solver.settings.expensive_gradient_refresh_rad,
             ),
         )
-        # A solve is committed atomically.  A line-search failure can happen
-        # after one or more accepted major iterations, leaving ``result.q``
-        # feasible but still an unfinished intermediate.  Publishing that
-        # point lets a failed solve create a large joint jump and publish a
-        # non-final physical rotation. Only a completed or
-        # time-limited feasible solve is publishable; all other failures retry
-        # from the previous accepted seed with a fresh Hessian model.
-        publishable = result.feasible and result.status != "merit line search failed"
+        # Commit only a nonlinear-feasible result with an explicitly accepted
+        # termination. Algorithmic, numerical, and unknown failures may leave
+        # a feasible intermediate iterate, but never publish it.
+        publishable = _is_publishable_result(result)
         command = result.q if publishable else seed
         if publishable:
             self._previous_state2 = previous.copy()
             self._previous_state = seed.copy()
             self._xopt = result.q.copy()
-        elif result.status == "merit line search failed":
+        else:
             self.solver.reset()
 
         command_constraints = (

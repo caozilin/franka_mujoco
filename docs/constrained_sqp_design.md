@@ -66,11 +66,33 @@ subproblem or qpOASES' online homotopy strategy.
 
 ## Hard-constraint contract
 
-`ConstrainedSQPIK.solve` returns a new waypoint only when its nonlinear FK
-residuals pass the configured position, rotation, and range tolerances. On
-failure it returns the previous waypoint and does not advance warm-start or
-motion history. Diagnostics expose feasibility, convergence, all residuals,
-QP iterations, and the terminal solver status.
+Nonlinear feasibility and solver termination are separate acceptance checks.
+The final candidate waypoint must pass the true nonlinear FK position,
+rotation, and range constraints, but feasibility alone is not sufficient for
+publishing. A candidate waypoint is publishable only when the nonlinear hard
+constraints are satisfied and the solver terminates either normally or because
+of an explicitly accepted real-time computation limit. The success whitelist
+contains exactly `converged`, `feasible (time limit)`, and
+`feasible (major iteration limit)`.
+
+QP subproblem failure, merit line-search failure, numerical failure or NaN,
+infeasible termination, and every unknown or unrecognized status are rejected,
+even if the last available iterate happens to be nonlinear-feasible. Using a
+success whitelist ensures that future abnormal termination statuses are not
+executed by default. Feasible time-limit and major-iteration-limit results may
+be accepted because they represent ordinary real-time budget exhaustion rather
+than an algorithmic or numerical failure.
+
+Publishing is an atomic commit. An accepted result advances the command,
+controller warm-start waypoint, motion history, and—when active—the TaskTol
+rotation-release accepted physical/nominal pair together. A rejected solve
+returns the previous accepted waypoint and advances none of those states; its
+TaskTol release snapshot is not committed, and the SQP solver warm-start is
+reset so the failed BFGS Hessian and constraint signature cannot enter the next
+cycle. A constraint-dimension change also discards the old Hessian instead of
+caching it for possible reuse if that dimension later returns. Diagnostics
+expose the publish decision, convergence, residuals, QP iterations, and the
+terminal solver status.
 
 The hard contract applies to the optimized waypoint. The existing 1 kHz joint
 servo interpolates between 10 Hz waypoints, so intermediate simulated poses are

@@ -239,10 +239,14 @@ class FullSpaceSQPSolver:
         signature = (
             q.size, values.equality.size, values.inequality.size,
         )
+        if self._constraint_signature != signature:
+            # Never retain a Hessian for possible reuse after switching to a
+            # different constraint dimension, even if a later cycle returns
+            # to the old signature.
+            self.reset()
         hessian = (
             self._hessian.copy()
             if self._hessian is not None
-            and self._constraint_signature == signature
             else np.eye(q.size)
         )
         if constraint_jacobian is None:

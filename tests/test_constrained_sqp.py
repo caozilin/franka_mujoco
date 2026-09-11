@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import mujoco
 import numpy as np
+import pytest
 
 from tasktol.control.constrained_sqp import (
     ConstrainedSQPIK,
@@ -11,6 +12,7 @@ from tasktol.control.constrained_sqp.qp import SmallActiveSetQP
 from tasktol.control.constrained_sqp.solver import (
     ConstraintValues,
     FullSpaceSQPSolver,
+    SQPSolverResult,
 )
 from tasktol.config import scaled_solver_time_budget
 from tasktol.control.dls import TargetPose
@@ -36,6 +38,78 @@ def _home():
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
     return model, data, handles, position, rotation
+
+
+def _stubbed_solver_result(
+    q: np.ndarray,
+    status: str,
+    *,
+    feasible: bool,
+) -> SQPSolverResult:
+    return SQPSolverResult(
+        q=q.copy(),
+        cost=1.0,
+        iterations=3,
+        qp_iterations=4,
+        optimality=0.01,
+        elapsed_ms=2.0,
+        converged=status == "converged",
+        feasible=feasible,
+        status=status,
+        constraints=ConstraintValues(
+            equality=np.zeros(6),
+            inequality=np.empty(0),
+            position_residual=0.0,
+            rotation_residual=0.0,
+            inequality_violation=0.0,
+        ),
+        task_costs={},
+    )
+
+
+def _controller_acceptance_case(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    *,
+    feasible: bool,
+):
+    model, data, handles, position, rotation = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    accepted = data.qpos[handles.qpos_ids].copy()
+    previous = accepted - 1.0e-4
+    previous2 = accepted - 2.0e-4
+    candidate = accepted + np.array(
+        (1.0, -1.0, 0.5, -0.5, 0.25, -0.25, 0.1),
+    ) * 1.0e-4
+    controller._xopt = accepted.copy()
+    controller._previous_state = previous.copy()
+    controller._previous_state2 = previous2.copy()
+    controller.solver._hessian = 2.0 * np.eye(accepted.size)
+    controller.solver._constraint_signature = (accepted.size, 6, 0)
+    result = _stubbed_solver_result(
+        candidate, status, feasible=feasible,
+    )
+    monkeypatch.setattr(
+        controller.solver, "solve", lambda *_args, **_kwargs: result,
+    )
+    command, diagnostics = controller.solve(
+        data,
+        TargetPose(position, rotation),
+        np.ones(6, dtype=bool),
+        rotation,
+    )
+    return (
+        controller,
+        command,
+        diagnostics,
+        accepted,
+        previous,
+        previous2,
+        candidate,
+        data,
+        position,
+        rotation,
+    )
 
 
 def test_solver_time_budget_tracks_speed_scale() -> None:
@@ -672,3 +746,215 @@ def test_sqp_rejects_an_infeasible_distant_hard_task() -> None:
     np.testing.assert_allclose(q, initial_q)
     assert np.all(q >= handles.joint_lower)
     assert np.all(q <= handles.joint_upper)
+
+
+@pytest.mark.parametrize(
+    "status",
+    (
+        "converged",
+        "feasible (time limit)",
+        "feasible (major iteration limit)",
+    ),
+)
+def test_feasible_whitelisted_termination_publishes_and_commits_history(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+) -> None:
+    (
+        controller,
+        command,
+        diagnostics,
+        accepted,
+        previous,
+        _,
+        candidate,
+        *_rest,
+    ) = _controller_acceptance_case(
+        monkeypatch, status, feasible=True,
+    )
+
+    np.testing.assert_allclose(command, candidate)
+    np.testing.assert_allclose(controller._xopt, candidate)
+    np.testing.assert_allclose(controller._previous_state, accepted)
+    np.testing.assert_allclose(controller._previous_state2, previous)
+    assert diagnostics.feasible
+    assert controller.solver._hessian is not None
+
+
+@pytest.mark.parametrize(
+    "status",
+    (
+        "merit line search failed",
+        "numerical failure",
+        "NaN encountered",
+        "future unrecognized failure",
+    ),
+)
+def test_feasible_failed_or_unknown_termination_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+) -> None:
+    (
+        controller,
+        command,
+        diagnostics,
+        accepted,
+        previous,
+        previous2,
+        _,
+        *_rest,
+    ) = _controller_acceptance_case(
+        monkeypatch, status, feasible=True,
+    )
+
+    np.testing.assert_allclose(command, accepted)
+    np.testing.assert_allclose(controller._xopt, accepted)
+    np.testing.assert_allclose(controller._previous_state, previous)
+    np.testing.assert_allclose(controller._previous_state2, previous2)
+    assert not diagnostics.feasible
+    assert controller.solver._hessian is None
+    assert controller.solver._constraint_signature is None
+
+
+def test_terminal_qp_failure_rejects_a_nonlinear_feasible_intermediate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        controller,
+        command,
+        diagnostics,
+        accepted,
+        previous,
+        previous2,
+        candidate,
+        *_rest,
+    ) = _controller_acceptance_case(
+        monkeypatch, "QP failed: maximum iterations", feasible=True,
+    )
+
+    assert not np.allclose(candidate, accepted)
+    np.testing.assert_allclose(command, accepted)
+    np.testing.assert_allclose(controller._xopt, accepted)
+    np.testing.assert_allclose(controller._previous_state, previous)
+    np.testing.assert_allclose(controller._previous_state2, previous2)
+    assert not diagnostics.feasible
+    assert diagnostics.status == "QP failed: maximum iterations"
+    assert controller.solver._hessian is None
+    assert controller.solver._constraint_signature is None
+
+
+def test_infeasible_result_is_rejected_even_with_whitelisted_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        controller,
+        command,
+        diagnostics,
+        accepted,
+        previous,
+        previous2,
+        _,
+        *_rest,
+    ) = _controller_acceptance_case(
+        monkeypatch, "converged", feasible=False,
+    )
+
+    np.testing.assert_allclose(command, accepted)
+    np.testing.assert_allclose(controller._xopt, accepted)
+    np.testing.assert_allclose(controller._previous_state, previous)
+    np.testing.assert_allclose(controller._previous_state2, previous2)
+    assert not diagnostics.feasible
+    assert controller.solver._hessian is None
+    assert controller.solver._constraint_signature is None
+
+
+def test_rejected_solve_does_not_commit_tasktol_release_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        controller,
+        _,
+        _,
+        accepted,
+        _,
+        _,
+        candidate,
+        data,
+        position,
+        rotation,
+    ) = _controller_acceptance_case(
+        monkeypatch, "QP failed: singular KKT system", feasible=True,
+    )
+    release_state = RotationReleaseState()
+    release_state.begin_stage(
+        "pregrasp",
+        optimized_rotation=rotation,
+        nominal_rotation=rotation,
+    )
+    release_step = release_state.prepare_cycle(
+        rotation,
+        rotation,
+        np.ones(3, dtype=bool),
+        -np.ones(3),
+        np.ones(3),
+    )
+    accepted_rotation = release_state.accepted_rotation.copy()
+    accepted_nominal = release_state.accepted_nominal_rotation.copy()
+
+    command, diagnostics = controller.solve(
+        data,
+        TargetPose(position, rotation),
+        np.array((True, True, True, False, False, False)),
+        rotation,
+        rotation_release_step=release_step,
+    )
+    if diagnostics.feasible:
+        release_state.commit(command, release_step)
+
+    assert not np.allclose(candidate, accepted)
+    assert not diagnostics.feasible
+    np.testing.assert_allclose(command, accepted)
+    np.testing.assert_allclose(
+        release_state.accepted_rotation, accepted_rotation,
+    )
+    np.testing.assert_allclose(
+        release_state.accepted_nominal_rotation, accepted_nominal,
+    )
+
+
+def test_constraint_signature_change_discards_old_hessian() -> None:
+    solver = FullSpaceSQPSolver(SQPSettings(
+        max_iterations=1,
+        max_time_s=0.0,
+    ))
+    solver._hessian = np.array(((7.0,),))
+    solver._constraint_signature = (1, 0, 0)
+
+    def objective(value: np.ndarray, breakdown: bool):
+        cost = float(value @ value)
+        return (cost, {}) if breakdown else cost
+
+    def constraints(_value: np.ndarray) -> ConstraintValues:
+        return ConstraintValues(
+            equality=np.ones(1),
+            inequality=np.empty(0),
+            position_residual=1.0,
+            rotation_residual=0.0,
+            inequality_violation=0.0,
+        )
+
+    result = solver.solve(
+        objective,
+        constraints,
+        np.zeros(1),
+        -np.ones(1),
+        np.ones(1),
+        constraint_jacobian=lambda _q, _values: (
+            np.ones((1, 1)), np.empty((0, 1)),
+        ),
+        objective_gradient=lambda _q: np.zeros(1),
+    )
+
+    assert not result.feasible
+    assert solver._hessian is None
+    assert solver._constraint_signature is None
