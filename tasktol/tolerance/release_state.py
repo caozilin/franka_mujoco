@@ -150,7 +150,7 @@ class RotationReleaseState:
         lower_limits: np.ndarray,
         upper_limits: np.ndarray,
     ) -> RotationReleaseStep:
-        """Freeze current stage-relative coordinates and effective hard box."""
+        """Freeze the current spatial release and effective hard box."""
         nominal = np.asarray(nominal_rotation, dtype=float)
         frame = np.asarray(tolerance_frame, dtype=float)
         ranged = np.asarray(mask, dtype=bool)
@@ -167,8 +167,13 @@ class RotationReleaseState:
             handoff, self.accepted_nominal_rotation,
         )
         current_reference = stage_reference_rotation(handoff, nominal)
-        reference_motion = current_reference @ accepted_reference.T
-        carried_rotation = reference_motion @ self.accepted_rotation
+        # The project defines release as the left/spatial residual
+        # D = R_actual @ R_reference.T.  Carry D unchanged while nominal
+        # reference motion advances; the factors do not generally commute.
+        accepted_release_rotation = (
+            self.accepted_rotation @ accepted_reference.T
+        )
+        carried_rotation = accepted_release_rotation @ current_reference
         loss_reference, _ = constraint_consistent_release_loss_reference(
             current_reference,
             carried_rotation,

@@ -18,7 +18,7 @@ def advance_reference_pose(
     tolerance: RotationalToleranceState | None = None,
     dt: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Advance the sole controller reference by one base-frame increment.
+    """Advance the independent nominal planner reference by one increment.
 
     Rotation is unconditionally left-multiplied. Absolute planner frames and
     source-frame switches are intentionally absent from this API. Runtime

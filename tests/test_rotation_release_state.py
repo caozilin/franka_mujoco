@@ -128,6 +128,48 @@ def test_carrying_existing_release_with_nominal_motion_has_zero_cycle_loss() -> 
     )
 
 
+def test_noncommuting_reference_motion_preserves_spatial_release() -> None:
+    state = _state(np.eye(3), np.eye(3))
+    frame = rotation_matrix(np.radians(np.array((7.0, -11.0, 5.0))))
+    mask = np.ones(3, dtype=bool)
+    lower = -np.ones(3)
+    upper = np.ones(3)
+    accepted_step = state.prepare_cycle(
+        np.eye(3), frame, mask, lower, upper,
+    )
+    accepted_rotation = rotation_matrix(
+        np.array((np.radians(15.0), 0.0, 0.0)),
+    )
+    state.commit(accepted_rotation, accepted_step)
+
+    current_nominal = rotation_matrix(
+        np.array((0.0, np.radians(20.0), 0.0)),
+    )
+    step = state.prepare_cycle(
+        current_nominal, frame, mask, lower, upper,
+    )
+    accepted_reference = state.stage_handoff_relative_rotation_base @ (
+        state.accepted_nominal_rotation
+    )
+    previous_release = accepted_rotation @ accepted_reference.T
+    current_reference = step.stage_reference_rotation()
+    carried_release = step.carried_rotation @ current_reference.T
+
+    np.testing.assert_allclose(
+        carried_release, previous_release, atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.stage_relative_coordinates(step.carried_rotation),
+        accepted_step.stage_relative_coordinates(accepted_rotation),
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.release_loss_reference_rotation,
+        step.carried_rotation,
+        atol=1e-12,
+    )
+
+
 def test_loss_reference_removes_specific_frame_jitter_component() -> None:
     state = _state(
         rotation_matrix(np.array((0.2, 0.1, -0.1))), np.eye(3),

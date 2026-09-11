@@ -21,11 +21,13 @@ stage-relative coordinate `e(q) = xyz(F.T @ R_fk(q) @ R_ref.T @ F)`. Specific
 axes impose `e_i = 0`; tolerant axes impose the effective hard box.
 
 The secondary objective charges only current-cycle additional release. The
-previous accepted physical/nominal pair is advanced by the current reference
-motion to form `R_carry`. Its tolerant coordinates are retained and its
-Specific coordinates are zeroed in the current chart to form a frozen
-constraint-consistent `R_loss`. The sole TaskTol rotational preference is then
-`rho(delta_i(q))`, where
+previous accepted spatial release is
+`D_acc = R_acc @ R_ref,acc.T`. It is held fixed while the reference advances,
+so `R_carry = D_acc @ R_ref,current` and
+`R_carry @ R_ref,current.T = D_acc`, including for noncommuting rotations. The
+tolerant coordinates of `R_carry` are retained and its Specific coordinates
+are zeroed in the current chart to form a frozen constraint-consistent
+`R_loss`. The sole TaskTol rotational preference is then `rho(delta_i(q))`, where
 `delta(q) = xyz(F.T @ R_fk(q) @ R_loss.T @ F)`, on tolerant axes only. There is
 no total-stage release penalty, range-wall loss, or separate preference-goal
 attraction in this path.
