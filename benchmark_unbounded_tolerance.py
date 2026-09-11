@@ -141,7 +141,7 @@ def build_case(
     object_clearance_m: float,
     randomize_environment: bool,
     unbounded_rotation_tolerance_deg: float = 45.0,
-    tolerance_weight: float = 1.0,
+    release_loss_weight: float = 1.0,
 ) -> EpisodeCase:
     masks = task_rotation_masks(task)
     tolerance = unbounded_rotation_tolerance_deg
@@ -178,7 +178,7 @@ def build_case(
             ),
             sqp_objective_weights=(
                 50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01,
-                tolerance_weight,
+                release_loss_weight,
             ),
         ),
     )
@@ -509,10 +509,15 @@ def parse_args() -> argparse.Namespace:
         help="Finite +/- rotation tolerance used instead of infinite release bounds.",
     )
     parser.add_argument(
-        "--tolerance-weight",
+        "--release-loss-weight",
         type=float,
         default=1.0,
-        help="SQP tolerance/intent loss weight (default: 1.0).",
+        help=(
+            "weight for release added relative to the frozen per-cycle "
+            "physical carry reference; "
+            "this does not penalize accumulated or final stage release "
+            "(default: 1.0)"
+        ),
     )
     parser.add_argument(
         "--randomize-environment", action="store_true",
@@ -555,8 +560,8 @@ def main() -> None:
         raise ValueError(
             "--unbounded-rotation-tolerance-deg must be in [0, 90] degrees"
         )
-    if not np.isfinite(args.tolerance_weight) or args.tolerance_weight < 0.0:
-        raise ValueError("--tolerance-weight must be finite and non-negative")
+    if not np.isfinite(args.release_loss_weight) or args.release_loss_weight < 0.0:
+        raise ValueError("--release-loss-weight must be finite and non-negative")
     tasks = (
         training_tasks()
         if args.all_training_tasks
@@ -573,7 +578,7 @@ def main() -> None:
             object_clearance_m=args.object_clearance,
             randomize_environment=args.randomize_environment,
             unbounded_rotation_tolerance_deg=args.unbounded_rotation_tolerance_deg,
-            tolerance_weight=args.tolerance_weight,
+            release_loss_weight=args.release_loss_weight,
         )
         for task in tasks
         for episode_index, seed in enumerate(seeds)
@@ -713,7 +718,7 @@ def main() -> None:
         "episodes_per_task": args.episodes,
         "episode_seeds": list(seeds),
         "controller": "sqp_release",
-        "tolerance_weight": float(args.tolerance_weight),
+        "release_loss_weight": float(args.release_loss_weight),
         "rotation_policy": {
             "pregrasp": "task-mask axes unbounded",
             "grasp": "Rx/Ry/Rz specific",

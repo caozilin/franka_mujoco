@@ -38,7 +38,7 @@ TUNED_WEIGHT_NAMES = (
     "acceleration_weight",
     "jerk_weight",
     "manipulability_weight",
-    "tolerance_weight",
+    "release_loss_weight",
 )
 DEFAULT_MULTIPLIER_BOUNDS = (
     (0.25, 4.0),

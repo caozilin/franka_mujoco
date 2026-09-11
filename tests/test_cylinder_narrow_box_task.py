@@ -10,6 +10,11 @@ from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
     run_counterfactual_trial,
 )
+from tasktol.benchmark.environment import (
+    BenchmarkEnvironmentConfig,
+    MuJoCoVLABenchmarkEnvironment,
+)
+from tasktol.benchmark.runner import BenchmarkCase, BenchmarkRunner
 from tasktol.data.task_sets import training_tasks
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
@@ -53,6 +58,7 @@ def test_three_cylinder_box_pairs_have_requested_dimensions_and_clearance() -> N
     )
     for size, (cylinder_size, box_size) in SPECS.items():
         cylinder = model.geom(f"narrow_box_cylinder_{size}_geom")
+        collision = model.geom(f"narrow_box_cylinder_{size}_collision")
         bottom = model.geom(f"narrow_box_{size}_bottom")
         interior = model.site(f"narrow_box_{size}_interior_site")
         length = 2.0 * float(cylinder.size[1])
@@ -60,7 +66,22 @@ def test_three_cylinder_box_pairs_have_requested_dimensions_and_clearance() -> N
         outer = 2.0 * bottom.size[:2]
         inner = 2.0 * interior.size[:2]
         np.testing.assert_allclose((length, diameter), cylinder_size)
+        assert collision.type == mujoco.mjtGeom.mjGEOM_CAPSULE
+        np.testing.assert_allclose(
+            (
+                2.0 * (collision.size[0] + collision.size[1]),
+                2.0 * collision.size[0],
+            ),
+            cylinder_size,
+        )
+        assert collision.condim == 6
+        assert collision.priority == 0
+        np.testing.assert_allclose(
+            collision.friction, (3.0, 0.05, 0.010),
+        )
         np.testing.assert_allclose(outer, box_size)
+        assert bottom.condim == 3
+        assert bottom.priority == 1
         np.testing.assert_allclose(inner, np.asarray(box_size) - 0.020)
         np.testing.assert_allclose(
             inner - (length, diameter), (0.050, 0.010),
@@ -266,3 +287,71 @@ def test_each_matched_size_completes_the_shared_physics_backend(
     assert result.termination_reason == "success"
     assert result.evaluation["final_conditions"]["inside_box"] is True
     assert result.evaluation["final_conditions"]["support_contact"] is True
+
+
+class _BenchmarkPresetPolicy:
+    """Feed expert actions through the same boundary used by an external VLA."""
+
+    def __init__(self, environment: MuJoCoVLABenchmarkEnvironment) -> None:
+        self.environment = environment
+        self.executor: PresetTaskExecutor | None = None
+
+    def reset(self) -> None:
+        assert self.environment.model is not None
+        assert self.environment.data is not None
+        position, rotation = ee_pose(
+            self.environment.data, self.environment.handles,
+        )
+        self.executor = PresetTaskExecutor(
+            self.environment.model, self.environment.handles,
+        )
+        self.executor.start(
+            TASK,
+            SCENE,
+            self.environment.data,
+            position,
+            rotation,
+        )
+
+    def infer(self, observation: dict) -> np.ndarray:
+        del observation
+        assert self.executor is not None
+        action = self.executor.rate_scaled_trajectory_action(1.0)
+        if action is None:
+            return np.array([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]])
+        return action.value[None, :]
+
+
+def test_external_vla_benchmark_uses_the_same_scene_physics(tmp_path) -> None:
+    environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
+        output_dir=tmp_path / "cylinder_narrow_box_benchmark",
+        robot_uid="panda",
+        width=64,
+        height=48,
+        scene_variant_index=0,
+        environment_randomization=False,
+    ))
+    try:
+        result = BenchmarkRunner(environment).run_case(
+            _BenchmarkPresetPolicy(environment),
+            BenchmarkCase(
+                scene=SCENE,
+                task=TASK,
+                seed=0,
+                instruction="Place the lying cylinder in the narrow wooden box",
+                maximum_steps=250,
+                replan_steps=1,
+            ),
+        )
+        assert environment.model is not None
+        cylinder = environment.model.geom(
+            "narrow_box_cylinder_small_collision",
+        )
+        box_bottom = environment.model.geom("narrow_box_small_bottom")
+        assert cylinder.condim == 6 and cylinder.priority == 0
+        assert box_bottom.condim == 3 and box_bottom.priority == 1
+    finally:
+        environment.close()
+
+    assert result.success, result
+    assert result.termination_reason == "success"

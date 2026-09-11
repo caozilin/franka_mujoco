@@ -321,6 +321,64 @@ def test_hybrid_objective_gradient_matches_full_finite_difference() -> None:
     np.testing.assert_allclose(hybrid, numeric, atol=1e-3, rtol=5e-6)
 
 
+def test_incremental_release_gradient_uses_frozen_loss_reference() -> None:
+    model, data, handles, position, rotation = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    q0 = data.qpos[handles.qpos_ids].copy()
+    q = q0 + np.array((0.01, -0.015, 0.008, 0.012, -0.006, 0.01, -0.009))
+    nominal = rotation_matrix(np.array((0.03, -0.02, 0.04))) @ rotation
+    frame = rotation_matrix(np.array((0.2, -0.1, 0.15)))
+    release_state = RotationReleaseState()
+    release_state.begin_stage(
+        "pregrasp", optimized_rotation=rotation, nominal_rotation=rotation,
+    )
+    step = release_state.prepare_cycle(
+        nominal,
+        frame,
+        np.array((True, False, True)),
+        np.array((-0.5, 0.0, -0.5)),
+        np.array((0.5, 0.0, 0.5)),
+    )
+    tasks = (
+        *(AxisTask(TaskKind.FREE) for _ in range(3)),
+        AxisTask(TaskKind.FLAT_RANGE, lower=-0.5, upper=0.5),
+        AxisTask(TaskKind.FREE),
+        AxisTask(TaskKind.FLAT_RANGE, lower=-0.5, upper=0.5),
+    )
+    settings = ObjectiveSettings(
+        position_weight=0.0,
+        rotation_weight=10.0,
+        velocity_weight=0.0,
+        acceleration_weight=0.0,
+        jerk_weight=0.0,
+        joint_limit_weight=0.0,
+        manipulability_weight=0.0,
+        self_collision_weight=0.0,
+        release_loss_weight=1.0,
+    )
+    objective = make_controller_objective(
+        controller.kinematics,
+        TargetPose(position, nominal),
+        np.ones(6, dtype=bool),
+        MotionState(q0, q0.copy(), q0.copy()),
+        settings,
+        tasks,
+        None,
+        rotation_release_step=step,
+    )
+    epsilon = 1e-7
+    analytic = objective.gradient(
+        q, epsilon, handles.joint_lower, handles.joint_upper,
+    )
+    numeric = controller.solver._gradient(
+        lambda value: float(objective.evaluate(value)),
+        q,
+        handles.joint_lower,
+        handles.joint_upper,
+    )
+    np.testing.assert_allclose(analytic, numeric, atol=2e-5, rtol=2e-5)
+
+
 def test_panoc_and_sqp_share_tolerance_losses_and_weights() -> None:
     model, data, handles, position, rotation = _home()
     ranged = RangedIK(model, handles)
@@ -332,7 +390,6 @@ def test_panoc_and_sqp_share_tolerance_losses_and_weights() -> None:
         preference_goal=0.01,
         preference_weight=0.6,
         instantaneous_activity=0.8,
-        instantaneous_release_goal=-0.02,
         absolute_lower=-0.2,
         absolute_upper=0.2,
     )
@@ -445,8 +502,8 @@ def test_sqp_weighted_objective_optimizes_inside_rotation_tolerance() -> None:
     )
     assert diagnostics.feasible, diagnostics.status
     assert -0.020001 <= error[3] <= 0.020001
-    assert "pose_3_instantaneous_release" in diagnostics.task_costs
-    assert "Tolerance loss" in diagnostics.task_penalties
+    assert "pose_3_intent" in diagnostics.task_costs
+    assert "Incremental release" in diagnostics.task_penalties
     assert np.max(np.abs(error[:3])) <= 0.01
     assert np.max(np.abs(error[4:])) <= 0.01
 
@@ -519,7 +576,7 @@ def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
     )
     assert np.isfinite(cost)
     assert np.isclose(cost, shifted_cost, atol=1e-10)
-    assert np.isfinite(breakdown["pose_3_flat_range"])
+    assert np.isfinite(breakdown["pose_3_incremental_release"])
 
 
 def test_cached_expensive_gradient_preserves_tolerance_solution() -> None:

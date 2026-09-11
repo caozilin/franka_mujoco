@@ -503,7 +503,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "manipulability": weights.manipulability_weight,
                 "self_collision": weights.self_collision_weight,
                 **(
-                    {"tolerance": weights.tolerance_weight}
+                    {"release_loss": weights.release_loss_weight}
                     if _uses_sqp_dataset_controller(config.task)
                     else {}
                 ),

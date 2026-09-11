@@ -45,15 +45,15 @@ class ObjectiveSettings:
     joint_limit_weight: float = 0.1
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
-    # Optimizer-independent instantaneous-release penalty for symmetric
-    # rotational tolerance. ``a`` is the current normalized EMA activity,
+    # Current-cycle incremental-release penalty. ``a`` is the current
+    # normalized intent/activity signal,
     # so the default live multiplier shown in the UI is ``0.05+0.95a^2``.
     # Released coordinates remain admissible throughout the interval, while
     # this weight controls preference for the commanded nominal increment.
-    tolerance_weight: float = 1.0
-    tolerance_ema_offset: float = 0.05
-    tolerance_ema_gain: float = 0.95
-    tolerance_ema_power: float = 2.0
+    release_loss_weight: float = 1.0
+    release_loss_offset: float = 0.05
+    release_loss_gain: float = 0.95
+    release_loss_power: float = 2.0
 
     @classmethod
     def reference_defaults(cls) -> "ObjectiveSettings":
@@ -77,40 +77,36 @@ class MotionState:
     previous_state2: np.ndarray
 
 
-def tolerance_ema_weights_for_tasks(
+def release_loss_multipliers_for_tasks(
     tasks: tuple[AxisTask, ...] | list[AxisTask],
     settings: ObjectiveSettings,
 ) -> np.ndarray:
     """Return one live multiplier per task; non-ranged tasks are NaN."""
     weights = np.full(len(tasks), np.nan, dtype=float)
     for index, task in enumerate(tasks):
-        if not (
-            task.kind is TaskKind.FLAT_RANGE
-            and np.isfinite(task.lower)
-            and np.isfinite(task.upper)
-        ):
+        if task.kind is not TaskKind.FLAT_RANGE:
             continue
         activity = float(np.clip(max(
             task.instantaneous_activity,
             task.preference_weight,
         ), 0.0, 1.0))
         weights[index] = (
-            settings.tolerance_ema_offset
-            + settings.tolerance_ema_gain
-            * activity ** settings.tolerance_ema_power
+            settings.release_loss_offset
+            + settings.release_loss_gain
+            * activity ** settings.release_loss_power
         )
     return weights
 
 
-def tolerance_ema_weight_for_tasks(
+def release_loss_multiplier_for_tasks(
     tasks: tuple[AxisTask, ...] | list[AxisTask],
     settings: ObjectiveSettings,
 ) -> float:
     """Return the largest live multiplier for compact diagnostics."""
-    weights = tolerance_ema_weights_for_tasks(tasks, settings)
+    weights = release_loss_multipliers_for_tasks(tasks, settings)
     finite = weights[np.isfinite(weights)]
     return float(
-        np.max(finite) if finite.size else settings.tolerance_ema_offset
+        np.max(finite) if finite.size else settings.release_loss_offset
     )
 
 
@@ -124,13 +120,13 @@ class RangedObjective:
         self.motion = motion
         self.settings = settings
         if min(
-            settings.tolerance_weight,
-            settings.tolerance_ema_offset,
-            settings.tolerance_ema_gain,
+            settings.release_loss_weight,
+            settings.release_loss_offset,
+            settings.release_loss_gain,
         ) < 0.0:
-            raise ValueError("Tolerance loss weights must be non-negative.")
-        if settings.tolerance_ema_power <= 0.0:
-            raise ValueError("Tolerance EMA power must be positive.")
+            raise ValueError("Release-loss weights must be non-negative.")
+        if settings.release_loss_power <= 0.0:
+            raise ValueError("Release-loss power must be positive.")
         self.axis_tasks = axis_tasks or tuple(AxisTask(TaskKind.SPECIFIC if active else TaskKind.FREE) for active in active_dofs)
         self.tolerance_rotation = None if tolerance_rotation is None else np.asarray(tolerance_rotation, dtype=float).copy()
         self.dynamic_tolerance_penalty = bool(dynamic_tolerance_penalty)
@@ -151,39 +147,35 @@ class RangedObjective:
         self._expensive_gradient_anchor: np.ndarray | None = None
         self._expensive_gradient: np.ndarray | None = None
 
-    def _instantaneous_release_loss(
+    def _incremental_release_loss(
         self,
         value: float,
         task: AxisTask,
     ) -> tuple[float, float, float]:
-        """Return Specific-equivalent release loss and its live proportion.
+        """Return this-frame extra-release loss and its live proportion.
 
-        The residual is the candidate error relative to the reference advanced
-        by this cycle's unfiltered VLA command. At activity=1 and W=1 this is
-        exactly the same groove loss and derivative as a Specific rotational
-        task. Lower activity scales that same loss down without filtering or
-        weakening the nominal VLA action itself.
+        ``value`` is already the candidate's physical SO(3) displacement from
+        the frozen release-loss reference. It penalizes only extra tolerance
+        released by the current SQP waypoint, not accumulated stage release.
+        At
+        activity=1 and W=1 this is exactly the same groove loss and derivative
+        as a Specific rotational task. Lower activity scales that same loss
+        down without filtering or weakening the nominal VLA action itself.
         """
         activity = float(np.clip(max(
             task.instantaneous_activity,
             task.preference_weight,
         ), 0.0, 1.0))
         dynamic_weight = (
-            self.settings.tolerance_ema_offset
-            + self.settings.tolerance_ema_gain
-            * activity ** self.settings.tolerance_ema_power
+            self.settings.release_loss_offset
+            + self.settings.release_loss_gain
+            * activity ** self.settings.release_loss_power
         )
-        release_goal = (
-            task.preference_goal
-            if task.instantaneous_release_goal is None
-            else task.instantaneous_release_goal
-        )
-        residual = value - release_goal
         loss = dynamic_weight * (
-            float(groove(residual, 0.0, self.groove_loss)) + 1.0
+            float(groove(value, 0.0, self.groove_loss)) + 1.0
         )
         derivative = dynamic_weight * float(
-            groove_derivative(residual, 0.0, self.groove_loss)
+            groove_derivative(value, 0.0, self.groove_loss)
         )
         return float(loss), float(derivative), float(dynamic_weight)
 
@@ -194,18 +186,18 @@ class RangedObjective:
     ) -> bool:
         return (
             self.dynamic_tolerance_penalty
+            and self.rotation_release_step is not None
             and index >= 3
             and task.kind is TaskKind.FLAT_RANGE
-            and np.isfinite(task.lower)
-            and np.isfinite(task.upper)
+            and self.rotation_release_step.mask[index - 3]
         )
 
     @property
-    def tolerance_ema_weight(self) -> float:
-        """Largest live EMA multiplier among this objective's ranged axes."""
+    def release_loss_multiplier(self) -> float:
+        """Largest live release-loss multiplier among ranged axes."""
         if not self.dynamic_tolerance_penalty:
-            return self.settings.tolerance_ema_offset
-        return tolerance_ema_weight_for_tasks(
+            return self.settings.release_loss_offset
+        return release_loss_multiplier_for_tasks(
             self.axis_tasks[3:], self.settings,
         )
 
@@ -316,9 +308,9 @@ class RangedObjective:
         else:
             pose_error = np.zeros(6, dtype=float)
             pose_error[:3] = state.position - self.target.position
-        release_error = None
+        incremental_release = None
         if self.rotation_release_step is not None:
-            release_error = self.rotation_release_step.coordinates(
+            incremental_release = self.rotation_release_step.incremental_release_coordinates(
                 state.rotation,
             )
         parts: dict[str, float] = {}
@@ -326,26 +318,22 @@ class RangedObjective:
             task = self.axis_tasks[index]
             if task.kind is TaskKind.FREE:
                 continue
-            # In single-step release mode the SQP constraints own all
-            # rotational admissibility. Do not reintroduce the legacy
-            # target-relative RANGE wall as a hidden steering force.
-            if (
-                self.rotation_release_step is not None
-                and index >= 3
-                and not self._uses_dynamic_tolerance_penalty(index, task)
-                and not (
-                    task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
-                    and task.preference_weight > 0.0
-                )
-            ):
+            if self.rotation_release_step is not None and index >= 3:
+                if self._uses_dynamic_tolerance_penalty(index, task):
+                    release_loss, _, _ = self._incremental_release_loss(
+                        float(incremental_release[index - 3]), task,
+                    )
+                    parts[f"pose_{index}_incremental_release"] = (
+                        self.settings.rotation_weight
+                        * self.settings.release_loss_weight
+                        * release_loss
+                    )
                 continue
             weight = self.settings.position_weight if index < 3 else self.settings.rotation_weight
             # Rotational range bounds are signed coordinates in the active
             # chart. Taking abs() here destroys the distinction between the
             # lower and upper sides of a ranged/preferred task.
             nominal_error = float(pose_error[index])
-            if release_error is not None and index >= 3:
-                nominal_error = float(release_error[index - 3])
             # Release-mode constraints and gradients are expressed in the
             # current cycle chart. Reusing an absolute stage wall here makes
             # the objective disagree with its
@@ -353,11 +341,7 @@ class RangedObjective:
             # postgrasp pose), which can make the first release solve fail its
             # merit line search immediately.
             value_error = (
-                nominal_error
-                if release_error is not None and index >= 3
-                else self._task_rotation_error(
-                    state, index, task, pose_error,
-                )
+                self._task_rotation_error(state, index, task, pose_error)
             )
             if task.kind is TaskKind.SPECIFIC:
                 value = groove(value_error, task.goal, self.groove_loss)
@@ -394,17 +378,7 @@ class RangedObjective:
                 raise ValueError(f"Unsupported task kind: {task.kind}")
             if value is not None:
                 parts[f"pose_{index}_{task.kind.value}"] = weight * (float(value) - self._pose_minima[index])
-            if self._uses_dynamic_tolerance_penalty(index, task):
-                # Penalize only the current cycle's extra release. At full
-                # activity this is exactly the Specific rotation penalty; the
-                # reference follows the unfiltered VLA increment.
-                release_loss, _, _ = self._instantaneous_release_loss(
-                    nominal_error, task,
-                )
-                parts[f"pose_{index}_instantaneous_release"] = (
-                    weight * self.settings.tolerance_weight * release_loss
-                )
-            elif task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
+            if task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE) and task.preference_weight > 0.0:
                 # Dynamic VLA intent is deliberately separate from the RANGE
                 # wall. It attracts this cycle toward its commanded target,
                 # while weight=0 recovers Equally Valid Goals exactly.
@@ -413,7 +387,7 @@ class RangedObjective:
                 )) + 1.0
                 parts[f"pose_{index}_intent"] = (
                     weight
-                    * self.settings.tolerance_weight
+                    * self.settings.release_loss_weight
                     * task.preference_weight
                     * preference
                 )
@@ -487,15 +461,19 @@ class RangedObjective:
             pose_error = np.zeros(6, dtype=float)
             pose_error[:3] = state.position - self.target.position
         gradient = np.zeros_like(q)
-        release_error = None
-        release_jacobian = None
+        incremental_release = None
+        incremental_release_jacobian = None
         if self.rotation_release_step is not None:
-            reference = self.rotation_release_step.stage_reference_rotation()
-            angular_world = state.rotation @ state.jacobian[3:]
-            release_error = self.rotation_release_step.coordinates(
-                state.rotation,
+            reference = (
+                self.rotation_release_step.release_loss_reference_rotation
             )
-            release_jacobian = nominal_rotation_coordinate_jacobian(
+            angular_world = state.rotation @ state.jacobian[3:]
+            incremental_release = (
+                self.rotation_release_step.incremental_release_coordinates(
+                state.rotation,
+                )
+            )
+            incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
                 state.rotation, reference, angular_world,
                 self.rotation_release_step.tolerance_frame,
             )
@@ -504,21 +482,23 @@ class RangedObjective:
                 state, self.target.rotation, self.tolerance_rotation,
             )
             if self.rotation_release_step is None
-            else np.vstack((state.jacobian[:3], release_jacobian))
+            else np.vstack((state.jacobian[:3], incremental_release_jacobian))
         )
 
         for index, task in enumerate(self.axis_tasks):
             if task.kind is TaskKind.FREE:
                 continue
-            if (
-                self.rotation_release_step is not None
-                and index >= 3
-                and not self._uses_dynamic_tolerance_penalty(index, task)
-                and not (
-                    task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
-                    and task.preference_weight > 0.0
-                )
-            ):
+            if self.rotation_release_step is not None and index >= 3:
+                if self._uses_dynamic_tolerance_penalty(index, task):
+                    _, release_derivative, _ = self._incremental_release_loss(
+                        float(incremental_release[index - 3]), task,
+                    )
+                    gradient += (
+                        self.settings.rotation_weight
+                        * self.settings.release_loss_weight
+                        * release_derivative
+                        * incremental_release_jacobian[index - 3]
+                    )
                 continue
             weight = (
                 self.settings.position_weight
@@ -526,18 +506,12 @@ class RangedObjective:
                 else self.settings.rotation_weight
             )
             nominal_value = float(pose_error[index])
-            if release_error is not None and index >= 3:
-                nominal_value = float(release_error[index - 3])
             value = self._task_rotation_error(
                 state, index, task, pose_error,
             )
-            if release_error is not None and index >= 3:
-                value = float(release_error[index - 3])
             task_jacobian = self._task_rotation_jacobian(
                 state, index, task, pose_jacobian,
             )
-            if release_jacobian is not None and index >= 3:
-                task_jacobian = release_jacobian[index - 3]
             derivative = 0.0
             if task.kind is TaskKind.SPECIFIC:
                 derivative = float(
@@ -574,17 +548,7 @@ class RangedObjective:
                         value - task.upper, 0.0, self.groove_loss,
                     ))
             gradient += weight * derivative * task_jacobian
-            if self._uses_dynamic_tolerance_penalty(index, task):
-                _, tolerance_derivative, _ = self._instantaneous_release_loss(
-                    nominal_value, task,
-                )
-                gradient += (
-                    weight
-                    * self.settings.tolerance_weight
-                    * tolerance_derivative
-                    * pose_jacobian[index]
-                )
-            elif (
+            if (
                 task.kind in (TaskKind.RANGE, TaskKind.FLAT_RANGE)
                 and task.preference_weight > 0.0
             ):
@@ -593,7 +557,7 @@ class RangedObjective:
                 ))
                 gradient += (
                     weight
-                    * self.settings.tolerance_weight
+                    * self.settings.release_loss_weight
                     * task.preference_weight
                     * preference_derivative
                     * pose_jacobian[index]
@@ -791,7 +755,7 @@ class RangedObjective:
         """Group the already zero-based task losses for the percentage chart."""
         tolerance_names = {
             name for name in parts
-            if name.endswith("_instantaneous_release") or name.endswith("_intent")
+            if name.endswith("_incremental_release") or name.endswith("_intent")
         }
         pose = sum(
             max(0.0, value) for name, value in parts.items()
@@ -804,7 +768,7 @@ class RangedObjective:
         self_collision = max(0.0, parts.get("self_collision", 0.0))
         return {
             "Pose tracking": max(0.0, pose),
-            "Tolerance loss": tolerance,
+            "Incremental release": tolerance,
             "Motion smoothness": smooth,
             "Joint limits": joint_limits,
             "Manipulability": manipulability,

@@ -23,7 +23,7 @@ def advance_reference_pose(
     Rotation is unconditionally left-multiplied. Absolute planner frames and
     source-frame switches are intentionally absent from this API. Runtime
     control, simulation and benchmarks must all integrate the same incremental
-    action from the previously released reference.  When tolerance is active,
+    action from the previous nominal reference. When tolerance is active,
     this records rotational intent before applying the nominal increment; the
     physical FK feedback remains an observation input and never replaces this
     nominal reference.

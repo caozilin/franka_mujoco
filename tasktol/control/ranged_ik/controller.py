@@ -40,7 +40,7 @@ class RangedIKDiagnostics:
     # ``dls`` means the objective was sampled for visualisation, not minimized.
     controller_mode: str = "ranged"
     converged: bool | None = None
-    tolerance_ema_weight: float = 0.05
+    release_loss_multiplier: float = 0.05
 
 
 class RangedIK:
@@ -70,8 +70,8 @@ class RangedIK:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
         if weights.shape not in ((8,), (9,)):
             raise ValueError("Expected eight or nine objective weights.")
-        tolerance_weight = (
-            self.objective_settings.tolerance_weight
+        release_loss_weight = (
+            self.objective_settings.release_loss_weight
             if weights.size == 8 else weights[8]
         )
         self.objective_settings = replace(
@@ -79,23 +79,23 @@ class RangedIK:
             position_weight=weights[0], rotation_weight=weights[1],
             velocity_weight=weights[2], acceleration_weight=weights[3], jerk_weight=weights[4],
             joint_limit_weight=weights[5], manipulability_weight=weights[6], self_collision_weight=weights[7],
-            tolerance_weight=tolerance_weight,
+            release_loss_weight=release_loss_weight,
         )
 
-    def set_tolerance_ema_weight(
+    def set_release_loss_schedule(
         self, offset: float, gain: float, power: float,
     ) -> None:
-        """Set the EMA multiplier ``offset + gain*a**power``."""
+        """Set the intent/activity release multiplier schedule."""
         values = np.asarray((offset, gain, power), dtype=float)
         if not np.all(np.isfinite(values)) or np.any(values < 0.0):
-            raise ValueError("Tolerance EMA parameters must be finite and non-negative.")
+            raise ValueError("Release-loss parameters must be finite and non-negative.")
         if power <= 0.0:
-            raise ValueError("Tolerance EMA power must be positive.")
+            raise ValueError("Release-loss power must be positive.")
         self.objective_settings = replace(
             self.objective_settings,
-            tolerance_ema_offset=float(offset),
-            tolerance_ema_gain=float(gain),
-            tolerance_ema_power=float(power),
+            release_loss_offset=float(offset),
+            release_loss_gain=float(gain),
+            release_loss_power=float(power),
         )
 
     def reset(self) -> None:
@@ -153,7 +153,7 @@ class RangedIK:
             float(singular_values[-1]), state.manipulability, float(nullspace_speed),
             float(cost), 0, 0.0, (time.perf_counter() - started) * 1000.0,
             task_costs, objective.penalty_breakdown(task_costs), "dls",
-            None, objective.tolerance_ema_weight,
+            None, objective.release_loss_multiplier,
         )
 
     def solve(self, data: mujoco.MjData, target: TargetPose, active_dofs: np.ndarray, tolerance_rotation: np.ndarray | None = None) -> tuple[np.ndarray, RangedIKDiagnostics]:
@@ -206,7 +206,7 @@ class RangedIK:
             objective.penalty_breakdown(result.task_costs),
             "ranged",
             result.converged,
-            objective.tolerance_ema_weight,
+            objective.release_loss_multiplier,
         )
         return result.q, diagnostics
 

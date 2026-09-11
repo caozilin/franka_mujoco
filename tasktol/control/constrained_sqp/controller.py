@@ -11,7 +11,7 @@ from ..ranged_ik.objective import (
     MotionState,
     ObjectiveSettings,
     make_controller_objective,
-    tolerance_ema_weights_for_tasks,
+    release_loss_multipliers_for_tasks,
 )
 from ..ranged_ik.types import (
     AxisTask,
@@ -51,9 +51,10 @@ class ConstrainedSQPDiagnostics:
     effective_constraint_violation: float
     status: str
     controller_mode: str = "sqp"
-    tolerance_ema_weight: float = 0.05
+    release_loss_multiplier: float = 0.05
     current_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
+    incremental_release_rad: np.ndarray | None = None
     predicted_tolerance_violation_rad: np.ndarray | None = None
 
 
@@ -62,13 +63,13 @@ def rotation_release_error_and_jacobian(
     state,
     step: RotationReleaseStep,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return nominal-relative fixed-XYZ release coordinates and Jacobian.
+    """Return total stage-relative coordinates and their analytic Jacobian.
 
     The maintained SQP backend uses this function for its stage-relative chart.
     """
     reference = step.stage_reference_rotation()
     angular_world = state.rotation @ state.jacobian[3:]
-    error = step.coordinates(state.rotation)
+    error = step.stage_relative_coordinates(state.rotation)
     jacobian = nominal_rotation_coordinate_jacobian(
         state.rotation, reference, angular_world, step.tolerance_frame,
     )
@@ -118,8 +119,8 @@ class ConstrainedSQPIK:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
         if weights.shape not in ((8,), (9,)):
             raise ValueError("Expected eight or nine objective weights.")
-        tolerance_weight = (
-            self.objective_settings.tolerance_weight
+        release_loss_weight = (
+            self.objective_settings.release_loss_weight
             if weights.size == 8 else weights[8]
         )
         updated = replace(
@@ -132,37 +133,39 @@ class ConstrainedSQPIK:
             joint_limit_weight=weights[5],
             manipulability_weight=weights[6],
             self_collision_weight=weights[7],
-            tolerance_weight=tolerance_weight,
+            release_loss_weight=release_loss_weight,
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
             self.solver.reset()
 
-    def set_tolerance_ema_weight(
+    def set_release_loss_schedule(
         self, offset: float, gain: float, power: float,
     ) -> None:
-        """Set the EMA multiplier ``offset + gain*a**power``."""
+        """Set the intent/activity release multiplier schedule."""
         values = np.asarray((offset, gain, power), dtype=float)
         if not np.all(np.isfinite(values)) or np.any(values < 0.0):
-            raise ValueError("Tolerance EMA parameters must be finite and non-negative.")
+            raise ValueError("Release-loss parameters must be finite and non-negative.")
         if power <= 0.0:
-            raise ValueError("Tolerance EMA power must be positive.")
+            raise ValueError("Release-loss power must be positive.")
         updated = replace(
             self.objective_settings,
-            tolerance_ema_offset=float(offset),
-            tolerance_ema_gain=float(gain),
-            tolerance_ema_power=float(power),
+            release_loss_offset=float(offset),
+            release_loss_gain=float(gain),
+            release_loss_power=float(power),
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
             self.solver.reset()
 
-    def tolerance_ema_weights(
+    def release_loss_multipliers(
         self,
         tasks: tuple[AxisTask, ...] | list[AxisTask],
     ) -> np.ndarray:
         """Return the live release weights used by this SQP instance."""
-        return tolerance_ema_weights_for_tasks(tasks, self.objective_settings)
+        return release_loss_multipliers_for_tasks(
+            tasks, self.objective_settings,
+        )
 
     def set_axis_task(self, axis: int, task: AxisTask | None) -> None:
         validate_axis_task(axis, task)
@@ -410,7 +413,7 @@ class ConstrainedSQPIK:
         if rotation_release_step is None:
             release_candidate = None
         else:
-            release_error = rotation_release_step.coordinates(
+            release_error = rotation_release_step.stage_relative_coordinates(
                 command_state.rotation,
             )
             release_candidate = RotationReleaseCandidate(
@@ -421,6 +424,11 @@ class ConstrainedSQPIK:
                 ),
                 predicted_tolerance_violation_rad=(
                     rotation_release_step.predicted_violation(release_error)
+                ),
+                incremental_release_rad=(
+                    rotation_release_step.incremental_release_coordinates(
+                        command_state.rotation,
+                    )
                 ),
             )
         diagnostics = ConstrainedSQPDiagnostics(
@@ -442,9 +450,10 @@ class ConstrainedSQPIK:
                 command_constraints.inequality_violation
             ),
             status=result.status,
-            tolerance_ema_weight=objective.tolerance_ema_weight,
+            release_loss_multiplier=objective.release_loss_multiplier,
             current_tolerance_release_rad=None if release_candidate is None else release_candidate.current_tolerance_release_rad,
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
+            incremental_release_rad=None if release_candidate is None else release_candidate.incremental_release_rad,
             predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,
         )
         return command, diagnostics

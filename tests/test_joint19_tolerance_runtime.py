@@ -9,29 +9,29 @@ import numpy as np
 
 from tasktol.geometry import rotation_matrix
 from tasktol.tasks.phases import ManipulationPhase
+from tasktol.tolerance.annotations import box_tolerance_frame
 from tasktol.tolerance.prediction import (
     MODEL_TOLERANCE_MAXIMUM_RAD,
-    StagePredictionEMA,
+    StagePredictionDecoder,
     _GROUND_TRUTH_DEG,
     ground_truth_tolerance_bounds_rad,
 )
+from tasktol.tolerance.state import RotationalToleranceState
 
 
 def _rotation_6d(rotation: np.ndarray) -> np.ndarray:
     return np.concatenate((rotation[:, 0], rotation[:, 1]))
 
 
-def test_joint19_pose_filter_leaves_directional_bounds_raw_for_descriptor_ema() -> None:
-    ema = StagePredictionEMA()
+def test_joint19_decoder_is_stateless_and_leaves_ema_to_descriptor() -> None:
+    decoder = StagePredictionDecoder()
     identity = np.eye(3)
     rotated = rotation_matrix(np.array((0.0, 0.0, np.pi / 2.0)))
-    first = ema.update(
+    first = decoder.decode(
         ManipulationPhase.PREGRASP,
-        0,
         _rotation_6d(identity),
         np.array((-1.0, 0.1, 0.2, 9.0, 0.3, 9.0)),
     )
-    assert first.initialized
     np.testing.assert_allclose(first.target_rotation, identity)
     np.testing.assert_allclose(
         first.clipped_tolerance_bounds_rad,
@@ -42,18 +42,17 @@ def test_joint19_pose_filter_leaves_directional_bounds_raw_for_descriptor_ema() 
         ),
     )
 
-    second = ema.update(
+    second = decoder.decode(
         ManipulationPhase.PREGRASP,
-        0,
         _rotation_6d(rotated),
         np.zeros(6),
     )
-    assert not second.initialized
     np.testing.assert_allclose(
         second.tolerance_bounds_rad,
         np.zeros(6),
     )
-    # Matrix EMA is projected back to a proper 9D rotation.
+    np.testing.assert_allclose(second.target_rotation, rotated, atol=1e-12)
+    # Decoding still returns a proper SO(3) rotation.
     np.testing.assert_allclose(
         second.target_rotation.T @ second.target_rotation,
         np.eye(3),
@@ -61,16 +60,37 @@ def test_joint19_pose_filter_leaves_directional_bounds_raw_for_descriptor_ema() 
     )
     assert np.isclose(np.linalg.det(second.target_rotation), 1.0)
 
-    # A new stable stage owns a new EMA rather than inheriting Pre values.
-    post = ema.update(
+    post = decoder.decode(
         ManipulationPhase.POSTGRASP,
-        0,
         _rotation_6d(rotated),
         np.full(6, 0.1),
     )
-    assert post.initialized
     np.testing.assert_allclose(post.target_rotation, rotated, atol=1e-12)
     np.testing.assert_allclose(post.tolerance_bounds_rad, np.full(6, 0.1))
+
+
+def test_descriptor_alpha_one_tracks_each_decoded_prediction_exactly() -> None:
+    decoder = StagePredictionDecoder()
+    state = RotationalToleranceState(tolerance_prediction_ema_alpha=1.0)
+    semantic_key = ("task", "pregrasp", 0)
+    for angle, bounds in ((0.1, 0.2), (0.7, 0.4)):
+        rotation = rotation_matrix(np.array((0.0, angle, 0.0)))
+        prediction = decoder.decode(
+            ManipulationPhase.PREGRASP,
+            _rotation_6d(rotation),
+            np.full(6, bounds),
+        )
+        raw_frame = box_tolerance_frame(prediction.target_rotation)
+        state.configure_stage(
+            0,
+            prediction.target_rotation,
+            raw_frame,
+            np.full(3, bounds),
+            stage_key=semantic_key,
+        )
+        np.testing.assert_allclose(state.frame, raw_frame, atol=1e-12)
+        np.testing.assert_allclose(state.negative_limits, bounds)
+        np.testing.assert_allclose(state.positive_limits, bounds)
 
 
 def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:

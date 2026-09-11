@@ -14,13 +14,16 @@
     <default class="narrow_box_cylinder_contact">
       <!-- Keep the exact cylinder as visual/evaluation geometry.  The smooth
            contact capsule has the same total length and diameter. -->
-      <geom type="capsule" condim="3" density="0" priority="2"
-            friction="0.80 0.002 0.0002"
-            solref="0.030 1" solimp="0.85 0.95 0.010"/>
+      <!-- Match the existing lying-cylinder contact parameters while held.
+           The box geoms have higher priority and therefore replace these
+           with their softer release parameters only at cylinder-box contact. -->
+      <geom type="capsule" condim="6" density="0" priority="0"
+            friction="3.0 0.05 0.010"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
     </default>
     <default class="narrow_box_contact">
       <geom type="box" material="narrow_box_wood_material"
-            condim="3" friction="0.90 0.001 0.0001"
+            priority="1" condim="3" friction="0.90 0.001 0.0001"
             solref="0.018 1" solimp="0.90 0.97 0.006"/>
     </default>
   </default>

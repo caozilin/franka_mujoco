@@ -15,6 +15,21 @@ Position and Specific rotation are deliberately removed from the weighted
 objective. They cannot be traded against smoothness, manipulability, collision,
 or a ranged-rotation preference.
 
+The rotational constraints and release objective deliberately use different
+references. Hard admissibility uses `R_ref = Q_s @ R_nom` and the total
+stage-relative coordinate `e(q) = xyz(F.T @ R_fk(q) @ R_ref.T @ F)`. Specific
+axes impose `e_i = 0`; tolerant axes impose the effective hard box.
+
+The secondary objective charges only current-cycle additional release. The
+previous accepted physical/nominal pair is advanced by the current reference
+motion to form `R_carry`. Its tolerant coordinates are retained and its
+Specific coordinates are zeroed in the current chart to form a frozen
+constraint-consistent `R_loss`. The sole TaskTol rotational preference is then
+`rho(delta_i(q))`, where
+`delta(q) = xyz(F.T @ R_fk(q) @ R_loss.T @ F)`, on tolerant axes only. There is
+no total-stage release penalty, range-wall loss, or separate preference-goal
+attraction in this path.
+
 ## Open-source implementation references
 
 The solver is an independent NumPy implementation following the public
@@ -53,7 +68,7 @@ paper-faithful PANOC implementation:
 
 - the Cartesian constraint Jacobian is analytic, including the SO(3)
   left-Jacobian inverse required by the rotation logarithm;
-- pose, range, intent, velocity, acceleration, jerk, and joint-limit objective
+- incremental release, velocity, acceleration, jerk, and joint-limit objective
   gradients are analytic;
 - manipulability and self-collision retain forward finite differences;
 - those two expensive gradients are reused only inside one SQP solve while the

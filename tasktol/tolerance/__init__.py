@@ -6,7 +6,7 @@ from .state import (
     ORIENTATION_REFERENCE_STAGE_RELATIVE,
     RotationalToleranceState,
 )
-from .projection import projected_release_target
+from .projection import constraint_consistent_release_loss_reference
 from .oracle import (
     PlannedSubtaskTolerance,
     PlannedTaskTolerance,
@@ -40,7 +40,7 @@ __all__ = (
     "PlannedTaskTolerance",
     "PlannedSubtaskTolerance",
     "RotationalToleranceState",
-    "projected_release_target",
+    "constraint_consistent_release_loss_reference",
     "ORIENTATION_REFERENCE_MODES",
     "ORIENTATION_REFERENCE_STAGE_RELATIVE",
     "StageTolerance",

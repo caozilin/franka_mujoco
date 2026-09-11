@@ -9,7 +9,9 @@ from tasktol.geometry import (
     rotation_tolerance_coordinates,
 )
 from tasktol.tolerance.frame import ToleranceFrameEMA, ToleranceLimitsEMA
-from tasktol.tolerance.projection import projected_release_target
+from tasktol.tolerance.projection import (
+    constraint_consistent_release_loss_reference,
+)
 from tasktol.tolerance.state import RotationalToleranceState
 
 
@@ -82,6 +84,25 @@ def test_rotational_descriptor_exposes_raw_and_filtered_directional_bounds() -> 
     )
 
 
+def test_same_stage_target_update_does_not_reset_intent() -> None:
+    state = RotationalToleranceState()
+    key = ("task", "pregrasp", 0)
+    state.configure_stage(
+        0, np.eye(3), np.eye(3), np.full(3, 0.3), stage_key=key,
+    )
+    state.ranged[:] = True
+    state.update_intent(np.array((0.08, 0.0, 0.0)), dt=0.1)
+    before = state.intent_preference.copy()
+    state.configure_stage(
+        0,
+        rotation_matrix(np.array((0.2, 0.0, 0.0))),
+        rotation_matrix(np.array((0.0, 0.2, 0.0))),
+        np.full(3, 0.5),
+        stage_key=key,
+    )
+    np.testing.assert_allclose(state.intent_preference, before)
+
+
 def test_projection_keeps_tolerant_coordinates_and_zeroes_specific() -> None:
     frame = rotation_matrix(np.array((0.2, -0.1, 0.3)))
     reference = rotation_matrix(np.array((-0.1, 0.3, 0.2)))
@@ -92,12 +113,11 @@ def test_projection_keeps_tolerant_coordinates_and_zeroes_specific() -> None:
         @ reference
     )
     mask = np.array((True, False, True))
-    projected, coordinates = projected_release_target(
+    projected, coordinates = constraint_consistent_release_loss_reference(
         reference,
         candidate,
         frame,
         mask,
-        reference_rotation=reference,
     )
 
     original = rotation_tolerance_coordinates(candidate, reference, frame)

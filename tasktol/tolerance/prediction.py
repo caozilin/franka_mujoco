@@ -6,52 +6,36 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..geometry import project_to_rotation_matrix, rotation_6d_to_matrix
+from ..geometry import rotation_6d_to_matrix
 from ..tasks.phases import ManipulationPhase
 
 
-PREDICTION_EMA_NEW_WEIGHT = 0.25
-PREDICTION_EMA_OLD_WEIGHT = 0.75
 MODEL_TOLERANCE_MAXIMUM_RAD = np.radians(
     (30.0, 30.0, 30.0, 30.0, 30.0, 30.0),
 )
 
 
 @dataclass(frozen=True)
-class FilteredStagePrediction:
+class DecodedStagePrediction:
     target_rotation: np.ndarray
     tolerance_bounds_rad: np.ndarray
     raw_target_rotation_6d: np.ndarray
     raw_target_rotation: np.ndarray
     raw_tolerance_bounds_rad: np.ndarray
     clipped_tolerance_bounds_rad: np.ndarray
-    initialized: bool
 
 
-class StagePredictionEMA:
-    """Filter the joint19 stage target; tolerance EMA lives in its descriptor."""
+class StagePredictionDecoder:
+    """Statelessly decode joint19 rotations and clip directional bounds."""
 
-    def __init__(self, new_weight: float = PREDICTION_EMA_NEW_WEIGHT) -> None:
-        self.new_weight = float(new_weight)
-        if not 0.0 < self.new_weight <= 1.0:
-            raise ValueError("Prediction EMA new weight must be in (0, 1]")
-        self.old_weight = 1.0 - self.new_weight
-        self._semantic_key: tuple[int, int] | None = None
-        self._target: np.ndarray | None = None
-
-    def reset(self) -> None:
-        self._semantic_key = None
-        self._target = None
-
-    def update(
+    def decode(
         self,
         phase: ManipulationPhase,
-        subtask_index: int,
         target_rotation_6d: np.ndarray,
         tolerance_bounds_rad: np.ndarray,
-    ) -> FilteredStagePrediction:
+    ) -> DecodedStagePrediction:
         if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
-            raise ValueError("Joint19 predictions are filtered only in Pre/Post")
+            raise ValueError("Joint19 predictions are decoded only in Pre/Post")
         raw_6d = np.asarray(target_rotation_6d, dtype=float).copy()
         raw_rotation = rotation_6d_to_matrix(
             raw_6d, "joint19 stage_target_pose",
@@ -60,24 +44,13 @@ class StagePredictionEMA:
         if raw_tolerance.shape != (6,) or not np.all(np.isfinite(raw_tolerance)):
             raise ValueError("joint19 rotation_tolerance must contain six finite values")
         clipped = np.clip(raw_tolerance, 0.0, MODEL_TOLERANCE_MAXIMUM_RAD)
-        semantic_key = (int(phase), int(subtask_index))
-        initialized = self._semantic_key != semantic_key or self._target is None
-        if initialized:
-            self._target = raw_rotation.copy()
-            self._semantic_key = semantic_key
-        else:
-            self._target = project_to_rotation_matrix(
-                self.old_weight * self._target
-                + self.new_weight * raw_rotation
-            )
-        return FilteredStagePrediction(
-            target_rotation=self._target.copy(),
+        return DecodedStagePrediction(
+            target_rotation=raw_rotation.copy(),
             tolerance_bounds_rad=clipped.copy(),
             raw_target_rotation_6d=raw_6d,
             raw_target_rotation=raw_rotation,
             raw_tolerance_bounds_rad=raw_tolerance,
             clipped_tolerance_bounds_rad=clipped,
-            initialized=initialized,
         )
 
 
@@ -158,10 +131,8 @@ def ground_truth_tolerance_bounds_rad(
 
 
 __all__ = (
-    "FilteredStagePrediction",
+    "DecodedStagePrediction",
     "MODEL_TOLERANCE_MAXIMUM_RAD",
-    "PREDICTION_EMA_NEW_WEIGHT",
-    "PREDICTION_EMA_OLD_WEIGHT",
-    "StagePredictionEMA",
+    "StagePredictionDecoder",
     "ground_truth_tolerance_bounds_rad",
 )

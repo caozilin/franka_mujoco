@@ -265,7 +265,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
-    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight, objective_settings.tolerance_weight))
+    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight, objective_settings.release_loss_weight))
     initial_scene_choice = _resolved_initial_scene_choice(
         args.scene_group,
         args.scene,
@@ -307,7 +307,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     cached_snapshot = None
     started = time.monotonic()
     diagnostics = None
-    live_tolerance_ema_weights = np.full(3, np.nan)
+    live_release_loss_multipliers = np.full(3, np.nan)
     evaluation_recorder = MultiRateEvaluationRecorder(
         model, handles, TELEOP_DT,
     )
@@ -412,7 +412,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal preset_evaluator, preset_evaluator_frame
         nonlocal preset_result_status
         nonlocal observed_dynamic_replans
-        nonlocal live_tolerance_ema_weights
+        nonlocal live_release_loss_multipliers
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -1030,12 +1030,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     target.rotation,
                     (constrained_sqp,),
                 )
-                live_tolerance_ema_weights = constrained_sqp.tolerance_ema_weights(
+                live_release_loss_multipliers = constrained_sqp.release_loss_multipliers(
                     rotation_tasks,
                 )
                 # The release controller owns the rotational command in every
                 # phase.  A zero mask means all axes are strict for this
-                # stage, but still uses the same nominal-relative SO(3) path,
+                # stage, but still uses the same stage-relative SO(3) path,
                 # so grasp/release cannot fall back to target-relative
                 # correction.
                 release_step = release_state.prepare_cycle(
@@ -1051,7 +1051,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotation_release_step=release_step,
                 )
                 if diagnostics.feasible:
-                    release_state.commit(joint_target)
+                    release_state.commit(joint_target, release_step)
                 optimized_pose = constrained_sqp.kinematics.evaluate(
                     joint_target,
                     include_manipulability=False,
@@ -1183,10 +1183,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 np.degrees(data.qpos[handles.qpos_ids]), position,
                 rotation, goal_error, diagnostics,
                 home_hold, tolerance_deg, active_dofs[3:], rotational_tolerance.intent_preference,
-                # This line is the bias-adjusted optimizer-vs-nominal
-                # release in the stage's tolerance coordinates.
+                # Total stage-relative release in the current tolerance chart.
                 np.degrees(stage_release_error),
-                live_tolerance_ema_weights,
+                live_release_loss_multipliers,
             )
             panel.evaluation(
                 evaluation_summary,

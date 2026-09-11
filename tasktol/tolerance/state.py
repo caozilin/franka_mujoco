@@ -65,8 +65,6 @@ class RotationalToleranceState:
     _intent_confidence: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _instant_activity: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _instant_action: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
-    _stage_targets: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
-    _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _frame_ema: ToleranceFrameEMA = field(init=False, repr=False)
     _limits_ema: ToleranceLimitsEMA = field(init=False, repr=False)
     _descriptor_stage_key: Hashable | None = field(
@@ -109,8 +107,6 @@ class RotationalToleranceState:
             raise ValueError("Invalid rotational tolerance state shape.")
         if not 0 <= self.active_stage < ROTATION_STAGE_COUNT:
             raise ValueError("Active tolerance stage is out of range.")
-        self._stage_targets[:] = self.target
-        self._stage_frames[:] = self.frame
 
     def update_tolerance_frame(
         self,
@@ -169,8 +165,8 @@ class RotationalToleranceState:
     ) -> None:
         """Activate one stage and adopt its goal, axes and tolerances.
 
-        A semantic stage-key or target change resets that stage's intent
-        filter. Frame, bounds, and mask changes do not create a new stage.
+        Only a semantic stage-key change resets that stage's intent filter.
+        Same-stage target, frame, bounds, and mask updates preserve intent.
         """
         if not 0 <= stage < ROTATION_STAGE_COUNT:
             raise IndexError("Tolerance stage is out of range.")
@@ -197,17 +193,12 @@ class RotationalToleranceState:
         key = stage if stage_key is None else stage_key
         stage_changed = key != self._descriptor_stage_key
         self._descriptor_stage_key = key
-        target_changed = not np.allclose(
-            target, self._stage_targets[stage], atol=1e-10,
-        )
-        self._stage_targets[stage] = target
-        if stage_changed or target_changed:
+        if stage_changed:
             self._intent_signed[stage] = 0.0
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
             self._instant_activity[stage] = 0.0
             self._instant_action[stage] = 0.0
-        self._stage_frames[stage] = frame
         self.active_stage = stage
         self.target = target.copy()
         self._signed_limits_are_custom = bool(
@@ -321,10 +312,9 @@ class RotationalToleranceState:
         if self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
         if self.ranged[axis]:
-            # Release tolerance is measured from the current nominal-relative
-            # SO(3) residual.  It is deliberately not expressed as an
-            # absolute error around a stage pose: that chart created a second,
-            # contradictory reference for the same rotational axis.
+            # The release step interprets these limits as a stage-relative
+            # SO(3) hard box. The objective separately uses its frozen
+            # physical R_loss reference and never treats the box as a wall.
             negative_limit = float(
                 self.negative_limits[axis]
                 if self._signed_limits_are_custom
@@ -335,13 +325,6 @@ class RotationalToleranceState:
                 if self._signed_limits_are_custom
                 else self.limits[axis]
             )
-            # An explicitly unbounded released axis is a genuinely free
-            # optimizer dimension.  Do not approximate infinity with a large
-            # Euler-angle interval: that creates artificial walls and chart
-            # singularities in the experiment intended to measure natural
-            # SQP release.
-            if np.isposinf(negative_limit) and np.isposinf(positive_limit):
-                return AxisTask(TaskKind.FREE)
             # A zero coefficient must not become a degenerate flat range:
             # the SQP active-set QP would receive two dependent inequalities.
             # Collapse it to a strict zero-increment task.

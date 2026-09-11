@@ -35,9 +35,6 @@ class AxisTask:
     # Every optimizer combines it with ``preference_weight`` (the filtered
     # memory) so a newly-started VLA command is never delayed by the filter.
     instantaneous_activity: float = 0.0
-    # Candidate error produced by advancing the previous controller reference
-    # with the current VLA increment. Used by the shared residual penalty.
-    instantaneous_release_goal: float | None = None
     # Optional absolute pose-error bounds shared by every optimizer backend.
     absolute_lower: float | None = None
     absolute_upper: float | None = None
@@ -70,11 +67,6 @@ def validate_axis_task(axis: int, task: AxisTask | None) -> None:
         or not 0.0 <= task.instantaneous_activity <= 1.0
     ):
         raise ValueError("Instantaneous task activity must be in [0, 1].")
-    if (
-        task.instantaneous_release_goal is not None
-        and not np.isfinite(task.instantaneous_release_goal)
-    ):
-        raise ValueError("Instantaneous release goal must be finite.")
     if (task.absolute_lower is None) != (task.absolute_upper is None):
         raise ValueError("Absolute task bounds must be supplied together.")
     if (

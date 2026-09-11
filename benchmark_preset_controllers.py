@@ -306,7 +306,7 @@ def _run(case: Case) -> dict[str, Any]:
                 rotation_release_step=release_step,
             )
             if diagnostics.feasible:
-                release_state.commit(joint_target)
+                release_state.commit(joint_target, release_step)
             solver_elapsed_ms = (time.perf_counter() - solve_started) * 1000.0
         else:
             solve_started = time.perf_counter()

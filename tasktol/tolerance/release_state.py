@@ -7,7 +7,12 @@ from typing import Callable, Hashable
 
 import numpy as np
 
-from ..geometry import stage_relative_rotation_coordinates, stage_reference_rotation
+from ..geometry import (
+    rotation_tolerance_coordinates,
+    stage_relative_rotation_coordinates,
+    stage_reference_rotation,
+)
+from .projection import constraint_consistent_release_loss_reference
 
 
 @dataclass(frozen=True)
@@ -23,6 +28,8 @@ class RotationReleaseStep:
     current_stage_relative_error: np.ndarray
     effective_lower_limits: np.ndarray
     effective_upper_limits: np.ndarray
+    carried_rotation: np.ndarray
+    release_loss_reference_rotation: np.ndarray
 
     def __post_init__(self) -> None:
         for name in (
@@ -35,6 +42,8 @@ class RotationReleaseStep:
             "current_stage_relative_error",
             "effective_lower_limits",
             "effective_upper_limits",
+            "carried_rotation",
+            "release_loss_reference_rotation",
         ):
             value = np.asarray(getattr(self, name)).copy()
             value.setflags(write=False)
@@ -46,11 +55,22 @@ class RotationReleaseStep:
             self.nominal_rotation,
         )
 
-    def coordinates(self, rotation: np.ndarray) -> np.ndarray:
+    def stage_relative_coordinates(self, rotation: np.ndarray) -> np.ndarray:
+        """Return total stage release used only for hard admissibility."""
         return stage_relative_rotation_coordinates(
             rotation,
             self.nominal_rotation,
             self.stage_handoff_relative_rotation_base,
+            self.tolerance_frame,
+        )
+
+    def incremental_release_coordinates(
+        self, rotation: np.ndarray,
+    ) -> np.ndarray:
+        """Return this cycle's additional release relative to frozen R_loss."""
+        return rotation_tolerance_coordinates(
+            rotation,
+            self.release_loss_reference_rotation,
             self.tolerance_frame,
         )
 
@@ -75,6 +95,7 @@ class RotationReleaseCandidate:
     stage_relative_error_fixed_xyz_rad: np.ndarray
     current_tolerance_release_rad: np.ndarray
     predicted_tolerance_violation_rad: np.ndarray
+    incremental_release_rad: np.ndarray
 
 
 @dataclass
@@ -86,6 +107,9 @@ class RotationReleaseState:
         default_factory=lambda: np.eye(3),
     )
     accepted_rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
+    accepted_nominal_rotation: np.ndarray = field(
+        default_factory=lambda: np.eye(3),
+    )
     rotation_for_joint: Callable[[np.ndarray], np.ndarray] | None = field(
         default=None,
         repr=False,
@@ -96,6 +120,7 @@ class RotationReleaseState:
         self.stage_key = None
         self.stage_handoff_relative_rotation_base = np.eye(3)
         self.accepted_rotation = np.eye(3)
+        self.accepted_nominal_rotation = np.eye(3)
 
     def begin_stage(
         self,
@@ -113,6 +138,7 @@ class RotationReleaseState:
         self.stage_key = stage_key
         self.stage_handoff_relative_rotation_base = optimized @ nominal.T
         self.accepted_rotation = optimized.copy()
+        self.accepted_nominal_rotation = nominal.copy()
         if rotation_for_joint is not None:
             self.rotation_for_joint = rotation_for_joint
 
@@ -136,10 +162,23 @@ class RotationReleaseState:
             raise ValueError("Release mask and limits must have shape (3,)")
         if np.any(lower > 0.0) or np.any(upper < 0.0) or np.any(lower > upper):
             raise ValueError("Release limits must satisfy lower <= 0 <= upper")
+        handoff = self.stage_handoff_relative_rotation_base
+        accepted_reference = stage_reference_rotation(
+            handoff, self.accepted_nominal_rotation,
+        )
+        current_reference = stage_reference_rotation(handoff, nominal)
+        reference_motion = current_reference @ accepted_reference.T
+        carried_rotation = reference_motion @ self.accepted_rotation
+        loss_reference, _ = constraint_consistent_release_loss_reference(
+            current_reference,
+            carried_rotation,
+            frame,
+            ranged,
+        )
         current_error = stage_relative_rotation_coordinates(
             self.accepted_rotation,
             nominal,
-            self.stage_handoff_relative_rotation_base,
+            handoff,
             frame,
         )
         return RotationReleaseStep(
@@ -154,6 +193,8 @@ class RotationReleaseState:
             current_stage_relative_error=current_error.copy(),
             effective_lower_limits=np.minimum(lower, current_error),
             effective_upper_limits=np.maximum(upper, current_error),
+            carried_rotation=carried_rotation.copy(),
+            release_loss_reference_rotation=loss_reference.copy(),
         )
 
     def candidate(
@@ -169,25 +210,33 @@ class RotationReleaseState:
             rotation = np.asarray(self.rotation_for_joint(command), dtype=float)
         else:
             raise ValueError("A joint-to-rotation evaluator is required")
-        error = step.coordinates(rotation)
+        error = step.stage_relative_coordinates(rotation)
+        incremental_release = step.incremental_release_coordinates(rotation)
         return RotationReleaseCandidate(
             rotation=rotation.copy(),
             stage_relative_error_fixed_xyz_rad=error.copy(),
             current_tolerance_release_rad=np.where(step.mask, error, 0.0),
             predicted_tolerance_violation_rad=step.predicted_violation(error),
+            incremental_release_rad=incremental_release.copy(),
         )
 
-    def commit(self, q_solution: np.ndarray) -> None:
-        """Update the last published optimized physical rotation."""
+    def commit(
+        self, q_solution: np.ndarray, step: RotationReleaseStep,
+    ) -> None:
+        """Atomically accept a publishable physical/nominal snapshot pair."""
         command = np.asarray(q_solution, dtype=float)
         if command.shape == (3, 3):
-            self.accepted_rotation = command.copy()
+            accepted = command.copy()
         elif self.rotation_for_joint is not None:
-            self.accepted_rotation = np.asarray(
+            accepted = np.asarray(
                 self.rotation_for_joint(command), dtype=float,
             ).copy()
         else:
             raise ValueError("A joint-to-rotation evaluator is required")
+        if accepted.shape != (3, 3):
+            raise ValueError("Accepted rotation must have shape (3, 3)")
+        self.accepted_rotation = accepted
+        self.accepted_nominal_rotation = step.nominal_rotation.copy()
 
 
 __all__ = (

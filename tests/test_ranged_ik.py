@@ -107,19 +107,19 @@ def test_task_objective_is_zero_based() -> None:
     assert all(np.isclose(value, 0.0) for value in breakdown.values()), breakdown
 
 
-def test_tolerance_loss_has_its_own_weighted_chart_term() -> None:
+def test_incremental_release_has_its_own_weighted_chart_term() -> None:
     from tasktol.control.ranged_ik.objective import RangedObjective
 
     parts = {
         "pose_5_flat_range": 2.0,
-        "pose_5_instantaneous_release": 3.0,
+        "pose_5_incremental_release": 3.0,
         "velocity": 4.0,
     }
     breakdown = RangedObjective.penalty_breakdown(
         type("DiagnosticObjective", (), {})(), parts,
     )
     assert breakdown["Pose tracking"] == 2.0
-    assert breakdown["Tolerance loss"] == 3.0
+    assert breakdown["Incremental release"] == 3.0
     assert breakdown["Motion smoothness"] == 4.0
 
 
@@ -176,17 +176,17 @@ def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> Non
         preference_weight=0.1,
         instantaneous_activity=1.0,
     )
-    idle_loss, _, idle_weight = objective._instantaneous_release_loss(0.1, idle)
-    remembered_loss, _, remembered_weight = objective._instantaneous_release_loss(
+    idle_loss, _, idle_weight = objective._incremental_release_loss(0.1, idle)
+    remembered_loss, _, remembered_weight = objective._incremental_release_loss(
         0.1, remembered,
     )
-    fresh_loss, _, fresh_weight = objective._instantaneous_release_loss(0.1, fresh)
+    fresh_loss, _, fresh_weight = objective._incremental_release_loss(0.1, fresh)
     assert 0.0 < idle_weight < remembered_weight < fresh_weight
     assert idle_loss < remembered_loss < fresh_loss
     assert np.isclose(
         fresh_weight,
-        objective.settings.tolerance_ema_offset
-        + objective.settings.tolerance_ema_gain,
+        objective.settings.release_loss_offset
+        + objective.settings.release_loss_gain,
     )
     expected_specific_loss = float(
         groove(0.1, 0.0, objective.groove_loss)
@@ -196,22 +196,14 @@ def test_symmetric_tolerance_penalty_uses_instant_action_and_ema_memory() -> Non
     )
     assert np.isclose(fresh_loss, expected_specific_loss)
     assert np.isclose(
-        objective._instantaneous_release_loss(0.1, fresh)[1],
+        objective._incremental_release_loss(0.1, fresh)[1],
         expected_specific_derivative,
     )
-    holding = AxisTask(
-        TaskKind.FLAT_RANGE,
-        lower=-0.5,
-        upper=0.5,
-        instantaneous_release_goal=0.2,
+    zero_loss, zero_derivative, _ = objective._incremental_release_loss(
+        0.0, idle,
     )
-    hold_loss, hold_derivative, _ = objective._instantaneous_release_loss(
-        0.2, holding,
-    )
-    centre_loss, _, _ = objective._instantaneous_release_loss(0.0, holding)
-    assert hold_loss == 0.0
-    assert hold_derivative == 0.0
-    assert centre_loss > 0.0
+    assert zero_loss == 0.0
+    assert zero_derivative == 0.0
 
 
 def test_symmetric_tolerance_penalty_matches_specific_loss_at_same_error() -> None:
@@ -227,15 +219,15 @@ def test_symmetric_tolerance_penalty_matches_specific_loss_at_same_error() -> No
     )
     narrow = AxisTask(TaskKind.FLAT_RANGE, lower=-0.2, upper=0.2)
     wide = AxisTask(TaskKind.FLAT_RANGE, lower=-1.0, upper=1.0)
-    narrow_loss, narrow_derivative, _ = objective._instantaneous_release_loss(
+    narrow_loss, narrow_derivative, _ = objective._incremental_release_loss(
         0.1, narrow,
     )
-    wide_loss, wide_derivative, _ = objective._instantaneous_release_loss(0.1, wide)
+    wide_loss, wide_derivative, _ = objective._incremental_release_loss(0.1, wide)
     assert np.isclose(narrow_loss, wide_loss)
     assert np.isclose(narrow_derivative, wide_derivative)
     epsilon = 1e-7
-    loss_plus = objective._instantaneous_release_loss(0.1 + epsilon, narrow)[0]
-    loss_minus = objective._instantaneous_release_loss(0.1 - epsilon, narrow)[0]
+    loss_plus = objective._incremental_release_loss(0.1 + epsilon, narrow)[0]
+    loss_minus = objective._incremental_release_loss(0.1 - epsilon, narrow)[0]
     assert np.isclose(
         narrow_derivative,
         (loss_plus - loss_minus) / (2.0 * epsilon),

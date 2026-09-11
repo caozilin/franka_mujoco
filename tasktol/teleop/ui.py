@@ -102,7 +102,7 @@ class KeyboardPanel:
         "semicolon": ("z", -0.002), "apostrophe": ("z", 0.002),
         "comma": ("pitch", -1.0), "period": ("pitch", 1.0),
     }
-    PENALTY_TERMS = ("Pose tracking", "Tolerance loss", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
+    PENALTY_TERMS = ("Pose tracking", "Incremental release", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#48c9b0", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
     WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 8),), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
     EVALUATION_METRICS = (
@@ -546,7 +546,7 @@ class KeyboardPanel:
         # Read-only live value of 0.05 + 0.95*a^2.  It is redrawn with the
         # penalty chart every telemetry cycle, but is deliberately not an
         # Entry because it is optimizer output rather than a user setting.
-        self._tolerance_ema_weights = np.full(3, np.nan)
+        self._release_loss_multipliers = np.full(3, np.nan)
         self._draw_penalty_chart({})
 
         telemetry = tk.Frame(self.root, bg="#24313f", padx=9, pady=5)
@@ -664,18 +664,18 @@ class KeyboardPanel:
             for column, (label, weight_index) in enumerate(self.WEIGHT_FIELDS[row]):
                 x = 96 + 56 * column
                 self.chart.create_text(x, y + 7, text=label, anchor="w", fill="#aab7c4", font=("Consolas", 8)); self.chart.create_window(x + 30, y + 7, window=self._weight_entries[weight_index])
-            if name == "Tolerance loss":
+            if name == "Incremental release":
                 axis_weights = "  ".join(
                     f"{axis} {value:.3f}" if np.isfinite(value) else f"{axis} --"
                     for axis, value in zip(
                         ("Rx", "Ry", "Rz"),
-                        self._tolerance_ema_weights,
+                        self._release_loss_multipliers,
                         strict=True,
                     )
                 )
                 self.chart.create_text(
                     158, y + 7,
-                    text=f"EMA {axis_weights}", anchor="w",
+                    text=f"mult {axis_weights}", anchor="w",
                     fill="#aab7c4", font=("Consolas", 8),
                 )
             self.chart.create_rectangle(bar_left, y, bar_right, y + 14, fill="#263746", outline="")
@@ -1237,15 +1237,15 @@ class KeyboardPanel:
         )
         self._draw_evaluation_chart(summary)
 
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, tolerance_ema_weights: np.ndarray | None = None) -> None:
-        live_ema_weights = np.asarray(
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, release_loss_multipliers: np.ndarray | None = None) -> None:
+        live_multipliers = np.asarray(
             np.full(3, np.nan)
-            if tolerance_ema_weights is None else tolerance_ema_weights,
+            if release_loss_multipliers is None else release_loss_multipliers,
             dtype=float,
         )
-        if live_ema_weights.shape != (3,):
-            raise ValueError("Tolerance EMA display requires Rx/Ry/Rz weights.")
-        self._tolerance_ema_weights = live_ema_weights.copy()
+        if live_multipliers.shape != (3,):
+            raise ValueError("Release-loss display requires Rx/Ry/Rz multipliers.")
+        self._release_loss_multipliers = live_multipliers.copy()
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]

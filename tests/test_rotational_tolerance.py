@@ -11,7 +11,9 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_tolerance_coordinates,
 )
-from tasktol.tolerance.projection import projected_release_target
+from tasktol.tolerance.projection import (
+    constraint_consistent_release_loss_reference,
+)
 from tasktol.tolerance.state import (
     DEFAULT_STAGE_LIMITS_DEG,
     DEFAULT_STAGE_RANGED,
@@ -44,7 +46,12 @@ def run_checks() -> None:
     state.positive_limits[:] = np.inf
     state.ranged[:] = True
     assert all(
-        state.task(axis).kind is TaskKind.FREE
+        state.task(axis).kind is TaskKind.FLAT_RANGE
+        for axis in range(3)
+    )
+    assert all(
+        np.isneginf(state.task(axis).lower)
+        and np.isposinf(state.task(axis).upper)
         for axis in range(3)
     )
     state.limits[:] = np.radians((30.0, 30.0, 30.0))
@@ -127,7 +134,7 @@ def run_checks() -> None:
     optimized = rotation_from_tolerance_coordinates(
         planned_next, frame, mixed_release,
     )
-    projected, projected_vector = projected_release_target(
+    projected, projected_vector = constraint_consistent_release_loss_reference(
         planned_next,
         optimized,
         frame,
@@ -228,14 +235,13 @@ def run_checks() -> None:
     state.active_stage = 0
     assert state.task(0).preference_weight < stage_two_weight
 
-    # The post-grasp stage owns a third independent target/frame and intent
-    # memory rather than aliasing the grasp/release stage.
+    # Same-semantic-stage target/frame updates preserve the intent memory.
     post_target = rotation_matrix(np.array((0.06, -0.04, 0.03))) @ frame
     post_frame = rotation_matrix(np.array((-0.02, 0.01, 0.05))) @ frame
     state.configure_stage(2, post_target, post_frame, state.limits)
     assert state.active_stage == 2
     assert np.allclose(state.actual_tolerance(post_target), np.zeros(3), atol=1e-10)
-    assert state.task(0).preference_weight == 0.0
+    assert state.task(0).preference_weight > 0.0
 
     # A frame-only update is a normal outer-cycle chart update. It must not
     # reset stage-local intent or reinterpret the stage as a lifecycle handoff.
@@ -267,12 +273,11 @@ def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
 
     for values in itertools.product((False, True), repeat=3):
         mask = np.asarray(values, dtype=bool)
-        projected, release = projected_release_target(
-            planned,
+        projected, release = constraint_consistent_release_loss_reference(
+            reference,
             optimized,
             frame,
             mask,
-            reference_rotation=reference,
         )
         expected = np.where(mask, optimized_coordinates, 0.0)
         np.testing.assert_allclose(
@@ -329,12 +334,11 @@ def test_mask_011_releases_only_euler_pitch_and_yaw_delta() -> None:
         frame,
         np.radians((13.0, 30.0, 42.0)),
     )
-    projected, _ = projected_release_target(
-        raw_planned,
+    projected, _ = constraint_consistent_release_loss_reference(
+        stage_target,
         optimized,
         frame,
         np.array((False, True, True)),
-        reference_rotation=stage_target,
     )
     coordinates = rotation_tolerance_coordinates(
         projected, stage_target, frame,

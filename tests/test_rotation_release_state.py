@@ -47,8 +47,8 @@ def test_effective_box_contains_an_existing_overrun_but_not_expansion() -> None:
 
     np.testing.assert_allclose(step.effective_lower_limits, (-0.2, 0.0, 0.0))
     np.testing.assert_allclose(step.effective_upper_limits, (0.4, 0.0, 0.0))
-    inward = step.coordinates(rotation_matrix(np.array((0.3, 0.0, 0.0))))
-    outward = step.coordinates(rotation_matrix(np.array((0.45, 0.0, 0.0))))
+    inward = step.stage_relative_coordinates(rotation_matrix(np.array((0.3, 0.0, 0.0))))
+    outward = step.stage_relative_coordinates(rotation_matrix(np.array((0.45, 0.0, 0.0))))
     assert inward[0] <= step.effective_upper_limits[0]
     assert outward[0] > step.effective_upper_limits[0]
     np.testing.assert_allclose(step.predicted_violation(outward), (0.25, 0.0, 0.0))
@@ -84,5 +84,48 @@ def test_commit_is_the_only_operation_that_updates_accepted_rotation() -> None:
 
     state.candidate(candidate, step)
     np.testing.assert_allclose(state.accepted_rotation, np.eye(3))
-    state.commit(candidate)
+    state.commit(candidate, step)
     np.testing.assert_allclose(state.accepted_rotation, candidate)
+    np.testing.assert_allclose(
+        state.accepted_nominal_rotation, step.nominal_rotation,
+    )
+
+
+def test_carrying_existing_release_with_nominal_motion_has_zero_cycle_loss() -> None:
+    nominal = rotation_matrix(np.array((0.0, 0.0, 0.1)))
+    accepted = rotation_matrix(np.array((0.0, 0.0, 0.35)))
+    state = _state(accepted, nominal)
+    first = state.prepare_cycle(
+        nominal, np.eye(3), np.array((False, False, True)),
+        np.array((0.0, 0.0, -0.5)), np.array((0.0, 0.0, 0.5)),
+    )
+    state.commit(accepted, first)
+
+    next_nominal = rotation_matrix(np.array((0.0, 0.0, 0.2)))
+    step = state.prepare_cycle(
+        next_nominal, np.eye(3), np.array((False, False, True)),
+        np.array((0.0, 0.0, -0.5)), np.array((0.0, 0.0, 0.5)),
+    )
+    np.testing.assert_allclose(
+        step.incremental_release_coordinates(step.carried_rotation),
+        0.0,
+        atol=1e-12,
+    )
+
+
+def test_loss_reference_removes_specific_frame_jitter_component() -> None:
+    state = _state(
+        rotation_matrix(np.array((0.2, 0.1, -0.1))), np.eye(3),
+    )
+    frame = rotation_matrix(np.array((0.1, -0.2, 0.15)))
+    step = state.prepare_cycle(
+        rotation_matrix(np.array((0.05, 0.04, -0.03))),
+        frame,
+        np.array((True, False, True)),
+        np.array((-0.5, 0.0, -0.5)),
+        np.array((0.5, 0.0, 0.5)),
+    )
+    loss_coordinates = step.stage_relative_coordinates(
+        step.release_loss_reference_rotation,
+    )
+    assert abs(loss_coordinates[1]) <= 1e-12

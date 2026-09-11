@@ -1438,7 +1438,7 @@ def run_counterfactual_trial(
                         rotation_release_step=release_step,
                     )
                     if diagnostics.feasible:
-                        release_state.commit(joint_target)
+                        release_state.commit(joint_target, release_step)
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
@@ -1939,7 +1939,7 @@ def run_counterfactual_trial(
             ]
             evaluation["sqp_release_measurement"] = (
                 "running positive and negative extrema of the optimizer-owned "
-                "nominal-relative SO(3) release on every released axis; "
+                "stage-relative SO(3) release on every released axis; "
                 "physical FK lag and contact disturbance are excluded"
             )
             evaluation["sqp_release_signs"] = release_signs

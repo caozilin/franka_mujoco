@@ -49,8 +49,8 @@ task vocabulary to experiments without changing keyboard semantics.  Example:
 ## Stage-relative rotational tolerance and VLA intent
 
 The live controller path treats the current VLA rotation increment as an
-unfiltered nominal command.  Filtering is applied only to a per-axis activity
-memory used by the tolerance-use penalty.  The effective activity is
+unfiltered nominal command. Filtering is applied only to a per-axis activity
+memory that scales the incremental-release penalty. The effective activity is
 `max(current_activity, filtered_activity)`, so motion onset is immediate while
 recent intent decays gradually after the command stops.
 
@@ -75,11 +75,16 @@ leave the predicted box, while an already-outside command may hold or return
 but cannot increase its violation. No accumulated release, Euler bias,
 clipped release target, or violation-dependent recovery objective is used.
 
-The stateless projection helper remains available only to preserve tolerant
-coordinates and zero Specific coordinates before SQP. It never clips against
-tolerance magnitudes. Telemetry separately reports the final stage-relative
-coordinate, violation of the original predicted box, and violation of the
-effective solver box.
+The accepted optimized rotation and its paired accepted nominal rotation are
+physical SO(3) snapshots. Each outer cycle advances that pair by the current
+reference motion to obtain `R_carry`. The stateless
+`constraint_consistent_release_loss_reference` projection preserves tolerant
+coordinates of `R_carry` and zeros Specific coordinates in the current frame,
+producing frozen `R_loss`. The TaskTol objective uses only
+`delta(q) = xyz(F.T @ R_fk(q) @ R_loss.T @ F)` on tolerant axes. It never
+subtracts coordinates from different frames, clips a solution, or propagates
+`R_loss` as a control reference. The published waypoint is exactly the
+publishable SQP solution.
 
 The default UI configuration uses the author branch's full objective
 weights (including 0.01 per self-collision pair).  Environment collision is

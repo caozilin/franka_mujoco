@@ -300,7 +300,7 @@ def _run(case: Case) -> dict[str, Any]:
                 rotation_release_step=release_step,
             )
             if diagnostics.feasible:
-                release_state.commit(joint_target)
+                release_state.commit(joint_target, release_step)
         else:
             joint_target, diagnostics = ranged.solve(
                 data, target, active_dofs, tolerance.frame,

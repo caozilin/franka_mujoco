@@ -93,7 +93,7 @@ class ToleranceLimitsEMA:
         return array.copy()
 
     def _blend(self, previous: np.ndarray, raw: np.ndarray) -> np.ndarray:
-        # Infinity denotes an explicitly FREE axis and has no meaningful
+        # Infinity denotes an explicitly unbounded tolerant axis and has no meaningful
         # interpolation with a finite trigger. Switch such axes immediately;
         # blend only pairs in the ordinary finite domain.
         blended = raw.copy()

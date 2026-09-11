@@ -72,8 +72,8 @@ from ..tolerance.runtime import (
 )
 from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.prediction import (
-    FilteredStagePrediction,
-    StagePredictionEMA,
+    DecodedStagePrediction,
+    StagePredictionDecoder,
     ground_truth_tolerance_bounds_rad,
 )
 from ..tolerance.state import (
@@ -221,8 +221,8 @@ class MuJoCoVLABenchmarkEnvironment:
         self._active_phase: ManipulationPhase | None = None
         self._active_subtask_index = 0
         self._rotation_release_state: RotationReleaseState | None = None
-        self._prediction_filter = StagePredictionEMA()
-        self._filtered_prediction: FilteredStagePrediction | None = None
+        self._prediction_decoder = StagePredictionDecoder()
+        self._decoded_prediction: DecodedStagePrediction | None = None
         self._ground_truth_stage_plan: PlannedTaskTolerance | None = None
         self._ground_truth_tolerance_bounds: dict[
             ManipulationPhase, np.ndarray
@@ -533,31 +533,30 @@ class MuJoCoVLABenchmarkEnvironment:
             },
         }
 
-    def _filter_policy_prediction(
+    def _decode_policy_prediction(
         self,
         phase: ManipulationPhase,
         policy_step: PolicyStep,
-    ) -> FilteredStagePrediction | None:
-        """Convert and filter joint19 output only during Pre/Post stages."""
-        self._filtered_prediction = None
+    ) -> DecodedStagePrediction | None:
+        """Decode joint19 output only during Pre/Post stages."""
+        self._decoded_prediction = None
         if not policy_step.has_predicted_tolerance:
             return None
         if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             return None
         assert policy_step.stage_target_rotation_6d is not None
         assert policy_step.rotation_tolerance_rad is not None
-        self._filtered_prediction = self._prediction_filter.update(
+        self._decoded_prediction = self._prediction_decoder.decode(
             phase,
-            self._active_subtask_index,
             policy_step.stage_target_rotation_6d,
             policy_step.rotation_tolerance_rad,
         )
-        return self._filtered_prediction
+        return self._decoded_prediction
 
     def _activate_tolerance_phase(
         self,
         phase: ManipulationPhase,
-        filtered_prediction: FilteredStagePrediction | None,
+        decoded_prediction: DecodedStagePrediction | None,
         *,
         semantic_changed: bool = False,
     ) -> None:
@@ -571,7 +570,7 @@ class MuJoCoVLABenchmarkEnvironment:
         ):
             if (
                 self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
-                and filtered_prediction is None
+                and decoded_prediction is None
                 and phase in (
                     ManipulationPhase.PREGRASP,
                     ManipulationPhase.POSTGRASP,
@@ -608,9 +607,9 @@ class MuJoCoVLABenchmarkEnvironment:
                         ground_truth["rotation_tolerance_rad"], dtype=float,
                     )
                 else:
-                    assert filtered_prediction is not None
-                    target_rotation = filtered_prediction.target_rotation
-                    bounds = filtered_prediction.tolerance_bounds_rad
+                    assert decoded_prediction is not None
+                    target_rotation = decoded_prediction.target_rotation
+                    bounds = decoded_prediction.tolerance_bounds_rad
                 tolerance_frame = box_tolerance_frame(target_rotation)
                 state.configure_stage(
                     stage,
@@ -672,7 +671,7 @@ class MuJoCoVLABenchmarkEnvironment:
         return {
             "mode": self.config.tolerance_mode,
             "parameter_source": (
-                "joint19_ema"
+                "joint19_descriptor_ema"
                 if self.config.tolerance_mode
                 == TOLERANCE_MODE_POLICY_PREDICTED
                 else "hard_coded_v1_tolerance_summary_v2"
@@ -768,12 +767,12 @@ class MuJoCoVLABenchmarkEnvironment:
             self._active_subtask_index = phase_observation.subtask_index
         phase = phase_observation.phase
         measured_rotation = np.asarray(raw["rotation"], dtype=float)
-        filtered_prediction = self._filter_policy_prediction(
+        decoded_prediction = self._decode_policy_prediction(
             phase, policy_step,
         )
         self._activate_tolerance_phase(
             phase,
-            filtered_prediction,
+            decoded_prediction,
             semantic_changed=phase_observation.subtask_changed,
         )
         release_step = None
@@ -828,7 +827,7 @@ class MuJoCoVLABenchmarkEnvironment:
         if release_step is not None:
             assert self._rotation_release_state is not None
             if diagnostics.feasible:
-                self._rotation_release_state.commit(joint_target)
+                self._rotation_release_state.commit(joint_target, release_step)
             accepted_candidate = self._rotation_release_state.candidate(
                 self._rotation_release_state.accepted_rotation,
                 release_step,
@@ -890,24 +889,25 @@ class MuJoCoVLABenchmarkEnvironment:
                     ),
                     "rotation_tolerance_rad_clipped": (
                         None
-                        if filtered_prediction is None
+                        if decoded_prediction is None
                         else _array(
-                            filtered_prediction.clipped_tolerance_bounds_rad,
+                            decoded_prediction.clipped_tolerance_bounds_rad,
                         )
                     ),
-                    "ema": (
+                    "descriptor_filter": (
                         None
-                        if filtered_prediction is None
+                        if decoded_prediction is None
                         else {
-                            "new_weight": 0.25,
-                            "old_weight": 0.75,
-                            "initialized": filtered_prediction.initialized,
+                            "alpha": (
+                                self._rotational_tolerance
+                                .tolerance_prediction_ema_alpha
+                            ),
                             "stage_target_rotation_matrix": _array(
-                                filtered_prediction.target_rotation,
+                                self._rotational_tolerance.target,
                             ),
                             "stage_target_rotation_vector_base_rad": _array(
                                 canonical_rotation_vector(
-                                    filtered_prediction.target_rotation,
+                                    self._rotational_tolerance.target,
                                 ),
                             ),
                             "rotation_tolerance_rad": _array(
