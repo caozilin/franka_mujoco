@@ -20,6 +20,19 @@ references. Hard admissibility uses `R_ref = Q_s @ R_nom` and the total
 stage-relative coordinate `e(q) = xyz(F.T @ R_fk(q) @ R_ref.T @ F)`. Specific
 axes impose `e_i = 0`; tolerant axes impose the effective hard box.
 
+The effective hard box is initialized from the carried previous realization,
+not from the stationary previous accepted pose. After transporting the
+accepted spatial release to obtain `R_carry`, the controller recomputes
+`e_base = xyz(F.T @ R_carry @ R_ref.T @ F)` in the current frozen tolerance
+chart and uses `l_eff = min(l, e_base)` and `u_eff = max(u, e_base)`, component
+by component. Normal nominal/reference motion is absorbed by the carried
+realization and therefore does not itself enlarge the tolerance box. If the
+carried baseline lies inside the predicted interval, that interval remains a
+strict hard constraint. If it lies outside, only the violated side is relaxed
+to the carried baseline: the next SQP solution may hold or reduce the
+violation, but may not worsen it. This is a minimal one-sided constraint
+relaxation, not an additional release objective.
+
 The secondary objective charges only current-cycle additional release. The
 previous accepted spatial release is
 `D_acc = R_acc @ R_ref,acc.T`. It is held fixed while the reference advances,
@@ -68,8 +81,11 @@ not constrained to the Cartesian manifold.
 The controller uses an accuracy-preserving derivative path distinct from the
 paper-faithful PANOC implementation:
 
-- the Cartesian constraint Jacobian is analytic, including the SO(3)
-  left-Jacobian inverse required by the rotation logarithm;
+- the Cartesian constraint Jacobian is analytic. For TaskTol rotational
+  constraints, the world angular-velocity Jacobian is mapped to fixed-axis XYZ
+  coordinate rates in the frozen tolerance frame through the exact ordered-XYZ
+  rate inverse away from the Euler singularity. The SO(3) logarithm Jacobian is
+  used only by the non-tolerance orientation-error path;
 - incremental release, velocity, acceleration, jerk, and joint-limit objective
   gradients are analytic;
 - manipulability and self-collision retain forward finite differences;

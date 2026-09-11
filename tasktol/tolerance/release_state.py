@@ -25,7 +25,7 @@ class RotationReleaseStep:
     mask: np.ndarray
     lower_limits: np.ndarray
     upper_limits: np.ndarray
-    current_stage_relative_error: np.ndarray
+    effective_box_baseline_error: np.ndarray
     effective_lower_limits: np.ndarray
     effective_upper_limits: np.ndarray
     carried_rotation: np.ndarray
@@ -39,7 +39,7 @@ class RotationReleaseStep:
             "mask",
             "lower_limits",
             "upper_limits",
-            "current_stage_relative_error",
+            "effective_box_baseline_error",
             "effective_lower_limits",
             "effective_upper_limits",
             "carried_rotation",
@@ -170,18 +170,20 @@ class RotationReleaseState:
         # The project defines release as the left/spatial residual
         # D = R_actual @ R_reference.T.  Carry D unchanged while nominal
         # reference motion advances; the factors do not generally commute.
-        accepted_release_rotation = (
+        accepted_spatial_release = (
             self.accepted_rotation @ accepted_reference.T
         )
-        carried_rotation = accepted_release_rotation @ current_reference
+        carried_rotation = accepted_spatial_release @ current_reference
         loss_reference, _ = constraint_consistent_release_loss_reference(
             current_reference,
             carried_rotation,
             frame,
             ranged,
         )
-        current_error = stage_relative_rotation_coordinates(
-            self.accepted_rotation,
+        # Re-express the transported physical release in this cycle's frozen
+        # tolerance chart; fixed-XYZ coordinates are never carried as state.
+        effective_box_baseline_error = stage_relative_rotation_coordinates(
+            carried_rotation,
             nominal,
             handoff,
             frame,
@@ -195,9 +197,13 @@ class RotationReleaseState:
             mask=ranged.copy(),
             lower_limits=lower.copy(),
             upper_limits=upper.copy(),
-            current_stage_relative_error=current_error.copy(),
-            effective_lower_limits=np.minimum(lower, current_error),
-            effective_upper_limits=np.maximum(upper, current_error),
+            effective_box_baseline_error=effective_box_baseline_error.copy(),
+            effective_lower_limits=np.minimum(
+                lower, effective_box_baseline_error,
+            ),
+            effective_upper_limits=np.maximum(
+                upper, effective_box_baseline_error,
+            ),
             carried_rotation=carried_rotation.copy(),
             release_loss_reference_rotation=loss_reference.copy(),
         )

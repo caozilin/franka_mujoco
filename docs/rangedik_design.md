@@ -76,17 +76,24 @@ used for active DOFs, the frozen release step, and telemetry.
 
 The constrained SQP backend makes every Specific coordinate a hard zero
 equality and every tolerant coordinate a hard lower/upper inequality. For a
-predicted box `[l, u]` and current accepted coordinate `e_current`, the solve
-uses `[min(l, e_current), max(u, e_current)]`. Thus an in-box command cannot
-leave the predicted box, while an already-outside command may hold or return
-but cannot increase its violation. No accumulated release, Euler bias,
-clipped release target, or violation-dependent recovery objective is used.
+current predicted box `[l, u]`, the controller first transports the previously
+accepted spatial release to the current stage reference, producing `R_carry`.
+It then recomputes the carried baseline
+`e_base = xyz(F.T @ R_carry @ R_ref.T @ F)` in the current frozen tolerance
+chart and uses `[min(l, e_base), max(u, e_base)]`. Normal nominal/reference
+motion therefore does not itself enlarge the tolerance region. A carried
+realization already outside the newly predicted box may hold or move inward,
+but cannot move farther outward. This is a minimal one-sided constraint
+relaxation. No accumulated release, Euler bias, clipped release target, or
+violation-dependent recovery objective is used.
 
 The accepted optimized rotation and its paired accepted nominal rotation are
 physical SO(3) snapshots. Their accepted spatial release is
 `D_acc = R_acc @ R_ref,acc.T`. Each outer cycle holds that transform fixed and
 forms `R_carry = D_acc @ R_ref,current`; it does not left-multiply the accepted
-pose by reference motion. The stateless
+pose by reference motion. Physical SO(3) release is transported; fixed-XYZ
+coordinates are recomputed in the current chart and are never propagated as
+state. The stateless
 `constraint_consistent_release_loss_reference` projection preserves tolerant
 coordinates of `R_carry` and zeros Specific coordinates in the current frame,
 producing frozen `R_loss`. The TaskTol objective uses only

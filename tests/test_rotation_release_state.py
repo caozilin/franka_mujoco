@@ -1,6 +1,11 @@
 import numpy as np
+import pytest
 
-from tasktol.geometry import rotation_from_tolerance_coordinates, rotation_matrix
+from tasktol.geometry import (
+    rotation_from_tolerance_coordinates,
+    rotation_matrix,
+    rotation_tolerance_coordinates,
+)
 from tasktol.tolerance.release_state import RotationReleaseState
 
 
@@ -30,28 +35,174 @@ def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
         np.array((-0.2, 0.0, -0.3)),
         np.array((0.2, 0.0, 0.3)),
     )
-    np.testing.assert_allclose(step.current_stage_relative_error, 0.0, atol=1e-12)
+    np.testing.assert_allclose(
+        step.effective_box_baseline_error, 0.0, atol=1e-12,
+    )
     np.testing.assert_allclose(step.stage_reference_rotation(), accepted, atol=1e-12)
 
 
-def test_effective_box_contains_an_existing_overrun_but_not_expansion() -> None:
+@pytest.mark.parametrize(
+    ("release_deg", "expected_lower_deg", "expected_upper_deg"),
+    (
+        (3.0, -5.0, 5.0),
+        (8.0, -5.0, 8.0),
+        (-8.0, -8.0, 5.0),
+    ),
+)
+def test_effective_box_uses_carried_release_baseline(
+    release_deg: float,
+    expected_lower_deg: float,
+    expected_upper_deg: float,
+) -> None:
     state = _state(np.eye(3), np.eye(3))
-    state.accepted_rotation = rotation_matrix(np.array((0.4, 0.0, 0.0)))
+    mask = np.array((True, False, False))
+    first = state.prepare_cycle(
+        np.eye(3), np.eye(3), mask,
+        np.radians(np.array((-20.0, 0.0, 0.0))),
+        np.radians(np.array((20.0, 0.0, 0.0))),
+    )
+    accepted_rotation = rotation_matrix(
+        np.radians(np.array((release_deg, 0.0, 0.0))),
+    )
+    state.commit(accepted_rotation, first)
+
+    current_nominal = rotation_matrix(
+        np.radians(np.array((0.0, 20.0, 0.0))),
+    )
     step = state.prepare_cycle(
+        current_nominal,
         np.eye(3),
-        np.eye(3),
-        np.array((True, False, False)),
-        np.array((-0.2, 0.0, 0.0)),
-        np.array((0.2, 0.0, 0.0)),
+        mask,
+        np.radians(np.array((-5.0, 0.0, 0.0))),
+        np.radians(np.array((5.0, 0.0, 0.0))),
     )
 
-    np.testing.assert_allclose(step.effective_lower_limits, (-0.2, 0.0, 0.0))
-    np.testing.assert_allclose(step.effective_upper_limits, (0.4, 0.0, 0.0))
-    inward = step.stage_relative_coordinates(rotation_matrix(np.array((0.3, 0.0, 0.0))))
-    outward = step.stage_relative_coordinates(rotation_matrix(np.array((0.45, 0.0, 0.0))))
-    assert inward[0] <= step.effective_upper_limits[0]
-    assert outward[0] > step.effective_upper_limits[0]
-    np.testing.assert_allclose(step.predicted_violation(outward), (0.25, 0.0, 0.0))
+    np.testing.assert_allclose(
+        step.carried_rotation @ step.stage_reference_rotation().T,
+        accepted_rotation,
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.effective_box_baseline_error,
+        np.radians((release_deg, 0.0, 0.0)),
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.effective_lower_limits,
+        np.radians((expected_lower_deg, 0.0, 0.0)),
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.effective_upper_limits,
+        np.radians((expected_upper_deg, 0.0, 0.0)),
+        atol=1e-12,
+    )
+
+
+def test_nominal_motion_does_not_expand_the_effective_box() -> None:
+    state = _state(np.eye(3), np.eye(3))
+    current_nominal = rotation_matrix(
+        np.radians(np.array((0.0, 10.0, 0.0))),
+    )
+    lower = np.radians(np.array((-5.0, -5.0, -5.0)))
+    upper = np.radians(np.array((5.0, 5.0, 5.0)))
+
+    step = state.prepare_cycle(
+        current_nominal, np.eye(3), np.ones(3, dtype=bool), lower, upper,
+    )
+
+    np.testing.assert_allclose(step.carried_rotation, current_nominal, atol=1e-12)
+    np.testing.assert_allclose(
+        step.effective_box_baseline_error, 0.0, atol=1e-12,
+    )
+    np.testing.assert_allclose(step.effective_lower_limits, lower, atol=1e-12)
+    np.testing.assert_allclose(step.effective_upper_limits, upper, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("release_deg", "inward_deg", "outward_deg"),
+    ((8.0, 7.0, 9.0), (-8.0, -7.0, -9.0)),
+)
+def test_carried_overrun_can_hold_or_move_inward_but_not_worsen(
+    release_deg: float,
+    inward_deg: float,
+    outward_deg: float,
+) -> None:
+    state = _state(np.eye(3), np.eye(3))
+    mask = np.array((True, False, False))
+    first = state.prepare_cycle(
+        np.eye(3), np.eye(3), mask,
+        np.radians(np.array((-20.0, 0.0, 0.0))),
+        np.radians(np.array((20.0, 0.0, 0.0))),
+    )
+    state.commit(
+        rotation_matrix(np.radians(np.array((release_deg, 0.0, 0.0)))),
+        first,
+    )
+    current_nominal = rotation_matrix(
+        np.radians(np.array((0.0, 20.0, 0.0))),
+    )
+    step = state.prepare_cycle(
+        current_nominal, np.eye(3), mask,
+        np.radians(np.array((-5.0, 0.0, 0.0))),
+        np.radians(np.array((5.0, 0.0, 0.0))),
+    )
+
+    def coordinates(value_deg: float) -> np.ndarray:
+        rotation = rotation_from_tolerance_coordinates(
+            step.stage_reference_rotation(),
+            step.tolerance_frame,
+            np.radians(np.array((value_deg, 0.0, 0.0))),
+        )
+        return step.stage_relative_coordinates(rotation)
+
+    baseline = step.effective_box_baseline_error[0]
+    inward = coordinates(inward_deg)[0]
+    outward = coordinates(outward_deg)[0]
+    assert step.effective_lower_limits[0] <= baseline <= step.effective_upper_limits[0]
+    assert step.effective_lower_limits[0] <= inward <= step.effective_upper_limits[0]
+    assert not (
+        step.effective_lower_limits[0]
+        <= outward
+        <= step.effective_upper_limits[0]
+    )
+
+
+def test_dynamic_frame_reexpresses_the_same_carried_physical_release() -> None:
+    state = _state(np.eye(3), np.eye(3))
+    first = state.prepare_cycle(
+        np.eye(3), np.eye(3), np.ones(3, dtype=bool),
+        -np.ones(3), np.ones(3),
+    )
+    accepted_release = rotation_matrix(
+        np.radians(np.array((8.0, -3.0, 4.0))),
+    )
+    state.commit(accepted_release, first)
+    current_nominal = rotation_matrix(
+        np.radians(np.array((0.0, 20.0, 0.0))),
+    )
+    current_frame = rotation_matrix(
+        np.radians(np.array((6.0, -9.0, 35.0))),
+    )
+
+    step = state.prepare_cycle(
+        current_nominal, current_frame, np.ones(3, dtype=bool),
+        -np.ones(3), np.ones(3),
+    )
+    current_reference = step.stage_reference_rotation()
+    carried_release = step.carried_rotation @ current_reference.T
+    expected = rotation_tolerance_coordinates(
+        carried_release, np.eye(3), current_frame,
+    )
+    old_chart = rotation_tolerance_coordinates(
+        carried_release, np.eye(3), np.eye(3),
+    )
+
+    np.testing.assert_allclose(carried_release, accepted_release, atol=1e-12)
+    np.testing.assert_allclose(
+        step.effective_box_baseline_error, expected, atol=1e-12,
+    )
+    assert not np.allclose(expected, old_chart, atol=1e-5)
 
 
 def test_cycle_data_changes_do_not_recapture_the_stage_snapshot() -> None:
