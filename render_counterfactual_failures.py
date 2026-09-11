@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--controller-mode",
         choices=(
-            "specific", "ranged_release", "sqp_specific", "sqp_release",
+            "specific", "sqp_specific", "sqp_release",
             "hybrid_stage_release",
         ),
         default=None,

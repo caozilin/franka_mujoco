@@ -20,19 +20,23 @@ the Panda base frame and is currently Specific.
 
 At each 10 Hz action step:
 
-1. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
-2. rotational intent is mapped to the fixed tolerance frame and EMA-filtered;
-3. the measured EE orientation is compared with the active stage target in
-   tolerance coordinates, including the fixed Attached transition bias;
-4. ranged directions receive one- or two-sided per-step intervals according
-   to their measured position relative to the task bounds;
-5. constrained SQP uses the pre-SQP rotation reference, enforces Cartesian tasks, and optimizes motion
-   smoothness, joint limits, manipulability, and self-collision;
-6. the resulting joint target is interpolated at the MuJoCo physics rate.
+1. a semantic stage transition captures
+   `Q_s = R_opt,s @ R_nom,s.T` from the last accepted physical command without
+   overwriting the nominal planner state;
+2. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
+3. the tolerance frame and both directional limits are filtered once with the
+   same stage-local EMA coefficient;
+4. constrained SQP evaluates fixed-XYZ coordinates about
+   `R_ref,k = Q_s @ R_nom,k` in the filtered tolerance frame;
+5. Specific axes are hard zero equalities and tolerant axes are hard box
+   inequalities. If the accepted pose is outside a contracted predicted box,
+   only that violated side is enlarged to the current coordinate;
+6. SQP optimizes the existing motion, joint-limit, manipulability,
+   self-collision, and release-preference objectives inside those constraints;
+7. the resulting joint target is interpolated at the MuJoCo physics rate.
 
-Transition is rigid and carries no released directions. On
-Transition-to-Attached, the inherited orientation offset is captured only as
-an error-coordinate bias; it does not add a new objective or command motion.
+Grasp and Release are rigid and carry no tolerant directions. Frame, bound,
+and mask updates within a semantic stage never recapture the handoff offset.
 
 ## Data and evaluation
 

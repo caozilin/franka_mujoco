@@ -15,6 +15,7 @@ from typing import Any
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -52,6 +53,7 @@ from ..tasks.catalog import (
     CLOSE_HANDLE_POT_LID_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_NARROW_BOX_TASK,
     LEMON_TO_BOWL_TASK,
     LEMON_TO_PLATE_TASK,
     LYING_BOX_TO_PLATE_TASK,
@@ -188,6 +190,14 @@ TRAINING_DATASET_SCENES = (
     DatasetScene("geometry_region_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_REGION_CYLINDER_LYING_SCENE, (
         _geometry_task("geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
                        "Align the lying cylinder with the white region", orientation="lying"),
+    )),
+    DatasetScene("cylinder_to_narrow_box", TRAINING_TASK_GROUP, CYLINDER_TO_NARROW_BOX_SCENE, (
+        _geometry_task(
+            "cylinder_to_narrow_box",
+            CYLINDER_TO_NARROW_BOX_TASK,
+            "Place the lying cylinder in the narrow wooden box",
+            orientation="lying",
+        ),
     )),
     DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
         DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),

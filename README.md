@@ -20,21 +20,23 @@ subtasks use four canonical phases:
 - `postgrasp`: stable grasp with a retained object;
 - `release`: opening/object-release process.
 
-Pre-grasp and Post-grasp each own an independent stage target orientation,
+Pre-grasp and Post-grasp each own an independent nominal stage orientation,
 tolerance frame, and six non-negative directional tolerance magnitudes ordered
 `[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]`.
 These are joint bounds on one ordered XYZ/RPY chart, not independent components
 of an SO(3) logarithm. Grasp and Release are always zero-tolerance Specific
-phases. Grasp -> Post-grasp captures the error
-bias; Release -> Pre-grasp clears it.
+phases. At every semantic stage transition the controller captures the physical
+handoff offset `Q_s = R_opt,s @ R_nom,s.T`; it never rebases the nominal plan.
 For example, mask `011` locks roll and releases pitch/yaw in that order. When
 the stage tolerance frame has world-vertical Z and its Y axis matches the
 nominal tool Y direction (the top-grasp construction), the released pitch/yaw
 motion cannot tilt tool Y out of the horizontal plane.
-Every mixed-mask constraint is evaluated in one chart about the fixed stage
-target. A locked coordinate equals that cycle's VLA nominal coordinate in the
-chart; a released coordinate remains inside its annotated stage bounds. No
-axis is re-zeroed in a second chart about the moving nominal pose.
+Every mixed-mask constraint is evaluated in one chart about
+`R_ref,k = Q_s @ R_nom,k`, expressed in the current EMA-filtered tolerance
+frame. A Specific coordinate equals zero. A tolerant coordinate stays inside
+the EMA-filtered directional box; when the last accepted command is already
+outside a newly contracted box, only its violated side expands to that current
+coordinate, preventing further violation without imposing a recovery cost.
 For supervision only, Grasp frames keep the `grasp` phase token while their
 first and second halves reference the standard Pre-grasp and Post-grasp
 annotations respectively; this does not alter zero-tolerance execution.
@@ -46,10 +48,8 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The main UI exposes two constrained-SQP controllers: `Single-step SQP` and
-`Block SQP (10-step)`. Both use the current nominal-relative rotation-release
-reference; Block SQP jointly optimizes a preset chunk and consumes its cached
-joint waypoints until a phase/gripper boundary or replan invalidates it.
+The main UI uses the maintained `Single-step SQP` controller with the current
+stage-relative rotation-release reference.
 
 Headless smoke test:
 
@@ -148,11 +148,10 @@ tasktol/
   control/
     constrained_sqp/         maintained constrained-SQP optimizer and active-set QP
     ranged_ik/               shared kinematics/objective plus archived PANOC
-    block_sqp/, dls.py,
-    impedance.py             archived controller-comparison implementations
+    dls.py, impedance.py     archived controller-comparison implementations
   tolerance/
     projection.py            generic fixed-chart 8-mask projection
-    state.py                 stage constraints, intent state, pre-SQP reference
+    state.py                 stage constraints and intent state
     runtime.py               controller-independent reference orchestration
   simulation/
     robot.py                 Panda handles, home pose, gripper/contact setup
@@ -168,7 +167,7 @@ tasktol/
   tolerance/
     specification.py         immutable TaskTol annotation schema
     annotations.py           demonstration endpoint annotation
-    state.py                 online bounds, EMA intent, post-grasp bias
+    state.py                 online frame/bounds EMA and intent state
     counterfactual.py        perturbation-trial records and estimators
   data/                      collection, instructions, seeds, source schema, viewer
   benchmark/                 OpenPI rollout environment, outcome and trajectory metrics

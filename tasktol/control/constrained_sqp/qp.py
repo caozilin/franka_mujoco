@@ -27,8 +27,7 @@ class SmallActiveSetQP:
 
     It uses equality-constrained KKT solves, adds the most violated inactive
     row, and removes active rows with a negative multiplier.  The solver is
-    intentionally small and deterministic; the BlockSQP controller reuses it
-    for the default 70-variable horizon, but it is not a general large-scale
+    intentionally small and deterministic; it is not a general large-scale
     QP implementation.
     """
 

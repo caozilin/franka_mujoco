@@ -345,11 +345,7 @@ def test_ur5e_nominal_small_cube_clears_table() -> None:
     ]
     assert result.evaluation["collision"] is None
     orientation_reference = result.evaluation["orientation_reference"]
-    assert orientation_reference["mode"] == "pre_sqp_rotation_reference"
-    assert orientation_reference["pre_sqp_reference_resets"] > 0
-    assert orientation_reference[
-        "pre_sqp_maximum_non_tolerance_residual_rad"
-    ] <= 1.0e-9
+    assert orientation_reference["mode"] == "stage_relative_release"
     assert result.evaluation["counterfactual_intervention"] == {
         "mode": "stage_local_action_injection",
         "nominal_actions_preserved_outside_stage": True,

@@ -20,7 +20,7 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
     assert defaults["initial_scene"].default == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert KeyboardPanel.CONTROLLER_LABEL == "Pre-SQP reference"
+    assert KeyboardPanel.CONTROLLER_LABEL == "Stage-relative SQP"
     assert KeyboardPanel.CONTROLLER_CHOICES == {
         "Single-step SQP": "sqp",
     }

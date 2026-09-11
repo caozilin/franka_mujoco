@@ -8,8 +8,6 @@ import numpy as np
 from ..dls import TargetPose
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
-    stage_relative_rotation_coordinates,
-    stage_reference_rotation,
 )
 
 from .kinematics import PandaKinematics
@@ -320,11 +318,8 @@ class RangedObjective:
             pose_error[:3] = state.position - self.target.position
         release_error = None
         if self.rotation_release_step is not None:
-            nominal_rotation = np.asarray(self.rotation_release_step.nominal_rotation, dtype=float)
-            release_error = stage_relative_rotation_coordinates(
-                state.rotation, nominal_rotation,
-                self.rotation_release_step.state.stage_handoff_relative_rotation_base,
-                self.rotation_release_step.state.frame,
+            release_error = self.rotation_release_step.coordinates(
+                state.rotation,
             )
         parts: dict[str, float] = {}
         for index in range(6):
@@ -495,20 +490,14 @@ class RangedObjective:
         release_error = None
         release_jacobian = None
         if self.rotation_release_step is not None:
-            nominal_rotation = np.asarray(self.rotation_release_step.nominal_rotation, dtype=float)
-            reference = stage_reference_rotation(
-                self.rotation_release_step.state.stage_handoff_relative_rotation_base,
-                nominal_rotation,
-            )
+            reference = self.rotation_release_step.stage_reference_rotation()
             angular_world = state.rotation @ state.jacobian[3:]
-            release_error = stage_relative_rotation_coordinates(
-                state.rotation, nominal_rotation,
-                self.rotation_release_step.state.stage_handoff_relative_rotation_base,
-                self.rotation_release_step.state.frame,
+            release_error = self.rotation_release_step.coordinates(
+                state.rotation,
             )
             release_jacobian = nominal_rotation_coordinate_jacobian(
                 state.rotation, reference, angular_world,
-                self.rotation_release_step.state.frame,
+                self.rotation_release_step.tolerance_frame,
             )
         pose_jacobian = (
             self.kinematics.pose_error_jacobian(

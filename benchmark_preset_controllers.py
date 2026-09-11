@@ -53,17 +53,13 @@ from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.runtime import (
     advance_reference_pose,
-    advance_pre_sqp_rotation_reference,
-    project_rotation_cycle_target,
 )
 from tasktol.tolerance.state import (
-    ORIENTATION_REFERENCE_BASELINE,
     ORIENTATION_REFERENCE_MODES,
-    ORIENTATION_REFERENCE_PRE_SQP,
+    ORIENTATION_REFERENCE_STAGE_RELATIVE,
     RotationalToleranceState,
-    PreSQPReferenceState,
-    stage_handoff_target,
 )
+from tasktol.tolerance.release_state import RotationReleaseState
 
 
 _SETTLE_TIME_S = 1.0
@@ -191,11 +187,15 @@ def _run(case: Case) -> dict[str, Any]:
         objective,
     )
     tolerance = RotationalToleranceState(target=initial_rotation, frame=initial_rotation)
-    pre_sqp_reference_state = PreSQPReferenceState(initial_rotation)
     active_dofs = np.ones(6, dtype=bool)
     target = TargetPose(initial_position.copy(), initial_rotation.copy())
     instantaneous_rotation = initial_rotation.copy()
     joint_target = data.qpos[handles.qpos_ids].copy()
+    release_state = RotationReleaseState(
+        rotation_for_joint=lambda q: sqp.kinematics.evaluate(
+            q, include_manipulability=False, include_link_points=False,
+        ).rotation,
+    )
     joint_command = joint_target.copy()
     previous_dls = joint_target.copy()
     previous_dls2 = joint_target.copy()
@@ -211,8 +211,6 @@ def _run(case: Case) -> dict[str, Any]:
     self_collision = False
     solver_times: list[float] = []
     solver_iterations: list[int] = []
-    maximum_raw_non_tolerance_history_rad = 0.0
-    maximum_applied_non_tolerance_history_rad = 0.0
     previous_phase = ManipulationPhase.PREGRASP
     executed = 0
 
@@ -226,7 +224,6 @@ def _run(case: Case) -> dict[str, Any]:
             data, commanded_closed,
         )
         phase = phase_observation.phase
-        previous_ranged_axes = tolerance.ranged.copy()
 
         if phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             planned = oracle.stable_stage(phase).rotation
@@ -236,7 +233,7 @@ def _run(case: Case) -> dict[str, Any]:
                 planned.maximum_limits_rad,
                 negative_limits=planned.negative_limits_rad,
                 positive_limits=planned.positive_limits_rad,
-                preserve_postgrasp_bias=True,
+                stage_key=(phase.key, int(phase_observation.subtask_index)),
             )
             tolerance.ranged = (
                 planned.ranged_axes
@@ -247,105 +244,32 @@ def _run(case: Case) -> dict[str, Any]:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
         semantic_key = (
+            case.scene,
+            case.task,
             int(phase),
             int(phase_observation.subtask_index),
-            tuple(
-                float(value)
-                for value in np.round(tolerance.target.reshape(-1), 12)
-            ),
         )
-        if phase != previous_phase:
-            # Both reference modes hand off the previous optimized trajectory;
-            # physical FK tracking error is not a controller reference.
-            target.rotation = stage_handoff_target(
-                target.rotation,
-                instantaneous_rotation,
-                previous_ranged_axes,
-                stage_changed=True,
+        if release_state.stage_key != semantic_key:
+            release_state.begin_stage(
+                semantic_key,
+                optimized_rotation=release_state.rotation_for_joint(joint_target),
+                nominal_rotation=target.rotation,
             )
-            instantaneous_rotation = target.rotation.copy()
-            if (
-                case.orientation_reference_mode
-                == ORIENTATION_REFERENCE_PRE_SQP
-            ):
-                pre_sqp_reference_state.reset(
-                    instantaneous_rotation,
-                    semantic_key=semantic_key,
-                    ranged_axes=tolerance.ranged,
-                    nominal_rotation_reference=tolerance.target,
-                    tolerance_frame=tolerance.frame,
-                )
-            tolerance.handle_phase_transition(
-                int(previous_phase),
-                int(phase),
-                instantaneous_rotation,
-                target.rotation,
-            )
-            previous_phase = phase
+        previous_phase = phase
 
-        previous_optimized_rotation = target.rotation.copy()
         if tick < len(actions):
-            if (
-                case.orientation_reference_mode
-                == ORIENTATION_REFERENCE_PRE_SQP
-            ):
-                tolerance.update_intent(action.value[3:6], TELEOP_DT)
-                target.position = target.position + action.value[:3]
-                (
-                    target.rotation,
-                    pre_sqp_diagnostics,
-                ) = advance_pre_sqp_rotation_reference(
-                    tolerance,
-                    pre_sqp_reference_state,
-                    previous_optimized_rotation,
-                    action.value[3:6],
-                    semantic_key=semantic_key,
-                )
-            else:
-                target.position, target.rotation = advance_reference_pose(
-                    target.position,
-                    target.rotation,
-                    action.value,
-                    tolerance=tolerance,
-                    dt=TELEOP_DT,
-                )
-                _, pre_sqp_diagnostics = advance_pre_sqp_rotation_reference(
-                    tolerance,
-                    pre_sqp_reference_state,
-                    previous_optimized_rotation,
-                    action.value[3:6],
-                    semantic_key=semantic_key,
-                )
-            non_tolerance = ~tolerance.ranged
-            if np.any(non_tolerance):
-                maximum_raw_non_tolerance_history_rad = max(
-                    maximum_raw_non_tolerance_history_rad,
-                    float(np.max(np.abs(
-                        pre_sqp_diagnostics.candidate_error_tolerance_frame[
-                            non_tolerance
-                        ],
-                    ))),
-                )
-                applied = (
-                    pre_sqp_diagnostics.pre_sqp_error_tolerance_frame
-                    if case.orientation_reference_mode
-                    == ORIENTATION_REFERENCE_PRE_SQP
-                    else pre_sqp_diagnostics.candidate_error_tolerance_frame
-                )
-                maximum_applied_non_tolerance_history_rad = max(
-                    maximum_applied_non_tolerance_history_rad,
-                    float(np.max(np.abs(applied[non_tolerance]))),
-                )
+            target.position, target.rotation = advance_reference_pose(
+                target.position,
+                target.rotation,
+                action.value,
+                tolerance=tolerance,
+                dt=TELEOP_DT,
+            )
 
         active_dofs[:] = True
         active_dofs[3:] = ~tolerance.ranged
         for axis in range(3):
-            axis_task = tolerance.task(
-                axis,
-                target.rotation,
-                target.rotation,
-                target.rotation,
-            )
+            axis_task = tolerance.task(axis)
             if axis == 0:
                 rotation_tasks = []
             rotation_tasks.append(axis_task)
@@ -370,7 +294,19 @@ def _run(case: Case) -> dict[str, Any]:
         elif case.controller in ("sqp", "sqp_reduced"):
             solve_started = time.perf_counter()
             backend = sqp if case.controller == "sqp" else sqp_reduced
-            joint_target, diagnostics = backend.solve(data, target, active_dofs, tolerance.frame)
+            release_step = release_state.prepare_cycle(
+                target.rotation,
+                tolerance.frame,
+                tolerance.ranged,
+                -tolerance.negative_limits,
+                tolerance.positive_limits,
+            )
+            joint_target, diagnostics = backend.solve(
+                data, target, active_dofs, tolerance.frame,
+                rotation_release_step=release_step,
+            )
+            if diagnostics.feasible:
+                release_state.commit(joint_target)
             solver_elapsed_ms = (time.perf_counter() - solve_started) * 1000.0
         else:
             solve_started = time.perf_counter()
@@ -382,15 +318,10 @@ def _run(case: Case) -> dict[str, Any]:
         optimized = ranged.kinematics.evaluate(
             joint_target, include_manipulability=False, include_link_points=False,
         )
-        if np.any(tolerance.ranged):
-            instantaneous_rotation, _ = project_rotation_cycle_target(
-                tolerance,
-                target.rotation,
-                optimized.rotation,
-            )
+        if case.controller in ("sqp", "sqp_reduced"):
+            instantaneous_rotation = release_state.accepted_rotation.copy()
         else:
-            instantaneous_rotation = target.rotation.copy()
-        target.rotation = instantaneous_rotation.copy()
+            instantaneous_rotation = optimized.rotation.copy()
 
         interpolation_start = joint_command.copy()
         recorder.begin_control_interval(
@@ -450,12 +381,6 @@ def _run(case: Case) -> dict[str, Any]:
         "tolerance": case.tolerance,
         "tolerance_dimensions": case.tolerance_dimensions,
         "orientation_reference_mode": case.orientation_reference_mode,
-        "maximum_raw_non_tolerance_history_rad": (
-            maximum_raw_non_tolerance_history_rad
-        ),
-        "maximum_applied_non_tolerance_history_rad": (
-            maximum_applied_non_tolerance_history_rad
-        ),
         "success": success,
         "termination_reason": evaluation.get("termination_reason", "unknown"),
         "final_conditions": evaluation.get("final_conditions"),
@@ -566,8 +491,7 @@ def main() -> None:
         choices=tuple(sorted(ORIENTATION_REFERENCE_MODES)),
         default=[],
         help=(
-            "Reference propagation to benchmark; repeat to select modes. "
-            "The default runs the baseline and pre-SQP reference controller."
+            "Stage-relative release reference used by constrained SQP."
         ),
     )
     parser.add_argument("--task", action="append", default=[], help="Exact task label; repeatable")
@@ -610,9 +534,14 @@ def main() -> None:
     if not task_specs:
         raise ValueError("No matching annotated Panda tasks")
     controllers = tuple(args.controller) or _CONTROLLERS
+    if args.tolerance_only:
+        controllers = tuple(
+            controller
+            for controller in controllers
+            if controller in ("sqp", "sqp_reduced")
+        )
     reference_modes = tuple(args.orientation_reference) or (
-        ORIENTATION_REFERENCE_BASELINE,
-        ORIENTATION_REFERENCE_PRE_SQP,
+        ORIENTATION_REFERENCE_STAGE_RELATIVE,
     )
     tolerance_conditions = (True,) if args.tolerance_only else (False, True)
     tolerance_dimension_groups = tuple(args.tolerance_dimensions) or (None,)
@@ -636,7 +565,11 @@ def main() -> None:
         for scene, task, path, seeds in task_specs
         for seed in seeds
         for controller in controllers
-        for tolerance in tolerance_conditions
+        for tolerance in (
+            tolerance_conditions
+            if controller in ("sqp", "sqp_reduced")
+            else (False,)
+        )
         for reference_mode in reference_modes
         for tolerance_dimensions in tolerance_dimension_groups
     ]

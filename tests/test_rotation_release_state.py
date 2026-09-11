@@ -1,103 +1,88 @@
 import numpy as np
 
-from tasktol.geometry import fixed_xyz_rotation_angles, rotation_matrix
+from tasktol.geometry import rotation_matrix
 from tasktol.tolerance.release_state import RotationReleaseState
 
 
-def _state(
-    anchor: np.ndarray,
-    mask: np.ndarray,
-    frame: np.ndarray | None = None,
-) -> RotationReleaseState:
+def _state(accepted: np.ndarray, nominal: np.ndarray) -> RotationReleaseState:
     state = RotationReleaseState()
     state.begin_stage(
-        "postgrasp",
-        np.eye(3) if frame is None else frame,
-        mask,
-        np.full(3, 0.5),
-        np.full(3, 0.5),
-        anchor,
-        optimized_rotation=anchor,
-        nominal_rotation=anchor,
+        ("task", "pregrasp"),
+        optimized_rotation=accepted,
+        nominal_rotation=nominal,
     )
     return state
 
 
-def test_candidate_measures_nominal_relative_error_not_anchor_increment() -> None:
-    nominal = rotation_matrix(np.radians((8.0, -4.0, 20.0)))
-    optimized = nominal @ rotation_matrix(np.radians((-17.0, 3.0, 12.0)))
-    # Deliberately make the accepted anchor unrelated to nominal.  This was
-    # the condition that previously hid roll/pitch in release_increment.
-    anchor = rotation_matrix(np.radians((25.0, 11.0, -9.0)))
-    state = _state(
-        anchor,
-        np.array((False, False, True)),
-        rotation_matrix(np.radians((3.0, -6.0, 13.0))),
-    )
-
-    candidate = state.candidate(
-        optimized,
-        nominal_rotation=nominal,
-    )
-
-    # Release coordinates are expressed in the declared tolerance frame F
-    # against the stage-adjusted nominal reference.
-    frame = state.frame
-    expected = fixed_xyz_rotation_angles(frame.T @ optimized @ nominal.T @ frame)
-    np.testing.assert_allclose(
-        candidate.stage_relative_error_fixed_xyz_rad,
-        expected,
-        atol=1e-12,
-    )
-    np.testing.assert_allclose(
-        candidate.current_tolerance_release_rad,
-        np.array((0.0, 0.0, expected[2])),
-        atol=1e-12,
-    )
-    assert abs(candidate.stage_relative_error_fixed_xyz_rad[0]) > np.radians(10.0)
-    assert abs(candidate.stage_relative_error_fixed_xyz_rad[1]) > np.radians(1.0)
-
-
-def test_committed_anchor_does_not_change_next_nominal_relative_measurement() -> None:
-    nominal = rotation_matrix(np.radians((4.0, 2.0, 15.0)))
-    optimized = nominal @ rotation_matrix(np.radians((-6.0, 1.5, 9.0)))
-    state = _state(
-        rotation_matrix(np.radians((20.0, -8.0, 3.0))),
-        np.array((True, True, True)),
-    )
-
-    first = state.candidate(optimized, nominal_rotation=nominal)
-    state.commit(optimized)
-    second = state.candidate(optimized, nominal_rotation=nominal)
+def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
+    nominal = rotation_matrix(np.array((0.0, 0.0, 0.2)))
+    accepted = rotation_matrix(np.array((0.1, -0.05, 0.3)))
+    state = _state(accepted, nominal)
 
     np.testing.assert_allclose(
-        second.stage_relative_error_fixed_xyz_rad,
-        first.stage_relative_error_fixed_xyz_rad,
+        state.stage_handoff_relative_rotation_base,
+        accepted @ nominal.T,
     )
-    np.testing.assert_allclose(
-        second.current_tolerance_release_rad,
-        first.current_tolerance_release_rad,
-    )
-
-
-def test_prepare_cycle_activates_only_inward_correction_after_overrun() -> None:
-    nominal = rotation_matrix(np.radians((3.0, -2.0, 10.0)))
-    state = _state(
+    step = state.prepare_cycle(
         nominal,
-        np.array((False, False, True)),
+        np.eye(3),
+        np.array((True, False, True)),
+        np.array((-0.2, 0.0, -0.3)),
+        np.array((0.2, 0.0, 0.3)),
     )
-    state.negative_limits = np.radians((-5.0, -5.0, -4.0))
-    state.positive_limits = np.radians((5.0, 5.0, 4.0))
+    np.testing.assert_allclose(step.current_stage_relative_error, 0.0, atol=1e-12)
+    np.testing.assert_allclose(step.stage_reference_rotation(), accepted, atol=1e-12)
 
-    positive_overrun = nominal @ rotation_matrix(np.radians((0.0, 0.0, 12.0)))
-    error = state.prepare_cycle(positive_overrun, nominal)
-    assert error[2] > state.positive_limits[2]
-    np.testing.assert_array_equal(state.cycle_correction_direction, (0, 0, -1))
 
-    negative_overrun = nominal @ rotation_matrix(np.radians((0.0, 0.0, -9.0)))
-    state.prepare_cycle(negative_overrun, nominal)
-    np.testing.assert_array_equal(state.cycle_correction_direction, (0, 0, 1))
+def test_effective_box_contains_an_existing_overrun_but_not_expansion() -> None:
+    state = _state(np.eye(3), np.eye(3))
+    state.accepted_rotation = rotation_matrix(np.array((0.4, 0.0, 0.0)))
+    step = state.prepare_cycle(
+        np.eye(3),
+        np.eye(3),
+        np.array((True, False, False)),
+        np.array((-0.2, 0.0, 0.0)),
+        np.array((0.2, 0.0, 0.0)),
+    )
 
-    inside = nominal @ rotation_matrix(np.radians((0.0, 0.0, 2.0)))
-    state.prepare_cycle(inside, nominal)
-    np.testing.assert_array_equal(state.cycle_correction_direction, (0, 0, 0))
+    np.testing.assert_allclose(step.effective_lower_limits, (-0.2, 0.0, 0.0))
+    np.testing.assert_allclose(step.effective_upper_limits, (0.4, 0.0, 0.0))
+    inward = step.coordinates(rotation_matrix(np.array((0.3, 0.0, 0.0))))
+    outward = step.coordinates(rotation_matrix(np.array((0.45, 0.0, 0.0))))
+    assert inward[0] <= step.effective_upper_limits[0]
+    assert outward[0] > step.effective_upper_limits[0]
+    np.testing.assert_allclose(step.predicted_violation(outward), (0.25, 0.0, 0.0))
+
+
+def test_cycle_data_changes_do_not_recapture_the_stage_snapshot() -> None:
+    state = _state(rotation_matrix(np.array((0.1, 0.0, 0.0))), np.eye(3))
+    snapshot = state.stage_handoff_relative_rotation_base.copy()
+
+    step = state.prepare_cycle(
+        rotation_matrix(np.array((0.0, 0.1, 0.0))),
+        rotation_matrix(np.array((0.0, 0.0, 0.2))),
+        np.array((False, True, True)),
+        np.array((0.0, -0.1, -0.4)),
+        np.array((0.0, 0.3, 0.2)),
+    )
+
+    np.testing.assert_allclose(state.stage_handoff_relative_rotation_base, snapshot)
+    np.testing.assert_allclose(
+        step.tolerance_frame,
+        rotation_matrix(np.array((0.0, 0.0, 0.2))),
+    )
+    np.testing.assert_array_equal(step.mask, (False, True, True))
+
+
+def test_commit_is_the_only_operation_that_updates_accepted_rotation() -> None:
+    state = _state(np.eye(3), np.eye(3))
+    step = state.prepare_cycle(
+        np.eye(3), np.eye(3), np.ones(3, dtype=bool),
+        -np.ones(3), np.ones(3),
+    )
+    candidate = rotation_matrix(np.array((0.1, 0.2, -0.1)))
+
+    state.candidate(candidate, step)
+    np.testing.assert_allclose(state.accepted_rotation, np.eye(3))
+    state.commit(candidate)
+    np.testing.assert_allclose(state.accepted_rotation, candidate)

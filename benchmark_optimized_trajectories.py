@@ -55,11 +55,9 @@ from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
-from tasktol.tolerance.runtime import (
-    advance_reference_pose,
-    project_rotation_cycle_target,
-)
-from tasktol.tolerance.state import RotationalToleranceState, stage_handoff_target
+from tasktol.tolerance.runtime import advance_reference_pose
+from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.release_state import RotationReleaseState
 
 
 _TASKS = (
@@ -211,7 +209,6 @@ def _run(case: Case) -> dict[str, Any]:
         handles,
         SQPSettings(max_iterations=20, max_time_s=0.095),
         objective,
-        hard_tolerance_constraints=case.controller != "sqp_soft",
     )
     tolerance = RotationalToleranceState(
         target=initial_rotation,
@@ -222,6 +219,11 @@ def _run(case: Case) -> dict[str, Any]:
     optimized_rotation_target = initial_rotation.copy()
     previous_phase = ManipulationPhase.PREGRASP
     joint_target = data.qpos[handles.qpos_ids].copy()
+    release_state = RotationReleaseState(
+        rotation_for_joint=lambda q: sqp.kinematics.evaluate(
+            q, include_manipulability=False, include_link_points=False,
+        ).rotation,
+    )
 
     positions: list[np.ndarray] = []
     rotations: list[np.ndarray] = []
@@ -237,7 +239,6 @@ def _run(case: Case) -> dict[str, Any]:
     for action in actions:
         phase = _script_phase(action, previous_phase)
         phase_counts[phase.key] += 1
-        previous_ranged = tolerance.ranged.copy()
         if case.tolerance and phase in (
             ManipulationPhase.PREGRASP,
             ManipulationPhase.POSTGRASP,
@@ -252,28 +253,21 @@ def _run(case: Case) -> dict[str, Any]:
                 planned.maximum_limits_rad,
                 negative_limits=planned.negative_limits_rad,
                 positive_limits=planned.positive_limits_rad,
-                preserve_postgrasp_bias=True,
+                stage_key=(phase.key, 0),
             )
             tolerance.ranged = planned.ranged_axes
         else:
             tolerance.active_stage = int(phase)
             tolerance.ranged[:] = False
 
-        if phase is not previous_phase:
-            target.rotation = stage_handoff_target(
-                target.rotation,
-                optimized_rotation_target,
-                previous_ranged,
-                stage_changed=True,
+        release_key = (phase.key, 0)
+        if release_state.stage_key != release_key:
+            release_state.begin_stage(
+                release_key,
+                optimized_rotation=release_state.rotation_for_joint(joint_target),
+                nominal_rotation=target.rotation,
             )
-            optimized_rotation_target = target.rotation.copy()
-            tolerance.handle_phase_transition(
-                int(previous_phase),
-                int(phase),
-                optimized_rotation_target,
-                target.rotation,
-            )
-            previous_phase = phase
+        previous_phase = phase
 
         target.position, target.rotation = advance_reference_pose(
             target.position,
@@ -287,21 +281,26 @@ def _run(case: Case) -> dict[str, Any]:
         active_dofs[3:] = ~tolerance.ranged
         rotation_tasks = []
         for axis in range(3):
-            axis_task = tolerance.task(
-                axis,
-                target.rotation,
-                target.rotation,
-                target.rotation,
-            )
+            axis_task = tolerance.task(axis)
             rotation_tasks.append(axis_task)
             ranged.set_axis_task(axis + 3, axis_task)
             sqp.set_axis_task(axis + 3, axis_task)
 
         solve_started = time.perf_counter()
-        if case.controller in ("sqp", "sqp_soft", "sqp_hard"):
+        if case.controller == "sqp":
+            release_step = release_state.prepare_cycle(
+                target.rotation,
+                tolerance.frame,
+                tolerance.ranged,
+                -tolerance.negative_limits,
+                tolerance.positive_limits,
+            )
             joint_target, diagnostics = sqp.solve(
                 data, target, active_dofs, tolerance.frame,
+                rotation_release_step=release_step,
             )
+            if diagnostics.feasible:
+                release_state.commit(joint_target)
         else:
             joint_target, diagnostics = ranged.solve(
                 data, target, active_dofs, tolerance.frame,
@@ -315,15 +314,11 @@ def _run(case: Case) -> dict[str, Any]:
             include_manipulability=True,
             include_link_points=False,
         )
-        if np.any(tolerance.ranged):
-            optimized_rotation_target, _ = project_rotation_cycle_target(
-                tolerance,
-                target.rotation,
-                optimized.rotation,
-            )
-        else:
-            optimized_rotation_target = target.rotation.copy()
-        target.rotation = optimized_rotation_target.copy()
+        optimized_rotation_target = (
+            release_state.accepted_rotation.copy()
+            if case.controller == "sqp"
+            else optimized.rotation.copy()
+        )
 
         positions.append(optimized.position.copy())
         rotations.append(optimized.rotation.copy())
@@ -427,8 +422,6 @@ def main() -> None:
     parser.add_argument("--max-ticks", type=int, default=600)
     parser.add_argument("--pregrasp-dy-deg", type=float, default=45.0)
     parser.add_argument("--postgrasp-dz-deg", type=float, default=60.0)
-    parser.add_argument("--sqp-tolerance-backend-comparison", action="store_true",
-                        help="Compare SQP soft-range objective against hard QP bounds.")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.workers <= 0 or args.max_ticks <= 0:
@@ -440,10 +433,7 @@ def main() -> None:
     )
     if len(set(seeds)) != len(seeds):
         raise ValueError("Explicit --seed-value entries must be unique")
-    controllers = (
-        ("sqp_soft", "sqp_hard")
-        if args.sqp_tolerance_backend_comparison else _CONTROLLERS
-    )
+    controllers = _CONTROLLERS
     cases = [
         Case(
             scene,
@@ -458,7 +448,7 @@ def main() -> None:
         for scene, task in _TASKS
         for seed in seeds
         for controller in controllers
-        for tolerance in ((True,) if args.sqp_tolerance_backend_comparison else (False, True))
+        for tolerance in ((False, True) if controller == "sqp" else (False,))
     ]
 
     rows: list[dict[str, Any]] = []

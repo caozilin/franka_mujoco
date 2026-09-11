@@ -3,18 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Hashable
-
 import numpy as np
 
 from ..control.ranged_ik.types import AxisTask
 from ..geometry import rotation_matrix
-from .state import (
-    RotationalToleranceState,
-    PreSQPReferenceDiagnostics,
-    PreSQPReferenceState,
-)
-from .projection import projected_release_target, stage_handoff_target
+from .state import RotationalToleranceState
 
 
 def advance_reference_pose(
@@ -24,8 +17,6 @@ def advance_reference_pose(
     *,
     tolerance: RotationalToleranceState | None = None,
     dt: float | None = None,
-    pre_sqp_reference_state: PreSQPReferenceState | None = None,
-    semantic_key: Hashable | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Advance the sole controller reference by one base-frame increment.
 
@@ -34,10 +25,8 @@ def advance_reference_pose(
     control, simulation and benchmarks must all integrate the same incremental
     action from the previously released reference.  When tolerance is active,
     this records rotational intent before applying the nominal increment; the
-    optimizer projection is performed separately after the solve.  Supplying
-    ``pre_sqp_reference_state`` builds the pre-SQP orientation reference from the
-    previous optimized pose and the nominal reference. Physical FK
-    feedback remains an observation input and never replaces this reference.
+    physical FK feedback remains an observation input and never replaces this
+    nominal reference.
     """
     position_array = np.asarray(position, dtype=float)
     rotation_array = np.asarray(rotation, dtype=float)
@@ -51,48 +40,13 @@ def advance_reference_pose(
         if dt is None or not np.isfinite(dt) or dt <= 0.0:
             raise ValueError("A positive finite dt is required with tolerance")
         tolerance.update_intent(rotation_action, float(dt))
-        if pre_sqp_reference_state is None:
-            advanced_rotation = tolerance.apply_increment(
-                rotation_array, rotation_action,
-            )
-        else:
-            if semantic_key is None:
-                raise ValueError(
-                    "Pre-SQP reference propagation requires semantic_key",
-                )
-            advanced_rotation, _ = pre_sqp_reference_state.advance(
-                rotation_array,
-                rotation_action,
-                tolerance.target,
-                tolerance.frame,
-                tolerance.ranged,
-                semantic_key=semantic_key,
-            )
-    elif pre_sqp_reference_state is not None:
-        raise ValueError("Pre-SQP propagation requires rotational tolerance state")
+        advanced_rotation = tolerance.apply_increment(
+            rotation_array, rotation_action,
+        )
     else:
         delta = rotation_matrix(rotation_action)
         advanced_rotation = delta @ rotation_array
     return position_array + action_array[:3], advanced_rotation
-
-
-def advance_pre_sqp_rotation_reference(
-    tolerance: RotationalToleranceState,
-    pre_sqp_reference_state: PreSQPReferenceState,
-    optimized_rotation_reference: np.ndarray,
-    rotation_action: np.ndarray,
-    *,
-    semantic_key: Hashable,
-) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
-    """Build the pre-SQP rotation reference without pose translation."""
-    return pre_sqp_reference_state.advance(
-        optimized_rotation_reference,
-        rotation_action,
-        tolerance.target,
-        tolerance.frame,
-        tolerance.ranged,
-        semantic_key=semantic_key,
-    )
 
 
 def configure_rotation_axis_tasks(
@@ -113,50 +67,7 @@ def configure_rotation_axis_tasks(
     return tasks  # type: ignore[return-value]
 
 
-def project_rotation_cycle_target(
-    tolerance: RotationalToleranceState,
-    planned_rotation: np.ndarray,
-    optimized_rotation: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Apply mask-only release projection after one optimizer cycle."""
-    if not np.any(tolerance.ranged):
-        return np.asarray(planned_rotation, dtype=float).copy(), np.zeros(3)
-    return projected_release_target(
-        planned_rotation,
-        optimized_rotation,
-        tolerance.frame,
-        tolerance.ranged,
-        reference_rotation=planned_rotation,
-    )
-
-
-def handoff_rotation_phase(
-    tolerance: RotationalToleranceState,
-    previous_stage: int,
-    new_stage: int,
-    planned_rotation: np.ndarray,
-    instantaneous_rotation: np.ndarray,
-    previous_ranged: np.ndarray | None = None,
-) -> np.ndarray:
-    """Run the common phase handoff and bias capture used by UI and rollout."""
-    handed_off = stage_handoff_target(
-        planned_rotation,
-        instantaneous_rotation,
-        (
-            tolerance.ranged
-            if previous_ranged is None
-            else np.asarray(previous_ranged, dtype=bool)
-        ),
-        stage_changed=previous_stage != new_stage,
-    )
-    tolerance.active_stage = int(new_stage)
-    return handed_off
-
-
 __all__ = (
     "advance_reference_pose",
-    "advance_pre_sqp_rotation_reference",
     "configure_rotation_axis_tasks",
-    "handoff_rotation_phase",
-    "project_rotation_cycle_target",
 )

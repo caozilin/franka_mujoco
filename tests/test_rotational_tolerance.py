@@ -11,12 +11,8 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_tolerance_coordinates,
 )
-from tasktol.tolerance.projection import (
-    projected_release_target,
-    stage_handoff_target,
-)
+from tasktol.tolerance.projection import projected_release_target
 from tasktol.tolerance.state import (
-    counterfactual_release_target,
     DEFAULT_STAGE_LIMITS_DEG,
     DEFAULT_STAGE_RANGED,
     RotationalToleranceState,
@@ -122,25 +118,9 @@ def run_checks() -> None:
     assert np.allclose(reconciled, old_target, atol=1e-12)
     assert np.linalg.norm(state.error(optimized, reconciled)) > 1e-3
 
-    # Counterfactual tolerance is an instantaneous offset from the current
-    # planned pose, never a product of offsets accumulated over earlier steps.
-    release = rotation_matrix(np.array((0.05, -0.03, 0.02)))
     planned_next = old_target @ rotation_matrix(
         np.array((0.01, 0.02, -0.01)),
     )
-    released_now, release_vector = counterfactual_release_target(
-        old_target, release @ old_target, old_target, frame,
-    )
-    released_next, next_release_vector = counterfactual_release_target(
-        planned_next,
-        release @ planned_next,
-        planned_next,
-        frame,
-    )
-    np.testing.assert_allclose(released_now, release @ old_target)
-    np.testing.assert_allclose(released_next, release @ planned_next)
-    np.testing.assert_allclose(next_release_vector, release_vector)
-
     # A full-space controller's optimized pose is reduced to released-axis
     # motion before handoff. Hard-axis residuals must never enter the new goal.
     mixed_release = np.array((0.05, -0.03, 0.02))
@@ -162,28 +142,6 @@ def run_checks() -> None:
         ),
         atol=1e-10,
     )
-    # A Ranged -> Specific handoff merges the last instantaneous target once
-    # into the sole action target, preventing a return to the planned branch.
-    handed_off = stage_handoff_target(
-        planned_next,
-        released_next,
-        np.array((False, True, False)),
-        stage_changed=True,
-    )
-    np.testing.assert_allclose(handed_off, released_next)
-    following_increment = rotation_matrix(np.array((0.01, 0.0, -0.02)))
-    np.testing.assert_allclose(
-        handed_off @ following_increment,
-        released_next @ following_increment,
-    )
-    untouched = stage_handoff_target(
-        planned_next,
-        released_next,
-        np.zeros(3, dtype=bool),
-        stage_changed=True,
-    )
-    np.testing.assert_allclose(untouched, planned_next)
-
     # Released tasks expose only the current stage-relative interval.
     state.ranged[:] = True
     state.limits = np.radians(np.array((30.0, 30.0, 45.0)))
@@ -191,9 +149,8 @@ def run_checks() -> None:
     assert np.isclose(task.lower, -state.limits[0])
     assert np.isclose(task.upper, state.limits[0])
 
-    # Fixed-stage OUT and the RangedIK nominal-error interval must describe
-    # the same physical boundary even after the VLA nominal target has moved.
-    # An outward VLA increment is clipped to holding the current OUT pose.
+    # Generic AxisTask construction retains the configured directional box;
+    # the RotationReleaseStep owns current-state relaxation for TaskTol SQP.
     identity_state = RotationalToleranceState(
         target=np.eye(3), frame=np.eye(3),
     )
@@ -214,8 +171,7 @@ def run_checks() -> None:
     )
     advanced_expected = rotation_matrix(nominal_step) @ outside_expected
     advancing_task = identity_state.task(2)
-    # Holding the projected expectation is admissible; only inward motion is
-    # available while it remains outside the fixed-stage tolerance.
+    # Nominal intent changes preference, not the configured task bounds.
     assert np.isclose(advancing_task.lower, -identity_state.limits[2])
     assert np.isclose(advancing_task.upper, identity_state.limits[2])
 
@@ -331,7 +287,7 @@ def test_release_projection_uses_one_formula_for_all_eight_masks() -> None:
         )
 
 
-def test_runtime_tasks_use_one_fixed_stage_chart_for_all_eight_masks() -> None:
+def test_runtime_tasks_use_one_stage_relative_chart_for_all_eight_masks() -> None:
     frame = rotation_matrix(np.array((0.31, -0.24, 0.17)))
     stage_target = rotation_matrix(np.array((-0.22, 0.09, 0.14)))
     planned_coordinates = np.array((0.12, -0.08, 0.06))

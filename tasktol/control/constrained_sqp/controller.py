@@ -21,11 +21,12 @@ from ..ranged_ik.types import (
 )
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
-    stage_relative_rotation_coordinates,
-    stage_reference_rotation,
 )
 from ...simulation.robot import RobotHandles
-from ...tolerance.release_state import RotationReleaseState
+from ...tolerance.release_state import (
+    RotationReleaseCandidate,
+    RotationReleaseStep,
+)
 
 from .solver import ConstraintValues, FullSpaceSQPSolver
 from .types import SQPSettings
@@ -47,18 +48,13 @@ class ConstrainedSQPDiagnostics:
     converged: bool
     position_residual: float
     strict_rotation_residual: float
-    tolerance_violation: float
+    effective_constraint_violation: float
     status: str
     controller_mode: str = "sqp"
     tolerance_ema_weight: float = 0.05
     current_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
-
-
-@dataclass(frozen=True)
-class RotationReleaseStep:
-    state: RotationReleaseState
-    nominal_rotation: np.ndarray
+    predicted_tolerance_violation_rad: np.ndarray | None = None
 
 
 def rotation_release_error_and_jacobian(
@@ -68,20 +64,13 @@ def rotation_release_error_and_jacobian(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return nominal-relative fixed-XYZ release coordinates and Jacobian.
 
-    Both online SQP controllers use this function so a block knot cannot fall
-    back to the legacy fixed-target rotation chart.
+    The maintained SQP backend uses this function for its stage-relative chart.
     """
-    nominal_rotation = np.asarray(step.nominal_rotation, dtype=float)
-    reference = stage_reference_rotation(
-        step.state.stage_handoff_relative_rotation_base, nominal_rotation,
-    )
+    reference = step.stage_reference_rotation()
     angular_world = state.rotation @ state.jacobian[3:]
-    error = stage_relative_rotation_coordinates(
-        state.rotation, nominal_rotation,
-        step.state.stage_handoff_relative_rotation_base, step.state.frame,
-    )
+    error = step.coordinates(state.rotation)
     jacobian = nominal_rotation_coordinate_jacobian(
-        state.rotation, reference, angular_world, step.state.frame,
+        state.rotation, reference, angular_world, step.tolerance_frame,
     )
     return error, jacobian
 
@@ -107,8 +96,6 @@ class ConstrainedSQPIK:
         handles: RobotHandles,
         settings: SQPSettings = SQPSettings(),
         objective_settings: ObjectiveSettings | None = None,
-        *,
-        hard_tolerance_constraints: bool = True,
     ) -> None:
         self.handles = handles
         self.kinematics = RobotKinematics(model, handles)
@@ -116,7 +103,6 @@ class ConstrainedSQPIK:
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
         )
-        self.hard_tolerance_constraints = hard_tolerance_constraints
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
@@ -261,24 +247,21 @@ class ConstrainedSQPIK:
                 )
                 value = float(absolute_error[index])
                 row = absolute_jacobian[index]
-            if rotation_release_step is not None and rotation_release_step.state.mask[index - 3]:
+            if rotation_release_step is not None and rotation_release_step.mask[index - 3]:
                 axis = index - 3
-                direction = int(
-                    rotation_release_step.state.cycle_correction_direction[axis]
+                lower = float(
+                    rotation_release_step.effective_lower_limits[axis]
                 )
-                if direction < 0:
-                    current_error = float(
-                        rotation_release_step.state.cycle_stage_relative_error[axis]
-                    )
-                    inequality_values.append(current_error - value)
-                    inequality_rows.append(-row)
-                elif direction > 0:
-                    current_error = float(
-                        rotation_release_step.state.cycle_stage_relative_error[axis]
-                    )
-                    inequality_values.append(value - current_error)
+                upper = float(
+                    rotation_release_step.effective_upper_limits[axis]
+                )
+                if np.isfinite(lower):
+                    inequality_values.append(value - lower)
                     inequality_rows.append(row)
-            elif rotation_release_step is not None and task.kind is TaskKind.SPECIFIC:
+                if np.isfinite(upper):
+                    inequality_values.append(upper - value)
+                    inequality_rows.append(-row)
+            elif rotation_release_step is not None:
                 # Specific axes remain strict in this cycle's stage-relative chart.
                 residual = value
                 equality_values.append(residual)
@@ -290,10 +273,10 @@ class ConstrainedSQPIK:
                 equality_rows.append(row)
                 strict_rotation_values.append(residual)
             elif task.kind in self._RANGED_KINDS:
-                if self.hard_tolerance_constraints and np.isfinite(task.lower):
+                if np.isfinite(task.lower):
                     inequality_values.append(value - task.lower)
                     inequality_rows.append(row)
-                if self.hard_tolerance_constraints and np.isfinite(task.upper):
+                if np.isfinite(task.upper):
                     inequality_values.append(task.upper - value)
                     inequality_rows.append(-row)
 
@@ -389,8 +372,8 @@ class ConstrainedSQPIK:
         # A solve is committed atomically.  A line-search failure can happen
         # after one or more accepted major iterations, leaving ``result.q``
         # feasible but still an unfinished intermediate.  Publishing that
-        # point lets a failed solve create a large joint jump and advances the
-        # release accumulator from a non-final iterate.  Only a completed or
+        # point lets a failed solve create a large joint jump and publish a
+        # non-final physical rotation. Only a completed or
         # time-limited feasible solve is publishable; all other failures retry
         # from the previous accepted seed with a fresh Hessian model.
         publishable = result.feasible and result.status != "merit line search failed"
@@ -424,9 +407,22 @@ class ConstrainedSQPIK:
             command_cost, command_parts = objective.evaluate(
                 command, include_breakdown=True,
             )
-        release_candidate = None if rotation_release_step is None else rotation_release_step.state.candidate(
-            command, rotation_release_step.nominal_rotation,
-        )
+        if rotation_release_step is None:
+            release_candidate = None
+        else:
+            release_error = rotation_release_step.coordinates(
+                command_state.rotation,
+            )
+            release_candidate = RotationReleaseCandidate(
+                rotation=command_state.rotation.copy(),
+                stage_relative_error_fixed_xyz_rad=release_error.copy(),
+                current_tolerance_release_rad=np.where(
+                    rotation_release_step.mask, release_error, 0.0,
+                ),
+                predicted_tolerance_violation_rad=(
+                    rotation_release_step.predicted_violation(release_error)
+                ),
+            )
         diagnostics = ConstrainedSQPDiagnostics(
             sigma_min=float(singular_values[-1]),
             manipulability=command_state.manipulability,
@@ -442,10 +438,13 @@ class ConstrainedSQPIK:
             converged=result.converged,
             position_residual=command_constraints.position_residual,
             strict_rotation_residual=command_constraints.rotation_residual,
-            tolerance_violation=command_constraints.inequality_violation,
+            effective_constraint_violation=(
+                command_constraints.inequality_violation
+            ),
             status=result.status,
             tolerance_ema_weight=objective.tolerance_ema_weight,
             current_tolerance_release_rad=None if release_candidate is None else release_candidate.current_tolerance_release_rad,
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
+            predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,
         )
         return command, diagnostics

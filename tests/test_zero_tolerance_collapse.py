@@ -40,7 +40,7 @@ def test_zero_tolerance_collapses_to_specific() -> None:
         positive_limits=np.zeros(3),
     )
     for axis in range(3):
-        task = state.task(axis, frame)
+        task = state.task(axis)
         assert task.kind is TaskKind.SPECIFIC, (
             f"axis {axis}: expected SPECIFIC collapse, got {task.kind}"
         )
@@ -58,9 +58,9 @@ def test_signed_zero_with_other_axes_intact() -> None:
         negative_limits=np.radians((0.0, 10.0, 10.0)),
         positive_limits=np.radians((0.0, 10.0, 10.0)),
     )
-    assert state.task(0, frame).kind is TaskKind.SPECIFIC
-    assert state.task(1, frame).kind is TaskKind.FLAT_RANGE
-    assert state.task(2, frame).kind is TaskKind.FLAT_RANGE
+    assert state.task(0).kind is TaskKind.SPECIFIC
+    assert state.task(1).kind is TaskKind.FLAT_RANGE
+    assert state.task(2).kind is TaskKind.FLAT_RANGE
     print("[OK] mixed signed bounds keep FLAT_RANGE for non-zero axes")
 
 
@@ -76,9 +76,9 @@ def test_one_sided_zero_still_ranged() -> None:
         negative_limits=np.radians((10.0, 0.0, 10.0)),
         positive_limits=np.radians((10.0, 10.0, 10.0)),
     )
-    assert state.task(0, frame).kind is TaskKind.FLAT_RANGE
-    assert state.task(1, frame).kind is TaskKind.FLAT_RANGE
-    assert state.task(2, frame).kind is TaskKind.FLAT_RANGE
+    assert state.task(0).kind is TaskKind.FLAT_RANGE
+    assert state.task(1).kind is TaskKind.FLAT_RANGE
+    assert state.task(2).kind is TaskKind.FLAT_RANGE
     print("[OK] one-sided zero keeps FLAT_RANGE")
 
 
@@ -90,7 +90,7 @@ def test_nonzero_tolerance_unchanged() -> None:
         0, frame, frame, limits=np.radians((12.0, 18.0, 27.0)),
     )
     for axis in range(3):
-        task = state.task(axis, frame)
+        task = state.task(axis)
         assert task.kind is TaskKind.FLAT_RANGE
     print("[OK] non-zero signed limits still produce FLAT_RANGE")
 
@@ -107,7 +107,7 @@ def test_user_mask_intact_after_collapse() -> None:
         positive_limits=np.zeros(3),
     )
     assert state.ranged[0] and state.ranged[1] and state.ranged[2]
-    assert state.task(0, frame).kind is TaskKind.SPECIFIC
+    assert state.task(0).kind is TaskKind.SPECIFIC
     assert state.ranged[0]
     print("[OK] user-supplied ranged mask is preserved across collapse")
 

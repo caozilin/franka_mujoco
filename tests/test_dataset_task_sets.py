@@ -38,9 +38,9 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 21
-    assert len(registrations) == 25
-    assert sum(count for _, _, count in weighted_training_plan()) == 33
+    assert len(TRAINING_DATASET_SCENES) == 22
+    assert len(registrations) == 26
+    assert sum(count for _, _, count in weighted_training_plan()) == 34
 
     geometry = [
         task for _, task in registrations

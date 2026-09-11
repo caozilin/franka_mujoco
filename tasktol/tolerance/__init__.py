@@ -2,15 +2,11 @@
 
 from .specification import StageTolerance, TaskTolerance
 from .state import (
-    ORIENTATION_REFERENCE_BASELINE,
     ORIENTATION_REFERENCE_MODES,
-    ORIENTATION_REFERENCE_PRE_SQP,
+    ORIENTATION_REFERENCE_STAGE_RELATIVE,
     RotationalToleranceState,
-    PreSQPReferenceState,
-    project_pre_sqp_reference,
-    PreSQPReferenceDiagnostics,
 )
-from .projection import projected_release_target, stage_handoff_target
+from .projection import projected_release_target
 from .oracle import (
     PlannedSubtaskTolerance,
     PlannedTaskTolerance,
@@ -33,21 +29,20 @@ from .context import (
     effective_rotation_specific_axes,
     resolve_task_tolerance_context,
 )
-from .release_state import RotationReleaseCandidate, RotationReleaseState
-from .frame import ToleranceFrameEMA
+from .release_state import (
+    RotationReleaseCandidate,
+    RotationReleaseState,
+    RotationReleaseStep,
+)
+from .frame import ToleranceFrameEMA, ToleranceLimitsEMA
 
 __all__ = (
     "PlannedTaskTolerance",
     "PlannedSubtaskTolerance",
     "RotationalToleranceState",
-    "PreSQPReferenceState",
-    "project_pre_sqp_reference",
-    "PreSQPReferenceDiagnostics",
     "projected_release_target",
-    "stage_handoff_target",
-    "ORIENTATION_REFERENCE_BASELINE",
-    "ORIENTATION_REFERENCE_PRE_SQP",
     "ORIENTATION_REFERENCE_MODES",
+    "ORIENTATION_REFERENCE_STAGE_RELATIVE",
     "StageTolerance",
     "TaskTolerance",
     "TOLERANCE_MODE_DATASET_ORACLE",
@@ -66,5 +61,7 @@ __all__ = (
     "resolve_task_tolerance_context",
     "RotationReleaseCandidate",
     "RotationReleaseState",
+    "RotationReleaseStep",
     "ToleranceFrameEMA",
+    "ToleranceLimitsEMA",
 )

@@ -1148,15 +1148,14 @@ def _search_single_axis_only(
             "object pose is not directly rotated"
         ),
         "orientation_reference": {
-            "default_for_new_rollouts": "pre_sqp_rotation_reference",
+            "default_for_new_rollouts": "stage_relative_release",
             "legacy_cache_compatibility": (
                 "existing records without orientation_reference telemetry "
                 "remain readable and retain their original cache keys"
             ),
             "definition": (
-                "propagate a zero-tolerance orientation reference beside the "
-                "optimized SQP reference and retain historical optimizer bias "
-                "only on the currently released rotation axes"
+                "capture optimized-vs-nominal rotation at stage handoff and "
+                "constrain every cycle in the resulting stage-relative chart"
             ),
         },
         "training_scene_id": config.training_scene_id,
@@ -2704,15 +2703,14 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "object pose is not directly rotated"
         ),
         "orientation_reference": {
-            "default_for_new_rollouts": "pre_sqp_rotation_reference",
+            "default_for_new_rollouts": "stage_relative_release",
             "legacy_cache_compatibility": (
                 "existing records without orientation_reference telemetry "
                 "remain readable and retain their original cache keys"
             ),
             "definition": (
-                "propagate a zero-tolerance orientation reference beside the "
-                "optimized SQP reference and retain historical optimizer bias "
-                "only on the currently released rotation axes"
+                "capture optimized-vs-nominal rotation at stage handoff and "
+                "constrain every cycle in the resulting stage-relative chart"
             ),
         },
         "tolerance_release_measurement": (
@@ -2761,7 +2759,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "optimizer_reference": {
                 "sqp_max_iterations": 20,
                 "sqp_wall_clock_deadline": None,
-                "orientation_reference_mode": "pre_sqp_rotation_reference",
+                "orientation_reference_mode": "stage_relative_release",
                 "ui_equivalent_arguments": [
                     "--sqp-max-iterations", "20",
                     "--sqp-max-time", "0",

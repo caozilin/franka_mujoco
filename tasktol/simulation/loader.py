@@ -15,6 +15,7 @@ from .scenes import SceneManager
 from .scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_TRAINING_SCENES,
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
@@ -90,6 +91,9 @@ _SCENE_INCLUDES = {
     "Ball + Paper Placement": "assets/objects/paper_placement/model.xml",
     "Color Block Stack": "assets/objects/color_block_stack/model.xml",
     "Rotate Knob": "assets/objects/rotate_knob/model.xml",
+    CYLINDER_TO_NARROW_BOX_SCENE: (
+        "assets/objects/cylinder_narrow_box/model.xml",
+    ),
 }
 
 

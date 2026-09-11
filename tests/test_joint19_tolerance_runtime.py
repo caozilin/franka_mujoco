@@ -21,7 +21,7 @@ def _rotation_6d(rotation: np.ndarray) -> np.ndarray:
     return np.concatenate((rotation[:, 0], rotation[:, 1]))
 
 
-def test_joint19_pose_and_directional_tolerance_ema() -> None:
+def test_joint19_pose_filter_leaves_directional_bounds_raw_for_descriptor_ema() -> None:
     ema = StagePredictionEMA()
     identity = np.eye(3)
     rotated = rotation_matrix(np.array((0.0, 0.0, np.pi / 2.0)))
@@ -51,7 +51,7 @@ def test_joint19_pose_and_directional_tolerance_ema() -> None:
     assert not second.initialized
     np.testing.assert_allclose(
         second.tolerance_bounds_rad,
-        0.75 * first.tolerance_bounds_rad,
+        np.zeros(6),
     )
     # Matrix EMA is projected back to a proper 9D rotation.
     np.testing.assert_allclose(

@@ -285,7 +285,6 @@ def test_tolerance_record_uses_fixed_stage_target() -> None:
     # Task error uses actual versus the fixed stage target (identity here),
     # never either moving target. Those comparisons have distinct keys.
     assert np.isclose(record["actual_task_error_rad"][2], 0.05)
-    assert np.isclose(record["boundary_error_rad"][2], 0.05)
     assert np.isclose(record["controller_target_error_rad"][2], 0.05)
     assert np.isclose(record["nominal_task_error_rad"][2], -0.15)
 

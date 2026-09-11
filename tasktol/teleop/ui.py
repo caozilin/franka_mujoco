@@ -84,7 +84,7 @@ class InputSnapshot:
 
 
 class KeyboardPanel:
-    """Keyboard input panel for the maintained pre-SQP reference controller."""
+    """Keyboard input panel for the maintained stage-relative SQP controller."""
 
     PANEL_WIDTH = 1040
     PANEL_HEIGHT = 1010
@@ -124,7 +124,7 @@ class KeyboardPanel:
         "Single-step SQP": "sqp",
     }
     # Backwards-compatible name used by UI smoke tests and external launchers.
-    CONTROLLER_LABEL = "Pre-SQP reference"
+    CONTROLLER_LABEL = "Stage-relative SQP"
     DEFAULT_CONTROLLER_LABEL = "Single-step SQP"
     def __init__(
         self,
@@ -1289,21 +1289,6 @@ class KeyboardPanel:
         if home_hold:
             self.ik_state.set("Home joint hold — press an enabled Cartesian key to resume")
             self._draw_penalty_chart({})
-        elif (
-            diagnostics is not None
-            and getattr(diagnostics, "controller_mode", "") == "block_sqp"
-        ):
-            if not diagnostics.block_feasible:
-                self._ik_state_label.configure(fg="#ff6b6b")
-            state = "feasible" if diagnostics.block_feasible else "FALLBACK"
-            self.ik_state.set(
-                f"Block SQP  {state}  cost={diagnostics.cost:.3f}   "
-                f"iter={diagnostics.iterations:02d}   "
-                f"{diagnostics.elapsed_ms:.1f} ms   "
-                f"horizon={diagnostics.feasible_horizon}/"
-                f"{diagnostics.requested_horizon}   {diagnostics.status}"
-            )
-            self._draw_penalty_chart(diagnostics.task_penalties)
         elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
             self.ik_state.set(

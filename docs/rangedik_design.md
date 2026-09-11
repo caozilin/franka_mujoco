@@ -46,54 +46,40 @@ remain incremented in the current tool frame.
 task vocabulary to experiments without changing keyboard semantics.  Example:
 `AxisTask(TaskKind.PREFERRED_RANGE, lower=-0.02, upper=0.02, goal=0.0)`.
 
-## Symmetric rotational tolerance and VLA intent
+## Stage-relative rotational tolerance and VLA intent
 
-The live RangedIK path treats the current VLA rotation increment as an
+The live controller path treats the current VLA rotation increment as an
 unfiltered nominal command.  Filtering is applied only to a per-axis activity
 memory used by the tolerance-use penalty.  The effective activity is
 `max(current_activity, filtered_activity)`, so motion onset is immediate while
 recent intent decays gradually after the command stops.
 
-For a symmetric tolerance with half-width `tau`, RangedIK penalizes the
-normalized instantaneous release residual: the candidate pose minus the pose
-obtained by applying the current VLA increment to the measured pose. Its
-smoothly approximated Elastic-Net-shaped cost is
-weighted between a strictly positive idle value and the full active value,
-quadratically in activity by default.  The existing finite range remains the
-admissible interval enforced by the existing range wall, and the existing
-joint velocity, acceleration, and jerk terms continue to discourage fast or
-oscillatory corrections.  This
-dynamic penalty is enabled only by `RangedIK`; the constrained and block SQP
-objectives retain their previous behavior.
+At a semantic stage transition the constrained controller captures the
+physical SO(3) handoff `Q_s = R_opt,s @ R_nom,s.T`. Each cycle then constructs
+`R_ref,k = Q_s @ R_nom,k`; the nominal trajectory remains owned by the action
+integrator and is never overwritten by an optimized command. Candidate errors
+are ordered fixed-XYZ coordinates of
+`F_k.T @ R_fk(q) @ R_ref,k.T @ F_k`.
 
-RangedIK evaluates absolute rotation error from the nominal target, so its
-finite bounds remain fixed at the symmetric tolerance centre. The measured
-error is not subtracted from those bounds again. If measurement is already
-outside the interval, the temporary absolute-error interval includes the
-current error and the nearest valid boundary, allowing hold or recovery
-without permitting a larger overshoot. There is no accumulated
-"tolerance-used" state.
+The tolerance frame and signed directional limits are filtered once per outer
+cycle with one stage-local EMA coefficient. Frame filtering follows the SO(3)
+log/exp update, while limit filtering is Euclidean. A stage transition resets
+both filters to that stage's first raw prediction; mask, frame, or limit changes
+inside the stage do not recapture `Q_s`.
 
-Tolerance membership is always evaluated against the fixed stage target. For
-RangedIK, that fixed-target interval is translated into the optimizer's
-moving-nominal error coordinate without changing its physical endpoints. The
-instantaneous VLA residual goal is clipped to this translated interval: once
-OUT, an outward command may hold but cannot request a larger violation, while
-an inward command remains available for recovery.
+The constrained SQP backend makes every Specific coordinate a hard zero
+equality and every tolerant coordinate a hard lower/upper inequality. For a
+predicted box `[l, u]` and current accepted coordinate `e_current`, the solve
+uses `[min(l, e_current), max(u, e_current)]`. Thus an in-box command cannot
+leave the predicted box, while an already-outside command may hold or return
+but cannot increase its violation. No accumulated release, Euler bias,
+clipped release target, or violation-dependent recovery objective is used.
 
-At or outside the fixed-stage boundary, the instantaneous residual reference
-is held at the current admissible rotation and that rotational axis receives
-full penalty weight. This acts in task space, so translation and redundant
-joint motion remain available; the complete joint step is never frozen or
-scaled merely because one rotational coordinate reached its bound.
-
-Telemetry keeps all references explicit. `actual_task_error_rad` is the
-measured end-effector rotation minus the fixed stage target stored by the
-tolerance state. `boundary_error_rad` uses the same fixed reference after
-subtracting the captured post-grasp bias. A moving VLA nominal must never be
-used for either statistic. `controller_target_error_rad` separately reports
-released-controller-target minus measurement, while `nominal_task_error_rad`
-reports measurement minus the moving VLA nominal target.
+The stateless projection helper remains available only to preserve tolerant
+coordinates and zero Specific coordinates before SQP. It never clips against
+tolerance magnitudes. Telemetry separately reports the final stage-relative
+coordinate, violation of the original predicted box, and violation of the
+effective solver box.
 
 The default UI configuration uses the author branch's full objective
 weights (including 0.01 per self-collision pair).  Environment collision is

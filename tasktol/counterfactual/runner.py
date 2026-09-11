@@ -20,7 +20,7 @@ from ..config import (
 )
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings, RotationReleaseStep
+from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -68,15 +68,9 @@ from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.context import resolve_task_tolerance_context
 from ..tolerance.runtime import (
     advance_reference_pose,
-    advance_pre_sqp_rotation_reference,
     configure_rotation_axis_tasks,
-    handoff_rotation_phase,
-    project_rotation_cycle_target,
 )
-from ..tolerance.state import (
-    RotationalToleranceState,
-    PreSQPReferenceState,
-)
+from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from .intervention import (
     apply_counterfactual_action_interventions,
@@ -797,7 +791,6 @@ def run_counterfactual_trial(
     if spec.controller_mode not in (
         "ranged",
         "kinematic",
-        "ranged_release",
         "sqp_specific",
         "sqp_release",
         "hybrid_stage_release",
@@ -864,7 +857,7 @@ def run_counterfactual_trial(
         raise ValueError("Per-subtask SQP bounds require per-subtask masks")
     if (
         spec.controller_mode in (
-            "ranged_release", "sqp_release", "hybrid_stage_release",
+            "sqp_release", "hybrid_stage_release",
         )
         and not (
             np.any(subtask_sqp_masks) if has_subtask_release
@@ -875,7 +868,7 @@ def run_counterfactual_trial(
     if (
         spec.sqp_unbounded_rotation
         and spec.controller_mode not in (
-            "ranged_release", "sqp_release", "hybrid_stage_release",
+            "sqp_release", "hybrid_stage_release",
         )
     ):
         raise ValueError(
@@ -1089,9 +1082,6 @@ def run_counterfactual_trial(
         instantaneous_rotation_target = target.rotation.copy()
         active_phase = ManipulationPhase.PREGRASP
         previous_phase = active_phase
-        pre_sqp_reference_state = PreSQPReferenceState()
-        pre_sqp_reference_resets = 0
-        pre_sqp_maximum_non_tolerance_residual_rad = 0.0
         if spec.controller_mode != "ranged":
             resolved_tolerance = resolve_task_tolerance_context(
                 model,
@@ -1122,6 +1112,7 @@ def run_counterfactual_trial(
                 0.5 * (initial_negative[1] + initial_positive[1]),
                 negative_limits=initial_negative[1],
                 positive_limits=initial_positive[1],
+                stage_key=("postgrasp", 0),
             )
             rotational_tolerance.configure_stage(
                 int(ManipulationPhase.PREGRASP),
@@ -1130,16 +1121,12 @@ def run_counterfactual_trial(
                 pre_limits,
                 negative_limits=initial_negative[0],
                 positive_limits=initial_positive[0],
+                stage_key=("pregrasp", 0),
             )
             rotational_tolerance.ranged = initial_masks[0].copy()
-            if sqp_ik is not None and spec.controller_mode in ("sqp_release", "hybrid_stage_release"):
+            if sqp_ik is not None:
                 release_state.begin_stage(
                     ("pregrasp", 0),
-                    rotational_tolerance.frame,
-                    initial_masks[0],
-                    initial_negative[0],
-                    initial_positive[0],
-                    joint_target,
                     optimized_rotation=release_state.rotation_for_joint(joint_target),
                     nominal_rotation=target.rotation,
                 )
@@ -1310,7 +1297,6 @@ def run_counterfactual_trial(
                     rotational_tolerance is not None
                     and active_phase is not previous_phase
                 ):
-                    previous_ranged = rotational_tolerance.ranged.copy()
                     resolved_subtask = resolved_tolerance.subtask(
                         phase_classifier.subtask_index,
                     )
@@ -1349,18 +1335,17 @@ def run_counterfactual_trial(
                             positive_limits=(
                                 active_subtask_positive[stage_index]
                             ),
+                            stage_key=(
+                                active_phase.key,
+                                int(phase_classifier.subtask_index),
+                            ),
                         )
                         rotational_tolerance.ranged = (
                             active_subtask_masks[stage_index].copy()
                         )
-                        if sqp_ik is not None and spec.controller_mode in ("sqp_release", "hybrid_stage_release"):
+                        if sqp_ik is not None:
                             release_state.begin_stage(
                                 (active_phase.key, int(phase_classifier.subtask_index)),
-                                rotational_tolerance.frame,
-                                active_subtask_masks[stage_index],
-                                active_subtask_negative[stage_index],
-                                active_subtask_positive[stage_index],
-                                joint_target,
                                 optimized_rotation=release_state.rotation_for_joint(joint_target),
                                 nominal_rotation=target.rotation,
                             )
@@ -1370,27 +1355,15 @@ def run_counterfactual_trial(
                         # Specific while the fingers are moving.
                         rotational_tolerance.active_stage = int(active_phase)
                         rotational_tolerance.ranged[:] = False
-                        if (
-                            sqp_ik is not None
-                            and spec.controller_mode in (
-                                "sqp_release", "hybrid_stage_release",
-                            )
-                        ):
+                        if sqp_ik is not None:
                             # Strict gripper phases use the same nominal-
                             # relative equations with an empty release mask.
                             release_state.begin_stage(
                                 (active_phase.key, int(phase_classifier.subtask_index)),
-                                rotational_tolerance.frame,
-                                np.zeros(3, dtype=bool),
-                                rotational_tolerance.negative_limits,
-                                rotational_tolerance.positive_limits,
-                                joint_target,
                                 optimized_rotation=release_state.rotation_for_joint(joint_target),
                                 nominal_rotation=target.rotation,
                             )
-                    if spec.controller_mode in (
-                        "sqp_release", "hybrid_stage_release",
-                    ):
+                    if sqp_ik is not None:
                         # Preserve the last accepted optimized orientation as
                         # the stage handoff snapshot without rebasing the
                         # independent nominal planner branch.
@@ -1402,15 +1375,6 @@ def run_counterfactual_trial(
                         )
                         instantaneous_rotation_target = (
                             handoff_state.rotation.copy()
-                        )
-                    else:
-                        target.rotation = handoff_rotation_phase(
-                            rotational_tolerance,
-                            int(previous_phase),
-                            int(active_phase),
-                            target.rotation,
-                            instantaneous_rotation_target,
-                            previous_ranged,
                         )
                     previous_phase = active_phase
 
@@ -1425,60 +1389,17 @@ def run_counterfactual_trial(
                         dataset_nominal_rotation,
                         action.value,
                     )
-                    previous_optimized_rotation = target.rotation.copy()
-                    if (
-                        rotational_tolerance is not None
-                    ):
-                        rotational_tolerance.update_intent(
-                            action.value[3:6], TELEOP_DT,
-                        )
-                        target.position = target.position + action.value[:3]
-                        if spec.controller_mode in (
-                            "sqp_release", "hybrid_stage_release",
-                        ):
-                            target.rotation = (
-                                rotation_matrix(action.value[3:6])
-                                @ target.rotation
-                            )
-                        else:
-                            target.rotation, pre_sqp_diagnostics = (
-                                advance_pre_sqp_rotation_reference(
-                                    rotational_tolerance,
-                                    pre_sqp_reference_state,
-                                    previous_optimized_rotation,
-                                    action.value[3:6],
-                                    semantic_key=(
-                                        int(active_phase),
-                                        int(phase_classifier.subtask_index),
-                                        tuple(
-                                            float(value)
-                                            for value in np.round(
-                                                rotational_tolerance.target.reshape(-1),
-                                                12,
-                                            )
-                                        ),
-                                    ),
-                                )
-                            )
-                            pre_sqp_reference_resets += int(
-                                pre_sqp_diagnostics.reference_reset,
-                            )
-                            pre_sqp_maximum_non_tolerance_residual_rad = max(
-                                pre_sqp_maximum_non_tolerance_residual_rad,
-                                pre_sqp_diagnostics.non_tolerance_residual_rad,
-                            )
-                    else:
-                        target.position, target.rotation = advance_reference_pose(
-                            target.position,
-                            target.rotation,
-                            action.value,
-                            tolerance=rotational_tolerance,
-                            dt=(
-                                TELEOP_DT
-                                if rotational_tolerance is not None
-                                else None
-                            ),
-                        )
+                    target.position, target.rotation = advance_reference_pose(
+                        target.position,
+                        target.rotation,
+                        action.value,
+                        tolerance=rotational_tolerance,
+                        dt=(
+                            TELEOP_DT
+                            if rotational_tolerance is not None
+                            else None
+                        ),
+                    )
                     gripper_closed = action.gripper_closed
                 sqp_stage = (
                     "pregrasp"
@@ -1492,12 +1413,11 @@ def run_counterfactual_trial(
                     else 1 if sqp_stage == "postgrasp"
                     else None
                 )
-                use_sqp = sqp_ik is not None
                 use_rotation_runtime = rotational_tolerance is not None
                 if use_rotation_runtime:
                     assert rotational_tolerance is not None
-                    controller = sqp_ik if use_sqp else ranged_ik
-                    assert controller is not None
+                    assert sqp_ik is not None
+                    controller = sqp_ik
                     rotation_tasks = configure_rotation_axis_tasks(
                         rotational_tolerance,
                         target.rotation,
@@ -1505,72 +1425,28 @@ def run_counterfactual_trial(
                     )
                     active_dofs[3:] = ~rotational_tolerance.ranged
                     cycle_rotation_target = target.rotation.copy()
-                    release_step = None
-                    if (
-                        sqp_ik is controller
-                        and spec.controller_mode in ("sqp_release", "hybrid_stage_release")
-                        and release_state.stage_key is not None
-                    ):
-                        release_state.update_cycle(
-                            rotational_tolerance.frame,
-                            rotational_tolerance.ranged,
-                            rotational_tolerance.negative_limits,
-                            rotational_tolerance.positive_limits,
-                        )
-                        current_release_rotation = release_state.rotation_for_joint(
-                            joint_target,
-                        )
-                        release_state.prepare_cycle(
-                            current_release_rotation,
-                            cycle_rotation_target,
-                        )
-                        release_step = RotationReleaseStep(
-                            release_state,
-                            nominal_rotation=cycle_rotation_target.copy(),
-                        )
-                    if release_step is None:
-                        joint_target, diagnostics = controller.solve(
-                            data, target, active_dofs, rotational_tolerance.frame,
-                        )
-                    else:
-                        joint_target, diagnostics = controller.solve(
-                            data, target, active_dofs, rotational_tolerance.frame,
-                            rotation_release_step=release_step,
-                        )
-                    if release_step is not None and diagnostics.feasible:
+                    assert release_state.stage_key is not None
+                    release_step = release_state.prepare_cycle(
+                        cycle_rotation_target,
+                        rotational_tolerance.frame,
+                        rotational_tolerance.ranged,
+                        -rotational_tolerance.negative_limits,
+                        rotational_tolerance.positive_limits,
+                    )
+                    joint_target, diagnostics = controller.solve(
+                        data, target, active_dofs, rotational_tolerance.frame,
+                        rotation_release_step=release_step,
+                    )
+                    if diagnostics.feasible:
                         release_state.commit(joint_target)
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
                         include_link_points=False,
                     )
-                    if (
-                        spec.controller_mode in (
-                            "sqp_release", "hybrid_stage_release",
-                        )
-                    ):
-                        # The nominal-relative SO(3) residual is the sole
-                        # release path. Do not project the SQP result into
-                        # the legacy target-relative chart.
-                        instantaneous_rotation_target = cycle_rotation_target.copy()
-                    elif sqp_stage is not None and np.any(
-                        rotational_tolerance.ranged,
-                    ):
-                        instantaneous_rotation_target, _ = (
-                            project_rotation_cycle_target(
-                                rotational_tolerance,
-                                cycle_rotation_target,
-                                optimized_state.rotation,
-                            )
-                        )
-                    else:
-                        instantaneous_rotation_target = (
-                            cycle_rotation_target.copy()
-                        )
-                    # In release mode the next VLA increment must advance the
-                    # independent nominal branch.  The optimized pose is
-                    # never fed back into that reference.
-                    target.rotation = instantaneous_rotation_target.copy()
+                    instantaneous_rotation_target = (
+                        release_state.accepted_rotation.copy()
+                    )
                 else:
                     active_dofs[3:] = True
                     joint_target, diagnostics = ranged_ik.solve(
@@ -1807,17 +1683,22 @@ def run_counterfactual_trial(
                     sqp_stage_release_sample_counts[
                         phase_sample_subtask_index
                     ][active_phase.key] += 1
-                    # The projected target is a user-facing expectation, but
-                    # release telemetry must use the optimizer-owned
-                    # accumulator. Physical FK lag and contact disturbance
-                    # are not tolerance release.
+                    # Physical FK lag and contact disturbance are not
+                    # tolerance release; telemetry follows the last accepted
+                    # optimizer rotation in this cycle's frozen chart.
                     tolerance_aware_rotation_error = float(np.linalg.norm(
                         rotation_vector(target.rotation.T @ actual_rotation),
                     ))
                     if sqp_stage is not None:
                         assert rotational_tolerance is not None
-                        cumulative_release = release_state.cycle_stage_relative_error.copy()
-                        cumulative_release[~release_state.mask] = 0.0
+                        assert release_step is not None
+                        accepted_candidate = release_state.candidate(
+                            release_state.accepted_rotation,
+                            release_step,
+                        )
+                        current_release = (
+                            accepted_candidate.current_tolerance_release_rad
+                        )
                         release_subtask_index = min(
                             max(int(phase_classifier.subtask_index), 0),
                             release_subtask_count - 1,
@@ -1827,15 +1708,15 @@ def run_counterfactual_trial(
                         ][sqp_stage]
                         extrema["negative"] = np.maximum(
                             extrema["negative"],
-                            np.maximum(-cumulative_release, 0.0),
+                            np.maximum(-current_release, 0.0),
                         )
                         extrema["positive"] = np.maximum(
                             extrema["positive"],
-                            np.maximum(cumulative_release, 0.0),
+                            np.maximum(current_release, 0.0),
                         )
                         sqp_stage_final_release[
                             release_subtask_index
-                        ][sqp_stage] = cumulative_release.copy()
+                        ][sqp_stage] = current_release.copy()
                         endpoint_index = (
                             plan.pregrasp_endpoint_index
                             if sqp_stage == "pregrasp"
@@ -1843,7 +1724,7 @@ def run_counterfactual_trial(
                         )
                         if frame_index == endpoint_index:
                             sqp_endpoint_release[sqp_stage] = (
-                                cumulative_release.copy()
+                                current_release.copy()
                             )
                 trajectory_recorder.sample(
                     target,
@@ -1960,17 +1841,9 @@ def run_counterfactual_trial(
         evaluation["stage_target_rotation_errors_deg"] = finite_target_errors
         evaluation["orientation_reference"] = {
             "mode": (
-                "anchored_sqp_release"
-                if spec.controller_mode in (
-                    "sqp_release", "hybrid_stage_release",
-                )
-                else "pre_sqp_rotation_reference"
+                "stage_relative_release"
                 if rotational_tolerance is not None
                 else "not_applicable"
-            ),
-            "pre_sqp_reference_resets": pre_sqp_reference_resets,
-            "pre_sqp_maximum_non_tolerance_residual_rad": (
-                pre_sqp_maximum_non_tolerance_residual_rad
             ),
         }
         evaluation["counterfactual_intervention"] = {
@@ -2137,7 +2010,7 @@ def run_counterfactual_trial(
         }
         task_success = bool(evaluation["success"]) and not hard_failure_reasons
         if spec.controller_mode in (
-            "ranged_release", "sqp_specific", "sqp_release",
+            "sqp_specific", "sqp_release",
         ):
             # These are zero-intervention controller-evaluation trajectories.
             # Their task outcome is authoritative; the counterfactual

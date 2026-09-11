@@ -7,14 +7,10 @@ import numpy as np
 
 from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import (
-    fixed_xyz_rotation_angles,
     rotation_error_in_frame,
     rotation_matrix,
-    rotation_tolerance_coordinates,
-    stage_reference_rotation,
 )
-from .frame import ToleranceFrameEMA
-from .projection import projected_release_target, stage_handoff_target
+from .frame import ToleranceFrameEMA, ToleranceLimitsEMA
 
 
 DEFAULT_ROTATION_TOLERANCE_RAD = np.radians((30.0, 30.0, 30.0))
@@ -43,258 +39,15 @@ _ACTIVITY_HIGH = 0.35 * _NOMINAL_ACTION_STEP_RAD
 _INSTANT_PREFERENCE_FLOOR = 0.15
 
 
-ORIENTATION_REFERENCE_BASELINE = "baseline"
-ORIENTATION_REFERENCE_PRE_SQP = "pre_sqp_rotation_reference"
+ORIENTATION_REFERENCE_STAGE_RELATIVE = "stage_relative_release"
 ORIENTATION_REFERENCE_MODES = frozenset((
-    ORIENTATION_REFERENCE_BASELINE,
-    ORIENTATION_REFERENCE_PRE_SQP,
+    ORIENTATION_REFERENCE_STAGE_RELATIVE,
 ))
-
-
-@dataclass(frozen=True)
-class PreSQPReferenceDiagnostics:
-    """Telemetry for one pre-SQP candidate projection."""
-
-    candidate_error_tolerance_frame: np.ndarray
-    projected_release_tolerance_frame: np.ndarray
-    pre_sqp_error_tolerance_frame: np.ndarray
-    non_tolerance_residual_rad: float
-    reference_reset: bool
-
-
-def project_pre_sqp_reference(
-    pre_sqp_rotation_candidate: np.ndarray,
-    stage_rotation_reference: np.ndarray,
-    tolerance_frame: np.ndarray,
-    ranged_axes: np.ndarray,
-) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
-    """Project a candidate onto the current stage reference's strict axes."""
-    candidate = np.asarray(pre_sqp_rotation_candidate, dtype=float)
-    reference = np.asarray(stage_rotation_reference, dtype=float)
-    frame = np.asarray(tolerance_frame, dtype=float)
-    mask = np.asarray(ranged_axes, dtype=bool)
-    if (
-        candidate.shape != (3, 3)
-        or reference.shape != (3, 3)
-        or frame.shape != (3, 3)
-        or mask.shape != (3,)
-        or not np.all(np.isfinite(candidate))
-        or not np.all(np.isfinite(reference))
-        or not np.all(np.isfinite(frame))
-    ):
-        raise ValueError("Invalid pre-SQP reference projection state")
-
-    candidate_coordinates = rotation_tolerance_coordinates(candidate, reference, frame)
-    corrected, projected_release_coordinates = projected_release_target(
-        reference,
-        candidate,
-        frame,
-        mask,
-        reference_rotation=reference,
-    )
-    candidate_error_coordinates = candidate_coordinates
-    residual = (
-        float(np.max(np.abs(projected_release_coordinates[~mask])))
-        if np.any(~mask) else 0.0
-    )
-    # This is an invariant of the mask-only reconstruction, not a tolerance
-    # magnitude check. Keep it explicit so any frame/order regression is seen
-    # at the reference boundary before it reaches SQP.
-    if residual > 1.0e-9:
-        raise AssertionError(
-            "Pre-SQP reference retained a non-tolerance component: "
-            f"{residual:.3e} rad",
-        )
-    return corrected, PreSQPReferenceDiagnostics(
-        candidate_error_tolerance_frame=candidate_error_coordinates.copy(),
-        projected_release_tolerance_frame=projected_release_coordinates.copy(),
-        pre_sqp_error_tolerance_frame=projected_release_coordinates.copy(),
-        non_tolerance_residual_rad=residual,
-        reference_reset=False,
-    )
-
-
-@dataclass
-class PreSQPReferenceState:
-    """Build the reference supplied to SQP from nominal and optimized poses."""
-
-    pre_sqp_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
-    nominal_rotation_reference: np.ndarray = field(default_factory=lambda: np.eye(3))
-    stage_handoff_relative_rotation_base: np.ndarray = field(default_factory=lambda: np.eye(3))
-    _initialized: bool = field(default=False, init=False, repr=False)
-    _semantic_key: Hashable | None = field(default=None, init=False, repr=False)
-    _ranged_axes: np.ndarray = field(
-        default_factory=lambda: np.zeros(3, dtype=bool),
-        init=False,
-        repr=False,
-    )
-    _tolerance_frame: np.ndarray = field(
-        default_factory=lambda: np.eye(3),
-        init=False,
-        repr=False,
-    )
-
-    def __post_init__(self) -> None:
-        rotation = np.asarray(self.pre_sqp_rotation_reference, dtype=float)
-        if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
-            raise ValueError("Pre-SQP reference must be a finite 3x3 matrix")
-        self.pre_sqp_rotation_reference = rotation.copy()
-        nominal = np.asarray(self.nominal_rotation_reference, dtype=float)
-        if nominal.shape != (3, 3) or not np.all(np.isfinite(nominal)):
-            raise ValueError("Nominal rotation reference must be a finite 3x3 matrix")
-        self.nominal_rotation_reference = nominal.copy()
-
-    def reset(
-        self,
-        optimized_rotation_reference: np.ndarray,
-        *,
-        semantic_key: Hashable,
-        ranged_axes: np.ndarray,
-        nominal_rotation_reference: np.ndarray,
-        tolerance_frame: np.ndarray,
-    ) -> None:
-        """Start a task-stage context from its nominal rotation reference."""
-        optimized = np.asarray(optimized_rotation_reference, dtype=float)
-        mask = np.asarray(ranged_axes, dtype=bool)
-        nominal = np.asarray(nominal_rotation_reference, dtype=float)
-        frame = np.asarray(tolerance_frame, dtype=float)
-        if (
-            optimized.shape != (3, 3)
-            or mask.shape != (3,)
-            or nominal.shape != (3, 3)
-            or frame.shape != (3, 3)
-            or not np.all(np.isfinite(optimized))
-            or not np.all(np.isfinite(nominal))
-            or not np.all(np.isfinite(frame))
-        ):
-            raise ValueError("Invalid pre-SQP reference anchor")
-        self.stage_handoff_relative_rotation_base = optimized @ nominal.T
-        self.pre_sqp_rotation_reference = optimized.copy()
-        self.nominal_rotation_reference = nominal.copy()
-        self._semantic_key = semantic_key
-        self._ranged_axes = mask.copy()
-        self._tolerance_frame = frame.copy()
-        self._initialized = True
-
-    def _ensure_context(
-        self,
-        optimized_rotation_reference: np.ndarray,
-        *,
-        semantic_key: Hashable,
-        ranged_axes: np.ndarray,
-        nominal_rotation_reference: np.ndarray,
-        tolerance_frame: np.ndarray,
-    ) -> bool:
-        mask = np.asarray(ranged_axes, dtype=bool)
-        nominal = np.asarray(nominal_rotation_reference, dtype=float)
-        frame = np.asarray(tolerance_frame, dtype=float)
-        anchor_changed = (
-            not self._initialized
-            or semantic_key != self._semantic_key
-        )
-        if anchor_changed:
-            self.reset(
-                optimized_rotation_reference,
-                semantic_key=semantic_key,
-                ranged_axes=mask,
-                nominal_rotation_reference=nominal,
-                tolerance_frame=frame,
-            )
-        else:
-            # The pre-SQP and optimized references are absolute rotations.
-            # Keeping them unchanged while replacing the chart origin/frame
-            # re-expresses both poses in the updated tolerance coordinates on
-            # the next projection. A chart update is not a new stage anchor.
-            self._tolerance_frame = frame.copy()
-            self._ranged_axes = mask.copy()
-        return anchor_changed
-
-    def advance(
-        self,
-        optimized_rotation_reference: np.ndarray,
-        rotation_action: np.ndarray,
-        nominal_rotation_reference: np.ndarray,
-        tolerance_frame: np.ndarray,
-        ranged_axes: np.ndarray,
-        *,
-        semantic_key: Hashable,
-    ) -> tuple[np.ndarray, PreSQPReferenceDiagnostics]:
-        """Build the pre-SQP reference from the current optimized candidate."""
-        optimized = np.asarray(optimized_rotation_reference, dtype=float)
-        action = np.asarray(rotation_action, dtype=float)
-        nominal_seed = np.asarray(nominal_rotation_reference, dtype=float)
-        if optimized.shape != (3, 3) or action.shape != (3,):
-            raise ValueError("Pre-SQP propagation requires a 3x3 pose and 3-vector")
-        reference_reset = self._ensure_context(
-            optimized,
-            semantic_key=semantic_key,
-            ranged_axes=ranged_axes,
-            nominal_rotation_reference=nominal_rotation_reference,
-            tolerance_frame=tolerance_frame,
-        )
-        increment = rotation_matrix(action)
-        pre_sqp_rotation_candidate = increment @ optimized
-        # Callers provide the already accumulated nominal reference for this
-        # cycle. On an initialized stage it is the authoritative value;
-        # thereafter the state may advance it from the previous nominal pose.
-        self.nominal_rotation_reference = (
-            nominal_seed
-            if reference_reset
-            else increment @ self.nominal_rotation_reference
-        )
-        cycle_stage_reference = stage_reference_rotation(
-            self.stage_handoff_relative_rotation_base,
-            self.nominal_rotation_reference,
-        )
-        corrected, diagnostics = project_pre_sqp_reference(
-            pre_sqp_rotation_candidate,
-            cycle_stage_reference,
-            tolerance_frame,
-            ranged_axes,
-        )
-        self.pre_sqp_rotation_reference = corrected.copy()
-        return corrected, PreSQPReferenceDiagnostics(
-            candidate_error_tolerance_frame=(
-                diagnostics.candidate_error_tolerance_frame.copy()
-            ),
-            projected_release_tolerance_frame=(
-                diagnostics.projected_release_tolerance_frame.copy()
-            ),
-            pre_sqp_error_tolerance_frame=(
-                diagnostics.pre_sqp_error_tolerance_frame.copy()
-            ),
-            non_tolerance_residual_rad=(
-                diagnostics.non_tolerance_residual_rad
-            ),
-            reference_reset=reference_reset,
-        )
-
-
-def counterfactual_release_target(
-    planned_rotation: np.ndarray,
-    ranged_rotation: np.ndarray,
-    specific_rotation: np.ndarray,
-    tolerance_frame: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Apply only this cycle's Ranged-vs-Specific rotation to the plan."""
-    planned = np.asarray(planned_rotation, dtype=float)
-    ranged = np.asarray(ranged_rotation, dtype=float)
-    specific = np.asarray(specific_rotation, dtype=float)
-    frame = np.asarray(tolerance_frame, dtype=float)
-    if any(matrix.shape != (3, 3) for matrix in (
-        planned, ranged, specific, frame,
-    )):
-        raise ValueError("Counterfactual rotations must be 3x3 matrices")
-    release_world = ranged @ specific.T
-    return (
-        release_world @ planned,
-        fixed_xyz_rotation_angles(frame.T @ release_world @ frame),
-    )
 
 
 @dataclass
 class RotationalToleranceState:
-    """Independent rotational goal, coordinate frame and symmetric bounds."""
+    """Per-cycle rotational tolerance descriptor with stage-local EMA."""
 
     limits: np.ndarray = field(default_factory=lambda: DEFAULT_ROTATION_TOLERANCE_RAD.copy())
     negative_limits: np.ndarray | None = None
@@ -303,8 +56,9 @@ class RotationalToleranceState:
     target: np.ndarray = field(default_factory=lambda: np.eye(3))
     frame: np.ndarray = field(default_factory=lambda: np.eye(3))
     raw_tolerance_frame: np.ndarray = field(default_factory=lambda: np.eye(3))
-    ema_tolerance_frame: np.ndarray = field(default_factory=lambda: np.eye(3))
-    tolerance_frame_ema_alpha: float = 0.25
+    raw_negative_limits: np.ndarray = field(init=False)
+    raw_positive_limits: np.ndarray = field(init=False)
+    tolerance_prediction_ema_alpha: float = 0.25
     active_stage: int = 0
     _intent_signed: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_magnitude: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
@@ -314,6 +68,10 @@ class RotationalToleranceState:
     _stage_targets: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _stage_frames: np.ndarray = field(default_factory=lambda: np.tile(np.eye(3), (ROTATION_STAGE_COUNT, 1, 1)), init=False, repr=False)
     _frame_ema: ToleranceFrameEMA = field(init=False, repr=False)
+    _limits_ema: ToleranceLimitsEMA = field(init=False, repr=False)
+    _descriptor_stage_key: Hashable | None = field(
+        default=None, init=False, repr=False,
+    )
     _signed_limits_are_custom: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -333,8 +91,14 @@ class RotationalToleranceState:
         self.target = np.asarray(self.target, dtype=float).copy()
         self.frame = np.asarray(self.frame, dtype=float).copy()
         self.raw_tolerance_frame = self.frame.copy()
-        self.ema_tolerance_frame = self.frame.copy()
-        self._frame_ema = ToleranceFrameEMA(self.tolerance_frame_ema_alpha)
+        self.raw_negative_limits = self.negative_limits.copy()
+        self.raw_positive_limits = self.positive_limits.copy()
+        self._frame_ema = ToleranceFrameEMA(
+            self.tolerance_prediction_ema_alpha,
+        )
+        self._limits_ema = ToleranceLimitsEMA(
+            self.tolerance_prediction_ema_alpha,
+        )
         if (
             self.limits.shape != (3,)
             or self.negative_limits.shape != (3,)
@@ -356,12 +120,40 @@ class RotationalToleranceState:
     ) -> np.ndarray:
         """Update the stage-local SO(3) EMA once per outer control cycle."""
         key = self.active_stage if stage_key is None else stage_key
-        self.ema_tolerance_frame = self._frame_ema.update(
+        self.frame = self._frame_ema.update(
             raw_tolerance_frame, stage_key=key,
         )
         self.raw_tolerance_frame = self._frame_ema.raw_tolerance_frame.copy()
-        self.frame = self.ema_tolerance_frame.copy()
         return self.frame.copy()
+
+    def update_tolerance_limits(
+        self,
+        raw_negative_limits: np.ndarray,
+        raw_positive_limits: np.ndarray,
+        *,
+        stage_key: Hashable | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Update stage-local tolerance magnitudes once per outer cycle."""
+        key = self.active_stage if stage_key is None else stage_key
+        (
+            self.negative_limits,
+            self.positive_limits,
+        ) = self._limits_ema.update(
+            raw_negative_limits,
+            raw_positive_limits,
+            stage_key=key,
+        )
+        self.raw_negative_limits = (
+            self._limits_ema.raw_negative_limits.copy()
+        )
+        self.raw_positive_limits = (
+            self._limits_ema.raw_positive_limits.copy()
+        )
+        self.limits = np.maximum(self.negative_limits, self.positive_limits)
+        return (
+            self.negative_limits.copy(),
+            self.positive_limits.copy(),
+        )
 
     def configure_stage(
         self,
@@ -372,12 +164,13 @@ class RotationalToleranceState:
         *,
         negative_limits: np.ndarray | None = None,
         positive_limits: np.ndarray | None = None,
+        stage_key: Hashable | None = None,
+        update_prediction: bool = True,
     ) -> None:
         """Activate one stage and adopt its goal, axes and tolerances.
 
-        Changing either its goal or axes resets that stage's intent filter.
-        Boundary state is always recomputed as actual-minus-goal error and
-        expressed along the independent tolerance-frame axes.
+        A semantic stage-key or target change resets that stage's intent
+        filter. Frame, bounds, and mask changes do not create a new stage.
         """
         if not 0 <= stage < ROTATION_STAGE_COUNT:
             raise IndexError("Tolerance stage is out of range.")
@@ -401,9 +194,14 @@ class RotationalToleranceState:
             or np.any(positive < 0.0)
         ):
             raise ValueError("Invalid signed stage tolerance limits.")
-        target_changed = not np.allclose(target, self._stage_targets[stage], atol=1e-10)
-        if target_changed:
-            self._stage_targets[stage] = target
+        key = stage if stage_key is None else stage_key
+        stage_changed = key != self._descriptor_stage_key
+        self._descriptor_stage_key = key
+        target_changed = not np.allclose(
+            target, self._stage_targets[stage], atol=1e-10,
+        )
+        self._stage_targets[stage] = target
+        if stage_changed or target_changed:
             self._intent_signed[stage] = 0.0
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
@@ -412,14 +210,23 @@ class RotationalToleranceState:
         self._stage_frames[stage] = frame
         self.active_stage = stage
         self.target = target.copy()
-        self.frame = frame.copy()
-        self.limits = limits.copy()
-        self.negative_limits = negative.copy()
-        self.positive_limits = positive.copy()
         self._signed_limits_are_custom = bool(
             negative_limits is not None or positive_limits is not None
         )
-        self.update_tolerance_frame(frame, stage_key=stage)
+        if not update_prediction:
+            self.raw_tolerance_frame = frame.copy()
+            self.raw_negative_limits = negative.copy()
+            self.raw_positive_limits = positive.copy()
+            return
+        self.update_tolerance_limits(
+            negative,
+            positive,
+            stage_key=key,
+        )
+        self.update_tolerance_frame(
+            frame,
+            stage_key=key,
+        )
 
     def actual_tolerance(
         self,
@@ -437,7 +244,7 @@ class RotationalToleranceState:
         )
         if goal.shape != (3, 3):
             raise ValueError("Target EE rotation must be a 3x3 matrix.")
-        return rotation_error_in_frame(current_rotation, goal, self.ema_tolerance_frame)
+        return rotation_error_in_frame(current_rotation, goal, self.frame)
 
     def target_error(
         self,

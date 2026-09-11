@@ -158,7 +158,7 @@ def run_checks() -> None:
             assert summary["completed_episodes"] == 1
             assert summary["configuration"]["tolerance_release"] is False
             assert summary["configuration"]["controller"] == (
-                "TaskTol single-step pre-SQP reference"
+                "TaskTol stage-relative constrained SQP"
             )
             assert summary["configuration"]["maximum_duration_s"] == 0.2
             assert summary["configuration"]["dataset_duration_margin_s"] == 5.0
@@ -171,7 +171,7 @@ def run_checks() -> None:
             assert len(rollout["rollout"]) == 2
             assert rollout["episode"]["evaluation"]["feedback_frequency_hz"] == 1000.0
             assert rollout["episode"]["controller"] == (
-                "TaskTol single-step pre-SQP reference"
+                "TaskTol stage-relative constrained SQP"
             )
             assert rollout["rollout"][0]["tolerance"]["mode"] == "off"
             off_prediction = rollout["rollout"][0][

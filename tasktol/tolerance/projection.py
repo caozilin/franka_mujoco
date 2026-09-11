@@ -19,8 +19,7 @@ def projected_release_target(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Keep Released coordinates and zero Specific ones in a fixed chart.
 
-    Tolerance limits are correction triggers, not projection bounds, so this
-    operation deliberately has no clipping inputs.
+    This stateless operation deliberately has no tolerance-bound inputs.
     """
     planned = np.asarray(planned_rotation, dtype=float)
     optimized = np.asarray(optimized_rotation, dtype=float)
@@ -53,25 +52,3 @@ def projected_release_target(
         reference, frame, projected_coordinates,
     )
     return projected, projected_coordinates.copy()
-
-
-def stage_handoff_target(
-    planned_rotation: np.ndarray,
-    instantaneous_rotation: np.ndarray,
-    previous_ranged: np.ndarray,
-    *,
-    stage_changed: bool,
-) -> np.ndarray:
-    """Merge the last instantaneous release into the sole target at handoff."""
-    planned = np.asarray(planned_rotation, dtype=float)
-    instantaneous = np.asarray(instantaneous_rotation, dtype=float)
-    ranged = np.asarray(previous_ranged, dtype=bool)
-    if (
-        planned.shape != (3, 3)
-        or instantaneous.shape != (3, 3)
-        or ranged.shape != (3,)
-    ):
-        raise ValueError("Invalid stage handoff state")
-    if stage_changed and np.any(ranged):
-        return instantaneous.copy()
-    return planned.copy()

@@ -7,11 +7,7 @@ import numpy as np
 from tasktol.geometry import rotation_matrix
 from tasktol.tasks.planning.presets import compile_task_actions, PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction, TaskFrame
-from tasktol.tolerance.runtime import (
-    advance_reference_pose,
-    project_rotation_cycle_target,
-)
-from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.runtime import advance_reference_pose
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -109,47 +105,6 @@ def test_reference_pose_accepts_only_base_frame_rotation() -> None:
     np.testing.assert_allclose(
         converted_rotation,
         rotation @ rotation_matrix(tool_action[3:6]),
-    )
-
-
-def test_released_reference_is_the_origin_of_the_next_increment() -> None:
-    identity = np.eye(3)
-    tolerance = RotationalToleranceState(target=identity, frame=identity)
-    tolerance.ranged = np.array((True, False, False))
-    tolerance.limits = np.radians((5.0, 30.0, 30.0))
-    tolerance.negative_limits = tolerance.limits.copy()
-    tolerance.positive_limits = tolerance.limits.copy()
-
-    first_action = np.array((0.01, 0.0, 0.0, 0.0, 0.0, 0.1))
-    nominal_position, nominal_rotation = advance_reference_pose(
-        np.zeros(3),
-        identity,
-        first_action,
-        tolerance=tolerance,
-        dt=0.1,
-    )
-    # The optimizer has an x release beyond the trigger limit and a Specific
-    # y residual. Only x is retained, without clipping it back to the limit.
-    optimized_rotation = rotation_matrix(np.array((0.2, 0.12, 0.0))) @ nominal_rotation
-    released_rotation, release = project_rotation_cycle_target(
-        tolerance, nominal_rotation, optimized_rotation,
-    )
-    assert release[0] > tolerance.positive_limits[0]
-    np.testing.assert_allclose(release[1:], np.zeros(2), atol=1e-12)
-
-    second_action = np.array((0.0, 0.02, 0.0, 0.0, -0.08, 0.0))
-    next_position, next_rotation = advance_reference_pose(
-        nominal_position,
-        released_rotation,
-        second_action,
-        tolerance=tolerance,
-        dt=0.1,
-    )
-    np.testing.assert_allclose(next_position, nominal_position + second_action[:3])
-    np.testing.assert_allclose(
-        next_rotation,
-        rotation_matrix(second_action[3:6]) @ released_rotation,
-        atol=1e-12,
     )
 
 

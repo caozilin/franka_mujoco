@@ -18,7 +18,7 @@ from ..simulation.robot import ee_pose
 from ..simulation.robots import get_robot_spec
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import TOLERANCE_MODE_DATASET_ORACLE
-from ..tolerance.state import ORIENTATION_REFERENCE_PRE_SQP
+from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
@@ -39,7 +39,7 @@ class PresetHandoffBenchmarkConfig:
     api_key: str | None = None
     maximum_steps: int | None = None
     replan_steps: int = 10
-    orientation_reference_mode: str = ORIENTATION_REFERENCE_PRE_SQP
+    orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     run_name: str = "preset_handoff"
     model_name: str | None = None
 
@@ -53,10 +53,9 @@ class PresetHandoffBenchmarkConfig:
             raise ValueError("maximum_steps must be positive")
         if self.replan_steps <= 0:
             raise ValueError("replan_steps must be positive")
-        if self.orientation_reference_mode != ORIENTATION_REFERENCE_PRE_SQP:
+        if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
-                "Pre-SQP orientation propagation is the sole maintained "
-                "reference mode",
+                "Stage-relative release is the sole maintained reference mode",
             )
 
 
@@ -227,7 +226,7 @@ def _write_summary(
     payload: dict[str, Any] = {
         "benchmark_version": "1.0",
         "status": status,
-        "experiment": "preset pre-SQP reference warm start then closed-loop VLA",
+        "experiment": "preset stage-relative release warm start then closed-loop VLA",
         "task": {
             "scene": task.scene,
             "task_id": task.task_id,
@@ -247,7 +246,7 @@ def _write_summary(
             "frequency_hz": 10.0,
             "maximum_steps": config.maximum_steps or task.maximum_steps,
             "replan_steps": config.replan_steps,
-            "controller": "TaskTol single-step pre-SQP reference",
+            "controller": "TaskTol stage-relative constrained SQP",
             "tolerance_mode": TOLERANCE_MODE_DATASET_ORACLE,
             "tolerance_release": True,
             "orientation_reference_mode": config.orientation_reference_mode,

@@ -1,0 +1,125 @@
+<mujoco model="Lying cylinder placement in a narrow wooden box">
+  <asset>
+    <!-- Reuse the photographed beech grain already shipped with the workcell,
+         with a warmer honey tint to match the reference storage box. -->
+    <texture name="narrow_box_wood_texture" type="2d"
+             file="assets/textures/light_beech_wood_rotated.png"/>
+    <material name="narrow_box_wood_material"
+              texture="narrow_box_wood_texture" rgba="1.0 0.78 0.52 1"
+              texrepeat="1.5 1.5" texuniform="true"
+              specular="0.10" shininess="0.12"/>
+  </asset>
+
+  <default>
+    <default class="narrow_box_cylinder_contact">
+      <!-- Keep the exact cylinder as visual/evaluation geometry.  The smooth
+           contact capsule has the same total length and diameter. -->
+      <geom type="capsule" condim="3" density="0" priority="2"
+            friction="0.80 0.002 0.0002"
+            solref="0.030 1" solimp="0.85 0.95 0.010"/>
+    </default>
+    <default class="narrow_box_contact">
+      <geom type="box" material="narrow_box_wood_material"
+            condim="3" friction="0.90 0.001 0.0001"
+            solref="0.018 1" solimp="0.90 0.97 0.006"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Cylinders are authored on their side.  Dimensions are length x
+         diameter: 10x6, 9x5 and 8x4 cm. -->
+    <body name="narrow_box_cylinder_large" pos="0.36 -0.10 0.305"
+          quat="0.707106781 0 0.707106781 0">
+      <inertial pos="0 0 0" mass="0.170"
+                diaginertia="0.001 0.001 0.001"/>
+      <joint name="narrow_box_cylinder_large_free" type="free"
+             damping="0.20"/>
+      <geom name="narrow_box_cylinder_large_geom" type="cylinder"
+            size="0.030 0.050" mass="0" rgba="0.88 0.12 0.10 1"
+            contype="0" conaffinity="0" group="1"/>
+      <geom name="narrow_box_cylinder_large_collision"
+            class="narrow_box_cylinder_contact"
+            size="0.030 0.020" rgba="0 0 0 0"/>
+    </body>
+    <body name="narrow_box_cylinder_medium" pos="0.36 -0.10 0.300"
+          quat="0.707106781 0 0.707106781 0">
+      <inertial pos="0 0 0" mass="0.106"
+                diaginertia="0.001 0.001 0.001"/>
+      <joint name="narrow_box_cylinder_medium_free" type="free"
+             damping="0.20"/>
+      <geom name="narrow_box_cylinder_medium_geom" type="cylinder"
+            size="0.025 0.045" mass="0" rgba="0.88 0.12 0.10 1"
+            contype="0" conaffinity="0" group="1"/>
+      <geom name="narrow_box_cylinder_medium_collision"
+            class="narrow_box_cylinder_contact"
+            size="0.025 0.020" rgba="0 0 0 0"/>
+    </body>
+    <body name="narrow_box_cylinder_small" pos="0.36 -0.10 0.295"
+          quat="0.707106781 0 0.707106781 0">
+      <inertial pos="0 0 0" mass="0.060"
+                diaginertia="0.001 0.001 0.001"/>
+      <joint name="narrow_box_cylinder_small_free" type="free"
+             damping="0.20"/>
+      <geom name="narrow_box_cylinder_small_geom" type="cylinder"
+            size="0.020 0.040" mass="0" rgba="0.88 0.12 0.10 1"
+            contype="0" conaffinity="0" group="1"/>
+      <geom name="narrow_box_cylinder_small_collision"
+            class="narrow_box_cylinder_contact"
+            size="0.020 0.020" rgba="0 0 0 0"/>
+    </body>
+
+    <!-- The 10x6 cm cylinder uses the requested 17x9x5.2 cm outer box.
+         Four walls are 1 cm thick and the full base is 0.7 cm thick,
+         leaving a 15x7 cm cavity. -->
+    <body name="narrow_box_large" pos="0.62 0.10 0.275">
+      <geom name="narrow_box_large_bottom" class="narrow_box_contact"
+            pos="0 0 0.0035" size="0.085 0.045 0.0035"/>
+      <geom name="narrow_box_large_wall_left" class="narrow_box_contact"
+            pos="0 0.040 0.026" size="0.085 0.005 0.026"/>
+      <geom name="narrow_box_large_wall_right" class="narrow_box_contact"
+            pos="0 -0.040 0.026" size="0.085 0.005 0.026"/>
+      <geom name="narrow_box_large_wall_front" class="narrow_box_contact"
+            pos="0.080 0 0.026" size="0.005 0.035 0.026"/>
+      <geom name="narrow_box_large_wall_back" class="narrow_box_contact"
+            pos="-0.080 0 0.026" size="0.005 0.035 0.026"/>
+      <site name="narrow_box_large_interior_site" type="box"
+            pos="0 0 0.007" size="0.075 0.035 0.001"
+            rgba="0 0 0 0"/>
+    </body>
+
+    <!-- Reducing cylinder length and diameter by 1 cm reduces the matching
+         outer box by the same amount, preserving 5 cm longitudinal and
+         1 cm lateral cavity clearance. -->
+    <body name="narrow_box_medium" pos="0.62 0.10 0.275">
+      <geom name="narrow_box_medium_bottom" class="narrow_box_contact"
+            pos="0 0 0.0035" size="0.080 0.040 0.0035"/>
+      <geom name="narrow_box_medium_wall_left" class="narrow_box_contact"
+            pos="0 0.035 0.026" size="0.080 0.005 0.026"/>
+      <geom name="narrow_box_medium_wall_right" class="narrow_box_contact"
+            pos="0 -0.035 0.026" size="0.080 0.005 0.026"/>
+      <geom name="narrow_box_medium_wall_front" class="narrow_box_contact"
+            pos="0.075 0 0.026" size="0.005 0.030 0.026"/>
+      <geom name="narrow_box_medium_wall_back" class="narrow_box_contact"
+            pos="-0.075 0 0.026" size="0.005 0.030 0.026"/>
+      <site name="narrow_box_medium_interior_site" type="box"
+            pos="0 0 0.007" size="0.070 0.030 0.001"
+            rgba="0 0 0 0"/>
+    </body>
+
+    <body name="narrow_box_small" pos="0.62 0.10 0.275">
+      <geom name="narrow_box_small_bottom" class="narrow_box_contact"
+            pos="0 0 0.0035" size="0.075 0.035 0.0035"/>
+      <geom name="narrow_box_small_wall_left" class="narrow_box_contact"
+            pos="0 0.030 0.026" size="0.075 0.005 0.026"/>
+      <geom name="narrow_box_small_wall_right" class="narrow_box_contact"
+            pos="0 -0.030 0.026" size="0.075 0.005 0.026"/>
+      <geom name="narrow_box_small_wall_front" class="narrow_box_contact"
+            pos="0.070 0 0.026" size="0.005 0.025 0.026"/>
+      <geom name="narrow_box_small_wall_back" class="narrow_box_contact"
+            pos="-0.070 0 0.026" size="0.005 0.025 0.026"/>
+      <site name="narrow_box_small_interior_site" type="box"
+            pos="0 0 0.007" size="0.065 0.025 0.001"
+            rgba="0 0 0 0"/>
+    </body>
+  </worldbody>
+</mujoco>

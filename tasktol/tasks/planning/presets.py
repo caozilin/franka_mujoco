@@ -18,6 +18,7 @@ from ...geometry import (
 from ...simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -45,6 +46,7 @@ from ..catalog import (
     CUBE_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_NARROW_BOX_TASK,
     FRUIT_RECEPTACLE_TASKS,
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     INSERT_OBJECT_TASK,
@@ -63,6 +65,7 @@ from ..catalog import (
     pot_lid_task_spec,
 )
 from .adjust_bottle import StandFallenBottle
+from .cylinder_narrow_box import PlaceCylinderInNarrowBox
 from .insert_object import InsertObject
 from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
 from .ball_paper_sequence import PlaceBallThenBlockOnPaper
@@ -160,6 +163,7 @@ class PresetTaskExecutor:
         "Press Button": (PRESS_BUTTON_TASK,),
         "Press Power Strip": (PRESS_POWER_STRIP_TASK,),
         "Insert Object": (INSERT_OBJECT_TASK,),
+        CYLINDER_TO_NARROW_BOX_SCENE: (CYLINDER_TO_NARROW_BOX_TASK,),
         "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
         "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
         "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
@@ -339,6 +343,32 @@ class PresetTaskExecutor:
                     "Insert Object requires explicit robot handles",
                 )
             self.frames = list(InsertObject(
+                self.model,
+                self.handles,
+            ).plan(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            ))
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == CYLINDER_TO_NARROW_BOX_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Cylinder to Narrow Box requires explicit robot handles",
+                )
+            self.frames = list(PlaceCylinderInNarrowBox(
                 self.model,
                 self.handles,
             ).plan(

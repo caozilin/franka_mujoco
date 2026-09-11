@@ -14,6 +14,7 @@
   <include file="assets/objects/press_devices/model.xml"/>
   <include file="assets/objects/charger_insert/model.xml"/>
   <include file="assets/objects/object_insert/model.xml"/>
+  <include file="assets/objects/cylinder_narrow_box/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <size memory="64M"/>

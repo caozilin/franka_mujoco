@@ -119,7 +119,7 @@ geometry tasks.
 
 `benchmark_preset_handoff.py` is a separate experiment entrypoint. It keeps
 environment randomization off, enables dataset-oracle tolerance, and uses the
-single-step constrained SQP controller with a pre-SQP rotation reference. For each seed it executes the seeded preset trajectory
+single-step constrained SQP controller with a stage-relative rotation reference. For each seed it executes the seeded preset trajectory
 until the requested number of frames before its first gripper-close command,
 then continues in the same simulation episode with closed-loop OpenPI actions.
 
@@ -218,7 +218,7 @@ The returned action is:
 ```
 
 Actions are integrated at 10 Hz. The maintained controller is the same
-single-step constrained SQP with a pre-SQP rotation reference used by `main.py`; with tolerance disabled,
+single-step constrained SQP with a stage-relative rotation reference used by `main.py`; with tolerance disabled,
 all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.

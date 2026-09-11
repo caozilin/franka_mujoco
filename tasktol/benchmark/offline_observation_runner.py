@@ -68,7 +68,7 @@ class OfflineObservationBenchmarkConfig:
         if self.maximum_steps is not None and self.maximum_steps <= 0:
             raise ValueError("maximum_steps must be positive")
         if self.controller_mode != "constrained_sqp":
-            raise ValueError("Pre-SQP reference is the sole maintained controller")
+            raise ValueError("Constrained SQP is the sole maintained controller")
         get_robot_spec(self.robot_uid)
 
 

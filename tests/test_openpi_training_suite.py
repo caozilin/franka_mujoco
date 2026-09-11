@@ -249,7 +249,7 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     xarm_tasks = dataset_tasks_for_robot(dataset_root, "xarm7")
     ur5e_tasks = dataset_tasks_for_robot(dataset_root, "ur5e")
 
-    assert len(panda_tasks) == 25
+    assert len(panda_tasks) == 26
     assert len(xarm_tasks) == len(ur5e_tasks) == 11
     assert all(not task.directory.exists() for task in panda_tasks)
     assert all(task.width == 640 and task.height == 480 for task in panda_tasks)

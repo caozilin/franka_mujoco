@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run preset pre-SQP reference controller until handoff, then OpenPI."""
+"""Run the preset stage-relative release controller until OpenPI handoff."""
 
 from __future__ import annotations
 

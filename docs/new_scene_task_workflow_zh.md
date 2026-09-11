@@ -305,8 +305,7 @@ action_k = [Δx, Δy, Δz, Δrx, Δry, Δrz, g]
 - 预设轨迹在运行前已经完成；
 - 实时循环每个 10 Hz 时间步只取一个 6+1 增量动作；
 - 不在运行中用优化器输出反向改写后续预设动作；
-- `peek_rate_scaled_trajectory_actions()` 只预览未来动作，不消费动作流；
-- BlockSQP 可以一次优化同一阶段内的多个未来目标，但不会改变名义动作序列。
+- `peek_rate_scaled_trajectory_actions()` 只预览未来动作，不消费动作流。
 
 ## 八、实时目标维护与控制器执行
 
@@ -329,7 +328,7 @@ target.rotation = target.rotation @ rotation_matrix(action[3:6])
 
 因此不会产生“每步把优化误差继续积分进目标”的累计漂移，也不会在阶段结束时把此前容差一次性加回预设姿态。
 
-控制器接收当前名义目标和容差约束，计算新的关节目标。关节目标随后在 MuJoCo 物理频率内插值执行。当前可选控制器包括 RangedIK、DLS、单步 SQP、BlockSQP 和操作空间阻抗控制。
+控制器接收当前名义目标和容差约束，计算新的关节目标。关节目标随后在 MuJoCo 物理频率内插值执行。正式运行时使用单步 constrained SQP；RangedIK、DLS 和操作空间阻抗控制只保留为通用或归档比较实现。
 
 ### 8.1 容差如何介入
 

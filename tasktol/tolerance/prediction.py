@@ -29,7 +29,7 @@ class FilteredStagePrediction:
 
 
 class StagePredictionEMA:
-    """Filter joint19 target orientation and directional tolerances by stage."""
+    """Filter the joint19 stage target; tolerance EMA lives in its descriptor."""
 
     def __init__(self, new_weight: float = PREDICTION_EMA_NEW_WEIGHT) -> None:
         self.new_weight = float(new_weight)
@@ -38,12 +38,10 @@ class StagePredictionEMA:
         self.old_weight = 1.0 - self.new_weight
         self._semantic_key: tuple[int, int] | None = None
         self._target: np.ndarray | None = None
-        self._tolerance: np.ndarray | None = None
 
     def reset(self) -> None:
         self._semantic_key = None
         self._target = None
-        self._tolerance = None
 
     def update(
         self,
@@ -66,21 +64,15 @@ class StagePredictionEMA:
         initialized = self._semantic_key != semantic_key or self._target is None
         if initialized:
             self._target = raw_rotation.copy()
-            self._tolerance = clipped.copy()
             self._semantic_key = semantic_key
         else:
-            assert self._tolerance is not None
             self._target = project_to_rotation_matrix(
                 self.old_weight * self._target
                 + self.new_weight * raw_rotation
             )
-            self._tolerance = (
-                self.old_weight * self._tolerance
-                + self.new_weight * clipped
-            )
         return FilteredStagePrediction(
             target_rotation=self._target.copy(),
-            tolerance_bounds_rad=self._tolerance.copy(),
+            tolerance_bounds_rad=clipped.copy(),
             raw_target_rotation_6d=raw_6d,
             raw_target_rotation=raw_rotation,
             raw_tolerance_bounds_rad=raw_tolerance,

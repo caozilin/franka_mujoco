@@ -16,6 +16,7 @@ from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_NARROW_BOX_TASK,
     INSERT_OBJECT_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
@@ -41,6 +42,7 @@ TASK_LANGUAGE = {
     BALL_TO_PLATE_TASK: "Place the ball on the plate",
     BALL_PLATE_THEN_BLOCK_PAPER_TASK: "Place the ball on the plate, then place the cube on the matching white region",
     CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
+    CYLINDER_TO_NARROW_BOX_TASK: "Place the lying cylinder in the narrow wooden box",
     ADJUST_BOTTLE_TASK: "Stand up the fallen water bottle",
     CLICK_BELL_TASK: "Press the bell",
     PRESS_BUTTON_TASK: "Press the button",
@@ -100,6 +102,11 @@ TASK_INSTRUCTION_VARIANTS = {
         "Insert the object into the matching hole",
         "Pick up the object and place it into the matching container opening",
         "Align the object with the matching slot and insert it",
+    ),
+    CYLINDER_TO_NARROW_BOX_TASK: (
+        "Place the lying cylinder in the narrow wooden box",
+        "Put the horizontal cylinder into the narrow wooden box",
+        "Pick up the cylinder and place it inside the matching wood box",
     ),
     LYING_BOX_TO_PLATE_TASK: (
         "Place the lying rectangular block on the plate",
@@ -241,7 +248,9 @@ def resolve_episode_instruction(
             return f"Place the {geometry} on the {plate}"
         return f"Align the {geometry} with the white region"
 
-    if scene.startswith(("Geometry Plate -", "Geometry Region -")):
+    if scene.startswith(("Geometry Plate -", "Geometry Region -")) or (
+        scene == "Cylinder to Narrow Box"
+    ):
         descriptor = {
             "Geometry Plate - Upright Box": "upright rectangular block",
             "Geometry Plate - Lying Box": "lying rectangular block",
@@ -254,6 +263,7 @@ def resolve_episode_instruction(
             "Geometry Region - Cube": "cube",
             "Geometry Region - Upright Cylinder": "upright cylinder",
             "Geometry Region - Lying Cylinder": "lying cylinder",
+            "Cylinder to Narrow Box": "lying cylinder",
         }.get(scene)
         if descriptor is None or geometry_color is None:
             return base_instruction
@@ -267,6 +277,8 @@ def resolve_episode_instruction(
                 seed=seed, task_id=task_id, entity="plate",
             )
             return f"Place the {geometry} on the {plate}"
+        if scene == "Cylinder to Narrow Box":
+            return f"Place the {geometry} in the narrow wooden box"
         return f"Align the {geometry} with the white region"
 
     if task_id == BANANA_PLATE_THEN_PEAR_BOWL_TASK:

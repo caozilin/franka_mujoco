@@ -5,7 +5,6 @@ import numpy as np
 
 from tasktol.control.constrained_sqp import (
     ConstrainedSQPIK,
-    RotationReleaseStep,
     SQPSettings,
 )
 from tasktol.control.constrained_sqp.qp import SmallActiveSetQP
@@ -13,8 +12,8 @@ from tasktol.control.constrained_sqp.solver import (
     ConstraintValues,
     FullSpaceSQPSolver,
 )
-from tasktol.config import scaled_solver_time_budget, TELEOP_DT
-from tasktol.control.dls import NullspaceIK, TargetPose
+from tasktol.config import scaled_solver_time_budget
+from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik import AxisTask, RangedIK, TaskKind
 from tasktol.control.ranged_ik.types import OptimizerSettings
 from tasktol.control.ranged_ik.objective import (
@@ -23,17 +22,9 @@ from tasktol.control.ranged_ik.objective import (
     RangedObjective,
     make_controller_objective,
 )
-from tasktol.geometry import (
-    rotation_error_in_frame,
-    rotation_from_tolerance_coordinates,
-    rotation_matrix,
-)
+from tasktol.geometry import rotation_from_tolerance_coordinates, rotation_matrix
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
-from tasktol.tolerance.projection import (
-    projected_release_target,
-    stage_handoff_target,
-)
 from tasktol.tolerance.state import RotationalToleranceState
 from tasktol.tolerance.release_state import RotationReleaseState
 
@@ -214,16 +205,67 @@ def test_mask_011_runtime_specific_roll_uses_nominal_goal_in_stage_chart() -> No
     assert np.isclose(rotation_tasks[0].goal, 0.0)
     assert rotation_tasks[0].absolute_rotation_reference is None
     q = data.qpos[handles.qpos_ids].copy()
+    release_state = RotationReleaseState()
+    release_state.begin_stage(
+        ("task", "pregrasp"),
+        optimized_rotation=actual,
+        nominal_rotation=stage_target,
+    )
+    release_step = release_state.prepare_cycle(
+        raw_cycle_target,
+        frame,
+        np.array((False, True, True)),
+        np.radians((0.0, -30.0, -45.0)),
+        np.radians((0.0, 30.0, 45.0)),
+    )
     values, _ = controller._constraint_values_and_jacobian(
         q,
         TargetPose(position, raw_cycle_target),
         tasks,
         frame,
+        release_step,
     )
     # The actual pose is still at the stage target. A non-zero hard residual
     # proves the specific axis is evaluated against the moving nominal target
     # rather than silently re-zeroed by the task factory.
     assert values.rotation_residual > 1e-3
+
+
+def test_release_step_always_emits_hard_box_and_specific_equalities() -> None:
+    model, data, handles, position, rotation = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    state = RotationReleaseState()
+    state.begin_stage(
+        ("task", "pregrasp"),
+        optimized_rotation=rotation,
+        nominal_rotation=rotation,
+    )
+    mask = np.array((True, False, False))
+    step = state.prepare_cycle(
+        rotation,
+        rotation,
+        mask,
+        np.array((-0.1, 0.0, 0.0)),
+        np.array((0.2, 0.0, 0.0)),
+    )
+    tasks = (
+        *(AxisTask(TaskKind.SPECIFIC) for _ in range(3)),
+        AxisTask(TaskKind.FLAT_RANGE, lower=-0.1, upper=0.2),
+        AxisTask(TaskKind.SPECIFIC),
+        AxisTask(TaskKind.SPECIFIC),
+    )
+
+    values, _ = controller._constraint_values_and_jacobian(
+        data.qpos[handles.qpos_ids].copy(),
+        TargetPose(position, rotation),
+        tasks,
+        rotation,
+        step,
+    )
+
+    assert values.inequality.shape == (2,)
+    assert values.equality.shape == (5,)
+    assert values.inequality_violation == 0.0
 
 
 def test_hybrid_objective_gradient_matches_full_finite_difference() -> None:
@@ -301,12 +343,12 @@ def test_panoc_and_sqp_share_tolerance_losses_and_weights() -> None:
     sqp_tasks = sqp._resolve_axis_tasks(active)
     assert ranged_tasks == sqp_tasks
     assert ranged.objective_settings == sqp.objective_settings
-    sqp_soft_tasks = sqp._objective_tasks(sqp_tasks)
+    objective_tasks = sqp._objective_tasks(sqp_tasks)
     assert all(
-        task.kind is TaskKind.FREE for task in sqp_soft_tasks[:3]
+        task.kind is TaskKind.FREE for task in objective_tasks[:3]
     )
-    assert sqp_soft_tasks[3] == sqp_tasks[3]
-    assert sqp_soft_tasks[4].kind is TaskKind.FREE
+    assert objective_tasks[3] == sqp_tasks[3]
+    assert objective_tasks[4].kind is TaskKind.FREE
     q0 = data.qpos[handles.qpos_ids].copy()
     motion = MotionState(q0, q0.copy(), q0.copy())
     target = TargetPose(
@@ -430,13 +472,15 @@ def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
     state = RotationReleaseState()
     state.begin_stage(
         "postgrasp",
-        rotation,
-        np.array((True, False, False)),
-        np.array((0.5, 0.5, 0.5)),
-        np.array((0.5, 0.5, 0.5)),
-        rotation,
         optimized_rotation=rotation,
         nominal_rotation=rotation,
+    )
+    release_step = state.prepare_cycle(
+        rotation,
+        rotation,
+        np.array((True, False, False)),
+        np.array((-0.5, 0.0, 0.0)),
+        np.array((0.5, 0.0, 0.0)),
     )
     objective = make_controller_objective(
         controller.kinematics,
@@ -448,9 +492,7 @@ def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
         controller.objective_settings,
         controller._resolve_axis_tasks(active),
         None,
-        rotation_release_step=RotationReleaseStep(
-            state, nominal_rotation=rotation,
-        ),
+        rotation_release_step=release_step,
     )
     cost, breakdown = objective.evaluate(
         data.qpos[handles.qpos_ids].copy(), include_breakdown=True,
@@ -470,9 +512,7 @@ def test_release_objective_uses_nominal_rotation_not_stage_target() -> None:
         controller.objective_settings,
         controller._resolve_axis_tasks(active),
         None,
-        rotation_release_step=RotationReleaseStep(
-            state, nominal_rotation=rotation,
-        ),
+        rotation_release_step=release_step,
     )
     shifted_cost = shifted_objective.evaluate(
         data.qpos[handles.qpos_ids].copy(),
@@ -575,113 +615,3 @@ def test_sqp_rejects_an_infeasible_distant_hard_task() -> None:
     np.testing.assert_allclose(q, initial_q)
     assert np.all(q >= handles.joint_lower)
     assert np.all(q <= handles.joint_upper)
-
-
-def test_sqp_stage_handoff_preserves_released_orientation() -> None:
-    model, data, handles, position, rotation = _home()
-    controller = ConstrainedSQPIK(
-        model,
-        handles,
-        SQPSettings(max_iterations=30, max_time_s=2.0),
-    )
-    controller.set_axis_task(
-        3,
-        AxisTask(
-            TaskKind.FLAT_RANGE,
-            lower=-0.2,
-            upper=0.2,
-            preference_goal=0.0,
-            preference_weight=0.0,
-        ),
-    )
-    nominal = rotation @ rotation_matrix(np.array((0.08, 0.0, 0.0)))
-    active = np.array((True, True, True, False, True, True))
-    released_q, diagnostics = controller.solve(
-        data,
-        TargetPose(position, nominal),
-        active,
-        rotation,
-    )
-    assert diagnostics.feasible, diagnostics.status
-    released_pose = controller.kinematics.evaluate(
-        released_q,
-        include_manipulability=False,
-        include_link_points=False,
-    )
-    instantaneous, _ = projected_release_target(
-        nominal,
-        released_pose.rotation,
-        rotation,
-        np.array((True, False, False)),
-    )
-    handed_off = stage_handoff_target(
-        nominal,
-        instantaneous,
-        np.array((True, False, False)),
-        stage_changed=True,
-    )
-
-    controller.set_axis_task(3, AxisTask(TaskKind.SPECIFIC, goal=0.0))
-    strict_q, strict_diagnostics = controller.solve(
-        data,
-        TargetPose(position, handed_off),
-        np.ones(6, dtype=bool),
-        rotation,
-    )
-    assert strict_diagnostics.feasible, strict_diagnostics.status
-    np.testing.assert_allclose(strict_q, released_q, atol=1e-3)
-
-
-def test_dls_stage_handoff_preserves_released_orientation() -> None:
-    model, data, handles, position, rotation = _home()
-    controller = NullspaceIK(model, handles)
-    nominal = rotation @ rotation_matrix(np.array((0.08, 0.0, 0.0)))
-    active = np.array((True, True, True, False, True, True))
-    velocity, _ = controller.solve(
-        data,
-        TargetPose(position, nominal),
-        active,
-        rotation,
-    )
-    released_q = np.clip(
-        data.qpos[handles.qpos_ids] + TELEOP_DT * velocity,
-        handles.joint_lower,
-        handles.joint_upper,
-    )
-    data.qpos[handles.qpos_ids] = released_q
-    mujoco.mj_forward(model, data)
-    _, released_rotation = ee_pose(data, handles)
-    instantaneous, _ = projected_release_target(
-        nominal,
-        released_rotation,
-        rotation,
-        np.array((True, False, False)),
-    )
-    handed_off = stage_handoff_target(
-        nominal,
-        instantaneous,
-        np.array((True, False, False)),
-        stage_changed=True,
-    )
-
-    handoff_error = rotation_error_in_frame(
-        released_rotation,
-        handed_off,
-        rotation,
-    )
-    nominal_error = rotation_error_in_frame(
-        released_rotation,
-        nominal,
-        rotation,
-    )
-    assert abs(handoff_error[0]) <= 1e-10
-    assert abs(nominal_error[0]) >= 0.05
-
-    strict_velocity, _ = controller.solve(
-        data,
-        TargetPose(position, handed_off),
-        np.ones(6, dtype=bool),
-        rotation,
-    )
-    strict_twist = controller._full_jacobian(data, rotation) @ strict_velocity
-    assert abs(strict_twist[3]) <= 1e-8

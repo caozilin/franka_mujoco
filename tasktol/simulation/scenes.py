@@ -45,6 +45,7 @@ GEOMETRY_REGION_BOX_LYING_SCENE = "Geometry Region - Lying Box"
 GEOMETRY_REGION_CUBE_SCENE = "Geometry Region - Cube"
 GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE = "Geometry Region - Upright Cylinder"
 GEOMETRY_REGION_CYLINDER_LYING_SCENE = "Geometry Region - Lying Cylinder"
+CYLINDER_TO_NARROW_BOX_SCENE = "Cylinder to Narrow Box"
 TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE = (
     "Tolerance Discrimination - Lying Box"
 )
@@ -158,6 +159,10 @@ _GEOMETRY_SCENE_VARIANTS = {
         )
         for size in ("small", "medium", "large")
     ),
+    CYLINDER_TO_NARROW_BOX_SCENE: tuple(
+        (f"narrow_box_cylinder_{size}", f"narrow_box_{size}")
+        for size in ("small", "medium", "large")
+    ),
 }
 _POT_LID_SCENE_VARIANTS = {
     scene_name: tuple(
@@ -253,6 +258,7 @@ class SceneManager:
         "Open Pot Lid",
         "Close Pot Lid",
         *GEOMETRY_TRAINING_SCENES,
+        CYLINDER_TO_NARROW_BOX_SCENE,
         TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         *INDEPENDENT_POT_LID_SCENES,
         *UNSEEN_OBJECT_SCENES,
@@ -646,6 +652,28 @@ class SceneManager:
             for size in (2, 3, 4)
         ),
         *(
+            _ObjectState(
+                f"narrow_box_cylinder_{size_name}",
+                CYLINDER_TO_NARROW_BOX_SCENE,
+                (
+                    0.36, -0.10, 0.275 + radius,
+                    0.707106781, 0.0, 0.707106781, 0.0,
+                ),
+            )
+            for size_name, radius in (
+                ("small", 0.020),
+                ("medium", 0.025),
+                ("large", 0.030),
+            )
+        ),
+        *(
+            _ObjectState(
+                f"narrow_box_{size_name}",
+                CYLINDER_TO_NARROW_BOX_SCENE,
+            )
+            for size_name in ("small", "medium", "large")
+        ),
+        *(
             _ObjectState(f"rotate_knob_{size}", "Rotate Knob")
             for size in ("small", "medium", "large")
         ),
@@ -863,13 +891,30 @@ class SceneManager:
             data.qvel[dof_address:dof_address + 6] = 0.0
         if scene_name in _GEOMETRY_SCENE_VARIANTS:
             for body_name in self._active_body_names:
-                if not body_name.startswith("paper_object_"):
+                if not body_name.startswith((
+                    "paper_object_", "narrow_box_cylinder_",
+                )):
                     continue
                 geom_ids = self._geoms[body_name]
-                collision_ids = geom_ids[self._geom_contype[geom_ids] != 0]
-                self.model.geom_rgba[collision_ids] = _GEOMETRY_COLORS[
+                color = _GEOMETRY_COLORS[
                     self._selected_color % len(_GEOMETRY_COLORS)
                 ]
+                if body_name.startswith("narrow_box_cylinder_"):
+                    visual_id = mujoco.mj_name2id(
+                        self.model,
+                        mujoco.mjtObj.mjOBJ_GEOM,
+                        f"{body_name}_geom",
+                    )
+                    if visual_id < 0:
+                        raise RuntimeError(
+                            f"Scene cylinder visual not found: {body_name}",
+                        )
+                    self.model.geom_rgba[visual_id] = color
+                else:
+                    collision_ids = geom_ids[
+                        self._geom_contype[geom_ids] != 0
+                    ]
+                    self.model.geom_rgba[collision_ids] = color
         self.current_name = scene_name
         mujoco.mj_forward(self.model, data)
 

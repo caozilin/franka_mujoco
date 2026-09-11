@@ -1,0 +1,268 @@
+"""Matched lying-cylinder placement in narrow wooden boxes."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+import pytest
+
+from tasktol.counterfactual.runner import (
+    CounterfactualTrialSpec,
+    run_counterfactual_trial,
+)
+from tasktol.data.task_sets import training_tasks
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
+from tasktol.simulation.robot import ee_pose, find_handles, set_home
+from tasktol.simulation.scenes import (
+    CYLINDER_TO_NARROW_BOX_SCENE,
+    SceneManager,
+)
+from tasktol.tasks.catalog import CYLINDER_TO_NARROW_BOX_TASK
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.registry import create_task_evaluator, registered_tasks
+from tasktol.tolerance.annotations import static_stage_rotation_masks
+
+
+SCENE = CYLINDER_TO_NARROW_BOX_SCENE
+TASK = CYLINDER_TO_NARROW_BOX_TASK
+SPECS = {
+    "large": ((0.100, 0.060), (0.170, 0.090)),
+    "medium": ((0.090, 0.050), (0.160, 0.080)),
+    "small": ((0.080, 0.040), (0.150, 0.070)),
+}
+
+
+def _activated(variant_index: int = 0):
+    model = load_scene_model(SCENE, "panda")
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    manager.select_variant_index(variant_index)
+    manager.activate(data, SCENE)
+    return model, data, handles, manager
+
+
+def test_three_cylinder_box_pairs_have_requested_dimensions_and_clearance() -> None:
+    model = load_scene_model(SCENE, "panda")
+    assert SceneManager._SEEDED_VARIANTS[SCENE] == (
+        ("narrow_box_cylinder_small", "narrow_box_small"),
+        ("narrow_box_cylinder_medium", "narrow_box_medium"),
+        ("narrow_box_cylinder_large", "narrow_box_large"),
+    )
+    for size, (cylinder_size, box_size) in SPECS.items():
+        cylinder = model.geom(f"narrow_box_cylinder_{size}_geom")
+        bottom = model.geom(f"narrow_box_{size}_bottom")
+        interior = model.site(f"narrow_box_{size}_interior_site")
+        length = 2.0 * float(cylinder.size[1])
+        diameter = 2.0 * float(cylinder.size[0])
+        outer = 2.0 * bottom.size[:2]
+        inner = 2.0 * interior.size[:2]
+        np.testing.assert_allclose((length, diameter), cylinder_size)
+        np.testing.assert_allclose(outer, box_size)
+        np.testing.assert_allclose(inner, np.asarray(box_size) - 0.020)
+        np.testing.assert_allclose(
+            inner - (length, diameter), (0.050, 0.010),
+        )
+        assert np.isclose(interior.pos[2], 0.007)
+        for wall in ("left", "right", "front", "back"):
+            geom = model.geom(f"narrow_box_{size}_wall_{wall}")
+            assert np.isclose(2.0 * geom.size[2], 0.052)
+
+
+def test_scene_task_training_and_requested_masks_are_registered() -> None:
+    assert PresetTaskExecutor.task_names(SCENE) == (TASK,)
+    assert (SCENE, TASK) in registered_tasks()
+    assert static_stage_rotation_masks(SCENE, TASK) == (
+        (1, 1, 0), (1, 1, 0),
+    )
+    assert any(
+        scene.scene_id == "cylinder_to_narrow_box"
+        and scene.runtime_scene == SCENE
+        and task.task_id == "cylinder_to_narrow_box"
+        and task.runtime_task == TASK
+        for scene, task in training_tasks()
+    )
+
+
+def test_seeded_layout_is_reproducible_and_covers_sizes_and_colors() -> None:
+    model, data, _, manager = _activated()
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    observations = []
+    sizes = set()
+    colors = set()
+    for seed in range(48):
+        layout = randomizer.apply(data, seed)
+        cylinder = next(
+            name for name in manager.active_body_names
+            if name.startswith("narrow_box_cylinder_")
+        )
+        sizes.add(cylinder.rsplit("_", 1)[-1])
+        geom_id = model.geom(f"{cylinder}_geom").id
+        colors.add(tuple(np.round(model.geom_rgba[geom_id, :3], 2)))
+        observations.append((
+            seed,
+            manager.active_body_names,
+            tuple(
+                (
+                    placement.names,
+                    tuple(np.round(placement.anchor_xy, 8)),
+                    round(placement.yaw_rad, 8),
+                )
+                for placement in layout.placements
+            ),
+        ))
+    assert sizes == set(SPECS)
+    assert len(colors) == 3
+
+    model2, data2, _, manager2 = _activated()
+    randomizer2 = ObjectLayoutRandomizer(model2, manager2)
+    repeated = []
+    for seed in range(48):
+        layout = randomizer2.apply(data2, seed)
+        repeated.append((
+            seed,
+            manager2.active_body_names,
+            tuple(
+                (
+                    placement.names,
+                    tuple(np.round(placement.anchor_xy, 8)),
+                    round(placement.yaw_rad, 8),
+                )
+                for placement in layout.placements
+            ),
+        ))
+    assert repeated == observations
+
+
+def test_planner_reads_live_geometry_and_aligns_with_matching_box() -> None:
+    for variant_index in range(3):
+        model, data, handles, manager = _activated(variant_index)
+        position, rotation = ee_pose(data, handles)
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(TASK, SCENE, data, position, rotation)
+        assert executor.frames
+        assert len(executor.frames) == len(executor.actions)
+        assert any(frame.gripper_closed for frame in executor.frames)
+        assert executor.frames[-1].phase == "Release cylinder into narrow box"
+        assert not executor.frames[-1].gripper_closed
+        assert all(np.all(np.isfinite(frame.position)) for frame in executor.frames)
+        assert all(
+            np.allclose(frame.rotation.T @ frame.rotation, np.eye(3), atol=1e-10)
+            for frame in executor.frames
+        )
+
+        cylinder = next(
+            name for name in manager.active_body_names
+            if name.startswith("narrow_box_cylinder_")
+        )
+        box = next(
+            name for name in manager.active_body_names
+            if name.startswith("narrow_box_")
+            and not name.startswith("narrow_box_cylinder_")
+        )
+        cylinder_body = model.body(cylinder).id
+        box_body = model.body(box).id
+        # Move and rotate the live pair; the generated target must move too.
+        joint_id = int(model.body_jntadr[cylinder_body])
+        qpos_id = int(model.jnt_qposadr[joint_id])
+        data.qpos[qpos_id:qpos_id + 2] += (0.015, -0.020)
+        model.body_pos[box_body, :2] += (-0.020, 0.025)
+        yaw = np.deg2rad(23.0)
+        model.body_quat[box_body] = (
+            np.cos(0.5 * yaw), 0.0, 0.0, np.sin(0.5 * yaw),
+        )
+        mujoco.mj_forward(model, data)
+        executor.start(TASK, SCENE, data, position, rotation)
+        release = executor.frames[-1]
+        interior = model.site(f"{box}_interior_site").id
+        box_axis = data.xmat[box_body].reshape(3, 3)[:, 0]
+        np.testing.assert_allclose(
+            release.position[:2],
+            data.site_xpos[interior, :2] - 0.015 * box_axis[:2],
+            atol=1e-9,
+        )
+        grasp = next(
+            frame for frame in executor.frames
+            if frame.phase == "Close gripper"
+        )
+        object_rotation = data.xmat[cylinder_body].reshape(3, 3)
+        object_in_gripper = grasp.rotation.T @ object_rotation
+        planned_object_rotation = release.rotation @ object_in_gripper
+        assert abs(float(planned_object_rotation[:, 2] @ box_axis)) >= 0.999999
+
+
+def test_evaluator_requires_manipulation_history_and_stable_box_support() -> None:
+    model, data, _, manager = _activated(2)
+    cylinder = next(
+        name for name in manager.active_body_names
+        if name.startswith("narrow_box_cylinder_")
+    )
+    box = "narrow_box_large"
+    cylinder_body = model.body(cylinder).id
+    box_body = model.body(box).id
+    joint_id = int(model.body_jntadr[cylinder_body])
+    qpos_id = int(model.jnt_qposadr[joint_id])
+    dof_id = int(model.jnt_dofadr[joint_id])
+    box_position = data.xpos[box_body].copy()
+    box_quaternion = model.body_quat[box_body].copy()
+    data.qpos[qpos_id:qpos_id + 7] = (
+        box_position[0],
+        box_position[1],
+        box_position[2] + 0.007 + 0.030 - 0.0005,
+        *box_quaternion,
+    )
+    # Local cylinder Z must align with box X in the final lying pose.
+    box_rotation = data.xmat[box_body].reshape(3, 3)
+    goal_rotation = box_rotation @ np.array((
+        (0.0, 0.0, 1.0),
+        (0.0, 1.0, 0.0),
+        (-1.0, 0.0, 0.0),
+    ))
+    quaternion = np.empty(4)
+    mujoco.mju_mat2Quat(quaternion, goal_rotation.reshape(-1))
+    data.qpos[qpos_id + 3:qpos_id + 7] = quaternion
+    data.qvel[dof_id:dof_id + 6] = 0.0
+    mujoco.mj_forward(model, data)
+
+    evaluator = create_task_evaluator(SCENE, TASK, model, data)
+    for _ in range(5):
+        evaluator.observe_contacts(data, 0, 0.0)
+        evaluator.observe_frame(data, False)
+    assert not evaluator.success
+    assert evaluator.result(True)["termination_reason"] == "grasp_failed"
+
+    evaluator._ever_grasped = True
+    evaluator._ever_lifted = True
+    evaluator._subgoals["grasped"] = True
+    evaluator._subgoals["lifted"] = True
+    for _ in range(5):
+        mujoco.mj_forward(model, data)
+        evaluator.observe_contacts(data, 0, 0.0)
+        evaluator.observe_frame(data, False)
+    assert evaluator.success, evaluator.result(True)
+    result = evaluator.result(True)
+    assert result["success"] is True
+    assert result["final_conditions"]["inside_box"] is True
+
+
+@pytest.mark.parametrize("variant_index", range(3))
+def test_each_matched_size_completes_the_shared_physics_backend(
+    variant_index: int,
+) -> None:
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene=SCENE,
+        task=TASK,
+        robot_uid="panda",
+        seed=variant_index,
+        scene_variant_index=variant_index,
+        angle_deg=0,
+        controller_mode="sqp_specific",
+        maximum_frames=1500,
+    ))
+
+    assert result.success, result.as_dict()
+    assert result.termination_reason == "success"
+    assert result.evaluation["final_conditions"]["inside_box"] is True
+    assert result.evaluation["final_conditions"]["support_contact"] is True

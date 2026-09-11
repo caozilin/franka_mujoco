@@ -15,6 +15,7 @@ from .catalog import (
     BLOCK_TO_PLATE_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_NARROW_BOX_TASK,
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
     CLICK_BELL_TASK,
@@ -41,6 +42,7 @@ from .catalog import (
     UPRIGHT_BOX_TO_REGION_TASK,
 )
 from .evaluation.adjust_bottle import AdjustBottleEvaluator
+from .evaluation.cylinder_narrow_box import CylinderNarrowBoxEvaluator
 from .evaluation.ball_paper_sequence import BallPaperSequenceEvaluator
 from .evaluation.insert_object import InsertObjectEvaluator
 from .evaluation.fruit_receptacles import (
@@ -56,6 +58,7 @@ from .evaluation.pick_place import (
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -123,6 +126,10 @@ _EVALUATOR_FACTORIES: dict[
         "Insert Object",
         INSERT_OBJECT_TASK,
     ): InsertObjectEvaluator,
+    (
+        CYLINDER_TO_NARROW_BOX_SCENE,
+        CYLINDER_TO_NARROW_BOX_TASK,
+    ): CylinderNarrowBoxEvaluator,
     (UNSEEN_FRUIT_RECEPTACLES_SCENE, APPLE_TO_PLATE_TASK): (
         lambda model, data: unseen_fruit_evaluator(
             model, data, fruit="apple", receptacle="plate",
