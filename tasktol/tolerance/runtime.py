@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import numpy as np
 
-from ..control.ranged_ik.types import AxisTask
+from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
 from .state import RotationalToleranceState
 
@@ -51,20 +51,23 @@ def advance_reference_pose(
 
 def configure_rotation_axis_tasks(
     tolerance: RotationalToleranceState,
-    target_rotation: np.ndarray,
     controllers: Iterable[object],
-) -> tuple[AxisTask, AxisTask, AxisTask]:
-    """Build once and install the exact same live tasks on every backend."""
-    tasks = tuple(
-        tolerance.task(
-            axis,
-        )
-        for axis in range(3)
+) -> tuple[tuple[AxisTask, AxisTask, AxisTask], np.ndarray]:
+    """Install final tasks and derive their sole release/constraint mask."""
+    tasks = (
+        tolerance.task(0),
+        tolerance.task(1),
+        tolerance.task(2),
     )
     for controller in controllers:
         for axis, task in enumerate(tasks):
             controller.set_axis_task(axis + 3, task)
-    return tasks  # type: ignore[return-value]
+    release_mask = np.fromiter(
+        (task.kind is TaskKind.FLAT_RANGE for task in tasks),
+        dtype=bool,
+        count=3,
+    )
+    return tasks, release_mask
 
 
 __all__ = (

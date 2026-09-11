@@ -1,6 +1,6 @@
 import numpy as np
 
-from tasktol.geometry import rotation_matrix
+from tasktol.geometry import rotation_from_tolerance_coordinates, rotation_matrix
 from tasktol.tolerance.release_state import RotationReleaseState
 
 
@@ -92,23 +92,38 @@ def test_commit_is_the_only_operation_that_updates_accepted_rotation() -> None:
 
 
 def test_carrying_existing_release_with_nominal_motion_has_zero_cycle_loss() -> None:
-    nominal = rotation_matrix(np.array((0.0, 0.0, 0.1)))
-    accepted = rotation_matrix(np.array((0.0, 0.0, 0.35)))
-    state = _state(accepted, nominal)
+    state = _state(np.eye(3), np.eye(3))
     first = state.prepare_cycle(
-        nominal, np.eye(3), np.array((False, False, True)),
+        np.eye(3), np.eye(3), np.array((False, False, True)),
         np.array((0.0, 0.0, -0.5)), np.array((0.0, 0.0, 0.5)),
     )
+    accepted = rotation_matrix(np.array((0.0, 0.0, np.radians(15.0))))
     state.commit(accepted, first)
 
-    next_nominal = rotation_matrix(np.array((0.0, 0.0, 0.2)))
+    next_nominal = rotation_matrix(np.array((0.0, 0.0, np.radians(10.0))))
     step = state.prepare_cycle(
         next_nominal, np.eye(3), np.array((False, False, True)),
         np.array((0.0, 0.0, -0.5)), np.array((0.0, 0.0, 0.5)),
     )
+    stage_release = step.stage_relative_coordinates(
+        step.release_loss_reference_rotation,
+    )
+    assert np.isclose(stage_release[2], np.radians(15.0), atol=1e-12)
     np.testing.assert_allclose(
-        step.incremental_release_coordinates(step.carried_rotation),
+        step.incremental_release_coordinates(
+            step.release_loss_reference_rotation,
+        ),
         0.0,
+        atol=1e-12,
+    )
+    additional = rotation_from_tolerance_coordinates(
+        step.release_loss_reference_rotation,
+        np.eye(3),
+        np.array((0.0, 0.0, np.radians(2.0))),
+    )
+    np.testing.assert_allclose(
+        step.incremental_release_coordinates(additional),
+        (0.0, 0.0, np.radians(2.0)),
         atol=1e-12,
     )
 

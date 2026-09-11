@@ -52,7 +52,7 @@ class ConstrainedSQPDiagnostics:
     status: str
     controller_mode: str = "sqp"
     release_loss_multiplier: float = 0.05
-    current_tolerance_release_rad: np.ndarray | None = None
+    stage_relative_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
     incremental_release_rad: np.ndarray | None = None
     predicted_tolerance_violation_rad: np.ndarray | None = None
@@ -419,7 +419,7 @@ class ConstrainedSQPIK:
             release_candidate = RotationReleaseCandidate(
                 rotation=command_state.rotation.copy(),
                 stage_relative_error_fixed_xyz_rad=release_error.copy(),
-                current_tolerance_release_rad=np.where(
+                stage_relative_tolerance_release_rad=np.where(
                     rotation_release_step.mask, release_error, 0.0,
                 ),
                 predicted_tolerance_violation_rad=(
@@ -451,7 +451,7 @@ class ConstrainedSQPIK:
             ),
             status=result.status,
             release_loss_multiplier=objective.release_loss_multiplier,
-            current_tolerance_release_rad=None if release_candidate is None else release_candidate.current_tolerance_release_rad,
+            stage_relative_tolerance_release_rad=None if release_candidate is None else release_candidate.stage_relative_tolerance_release_rad,
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
             incremental_release_rad=None if release_candidate is None else release_candidate.incremental_release_rad,
             predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,

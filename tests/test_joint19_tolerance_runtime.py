@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from tasktol.geometry import rotation_matrix
+from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.tasks.phases import ManipulationPhase
 from tasktol.tolerance.annotations import box_tolerance_frame
 from tasktol.tolerance.prediction import (
@@ -17,6 +18,7 @@ from tasktol.tolerance.prediction import (
     ground_truth_tolerance_bounds_rad,
 )
 from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.runtime import configure_rotation_axis_tasks
 
 
 def _rotation_6d(rotation: np.ndarray) -> np.ndarray:
@@ -91,6 +93,52 @@ def test_descriptor_alpha_one_tracks_each_decoded_prediction_exactly() -> None:
         np.testing.assert_allclose(state.frame, raw_frame, atol=1e-12)
         np.testing.assert_allclose(state.negative_limits, bounds)
         np.testing.assert_allclose(state.positive_limits, bounds)
+
+
+def test_raw_zero_mask_becomes_specific_while_ema_bounds_decay() -> None:
+    decoder = StagePredictionDecoder()
+    state = RotationalToleranceState(tolerance_prediction_ema_alpha=0.25)
+    key = ("task", "pregrasp", 0)
+    rotation_6d = _rotation_6d(np.eye(3))
+
+    positive = decoder.decode(
+        ManipulationPhase.PREGRASP,
+        rotation_6d,
+        np.full(6, 0.4),
+    )
+    state.configure_stage(
+        0,
+        positive.target_rotation,
+        box_tolerance_frame(positive.target_rotation),
+        np.full(3, 0.4),
+        negative_limits=positive.tolerance_bounds_rad[0::2],
+        positive_limits=positive.tolerance_bounds_rad[1::2],
+        stage_key=key,
+    )
+    state.ranged = positive.ranged_axes.copy()
+    _, release_mask = configure_rotation_axis_tasks(state, ())
+    np.testing.assert_array_equal(release_mask, (True, True, True))
+
+    zero = decoder.decode(
+        ManipulationPhase.PREGRASP,
+        rotation_6d,
+        np.zeros(6),
+    )
+    state.configure_stage(
+        0,
+        zero.target_rotation,
+        box_tolerance_frame(zero.target_rotation),
+        np.zeros(3),
+        negative_limits=zero.tolerance_bounds_rad[0::2],
+        positive_limits=zero.tolerance_bounds_rad[1::2],
+        stage_key=key,
+    )
+    assert np.all(state.negative_limits > 0.0)
+    assert np.all(state.positive_limits > 0.0)
+    state.ranged = zero.ranged_axes.copy()
+    tasks, release_mask = configure_rotation_axis_tasks(state, ())
+    assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
+    np.testing.assert_array_equal(release_mask, (False, False, False))
 
 
 def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:

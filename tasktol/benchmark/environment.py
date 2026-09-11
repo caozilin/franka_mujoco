@@ -69,6 +69,7 @@ from ..tolerance.oracle import (
 )
 from ..tolerance.runtime import (
     advance_reference_pose,
+    configure_rotation_axis_tasks,
 )
 from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.prediction import (
@@ -606,10 +607,14 @@ class MuJoCoVLABenchmarkEnvironment:
                     bounds = np.asarray(
                         ground_truth["rotation_tolerance_rad"], dtype=float,
                     )
+                    descriptor_mask = (
+                        (bounds[0::2] > 0.0) | (bounds[1::2] > 0.0)
+                    )
                 else:
                     assert decoded_prediction is not None
                     target_rotation = decoded_prediction.target_rotation
                     bounds = decoded_prediction.tolerance_bounds_rad
+                    descriptor_mask = decoded_prediction.ranged_axes
                 tolerance_frame = box_tolerance_frame(target_rotation)
                 state.configure_stage(
                     stage,
@@ -622,10 +627,7 @@ class MuJoCoVLABenchmarkEnvironment:
                         phase, self._active_subtask_index,
                     ),
                 )
-                state.ranged = (
-                    (state.negative_limits > 0.0)
-                    | (state.positive_limits > 0.0)
-                )
+                state.ranged = descriptor_mask.copy()
             if phase is not self._active_phase or semantic_changed:
                 # A phase transition must inherit the last accepted Cartesian
                 # command.  ``target`` is the nominal planner branch and may
@@ -661,6 +663,7 @@ class MuJoCoVLABenchmarkEnvironment:
         phase: ManipulationPhase,
         measured_rotation: np.ndarray,
         release_xyz: np.ndarray,
+        release_mask: np.ndarray,
     ) -> dict[str, Any]:
         if self._rotational_tolerance is None:
             return {
@@ -680,7 +683,7 @@ class MuJoCoVLABenchmarkEnvironment:
             "phase": phase.key,
             "rotation_coordinate_convention": "fixed_axis_xyz_rpy",
             "rotation_composition": "Rz(yaw) @ Ry(pitch) @ Rx(roll)",
-            "ranged_axes": state.ranged.tolist(),
+            "ranged_axes": np.asarray(release_mask, dtype=bool).tolist(),
             "stage_target_rotation_matrix": state.target.tolist(),
             "raw_tolerance_frame": state.raw_tolerance_frame.tolist(),
             "tolerance_frame_rotation_matrix": state.frame.tolist(),
@@ -709,7 +712,7 @@ class MuJoCoVLABenchmarkEnvironment:
             ).tolist(),
             "counterfactual_release_rad":
                 np.asarray(release_xyz, dtype=float).tolist(),
-            "release_axes": state.ranged.tolist(),
+            "release_axes": np.asarray(release_mask, dtype=bool).tolist(),
             "intent_preference": state.intent_preference.tolist(),
         }
 
@@ -776,6 +779,7 @@ class MuJoCoVLABenchmarkEnvironment:
             semantic_changed=phase_observation.subtask_changed,
         )
         release_step = None
+        release_mask = np.zeros(3, dtype=bool)
         if self._rotational_tolerance is None:
             self.target.position, self.target.rotation = advance_reference_pose(
                 self.target.position, self.target.rotation, action,
@@ -792,20 +796,16 @@ class MuJoCoVLABenchmarkEnvironment:
                 dt=TELEOP_DT,
             )
             self.active_dofs[:3] = True
-            self.active_dofs[3:] = ~state.ranged
             tolerance_rotation = state.frame
-            rotation_tasks = []
-            for axis in range(3):
-                axis_task = state.task(
-                    axis,
-                )
-                rotation_tasks.append(axis_task)
-                self.ik.set_axis_task(axis + 3, axis_task)
+            _, release_mask = configure_rotation_axis_tasks(
+                state, (self.ik,),
+            )
+            self.active_dofs[3:] = ~release_mask
             assert self._rotation_release_state is not None
             release_step = self._rotation_release_state.prepare_cycle(
                 self.target.rotation,
                 state.frame,
-                state.ranged,
+                release_mask,
                 -state.negative_limits,
                 state.positive_limits,
             )
@@ -833,7 +833,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 release_step,
             )
             release_xyz = (
-                accepted_candidate.current_tolerance_release_rad.copy()
+                accepted_candidate.stage_relative_tolerance_release_rad.copy()
             )
             self._instantaneous_rotation_target = (
                 self._rotation_release_state.accepted_rotation.copy()
@@ -960,7 +960,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
             },
             "tolerance": self._tolerance_frame_record(
-                phase, measured_rotation, release_xyz,
+                phase, measured_rotation, release_xyz, release_mask,
             ),
             "orientation_reference": {
                 "mode": self.config.orientation_reference_mode,

@@ -13,6 +13,8 @@ from tasktol.tolerance.projection import (
     constraint_consistent_release_loss_reference,
 )
 from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.runtime import configure_rotation_axis_tasks
+from tasktol.control.ranged_ik.types import TaskKind
 
 
 def test_frame_and_bounds_ema_interpolate_and_reset_together() -> None:
@@ -101,6 +103,24 @@ def test_same_stage_target_update_does_not_reset_intent() -> None:
         stage_key=key,
     )
     np.testing.assert_allclose(state.intent_preference, before)
+
+
+def test_release_mask_is_derived_from_final_axis_tasks() -> None:
+    state = RotationalToleranceState(
+        limits=np.zeros(3),
+        ranged=np.ones(3, dtype=bool),
+    )
+    tasks, release_mask = configure_rotation_axis_tasks(state, ())
+    assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
+    np.testing.assert_array_equal(release_mask, (False, False, False))
+
+    state.limits[:] = 0.4
+    state.negative_limits[:] = 0.4
+    state.positive_limits[:] = 0.4
+    state.active_stage = 1
+    tasks, release_mask = configure_rotation_axis_tasks(state, ())
+    assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
+    np.testing.assert_array_equal(release_mask, (False, False, False))
 
 
 def test_projection_keeps_tolerant_coordinates_and_zeroes_specific() -> None:

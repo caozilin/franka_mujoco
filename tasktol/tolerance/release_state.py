@@ -93,7 +93,7 @@ class RotationReleaseCandidate:
 
     rotation: np.ndarray
     stage_relative_error_fixed_xyz_rad: np.ndarray
-    current_tolerance_release_rad: np.ndarray
+    stage_relative_tolerance_release_rad: np.ndarray
     predicted_tolerance_violation_rad: np.ndarray
     incremental_release_rad: np.ndarray
 
@@ -215,7 +215,9 @@ class RotationReleaseState:
         return RotationReleaseCandidate(
             rotation=rotation.copy(),
             stage_relative_error_fixed_xyz_rad=error.copy(),
-            current_tolerance_release_rad=np.where(step.mask, error, 0.0),
+            stage_relative_tolerance_release_rad=np.where(
+                step.mask, error, 0.0,
+            ),
             predicted_tolerance_violation_rad=step.predicted_violation(error),
             incremental_release_rad=incremental_release.copy(),
         )

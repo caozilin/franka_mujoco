@@ -55,7 +55,10 @@ from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
-from tasktol.tolerance.runtime import advance_reference_pose
+from tasktol.tolerance.runtime import (
+    advance_reference_pose,
+    configure_rotation_axis_tasks,
+)
 from tasktol.tolerance.state import RotationalToleranceState
 from tasktol.tolerance.release_state import RotationReleaseState
 
@@ -278,20 +281,17 @@ def _run(case: Case) -> dict[str, Any]:
         )
 
         active_dofs[:] = True
-        active_dofs[3:] = ~tolerance.ranged
-        rotation_tasks = []
-        for axis in range(3):
-            axis_task = tolerance.task(axis)
-            rotation_tasks.append(axis_task)
-            ranged.set_axis_task(axis + 3, axis_task)
-            sqp.set_axis_task(axis + 3, axis_task)
+        _, release_mask = configure_rotation_axis_tasks(
+            tolerance, (ranged, sqp),
+        )
+        active_dofs[3:] = ~release_mask
 
         solve_started = time.perf_counter()
         if case.controller == "sqp":
             release_step = release_state.prepare_cycle(
                 target.rotation,
                 tolerance.frame,
-                tolerance.ranged,
+                release_mask,
                 -tolerance.negative_limits,
                 tolerance.positive_limits,
             )

@@ -308,6 +308,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     started = time.monotonic()
     diagnostics = None
     live_release_loss_multipliers = np.full(3, np.nan)
+    live_release_mask = np.zeros(3, dtype=bool)
     evaluation_recorder = MultiRateEvaluationRecorder(
         model, handles, TELEOP_DT,
     )
@@ -413,6 +414,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal preset_result_status
         nonlocal observed_dynamic_replans
         nonlocal live_release_loss_multipliers
+        nonlocal live_release_mask
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -715,12 +717,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         or active_stage in (1, 3)
                     ):
                         rotational_tolerance.ranged[:] = False
-                        active_dofs[3:] = True
                     else:
                         rotational_tolerance.ranged = (
                             active_resolved.ranged_axes.copy()
                         )
-                        active_dofs[3:] = ~active_resolved.ranged_axes
                     previous_tolerance_context_key = tolerance_context_key
             if ui_refreshed:
                 constrained_sqp.set_objective_weights(snapshot.objective_weights)
@@ -1025,11 +1025,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotational_tolerance.raw_positive_limits,
                     stage_key=release_key,
                 )
-                rotation_tasks = configure_rotation_axis_tasks(
+                rotation_tasks, release_mask = configure_rotation_axis_tasks(
                     rotational_tolerance,
-                    target.rotation,
                     (constrained_sqp,),
                 )
+                live_release_mask = release_mask.copy()
+                active_dofs[3:] = ~release_mask
                 live_release_loss_multipliers = constrained_sqp.release_loss_multipliers(
                     rotation_tasks,
                 )
@@ -1041,7 +1042,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 release_step = release_state.prepare_cycle(
                     cycle_rotation_target,
                     rotational_tolerance.frame,
-                    rotational_tolerance.ranged,
+                    release_mask,
                     -rotational_tolerance.negative_limits,
                     rotational_tolerance.positive_limits,
                 )
@@ -1160,7 +1161,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 telemetry_step = release_state.prepare_cycle(
                     target.rotation,
                     rotational_tolerance.frame,
-                    rotational_tolerance.ranged,
+                    live_release_mask,
                     -rotational_tolerance.negative_limits,
                     rotational_tolerance.positive_limits,
                 )
@@ -1169,7 +1170,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     telemetry_step,
                 )
                 tolerance_release = (
-                    release_candidate.current_tolerance_release_rad.copy()
+                    release_candidate.stage_relative_tolerance_release_rad.copy()
                 )
                 stage_release_error = (
                     release_candidate.stage_relative_error_fixed_xyz_rad.copy()

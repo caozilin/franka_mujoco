@@ -23,6 +23,7 @@ class DecodedStagePrediction:
     raw_target_rotation: np.ndarray
     raw_tolerance_bounds_rad: np.ndarray
     clipped_tolerance_bounds_rad: np.ndarray
+    ranged_axes: np.ndarray
 
 
 class StagePredictionDecoder:
@@ -51,6 +52,9 @@ class StagePredictionDecoder:
             raw_target_rotation=raw_rotation,
             raw_tolerance_bounds_rad=raw_tolerance,
             clipped_tolerance_bounds_rad=clipped,
+            ranged_axes=(
+                (clipped[0::2] > 0.0) | (clipped[1::2] > 0.0)
+            ),
         )
 
 

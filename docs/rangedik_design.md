@@ -67,6 +67,13 @@ log/exp update, while limit filtering is Euclidean. A stage transition resets
 both filters to that stage's first raw prediction; mask, frame, or limit changes
 inside the stage do not recapture `Q_s`.
 
+The discrete tolerant/Specific mask comes from the current raw/clipped
+descriptor, not from EMA magnitudes: a raw zero becomes Specific immediately
+even while an earlier positive bound is still decaying. After axis tasks are
+built, their final kinds are the sole constraint truth—`FLAT_RANGE` derives the
+release mask and `SPECIFIC` derives equality rows. That same derived mask is
+used for active DOFs, the frozen release step, and telemetry.
+
 The constrained SQP backend makes every Specific coordinate a hard zero
 equality and every tolerant coordinate a hard lower/upper inequality. For a
 predicted box `[l, u]` and current accepted coordinate `e_current`, the solve

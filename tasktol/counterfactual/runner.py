@@ -1418,18 +1418,17 @@ def run_counterfactual_trial(
                     assert rotational_tolerance is not None
                     assert sqp_ik is not None
                     controller = sqp_ik
-                    rotation_tasks = configure_rotation_axis_tasks(
+                    _, release_mask = configure_rotation_axis_tasks(
                         rotational_tolerance,
-                        target.rotation,
                         (controller,),
                     )
-                    active_dofs[3:] = ~rotational_tolerance.ranged
+                    active_dofs[3:] = ~release_mask
                     cycle_rotation_target = target.rotation.copy()
                     assert release_state.stage_key is not None
                     release_step = release_state.prepare_cycle(
                         cycle_rotation_target,
                         rotational_tolerance.frame,
-                        rotational_tolerance.ranged,
+                        release_mask,
                         -rotational_tolerance.negative_limits,
                         rotational_tolerance.positive_limits,
                     )
@@ -1697,7 +1696,7 @@ def run_counterfactual_trial(
                             release_step,
                         )
                         current_release = (
-                            accepted_candidate.current_tolerance_release_rad
+                            accepted_candidate.stage_relative_tolerance_release_rad
                         )
                         release_subtask_index = min(
                             max(int(phase_classifier.subtask_index), 0),
