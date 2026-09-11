@@ -940,7 +940,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     # Task selection is part of the semantic stage context.
                     # A task change can keep the same scene/stage numbers but
                     # must capture a fresh handoff snapshot.
-                    snapshot.preset_task_name,
+                    (
+                        snapshot.preset_task_name
+                        if panel is not None
+                        else "(no preset task)"
+                    ),
                     # A dynamic preset replan starts a new manipulation
                     # subtask. Its stage can be numerically identical to the
                     # previous one, but its handoff snapshot is distinct.
@@ -1010,6 +1014,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # Keep the UI-selected Specific/Ranged axes in force during
                 # execution so the same script supports the strict baseline
                 # and the tolerance-release condition.
+                cycle_position_target = target.position.copy()
                 cycle_rotation_target = target.rotation.copy()
                 rotational_tolerance.update_tolerance_frame(
                     rotational_tolerance.raw_tolerance_frame,
