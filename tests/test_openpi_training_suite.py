@@ -249,7 +249,7 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     xarm_tasks = dataset_tasks_for_robot(dataset_root, "xarm7")
     ur5e_tasks = dataset_tasks_for_robot(dataset_root, "ur5e")
 
-    assert len(panda_tasks) == 27
+    assert len(panda_tasks) == 32
     assert len(xarm_tasks) == len(ur5e_tasks) == 11
     assert all(not task.directory.exists() for task in panda_tasks)
     assert all(task.width == 640 and task.height == 480 for task in panda_tasks)
@@ -259,9 +259,14 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     )
     assert task.scene == "Geometry Plate - Upright Box"
     assert task.instructions == (
-        "Place the upright rectangular block on the plate",
+        "Place the upright rectangular block in the tray",
     )
     assert task.maximum_steps == 650
+
+    fruit = resolve_dataset_task(dataset_root, "banana_to_tray", "panda")
+    assert fruit.scene == "Fruit Receptacles"
+    assert fruit.task_id == "Banana -> tray"
+    assert fruit.instructions == ("Place the banana in the tray",)
 
 
 def test_single_task_uses_builtin_fallback_when_real_catalogue_lacks_it(tmp_path):

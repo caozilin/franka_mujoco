@@ -19,7 +19,7 @@
     <!-- Reference product: outer 31 x 23 x 2 cm, opening 28 x 20 cm.
          The tray is a fixed receptacle, matching the existing task-container
          convention; SceneManager can still translate and yaw it per seed. -->
-    <body name="tray_khaki_medium" pos="0.49 0 0.275">
+    <body name="tray_khaki_medium" pos="0.62 -0.34 0.275">
       <geom name="tray_khaki_medium_visual" type="mesh"
             mesh="khaki_medium_tray_mesh"
             material="khaki_medium_tray_material"

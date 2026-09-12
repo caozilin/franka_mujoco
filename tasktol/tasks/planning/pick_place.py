@@ -154,6 +154,40 @@ def _geom_id(model: mujoco.MjModel, name: str) -> int:
     return geom_id
 
 
+def _site_id(model: mujoco.MjModel, name: str) -> int:
+    site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, name)
+    if site_id < 0:
+        raise RuntimeError(f"Task site not found: {name}")
+    return site_id
+
+
+def _geom_world_vertical_half_extent(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    geom_id: int,
+) -> float:
+    """Return a geom's exact/conservative half extent along world Z."""
+    geom_type = int(model.geom_type[geom_id])
+    size = model.geom_size[geom_id]
+    world_z_in_geom = np.abs(
+        data.geom_xmat[geom_id].reshape(3, 3)[2]
+    )
+    if geom_type == int(mujoco.mjtGeom.mjGEOM_BOX):
+        return float(world_z_in_geom @ size[:3])
+    if geom_type == int(mujoco.mjtGeom.mjGEOM_SPHERE):
+        return float(size[0])
+    if geom_type in (
+        int(mujoco.mjtGeom.mjGEOM_CAPSULE),
+        int(mujoco.mjtGeom.mjGEOM_CYLINDER),
+    ):
+        radial = float(np.linalg.norm(world_z_in_geom[:2]) * size[0])
+        axial = float(world_z_in_geom[2] * size[1])
+        return radial + axial
+    if geom_type == int(mujoco.mjtGeom.mjGEOM_ELLIPSOID):
+        return float(np.linalg.norm(world_z_in_geom * size[:3]))
+    return float(model.geom_rbound[geom_id])
+
+
 def _mesh_vertices_in_body(model: mujoco.MjModel, geom_id: int) -> np.ndarray:
     """Return a mesh geom's vertices in its owning body frame."""
     mesh_id = int(model.geom_dataid[geom_id])
@@ -1225,7 +1259,7 @@ class PickCylinder:
 
 
 class PlaceOnPlate:
-    """Move the held object above the requested plate, lower and release it."""
+    """Move the held object above a fixed shallow receptacle and release it."""
 
     def __init__(
         self,
@@ -1237,11 +1271,19 @@ class PlaceOnPlate:
         approach_clearance_m: float = 0.040,
         obstacle_vertical_margin_m: float = 0.010,
         corridor_margin_m: float = 0.020,
+        interior_site_name: str | None = None,
+        receptacle_label: str = "plate",
     ) -> None:
         self.model = model
         self.body_id = _body_id(model, body_name)
         self.bottom_geom_id = _geom_id(model, bottom_geom_name)
         self.top_geom_id = _geom_id(model, top_geom_name)
+        self.interior_site_id = (
+            None
+            if interior_site_name is None
+            else _site_id(model, interior_site_name)
+        )
+        self.receptacle_label = receptacle_label
         self.obstacle_body_ids = tuple(
             body_id for name in obstacle_body_names
             if (body_id := mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)) >= 0
@@ -1326,18 +1368,49 @@ class PlaceOnPlate:
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
         plate_center = data.xpos[self.body_id].copy()
-        plate_radius = float(self.model.geom_size[self.bottom_geom_id, 0])
-        if pick.object_horizontal_radius + 0.010 >= plate_radius:
-            raise RuntimeError(f"The {pick.object_label} does not fit inside the plate with a safe margin.")
+        if self.interior_site_id is None:
+            available_radius = float(
+                self.model.geom_size[self.bottom_geom_id, 0]
+            )
+        else:
+            available_radius = float(np.min(
+                self.model.site_size[self.interior_site_id, :2]
+            ))
+        if pick.object_horizontal_radius + 0.010 >= available_radius:
+            raise RuntimeError(
+                f"The {pick.object_label} does not fit inside the "
+                f"{self.receptacle_label} with a safe margin."
+            )
         plate_top = float(
             data.geom_xpos[self.top_geom_id, 2]
-            + abs(data.geom_xmat[self.top_geom_id].reshape(3, 3)[2, 2])
-            * self.model.geom_size[self.top_geom_id, 1]
+            + _geom_world_vertical_half_extent(
+                self.model, data, self.top_geom_id,
+            )
         )
+        release_surface_top = plate_top
+        if self.interior_site_id is not None:
+            # A tray must be approached with the held object above its rim;
+            # after opening, gravity settles the object onto the bottom.
+            # Driving the gripper to the bottom-placement height makes its
+            # fingers intersect the raised walls for long lying objects.
+            receptacle_geom_ids = self._body_geom_ids(self.body_id)
+            receptacle_geom_ids = receptacle_geom_ids[
+                (self.model.geom_contype[receptacle_geom_ids] != 0)
+                | (self.model.geom_conaffinity[receptacle_geom_ids] != 0)
+            ]
+            release_surface_top = max(
+                float(
+                    data.geom_xpos[geom_id, 2]
+                    + _geom_world_vertical_half_extent(
+                        self.model, data, int(geom_id),
+                    )
+                )
+                for geom_id in receptacle_geom_ids
+            )
         place_position = np.array((
             plate_center[0],
             plate_center[1],
-            plate_top + pick.object_vertical_half_extent + 0.002
+            release_surface_top + pick.object_vertical_half_extent + 0.002
             + pick.gripper_offset_z,
         ))
         minimum_transfer_height = max(
@@ -1368,12 +1441,14 @@ class PlaceOnPlate:
             )
         append_blended_motion(
             frames, raised_position, pick.grasp_rotation,
-            above_plate, pick.grasp_rotation, True, "Move above plate", transfer_limits,
+            above_plate, pick.grasp_rotation, True,
+            f"Move above {self.receptacle_label}", transfer_limits,
             start_speed_m_s=lift_speed, end_speed_m_s=precision_speed,
         )
         append_blended_motion(
             frames, above_plate, pick.grasp_rotation,
-            place_position, pick.grasp_rotation, True, "Lower into plate", precision_limits,
+            place_position, pick.grasp_rotation, True,
+            f"Lower into {self.receptacle_label}", precision_limits,
             start_speed_m_s=precision_speed, end_speed_m_s=0.0,
         )
         append_dwell(

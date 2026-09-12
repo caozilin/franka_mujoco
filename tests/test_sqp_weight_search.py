@@ -76,13 +76,13 @@ def test_load_task_config_reads_existing_annotation_contract(
 def test_load_task_config_discovers_legacy_runtime_named_annotation(
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / "panda" / "fruit_receptacles_banana_plate" / (
+    path = tmp_path / "panda" / "fruit_receptacles_banana_tray" / (
         "tolerance_annotation.json"
     )
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({
         "scene": "Fruit Receptacles",
-        "task": "Banana -> plate",
+        "task": "Banana -> tray",
         "stage_rotation_masks": {
             "pregrasp": [1, 1, 0],
             "postgrasp": [1, 1, 1],
@@ -91,7 +91,7 @@ def test_load_task_config_discovers_legacy_runtime_named_annotation(
         "sqp_stage_positive_limits_deg": [[11, 21, 0], [8, 9, 10]],
     }), encoding="utf-8")
     config = load_task_config(
-        "fruit_receptacles", "banana_to_plate", "panda", tmp_path,
+        "fruit_receptacles", "banana_to_tray", "panda", tmp_path,
     )
     assert Path(config.annotation_path) == path
     assert config.masks == ((1, 1, 0), (1, 1, 1))

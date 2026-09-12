@@ -15,11 +15,15 @@ PRESS_BUTTON_TASK = "Press the button"
 PRESS_POWER_STRIP_TASK = "Press the power strip button"
 INSERT_OBJECT_TASK = "Insert the object"
 BANANA_TO_PLATE_TASK = "Banana -> plate"
+BANANA_TO_TRAY_TASK = "Banana -> tray"
+STRAWBERRY_TO_TRAY_TASK = "Strawberry -> tray"
 BANANA_PLATE_THEN_PEAR_BOWL_TASK = "Banana -> plate, then pear -> bowl"
-STRAWBERRY_TO_PLATE_TASK = "Strawberry -> plate"
-STRAWBERRY_TO_BOWL_TASK = "Strawberry -> bowl"
 PEAR_TO_PLATE_TASK = "Pear -> plate"
 PEAR_TO_BOWL_TASK = "Pear -> bowl"
+PEAR_TO_TRAY_TASK = "Pear -> tray"
+BANANA_THEN_STRAWBERRY_TO_TRAY_TASK = (
+    "Banana -> tray, then strawberry -> tray"
+)
 APPLE_TO_PLATE_TASK = "Apple -> plate"
 APPLE_TO_BOWL_TASK = "Apple -> bowl"
 LEMON_TO_PLATE_TASK = "Lemon -> plate"
@@ -28,20 +32,30 @@ SPORTS_BALL_TO_PLATE_TASK = "Sports ball -> plate"
 UPRIGHT_BOX_TO_PLATE_TASK = "Upright box -> plate"
 UPRIGHT_BOX_TO_REGION_TASK = "Upright box -> white region"
 FRUIT_RECEPTACLE_TASKS = (
-    BANANA_TO_PLATE_TASK,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    PEAR_TO_PLATE_TASK,
-    PEAR_TO_BOWL_TASK,
+    BANANA_TO_TRAY_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
 )
+FRUIT_TRAY_SEQUENCE_TASK_SPECS = {
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK: ("banana", "strawberry"),
+}
 PLACE_OBJECT_ON_PAPER_TASK = "Place the object on the paper region"
 STACK_COLORED_BLOCKS_TASK = "Stack the red, green, and purple blocks"
+YELLOW_RED_PURPLE_STACK_TASK = (
+    "Stack the yellow, red, and purple blocks from bottom to top"
+)
+COLOR_BLOCK_STACK_TASK_SPECS = {
+    YELLOW_RED_PURPLE_STACK_TASK: ("yellow", "red", "purple"),
+}
+COLOR_BLOCK_STACK_TASKS = tuple(COLOR_BLOCK_STACK_TASK_SPECS)
 ROTATE_KNOB_TASK = "Rotate the knob clockwise 90 degrees"
 OPEN_CYLINDRICAL_POT_LID_TASK = "Open the cylindrical pot lid"
 OPEN_HANDLE_POT_LID_TASK = "Open the handle pot lid"
 CLOSE_CYLINDRICAL_POT_LID_TASK = "Close the cylindrical pot lid"
 CLOSE_HANDLE_POT_LID_TASK = "Close the handle pot lid"
+ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK = (
+    "Place the round-handle lid down, put the pear in the pot, then close it"
+)
 POT_LID_TASK_SPECS = {
     OPEN_CYLINDRICAL_POT_LID_TASK: ("cylindrical", False),
     OPEN_HANDLE_POT_LID_TASK: ("handle", False),
@@ -74,6 +88,8 @@ __all__ = (
     "BALL_PLATE_THEN_BLOCK_PAPER_TASK",
     "BANANA_PLATE_THEN_PEAR_BOWL_TASK",
     "BANANA_TO_PLATE_TASK",
+    "BANANA_TO_TRAY_TASK",
+    "BANANA_THEN_STRAWBERRY_TO_TRAY_TASK",
     "BLOCK_TO_PLATE_TASK",
     "BOX_TO_NARROW_BOX_TASK",
     "CUBE_TO_PLATE_TASK",
@@ -86,24 +102,29 @@ __all__ = (
     "LYING_BOX_TO_PLATE_TASK",
     "LYING_BOX_TO_REGION_TASK",
     "FRUIT_RECEPTACLE_TASKS",
+    "FRUIT_TRAY_SEQUENCE_TASK_SPECS",
     "PEAR_TO_BOWL_TASK",
     "PEAR_TO_PLATE_TASK",
+    "PEAR_TO_TRAY_TASK",
+    "STRAWBERRY_TO_TRAY_TASK",
     "PLACE_OBJECT_ON_PAPER_TASK",
     "STACK_COLORED_BLOCKS_TASK",
+    "COLOR_BLOCK_STACK_TASK_SPECS",
+    "COLOR_BLOCK_STACK_TASKS",
+    "YELLOW_RED_PURPLE_STACK_TASK",
     "ROTATE_KNOB_TASK",
     "SPORTS_BALL_TO_PLATE_TASK",
     "OPEN_CYLINDRICAL_POT_LID_TASK",
     "OPEN_HANDLE_POT_LID_TASK",
     "CLOSE_CYLINDRICAL_POT_LID_TASK",
     "CLOSE_HANDLE_POT_LID_TASK",
+    "ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK",
     "POT_LID_TASK_SPECS",
     "POT_LID_TASKS",
     "pot_lid_task_spec",
     "pot_lid_task_variant_index",
     "PRESS_BUTTON_TASK",
     "PRESS_POWER_STRIP_TASK",
-    "STRAWBERRY_TO_BOWL_TASK",
-    "STRAWBERRY_TO_PLATE_TASK",
     "UPRIGHT_BOX_TO_PLATE_TASK",
     "UPRIGHT_BOX_TO_REGION_TASK",
 )

@@ -7,7 +7,7 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import SceneManager
-from tasktol.tasks.catalog import PEAR_TO_BOWL_TASK
+from tasktol.tasks.catalog import PEAR_TO_TRAY_TASK
 from tasktol.tasks.planning.fruit_receptacles import (
     _PEAR_GRASP_AXIS_DISTANCE_M,
     _PEAR_GRASP_CONTACT_CENTER_ABOVE_COM_M,
@@ -86,7 +86,7 @@ def test_pear_grasp_is_strictly_centered_and_aligned_on_symmetry_axis() -> None:
     current_position, current_rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
     executor.start(
-        PEAR_TO_BOWL_TASK,
+        PEAR_TO_TRAY_TASK,
         "Fruit Receptacles",
         data,
         current_position,

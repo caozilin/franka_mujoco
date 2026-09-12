@@ -8,6 +8,8 @@ import mujoco
 import numpy as np
 
 from .predicates import PickPlaceContactMonitor, is_blocking_collision
+from ..planning.pick_place import _geom_world_vertical_half_extent
+from ..catalog import FRUIT_TRAY_SEQUENCE_TASK_SPECS
 
 
 def _active_name(model: mujoco.MjModel, prefix: str) -> str:
@@ -53,6 +55,7 @@ class FruitReceptacleEvaluator:
         distractor_body_names: tuple[str, ...] | None = None,
         plate_radius_limit_m: float = 0.105,
         bowl_radius_limit_m: float = 0.070,
+        tray_edge_margin_m: float = 0.010,
         stable_frames: int = 5,
     ) -> None:
         self.model = model
@@ -61,27 +64,55 @@ class FruitReceptacleEvaluator:
         self.receptacle_kind = receptacle
         self.receptacle_name = (
             receptacle_body_name
-            or _active_name(model, f"fruit_task_{receptacle}_")
+            or _active_name(
+                model,
+                (
+                    "tray_khaki_"
+                    if receptacle == "tray"
+                    else f"fruit_task_{receptacle}_"
+                ),
+            )
         )
         self.receptacle_body = _required_body(
             model, self.receptacle_name,
         )
         if distractor_body_names is None:
             other_fruits = tuple(
-                f"fruit_task_{name}"
-                for name in ("banana", "strawberry", "pear")
+                body_name
+                for name in ("banana", "strawberry")
                 if name != fruit
+                if mujoco.mj_name2id(
+                    model,
+                    mujoco.mjtObj.mjOBJ_BODY,
+                    body_name := f"fruit_task_{name}",
+                ) >= 0
             )
-            other_receptacle = _active_name(
-                model,
-                "fruit_task_bowl_" if receptacle == "plate"
-                else "fruit_task_plate_",
-            )
-            distractor_body_names = (*other_fruits, other_receptacle)
+            if receptacle == "tray":
+                distractor_body_names = other_fruits
+            else:
+                other_receptacle = _active_name(
+                    model,
+                    "fruit_task_bowl_" if receptacle == "plate"
+                    else "fruit_task_plate_",
+                )
+                distractor_body_names = (*other_fruits, other_receptacle)
         self.radius_limit_m = (
             float(plate_radius_limit_m)
             if receptacle == "plate" else float(bowl_radius_limit_m)
         )
+        self.tray_edge_margin_m = float(tray_edge_margin_m)
+        self.tray_interior_site = (
+            mujoco.mj_name2id(
+                model,
+                mujoco.mjtObj.mjOBJ_SITE,
+                f"{self.receptacle_name}_interior_site",
+            )
+            if receptacle == "tray" else -1
+        )
+        if receptacle == "tray" and self.tray_interior_site < 0:
+            raise RuntimeError(
+                f"Tray interior site is missing: {self.receptacle_name}"
+            )
         if mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "link0",
         ) >= 0:
@@ -142,7 +173,25 @@ class FruitReceptacleEvaluator:
             fruit_position[:2] - target_position[:2],
         ))
         radius_limit = self.radius_limit_m
-        over_target = radial_error <= radius_limit
+        if self.receptacle_kind == "tray":
+            site_rotation = data.site_xmat[
+                self.tray_interior_site
+            ].reshape(3, 3)
+            local_xy = (
+                (fruit_position - data.site_xpos[self.tray_interior_site])
+                @ site_rotation
+            )[:2]
+            tray_half_xy = self.model.site_size[
+                self.tray_interior_site, :2
+            ]
+            over_target = bool(np.all(
+                np.abs(local_xy)
+                <= tray_half_xy - self.tray_edge_margin_m
+            ))
+        else:
+            local_xy = None
+            tray_half_xy = None
+            over_target = radial_error <= radius_limit
 
         bottom_geom = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_GEOM,
@@ -162,7 +211,9 @@ class FruitReceptacleEvaluator:
             )])
         base_top = float(
             data.geom_xpos[bottom_geom, 2]
-            + self.model.geom_size[bottom_geom, 1]
+            + _geom_world_vertical_half_extent(
+                self.model, data, bottom_geom,
+            )
         )
         if self.receptacle_kind == "bowl":
             geom_ids = np.flatnonzero(
@@ -174,9 +225,9 @@ class FruitReceptacleEvaluator:
             rim_top = max(
                 float(
                     data.geom_xpos[geom_id, 2]
-                    + np.abs(
-                        data.geom_xmat[geom_id].reshape(3, 3)[2]
-                    ) @ self.model.geom_size[geom_id, :3]
+                    + _geom_world_vertical_half_extent(
+                        self.model, data, int(geom_id),
+                    )
                 )
                 for geom_id in collision_ids
             )
@@ -212,6 +263,15 @@ class FruitReceptacleEvaluator:
             "rim_top_z_m": rim_top,
             "fruit_center_z_m": float(fruit_position[2]),
             "support_contact": support_contact,
+            "inside_tray": bool(over_target) if self.receptacle_kind == "tray" else None,
+            **(
+                {}
+                if local_xy is None or tray_half_xy is None
+                else {
+                    "fruit_center_local_xy_m": local_xy.tolist(),
+                    "tray_interior_half_xy_m": tray_half_xy.tolist(),
+                }
+            ),
         }
 
     def result(
@@ -243,25 +303,28 @@ class FruitReceptacleEvaluator:
 
 
 class FruitSequenceEvaluator:
-    """Evaluate banana-to-plate and pear-to-bowl as ordered subtasks."""
-
-    _LABELS = ("banana_to_plate", "pear_to_bowl")
+    """Evaluate the fixed ordered fruit sequence into a shared tray."""
 
     def __init__(
         self,
         model: mujoco.MjModel,
         data: mujoco.MjData | None,
+        task_name: str,
     ) -> None:
-        self.evaluators = (
+        try:
+            self.order = FRUIT_TRAY_SEQUENCE_TASK_SPECS[task_name]
+        except KeyError as error:
+            raise ValueError(f"Unknown fruit sequence task: {task_name}") from error
+        self.labels = tuple(f"{fruit}_to_tray" for fruit in self.order)
+        self.evaluators = tuple(
             FruitReceptacleEvaluator(
-                model, data, fruit="banana", receptacle="plate",
-            ),
-            FruitReceptacleEvaluator(
-                model, data, fruit="pear", receptacle="bowl",
-            ),
+                model, data, fruit=fruit, receptacle="tray",
+            )
+            for fruit in self.order
         )
         self.active_subtask = 0
         self.completed = [False, False]
+        self.order_violation = False
 
     @property
     def collision(self):
@@ -273,7 +336,11 @@ class FruitSequenceEvaluator:
 
     @property
     def success(self) -> bool:
-        return all(evaluator.success for evaluator in self.evaluators)
+        return (
+            all(self.completed)
+            and all(evaluator.success for evaluator in self.evaluators)
+            and not self.order_violation
+        )
 
     @property
     def should_abort(self) -> bool:
@@ -298,15 +365,19 @@ class FruitSequenceEvaluator:
         frame_index: int = 0,
         time_s: float = 0.0,
     ) -> None:
-        for index, evaluator in enumerate(self.evaluators):
+        for evaluator in self.evaluators:
             evaluator.observe_frame(
                 data, gripper_closed, frame_index, time_s,
             )
-            self.completed[index] = evaluator.success
-        self.active_subtask = next(
-            (index for index, done in enumerate(self.completed) if not done),
-            len(self.completed) - 1,
-        )
+        if self.active_subtask < len(self.evaluators):
+            if any(
+                evaluator.success
+                for evaluator in self.evaluators[self.active_subtask + 1:]
+            ) and not self.evaluators[self.active_subtask].success:
+                self.order_violation = True
+            if self.evaluators[self.active_subtask].success:
+                self.completed[self.active_subtask] = True
+                self.active_subtask += 1
 
     def result(
         self,
@@ -331,7 +402,7 @@ class FruitSequenceEvaluator:
                 timed_out,
             )
             for index, (label, evaluator) in enumerate(zip(
-                self._LABELS, self.evaluators, strict=True,
+                self.labels, self.evaluators, strict=True,
             ))
         }
         return {
@@ -339,7 +410,10 @@ class FruitSequenceEvaluator:
             "termination_reason": reason,
             "subgoals": {
                 "completed_subtasks": list(self.completed),
-                "active_subtask": self.active_subtask,
+                "active_subtask": min(
+                    self.active_subtask, len(self.completed) - 1,
+                ),
+                "order_violation": self.order_violation,
                 "subtasks": {
                     label: result["subgoals"]
                     for label, result in subtask_results.items()

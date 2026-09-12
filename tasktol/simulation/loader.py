@@ -18,6 +18,7 @@ from .scenes import (
     BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_TRAINING_SCENES,
+    ROUND_HANDLE_POT_PEAR_SCENE,
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
@@ -55,11 +56,15 @@ _ROUND_GRASP_PAD_GEOMS = {
 }
 _SCENE_INCLUDES = {
     **{
-        scene_name: "assets/objects/paper_placement/model.xml"
+        scene_name: (
+            "assets/objects/paper_placement/model.xml",
+            "assets/objects/trays/model.xml",
+        )
         for scene_name in GEOMETRY_TRAINING_SCENES
     },
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE: (
-        "assets/objects/paper_placement/model.xml"
+        "assets/objects/paper_placement/model.xml",
+        "assets/objects/trays/model.xml",
     ),
     "Water bottles": "assets/objects/water_bottles/model.xml",
     "Fruits": "assets/objects/fruits/model.xml",
@@ -87,7 +92,13 @@ _SCENE_INCLUDES = {
     UNSEEN_BUTTON_SCENE: "assets/objects/press_devices/model.xml",
     UNSEEN_POWER_STRIP_SCENE: "assets/objects/press_devices/model.xml",
     "Insert Object": "assets/objects/object_insert/model.xml",
-    "Fruit Receptacles": "assets/objects/fruit_receptacles/model.xml",
+    "Fruit Receptacles": (
+        "assets/objects/fruit_receptacles/model.xml",
+        "assets/objects/trays/model.xml",
+    ),
+    ROUND_HANDLE_POT_PEAR_SCENE: (
+        "assets/objects/fruit_receptacles/model.xml",
+    ),
     "Paper Placement": "assets/objects/paper_placement/model.xml",
     "Ball + Paper Placement": "assets/objects/paper_placement/model.xml",
     "Color Block Stack": "assets/objects/color_block_stack/model.xml",

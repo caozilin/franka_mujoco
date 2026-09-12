@@ -17,28 +17,26 @@ from .catalog import (
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-    BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
+    FRUIT_TRAY_SEQUENCE_TASK_SPECS,
     CLICK_BELL_TASK,
     INSERT_OBJECT_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
     LEMON_TO_BOWL_TASK,
     LEMON_TO_PLATE_TASK,
-    PEAR_TO_BOWL_TASK,
-    PEAR_TO_PLATE_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
     SPORTS_BALL_TO_PLATE_TASK,
-    STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASK_SPECS,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
     UPRIGHT_BOX_TO_PLATE_TASK,
     UPRIGHT_BOX_TO_REGION_TASK,
 )
@@ -80,6 +78,7 @@ from ..simulation.scenes import (
     OPEN_HANDLE_POT_LID_SCENE,
     CLOSE_CYLINDRICAL_POT_LID_SCENE,
     CLOSE_HANDLE_POT_LID_SCENE,
+    ROUND_HANDLE_POT_PEAR_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_BUTTON_SCENE,
@@ -92,6 +91,7 @@ from .evaluation.rotate_knob import RotateKnobEvaluator
 from .evaluation.color_block_stack import ColorBlockStackEvaluator
 from .evaluation.press_device import PressDeviceEvaluator
 from .evaluation.pot_lid import PotLidEvaluator
+from .evaluation.pot_fruit_sequence import RoundHandlePotPearSequenceEvaluator
 from .evaluation.types import TaskEvaluator
 from .evaluation.unseen_objects import (
     UnseenUprightBoxRegionEvaluator,
@@ -180,37 +180,15 @@ _EVALUATOR_FACTORIES: dict[
     ),
     (
         "Fruit Receptacles",
-        BANANA_TO_PLATE_TASK,
+        BANANA_TO_TRAY_TASK,
     ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="banana", receptacle="plate",
+        model, data, fruit="banana", receptacle="tray",
     ),
     (
         "Fruit Receptacles",
-        BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-    ): FruitSequenceEvaluator,
-    (
-        "Fruit Receptacles",
-        STRAWBERRY_TO_PLATE_TASK,
+        STRAWBERRY_TO_TRAY_TASK,
     ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="strawberry", receptacle="plate",
-    ),
-    (
-        "Fruit Receptacles",
-        STRAWBERRY_TO_BOWL_TASK,
-    ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="strawberry", receptacle="bowl",
-    ),
-    (
-        "Fruit Receptacles",
-        PEAR_TO_PLATE_TASK,
-    ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="pear", receptacle="plate",
-    ),
-    (
-        "Fruit Receptacles",
-        PEAR_TO_BOWL_TASK,
-    ): lambda model, data: FruitReceptacleEvaluator(
-        model, data, fruit="pear", receptacle="bowl",
+        model, data, fruit="strawberry", receptacle="tray",
     ),
     (
         "Paper Placement",
@@ -224,10 +202,6 @@ _EVALUATOR_FACTORIES: dict[
         TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         LYING_BOX_TO_REGION_TASK,
     ): PaperPlacementEvaluator,
-    (
-        "Color Block Stack",
-        STACK_COLORED_BLOCKS_TASK,
-    ): ColorBlockStackEvaluator,
     (
         "Rotate Knob",
         ROTATE_KNOB_TASK,
@@ -256,7 +230,25 @@ _EVALUATOR_FACTORIES: dict[
     ): lambda model, data: PotLidEvaluator(
         model, data, close_pot=True, expected_kind="handle",
     ),
+    (
+        ROUND_HANDLE_POT_PEAR_SCENE,
+        ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+    ): RoundHandlePotPearSequenceEvaluator,
 }
+
+for _task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS:
+    _EVALUATOR_FACTORIES[("Fruit Receptacles", _task_name)] = (
+        lambda model, data, task_name=_task_name: FruitSequenceEvaluator(
+            model, data, task_name,
+        )
+    )
+
+for _task_name in COLOR_BLOCK_STACK_TASK_SPECS:
+    _EVALUATOR_FACTORIES[("Color Block Stack", _task_name)] = (
+        lambda model, data, task_name=_task_name: ColorBlockStackEvaluator(
+            model, data, task_name,
+        )
+    )
 
 for _scene_name, _task_name in (
     (GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, BLOCK_TO_PLATE_TASK),

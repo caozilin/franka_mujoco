@@ -11,16 +11,17 @@ from ..geometry import rotation_matrix
 from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
     BALL_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
+    PEAR_TO_TRAY_TASK,
     PRESS_POWER_STRIP_TASK,
+    COLOR_BLOCK_STACK_TASKS,
     STACK_COLORED_BLOCKS_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
 )
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from .specification import symmetric_rotation_tolerance_bounds
@@ -90,9 +91,9 @@ _STATIC_TASK_STAGE_ROTATION_MASKS = {
     CLICK_BELL_TASK: ((1, 1, 1), (1, 1, 1)),
     PRESS_POWER_STRIP_TASK: ((1, 1, 1), (1, 1, 1)),
     BANANA_TO_PLATE_TASK: ((1, 1, 0), (1, 1, 1)),
-    STRAWBERRY_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
-    STRAWBERRY_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
+    BANANA_TO_TRAY_TASK: ((1, 1, 0), (1, 1, 1)),
     PEAR_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
+    PEAR_TO_TRAY_TASK: ((1, 1, 1), (1, 1, 1)),
     PEAR_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
     # These two instructions share exactly the same visual scene.  Their
     # different Post-grasp masks are the tolerance-discrimination signal:
@@ -160,7 +161,7 @@ def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
     """Return the declared profile used by collection and benchmarking."""
     profiles = (
         STACK_ROTATION_TOLERANCE_BOUNDS_RAD
-        if task == STACK_COLORED_BLOCKS_TASK
+        if task in (*COLOR_BLOCK_STACK_TASKS, STACK_COLORED_BLOCKS_TASK)
         else BOX_ROTATION_TOLERANCE_BOUNDS_RAD
     )
     return {name: value.copy() for name, value in profiles.items()}

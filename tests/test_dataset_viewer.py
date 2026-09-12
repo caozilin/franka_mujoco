@@ -108,7 +108,7 @@ def _benchmark_fixture(root: Path) -> tuple[str, str]:
 def test_dataset_display_names_are_specific_and_unambiguous() -> None:
     assert dataset_display_name(
         "Geometry Plate - Lying Box", "Blue block -> plate", "Place the block",
-    ) == "Lying rectangular block → plate"
+    ) == "Lying rectangular block → tray"
     assert dataset_display_name(
         "Geometry Region - Upright Cylinder", "Place the object on the paper",
         "Place the object on the white region",

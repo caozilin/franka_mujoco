@@ -32,6 +32,7 @@ from ..simulation.scenes import (
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
+    ROUND_HANDLE_POT_PEAR_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_BUTTON_SCENE,
@@ -47,7 +48,8 @@ from ..tasks.catalog import (
     APPLE_TO_BOWL_TASK,
     APPLE_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
-    BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
     BLOCK_TO_PLATE_TASK,
     BOX_TO_NARROW_BOX_TASK,
     CLICK_BELL_TASK,
@@ -62,15 +64,14 @@ from ..tasks.catalog import (
     LYING_BOX_TO_REGION_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
-    PEAR_TO_BOWL_TASK,
-    PEAR_TO_PLATE_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    COLOR_BLOCK_STACK_TASK_SPECS,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
     SPORTS_BALL_TO_PLATE_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
     UPRIGHT_BOX_TO_PLATE_TASK,
     UPRIGHT_BOX_TO_REGION_TASK,
 )
@@ -151,27 +152,27 @@ def _geometry_task(
 TRAINING_DATASET_SCENES = (
     DatasetScene("geometry_plate_box_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, (
         _geometry_task("geometry_plate_box_upright", BLOCK_TO_PLATE_TASK,
-                       "Place the upright rectangular block on the plate", orientation="upright"),
+                       "Place the upright rectangular block in the tray", orientation="upright"),
     )),
     DatasetScene("geometry_plate_box_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_LYING_SCENE, (
         _geometry_task("geometry_plate_box_lying", BLOCK_TO_PLATE_TASK,
-                       "Place the lying rectangular block on the plate", orientation="lying"),
+                       "Place the lying rectangular block in the tray", orientation="lying"),
     )),
     DatasetScene("geometry_plate_cube", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CUBE_SCENE, (
         _geometry_task("geometry_plate_cube", CUBE_TO_PLATE_TASK,
-                       "Place the cube on the plate"),
+                       "Place the cube in the tray"),
     )),
     DatasetScene("geometry_plate_ball", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BALL_SCENE, (
         _geometry_task("geometry_plate_ball", BALL_TO_PLATE_TASK,
-                       "Place the ball on the plate"),
+                       "Place the ball in the tray"),
     )),
     DatasetScene("geometry_plate_cylinder_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, (
         _geometry_task("geometry_plate_cylinder_upright", CYLINDER_TO_PLATE_TASK,
-                       "Place the upright cylinder on the plate", orientation="upright"),
+                       "Place the upright cylinder in the tray", orientation="upright"),
     )),
     DatasetScene("geometry_plate_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_LYING_SCENE, (
         _geometry_task("geometry_plate_cylinder_lying", CYLINDER_TO_PLATE_TASK,
-                       "Place the lying cylinder on the plate", orientation="lying"),
+                       "Place the lying cylinder in the tray", orientation="lying"),
     )),
     DatasetScene("geometry_region_box_upright", TRAINING_TASK_GROUP, GEOMETRY_REGION_BOX_UPRIGHT_SCENE, (
         _geometry_task("geometry_region_box_upright", PLACE_OBJECT_ON_PAPER_TASK,
@@ -250,12 +251,39 @@ TRAINING_DATASET_SCENES = (
                     VariantContract(sizes=_SIZES, colors=("red", "green", "blue"))),
     )),
     DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
-        DatasetTask("banana_to_plate", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),
-        DatasetTask("strawberry_to_plate", STRAWBERRY_TO_PLATE_TASK, 1, ("Place the strawberry on the plate",)),
-        DatasetTask("strawberry_to_bowl", STRAWBERRY_TO_BOWL_TASK, 1, ("Place the strawberry in the bowl",)),
-        DatasetTask("pear_to_plate", PEAR_TO_PLATE_TASK, 1, ("Place the pear on the plate",)),
-        DatasetTask("pear_to_bowl", PEAR_TO_BOWL_TASK, 1, ("Place the pear in the bowl",)),
+        DatasetTask("banana_to_tray", BANANA_TO_TRAY_TASK, 1, ("Place the banana in the tray",)),
+        DatasetTask("strawberry_to_tray", STRAWBERRY_TO_TRAY_TASK, 1, ("Place the strawberry in the tray",)),
+        DatasetTask(
+            "banana_then_strawberry_to_tray",
+            BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
+            1,
+            ("Place the banana in the tray, then place the strawberry in the tray",),
+        ),
     )),
+    DatasetScene("color_block_stack", TRAINING_TASK_GROUP, "Color Block Stack", tuple(
+        DatasetTask(
+            f"stack_{'_'.join(order)}",
+            task,
+            1,
+            (f"Stack the {order[0]}, {order[1]}, and {order[2]} cubes from bottom to top",),
+            VariantContract(sizes=("3", "4", "5"), colors=order),
+        )
+        for task, order in COLOR_BLOCK_STACK_TASK_SPECS.items()
+    )),
+    DatasetScene(
+        "round_handle_pot_pear_sequence",
+        TRAINING_TASK_GROUP,
+        ROUND_HANDLE_POT_PEAR_SCENE,
+        (DatasetTask(
+            "round_handle_pot_pear_sequence",
+            ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+            1,
+            (
+                "Place the round-handle lid beside the pot, put the pear "
+                "inside, then close the lid",
+            ),
+        ),),
+    ),
 )
 
 

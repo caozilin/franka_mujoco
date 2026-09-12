@@ -21,15 +21,16 @@ from tasktol.simulation.scenes import (
     SceneManager,
 )
 from tasktol.tasks.catalog import (
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    BANANA_TO_TRAY_TASK,
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    PEAR_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     ADJUST_BOTTLE_TASK,
     PRESS_BUTTON_TASK,
     ROTATE_KNOB_TASK,
-    STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASKS,
 )
 from tasktol.tolerance.context import (
     effective_rotation_specific_axes,
@@ -127,52 +128,41 @@ def test_ganten_adjust_bottle_uses_rectangular_pregrasp_mask() -> None:
 
 
 def test_long_stack_task_resolves_one_tolerance_context_per_cube() -> None:
-    context = _resolve("Color Block Stack", STACK_COLORED_BLOCKS_TASK, seed=0)
-    assert len(context.subtasks) == 3
+    task = COLOR_BLOCK_STACK_TASKS[0]
+    context = _resolve("Color Block Stack", task, seed=0)
+    assert len(context.subtasks) == 2
     assert [subtask.label for subtask in context.subtasks] == [
-        "Red cube", "Green cube", "Purple cube",
+        "Red cube", "Purple cube",
     ]
-    assert [subtask.index for subtask in context.subtasks] == [0, 1, 2]
+    assert [subtask.index for subtask in context.subtasks] == [0, 1]
     assert all(
         not np.allclose(
             context.subtasks[index].pregrasp.target_position,
             context.subtasks[index + 1].pregrasp.target_position,
         )
-        for index in range(2)
+        for index in range(1)
     )
     assert all(
         context.subtasks[index].postgrasp.target_position[2]
         < context.subtasks[index + 1].postgrasp.target_position[2]
-        for index in range(2)
+        for index in range(1)
     )
 
 
-def test_long_fruit_task_resolves_banana_then_pear_tolerances() -> None:
-    context = _resolve(
-        "Fruit Receptacles",
-        BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-        seed=0,
-    )
-    assert len(context.subtasks) == 2
-    assert [subtask.label for subtask in context.subtasks] == [
-        "Banana", "Pear",
-    ]
-    assert [subtask.index for subtask in context.subtasks] == [0, 1]
-    assert not np.allclose(
-        context.subtasks[0].pregrasp.target_position,
-        context.subtasks[1].pregrasp.target_position,
+def test_fruit_tray_tasks_resolve_their_tolerances() -> None:
+    banana = _resolve("Fruit Receptacles", BANANA_TO_TRAY_TASK, seed=0)
+    pear = _resolve("Fruit Receptacles", PEAR_TO_TRAY_TASK, seed=0)
+    np.testing.assert_array_equal(
+        banana.subtasks[0].pregrasp.ranged_axes, (1, 1, 0),
     )
     np.testing.assert_array_equal(
-        context.subtasks[0].pregrasp.ranged_axes, (1, 1, 0),
+        banana.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
     )
     np.testing.assert_array_equal(
-        context.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
+        pear.subtasks[0].pregrasp.ranged_axes, (1, 1, 1),
     )
     np.testing.assert_array_equal(
-        context.subtasks[1].pregrasp.ranged_axes, (1, 1, 1),
-    )
-    np.testing.assert_array_equal(
-        context.subtasks[1].postgrasp.ranged_axes, (1, 1, 1),
+        pear.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
     )
 
 
@@ -189,15 +179,15 @@ def test_long_stack_oracle_preserves_all_subtask_endpoints() -> None:
         data,
         handles,
         scene="Color Block Stack",
-        task=STACK_COLORED_BLOCKS_TASK,
+        task=COLOR_BLOCK_STACK_TASKS[0],
         profiles_rad=task_rotation_tolerance_profiles(
-            STACK_COLORED_BLOCKS_TASK,
+            COLOR_BLOCK_STACK_TASKS[0],
         ),
     )
-    assert len(oracle.subtasks) == 3
+    assert len(oracle.subtasks) == 2
     assert oracle.stable_stage(
-        oracle.subtasks[2].pregrasp.rotation.phase, 2,
-    ) is oracle.subtasks[2].pregrasp
+        oracle.subtasks[1].pregrasp.rotation.phase, 1,
+    ) is oracle.subtasks[1].pregrasp
 
 
 def test_tolerance_switch_forces_specific_without_losing_saved_mask() -> None:

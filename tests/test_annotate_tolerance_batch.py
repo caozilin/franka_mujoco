@@ -51,7 +51,7 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
         / "geometry_plate_box_upright"
     )
     second = (
-        dataset_root / "panda" / "fruit_receptacles" / "pear_to_bowl"
+        dataset_root / "panda" / "fruit_receptacles" / "pear_to_tray"
     )
     first.mkdir(parents=True)
     second.mkdir(parents=True)
@@ -68,7 +68,7 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
 
     assert [(job.scene, job.task) for job in jobs] == [
         ("geometry_plate_box_upright", "geometry_plate_box_upright"),
-        ("fruit_receptacles", "pear_to_bowl"),
+        ("fruit_receptacles", "pear_to_tray"),
     ]
     assert jobs[0].dataset_dir == first
     assert jobs[0].rollout_dir == (
@@ -76,7 +76,7 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
         / "geometry_plate_box_upright"
     )
     assert jobs[1].rollout_dir == (
-        rollout_root / "panda" / "fruit_receptacles" / "pear_to_bowl"
+        rollout_root / "panda" / "fruit_receptacles" / "pear_to_tray"
     )
 
 

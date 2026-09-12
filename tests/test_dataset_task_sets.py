@@ -38,9 +38,9 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 23
-    assert len(registrations) == 27
-    assert sum(count for _, _, count in weighted_training_plan()) == 35
+    assert len(TRAINING_DATASET_SCENES) == 24
+    assert len(registrations) == 32
+    assert sum(count for _, _, count in weighted_training_plan()) == 40
 
     geometry = [
         task for _, task in registrations
@@ -58,7 +58,7 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert weights["rotate_knob"] == 3
     assert "ball_plate_then_block_paper" not in weights
     assert "banana_plate_then_pear_bowl" not in weights
-    assert "stack_colored_blocks" not in weights
+    assert sum(task_id.startswith("stack_") for task_id in weights) == 6
 
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:
@@ -178,7 +178,7 @@ def test_tolerance_discrimination_scene_has_two_working_tasks() -> None:
     assert len(active) == 3
     assert sum(name.startswith("paper_object_box_") for name in active) == 1
     assert sum(name.startswith("paper_decal_box_") for name in active) == 1
-    assert active.count("teleop_plate") == 1
+    assert active.count("tray_khaki_medium") == 1
 
     task_names = PresetTaskExecutor.task_names(scene_name)
     assert len(task_names) == 2
@@ -263,7 +263,7 @@ def test_each_geometry_scene_activates_only_one_object_and_one_target() -> None:
             assert len(active) == 2, (scene_name, seed, active)
             assert sum(name.startswith("paper_object_") for name in active) == 1
             if "Plate" in scene_name:
-                assert sum(name == "teleop_plate" for name in active) == 1
+                assert sum(name == "tray_khaki_medium" for name in active) == 1
             else:
                 assert sum(name.startswith("paper_decal_") for name in active) == 1
 

@@ -36,6 +36,7 @@ from ...simulation.scenes import (
     OPEN_HANDLE_POT_LID_SCENE,
     CLOSE_CYLINDRICAL_POT_LID_SCENE,
     CLOSE_HANDLE_POT_LID_SCENE,
+    ROUND_HANDLE_POT_PEAR_SCENE,
     SceneManager,
 )
 from ...simulation.robot import RobotHandles, ee_pose
@@ -50,7 +51,7 @@ from ..catalog import (
     CYLINDER_TO_PLATE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
     FRUIT_RECEPTACLE_TASKS,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    FRUIT_TRAY_SEQUENCE_TASK_SPECS,
     INSERT_OBJECT_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
@@ -58,13 +59,14 @@ from ..catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
-    STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASKS,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
     POT_LID_TASKS,
     pot_lid_task_spec,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
 )
 from .adjust_bottle import StandFallenBottle
 from .cylinder_narrow_box import PlaceBoxInNarrowBox, PlaceCylinderInNarrowBox
@@ -83,6 +85,7 @@ from .pick_place import (
 )
 from .press_device import PressDevice
 from .pot_lid import ManipulatePotLid
+from .pot_fruit_sequence import RoundHandlePotPearSequence
 from .types import MotionLimits, TaskAction, TaskCommand, TaskFrame
 
 
@@ -170,7 +173,7 @@ class PresetTaskExecutor:
         "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
         "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
         "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
-        "Color Block Stack": (STACK_COLORED_BLOCKS_TASK,),
+        "Color Block Stack": COLOR_BLOCK_STACK_TASKS,
         "Rotate Knob": (ROTATE_KNOB_TASK,),
         "Open Pot Lid": (
             OPEN_CYLINDRICAL_POT_LID_TASK,
@@ -199,6 +202,9 @@ class PresetTaskExecutor:
         OPEN_HANDLE_POT_LID_SCENE: (OPEN_HANDLE_POT_LID_TASK,),
         CLOSE_CYLINDRICAL_POT_LID_SCENE: (CLOSE_CYLINDRICAL_POT_LID_TASK,),
         CLOSE_HANDLE_POT_LID_SCENE: (CLOSE_HANDLE_POT_LID_TASK,),
+        ROUND_HANDLE_POT_PEAR_SCENE: (
+            ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+        ),
     }
     _PRESS_SPECS = {
         CLICK_BELL_TASK: ("click_bell_", "bell"),
@@ -406,8 +412,8 @@ class PresetTaskExecutor:
                     "Fruit Receptacles requires explicit robot handles",
                 )
             planner = (
-                PlaceFruitSequence(self.model, self.handles)
-                if task_name == BANANA_PLATE_THEN_PEAR_BOWL_TASK
+                PlaceFruitSequence(self.model, self.handles, task_name)
+                if task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS
                 else PlaceFruit(self.model, self.handles, task_name)
             )
             self.frames = list(planner.plan(
@@ -526,7 +532,7 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        if task_name == STACK_COLORED_BLOCKS_TASK:
+        if task_name in COLOR_BLOCK_STACK_TASKS:
             if self.handles is None:
                 raise RuntimeError(
                     "Color Block Stack requires explicit robot handles",
@@ -534,6 +540,7 @@ class PresetTaskExecutor:
             self.frames = list(StackColoredBlocks(
                 self.model,
                 self.handles,
+                task_name,
             ).plan(
                 data,
                 current_position,
@@ -541,6 +548,48 @@ class PresetTaskExecutor:
                 motion_limits,
             ))
             self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK:
+            if self.handles is None:
+                raise RuntimeError(
+                    "Round-handle pot sequence requires explicit robot handles",
+                )
+            planner = RoundHandlePotPearSequence(self.model, self.handles)
+            first_subtask = planner.plan_first_subtask(
+                data,
+                current_position,
+                current_rotation,
+                motion_limits,
+            )
+            preview_data = planner.preview_data_after_lid_release(data)
+            remaining_preview = planner.plan_remaining_subtasks(
+                preview_data,
+                first_subtask[-1].position,
+                first_subtask[-1].rotation,
+                motion_limits,
+            )
+            self.frames = [*first_subtask, *remaining_preview]
+            self._compile_actions(current_position, current_rotation)
+            self._deferred_replan_index = next(
+                index
+                for index, frame in enumerate(self.frames)
+                if frame is remaining_preview[0]
+            )
+            self._deferred_replanner = lambda position, rotation: (
+                planner.plan_remaining_subtasks(
+                    data, position, rotation, motion_limits,
+                )
+            )
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -641,11 +690,13 @@ class PresetTaskExecutor:
                 )
                 plate_planner = PlaceOnPlate(
                     self.model,
-                    body_name="teleop_plate",
-                    bottom_geom_name="teleop_plate_bottom",
-                    top_geom_name="teleop_plate_top",
+                    body_name="tray_khaki_medium",
+                    bottom_geom_name="tray_khaki_medium_bottom",
+                    top_geom_name="tray_khaki_medium_bottom",
                     obstacle_body_names=SceneManager.body_names(scene_name),
                     approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                    interior_site_name="tray_khaki_medium_interior_site",
+                    receptacle_label="tray",
                 )
                 pick, place = selector.select_lying_pick_for_suffix(
                     data,
@@ -684,13 +735,30 @@ class PresetTaskExecutor:
                 data, current_position, current_rotation, motion_limits,
             )
         if place is None:
+            geometry_destination = scene_name in geometry_plate_scenes
             place = PlaceOnPlate(
                 self.model,
-                body_name="teleop_plate",
-                bottom_geom_name="teleop_plate_bottom",
-                top_geom_name="teleop_plate_top",
+                body_name=(
+                    "tray_khaki_medium" if geometry_destination
+                    else "teleop_plate"
+                ),
+                bottom_geom_name=(
+                    "tray_khaki_medium_bottom" if geometry_destination
+                    else "teleop_plate_bottom"
+                ),
+                top_geom_name=(
+                    "tray_khaki_medium_bottom" if geometry_destination
+                    else "teleop_plate_top"
+                ),
                 obstacle_body_names=SceneManager.body_names(scene_name),
                 approach_clearance_m=self._PLATE_TRANSFER_CLEARANCE_M,
+                interior_site_name=(
+                    "tray_khaki_medium_interior_site"
+                    if geometry_destination else None
+                ),
+                receptacle_label=(
+                    "tray" if geometry_destination else "plate"
+                ),
             ).plan(
                 data, pick, motion_limits,
             )

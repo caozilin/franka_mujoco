@@ -3,12 +3,11 @@ from __future__ import annotations
 from tasktol.data.instructions import resolve_episode_instruction
 from tasktol.tasks.catalog import (
     ADJUST_BOTTLE_TASK,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-    BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
     CUBE_TO_PLATE_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
-    PEAR_TO_BOWL_TASK,
+    PEAR_TO_TRAY_TASK,
 )
 
 
@@ -18,8 +17,8 @@ def test_tolerance_discrimination_instructions_differ_only_by_target() -> None:
         "seed": 17,
         "geometry_color": "blue",
     }
-    plate = resolve_episode_instruction(
-        "Place the lying rectangular block on the plate",
+    tray = resolve_episode_instruction(
+        "Place the lying rectangular block in the tray",
         task_id=LYING_BOX_TO_PLATE_TASK,
         **common,
     )
@@ -28,16 +27,16 @@ def test_tolerance_discrimination_instructions_differ_only_by_target() -> None:
         task_id=LYING_BOX_TO_REGION_TASK,
         **common,
     )
-    assert "lying rectangular block" in plate
+    assert "lying rectangular block" in tray
     assert "lying rectangular block" in region
-    assert "plate" in plate
+    assert "tray" in tray
     assert "white region" in region
 
 
-def test_geometry_and_plate_colors_are_independent_seeded_fifty_percent() -> None:
+def test_geometry_color_is_seeded_and_destination_is_always_tray() -> None:
     instructions = [
         resolve_episode_instruction(
-            "Place the cube on the plate",
+            "Place the cube in the tray",
             task_id=CUBE_TO_PLATE_TASK,
             scene="Geometry Plate - Cube",
             seed=seed,
@@ -46,13 +45,13 @@ def test_geometry_and_plate_colors_are_independent_seeded_fifty_percent() -> Non
         for seed in range(1000)
     ]
     green_count = sum("green cube" in value for value in instructions)
-    white_count = sum("white plate" in value for value in instructions)
     assert 450 <= green_count <= 550
-    assert 450 <= white_count <= 550
-    assert len(set(instructions)) == 4
+    assert all("tray" in value for value in instructions)
+    assert all("plate" not in value for value in instructions)
+    assert len(set(instructions)) == 2
     assert instructions == [
         resolve_episode_instruction(
-            "Place the cube on the plate",
+            "Place the cube in the tray",
             task_id=CUBE_TO_PLATE_TASK,
             scene="Geometry Plate - Cube",
             seed=seed,
@@ -62,18 +61,16 @@ def test_geometry_and_plate_colors_are_independent_seeded_fifty_percent() -> Non
     ]
 
 
-def test_fruit_and_receptacle_colors_match_active_scene_bodies() -> None:
+def test_fruit_colors_are_seeded_and_destination_is_the_active_tray() -> None:
     active = (
         "fruit_task_banana",
-        "fruit_task_strawberry",
         "fruit_task_pear",
-        "fruit_task_plate_red",
-        "fruit_task_bowl_white",
+        "tray_khaki_medium",
     )
     banana = [
         resolve_episode_instruction(
-            "Place the banana on the plate",
-            task_id=BANANA_TO_PLATE_TASK,
+            "Place the banana in the tray",
+            task_id=BANANA_TO_TRAY_TASK,
             scene="Fruit Receptacles",
             seed=seed,
             active_body_names=active,
@@ -81,34 +78,21 @@ def test_fruit_and_receptacle_colors_match_active_scene_bodies() -> None:
         for seed in range(1000)
     ]
     assert 450 <= sum("yellow banana" in value for value in banana) <= 550
-    assert 450 <= sum("red plate" in value for value in banana) <= 550
-    assert all("white plate" not in value for value in banana)
+    assert all("tray" in value for value in banana)
+    assert all("plate" not in value and "bowl" not in value for value in banana)
 
     pear = resolve_episode_instruction(
-        "Place the pear in the bowl",
-        task_id=PEAR_TO_BOWL_TASK,
+        "Place the pear in the tray",
+        task_id=PEAR_TO_TRAY_TASK,
         scene="Fruit Receptacles",
         seed=42,
         active_body_names=active,
     )
-    assert "red bowl" not in pear
+    assert "pear" in pear
+    assert "tray" in pear
 
 
-def test_sequence_colors_each_entity_and_bottle_language_is_unified() -> None:
-    instruction = resolve_episode_instruction(
-        "unused",
-        task_id=BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-        scene="Fruit Receptacles",
-        seed=7,
-        active_body_names=(
-            "fruit_task_plate_red", "fruit_task_bowl_white",
-        ),
-    )
-    assert "banana" in instruction
-    assert "pear" in instruction
-    assert "plate" in instruction
-    assert "bowl" in instruction
-
+def test_bottle_language_is_unified() -> None:
     assert resolve_episode_instruction(
         "Stand up the fallen rectangular Ganten bottle",
         task_id=ADJUST_BOTTLE_TASK,

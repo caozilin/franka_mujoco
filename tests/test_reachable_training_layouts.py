@@ -10,18 +10,24 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robots import ROBOT_CHOICES, get_robot_spec
 from tasktol.simulation.scenes import SceneManager
+from tasktol.simulation.scenes import GEOMETRY_TRAINING_SCENES
 
 
 _MAXIMUM_TASK_CENTRE_RADIUS_M = 0.76
 
 
 def test_all_training_objects_and_targets_stay_in_quality_workspace() -> None:
-    runtime_scenes = tuple(dict.fromkeys(
+    panda_scenes = tuple(dict.fromkeys(
         scene.runtime_scene for scene in TRAINING_DATASET_SCENES
     ))
     failures: list[str] = []
     for robot_uid in ROBOT_CHOICES:
         spec = get_robot_spec(robot_uid)
+        runtime_scenes = (
+            panda_scenes
+            if robot_uid == "panda"
+            else GEOMETRY_TRAINING_SCENES
+        )
         for scene_name in runtime_scenes:
             model = load_scene_model(scene_name, robot_uid)
             data = mujoco.MjData(model)

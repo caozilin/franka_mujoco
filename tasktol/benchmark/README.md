@@ -287,7 +287,7 @@ and one inference every ten frames can be run with:
 
 ```bash
 uv run python benchmark_offline_observations.py \
-  geometry_plate_box_upright geometry_plate_ball pear_to_bowl \
+  geometry_plate_box_upright geometry_plate_ball pear_to_tray \
   --seeds-per-task 5 \
   --replan-steps 10 \
   --host 127.0.0.1 \

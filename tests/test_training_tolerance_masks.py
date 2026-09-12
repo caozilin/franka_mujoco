@@ -18,19 +18,18 @@ from tasktol.simulation.scenes import (
 )
 from tasktol.tasks.catalog import (
     ADJUST_BOTTLE_TASK,
-    BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
+    BANANA_THEN_PEAR_TO_TRAY_TASK,
     BLOCK_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
-    PEAR_TO_BOWL_TASK,
-    PEAR_TO_PLATE_TASK,
+    PEAR_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_POWER_STRIP_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
 )
 from tasktol.tolerance.annotations import static_stage_rotation_masks
+from tasktol.tolerance.context import long_task_subtask_stage_rotation_masks
 
 
 def test_requested_training_masks() -> None:
@@ -62,17 +61,17 @@ def test_requested_training_masks() -> None:
     )[0] == (0, 1, 0)
 
     assert static_stage_rotation_masks(
-        "Fruit Receptacles", BANANA_TO_PLATE_TASK,
+        "Fruit Receptacles", BANANA_TO_TRAY_TASK,
     ) == ((1, 1, 0), (1, 1, 1))
-    for task in (
-        STRAWBERRY_TO_PLATE_TASK,
-        STRAWBERRY_TO_BOWL_TASK,
-        PEAR_TO_PLATE_TASK,
-        PEAR_TO_BOWL_TASK,
-    ):
-        assert static_stage_rotation_masks(
-            "Fruit Receptacles", task,
-        ) == ((1, 1, 1), (1, 1, 1))
+    assert static_stage_rotation_masks(
+        "Fruit Receptacles", PEAR_TO_TRAY_TASK,
+    ) == ((1, 1, 1), (1, 1, 1))
+    assert long_task_subtask_stage_rotation_masks(
+        BANANA_THEN_PEAR_TO_TRAY_TASK,
+    ) == (
+        ("banana", ((1, 1, 0), (1, 1, 1))),
+        ("pear", ((1, 1, 1), (1, 1, 1))),
+    )
 
 
 def test_adjust_bottle_training_scenes_only_contain_allowed_bottles() -> None:
@@ -99,7 +98,7 @@ def test_counterfactual_search_uses_the_shared_training_masks() -> None:
             ((1, 1, 1), (1, 1, 1)),
         ),
         (
-            "fruit_receptacles", "banana_to_plate",
+            "fruit_receptacles", "banana_to_tray",
             ((1, 1, 0), (1, 1, 1)),
         ),
         (

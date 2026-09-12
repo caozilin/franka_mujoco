@@ -17,9 +17,9 @@ from tasktol.data.collector import CollectionConfig
 
 def test_default_weighted_plan_is_five_franka_copies() -> None:
     jobs = curated_collection_plan()
-    assert len(jobs) == 27
+    assert len(jobs) == 32
     assert {job.robot_uid for job in jobs} == {"panda"}
-    assert sum(job.episode_count for job in jobs) == 175
+    assert sum(job.episode_count for job in jobs) == 200
     assert len({job.output_dir for job in jobs}) == len(jobs)
     assert all(job.output_dir.parts[:2] == ("datasets", "panda") for job in jobs)
 
@@ -32,14 +32,14 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     assert counts["box_to_narrow_box"] == 5
     assert "ball_plate_then_block_paper" not in counts
     assert "banana_plate_then_pear_bowl" not in counts
-    assert "stack_colored_blocks" not in counts
+    assert sum(task_id.startswith("stack_") for task_id in counts) == 6
 
 
 def test_weighted_plan_scales_and_limits_registered_variants() -> None:
     jobs = curated_collection_plan(
         2, output_root=Path("custom_dataset"),
     )
-    assert sum(job.episode_count for job in jobs) == 70
+    assert sum(job.episode_count for job in jobs) == 80
     by_task = {job.task.task_id: job for job in jobs}
     assert by_task["press_power_strip"].variant_indices == (0, 1)
     assert by_task["adjust_cylindrical_bottle"].variant_indices == (0, 1)

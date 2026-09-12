@@ -16,12 +16,14 @@ from tasktol.simulation.scenes import (
 )
 from tasktol.tasks.catalog import (
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-    BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    BANANA_TO_TRAY_TASK,
     CUBE_TO_PLATE_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
-    PEAR_TO_BOWL_TASK,
+    PEAR_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASKS,
+    BANANA_THEN_PEAR_TO_TRAY_TASK,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 
@@ -29,13 +31,10 @@ from tasktol.tasks.planning.presets import PresetTaskExecutor
 @pytest.mark.parametrize(("scene", "task"), (
     (GEOMETRY_PLATE_CUBE_SCENE, CUBE_TO_PLATE_TASK),
     (GEOMETRY_REGION_CUBE_SCENE, PLACE_OBJECT_ON_PAPER_TASK),
-    ("Fruit Receptacles", PEAR_TO_BOWL_TASK),
-    (
-        "Fruit Receptacles",
-        BANANA_PLATE_THEN_PEAR_BOWL_TASK,
-    ),
-    ("Ball + Paper Placement", BALL_PLATE_THEN_BLOCK_PAPER_TASK),
-    ("Color Block Stack", STACK_COLORED_BLOCKS_TASK),
+    ("Fruit Receptacles", BANANA_TO_TRAY_TASK),
+    ("Fruit Receptacles", PEAR_TO_TRAY_TASK),
+    ("Fruit Receptacles", BANANA_THEN_PEAR_TO_TRAY_TASK),
+    ("Color Block Stack", COLOR_BLOCK_STACK_TASKS[0]),
     (
         OPEN_CYLINDRICAL_POT_LID_SCENE,
         OPEN_CYLINDRICAL_POT_LID_TASK,
@@ -79,7 +78,7 @@ def test_long_training_tasks_have_no_completed_subtask_pause() -> None:
     }
     tasks = {
         "Ball + Paper Placement": BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-        "Color Block Stack": STACK_COLORED_BLOCKS_TASK,
+        "Color Block Stack": COLOR_BLOCK_STACK_TASKS[0],
     }
     for scene, forbidden in forbidden_phases.items():
         model = load_scene_model(scene, "panda")

@@ -39,7 +39,7 @@ _GEOMETRY_OBJECT_LABELS = {
 def dataset_display_name(scene: str, task_id: str, task_name: str) -> str:
     """Build a concise, unambiguous title for the viewer sidebar."""
     for prefix, target in (
-        ("Geometry Plate - ", "plate"),
+        ("Geometry Plate - ", "tray"),
         ("Geometry Region - ", "white region"),
     ):
         if scene.startswith(prefix):

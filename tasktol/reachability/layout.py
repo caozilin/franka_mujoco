@@ -138,12 +138,14 @@ def _training_boundary_roles(
     )
     if paper_sources:
         source = (_one_active_name(active_names, prefix="paper_object_"),)
-        if "teleop_plate" in active_names:
+        if "tray_khaki_medium" in active_names:
+            _one_active_name(active_names, exact="tray_khaki_medium")
+        elif "teleop_plate" in active_names:
             _one_active_name(active_names, exact="teleop_plate")
         else:
             _one_active_name(active_names, prefix="paper_decal_")
         # Boundary evaluation always moves the source object. The Post-grasp
-        # target (plate or white region) deliberately keeps its normal pose.
+        # target (tray or white region) deliberately keeps its normal pose.
         return source, (), "source_only"
 
     raise ValueError(

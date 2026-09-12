@@ -26,7 +26,7 @@ def heading_code(stage_rotation: np.ndarray) -> np.ndarray:
         norm = float(np.linalg.norm(projected_x))
         if norm < HEADING_CODE_EPSILON:
             raise ValueError("Stage rotation has no stable horizontal heading")
-        y_axis = np.cross(z_axis, projected_x / norm)
+        y_axis = projected_x / norm
     code = y_axis[:2]
     return code / np.linalg.norm(code)
 

@@ -253,7 +253,7 @@ def run_checks() -> None:
     assert len(variants) == 10
     assert len(set(variants)) == 10
     assert any("blue" not in instruction.lower() for instruction in variants)
-    assert all("plate" in instruction.lower() for instruction in variants)
+    assert all("tray" in instruction.lower() for instruction in variants)
     assert all("blue" not in instruction.lower() for instruction in variants)
     assert all("white plate" not in instruction.lower() for instruction in variants)
     try:

@@ -15,6 +15,8 @@ from ..tasks.catalog import (
     CUBE_TO_PLATE_TASK,
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
     BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
@@ -23,26 +25,29 @@ from ..tasks.catalog import (
     LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
+    PEAR_TO_TRAY_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASK_SPECS,
+    FRUIT_TRAY_SEQUENCE_TASK_SPECS,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
     OPEN_CYLINDRICAL_POT_LID_TASK,
     OPEN_HANDLE_POT_LID_TASK,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
 )
 
 
 TASK_LANGUAGE = {
-    BLOCK_TO_PLATE_TASK: "Place the rectangular block on the round plate",
-    CUBE_TO_PLATE_TASK: "Place the cube on the round plate",
-    BALL_TO_PLATE_TASK: "Place the ball on the plate",
+    BLOCK_TO_PLATE_TASK: "Place the rectangular block in the tray",
+    CUBE_TO_PLATE_TASK: "Place the cube in the tray",
+    BALL_TO_PLATE_TASK: "Place the ball in the tray",
     BALL_PLATE_THEN_BLOCK_PAPER_TASK: "Place the ball on the plate, then place the cube on the matching white region",
-    CYLINDER_TO_PLATE_TASK: "Place the cylinder on the plate",
+    CYLINDER_TO_PLATE_TASK: "Place the cylinder in the tray",
     CYLINDER_TO_NARROW_BOX_TASK: "Place the lying cylinder in the narrow wooden box",
     BOX_TO_NARROW_BOX_TASK: "Place the lying rectangular block in the narrow wooden box",
     ADJUST_BOTTLE_TASK: "Stand up the fallen water bottle",
@@ -50,13 +55,15 @@ TASK_LANGUAGE = {
     PRESS_BUTTON_TASK: "Press the button",
     PRESS_POWER_STRIP_TASK: "Press the power strip switch",
     INSERT_OBJECT_TASK: "Insert the object into the matching hole",
-    LYING_BOX_TO_PLATE_TASK: "Place the lying rectangular block on the plate",
+    LYING_BOX_TO_PLATE_TASK: "Place the lying rectangular block in the tray",
     LYING_BOX_TO_REGION_TASK: "Align the lying rectangular block with the white region",
     BANANA_TO_PLATE_TASK: "Place the banana on the plate",
+    BANANA_TO_TRAY_TASK: "Place the banana in the tray",
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK: "Place the banana in the tray, then place the strawberry in the tray",
     BANANA_PLATE_THEN_PEAR_BOWL_TASK: "Place the banana on the plate, then place the pear in the bowl",
-    STRAWBERRY_TO_PLATE_TASK: "Place the strawberry on the plate",
-    STRAWBERRY_TO_BOWL_TASK: "Place the strawberry in the bowl",
     PEAR_TO_PLATE_TASK: "Place the pear on the plate",
+    PEAR_TO_TRAY_TASK: "Place the pear in the tray",
+    STRAWBERRY_TO_TRAY_TASK: "Place the strawberry in the tray",
     PEAR_TO_BOWL_TASK: "Place the pear in the bowl",
     PLACE_OBJECT_ON_PAPER_TASK: "Place the object inside the matching white paper region",
     ROTATE_KNOB_TASK: "Rotate the knob clockwise by 90 degrees",
@@ -65,25 +72,33 @@ TASK_LANGUAGE = {
     OPEN_HANDLE_POT_LID_TASK: "Remove the handle lid from the pot and place it on the table beside the pot",
     CLOSE_CYLINDRICAL_POT_LID_TASK: "Pick up the cylindrical lid beside the pot and place it on the pot",
     CLOSE_HANDLE_POT_LID_TASK: "Pick up the handle lid beside the pot and place it on the pot",
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK: (
+        "Place the round-handle lid beside the pot, put the pear inside, "
+        "then close the lid"
+    ),
 }
+TASK_LANGUAGE.update({
+    task: f"Stack the {order[0]}, {order[1]}, and {order[2]} cubes from bottom to top"
+    for task, order in COLOR_BLOCK_STACK_TASK_SPECS.items()
+})
 
 TASK_INSTRUCTION_VARIANTS = {
     BLOCK_TO_PLATE_TASK: (
-        "Place the rectangular block on the round plate",
-        "Put the tall rectangular block onto the plate",
-        "Move the upright block onto the round plate",
-        "Pick up the tall rectangular block and place it on the plate",
-        "Transfer the upright block to the round plate",
-        "Place the tall rectangular block on the plate",
-        "Put the upright rectangular block onto the round plate",
-        "Move the tall rectangular block to the plate",
-        "Pick up the upright rectangular block and set it on the round plate",
-        "Transfer the tall rectangular block onto the plate",
+        "Place the rectangular block in the tray",
+        "Put the upright rectangular block into the tray",
+        "Move the rectangular block to the tray",
+        "Pick up the upright block and place it in the tray",
+        "Transfer the rectangular block into the tray",
+        "Place the tall rectangular block inside the tray",
+        "Put the tall block into the tray",
+        "Move the upright rectangular block into the tray",
+        "Pick up the tall rectangular block and set it in the tray",
+        "Transfer the upright block to the tray",
     ),
     CUBE_TO_PLATE_TASK: (
-        "Place the cube on the round plate",
-        "Pick up the cube and put it on the plate",
-        "Move the cube onto the round plate",
+        "Place the cube in the tray",
+        "Pick up the cube and put it into the tray",
+        "Move the cube to the tray",
     ),
     CLICK_BELL_TASK: (
         "Press the bell",
@@ -116,9 +131,9 @@ TASK_INSTRUCTION_VARIANTS = {
         "Pick up the rectangular block and place it inside the matching wood box",
     ),
     LYING_BOX_TO_PLATE_TASK: (
-        "Place the lying rectangular block on the plate",
-        "Put the horizontal rectangular block onto the round plate",
-        "Move the lying block to the plate",
+        "Place the lying rectangular block in the tray",
+        "Put the horizontal rectangular block into the tray",
+        "Move the lying block to the tray",
     ),
     LYING_BOX_TO_REGION_TASK: (
         "Align the lying rectangular block with the white region",
@@ -129,22 +144,22 @@ TASK_INSTRUCTION_VARIANTS = {
         "Place the banana on the plate",
         "Pick up the banana and put it on the plate",
     ),
+    BANANA_TO_TRAY_TASK: (
+        "Place the banana in the tray",
+        "Pick up the banana and put it into the tray",
+    ),
     BANANA_PLATE_THEN_PEAR_BOWL_TASK: (
         "Place the banana on the plate, then place the pear in the bowl",
         "First put the banana on the plate, then put the pear into the bowl",
         "Move the banana to the plate and afterward place the pear in the bowl",
     ),
-    STRAWBERRY_TO_PLATE_TASK: (
-        "Place the strawberry on the plate",
-        "Pick up the strawberry and put it on the plate",
-    ),
-    STRAWBERRY_TO_BOWL_TASK: (
-        "Place the strawberry in the bowl",
-        "Pick up the strawberry and put it into the bowl",
-    ),
     PEAR_TO_PLATE_TASK: (
         "Place the pear on the plate",
         "Pick up the pear and put it on the plate",
+    ),
+    PEAR_TO_TRAY_TASK: (
+        "Place the pear in the tray",
+        "Pick up the pear and put it into the tray",
     ),
     PEAR_TO_BOWL_TASK: (
         "Place the pear in the bowl",
@@ -191,12 +206,34 @@ TASK_INSTRUCTION_VARIANTS = {
         "Lift the lid by its bar handle and cover the pot",
     ),
 }
+TASK_INSTRUCTION_VARIANTS.update({
+    STRAWBERRY_TO_TRAY_TASK: (
+        "Place the strawberry in the tray",
+        "Pick up the strawberry and put it into the tray",
+    ),
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK: (
+        "Place the banana in the tray, then place the strawberry in the tray",
+        "First put the banana into the tray, then put the strawberry into the tray",
+    ),
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK: (
+        "Place the round-handle lid beside the pot, put the pear inside, then close the lid",
+        "First remove and set down the round pot lid, then put in the pear and replace the lid",
+    ),
+})
+TASK_INSTRUCTION_VARIANTS.update({
+    task: (
+        f"Stack the {order[0]}, {order[1]}, and {order[2]} cubes from bottom to top",
+        f"Use the {order[0]} cube as the base, put {order[1]} above it, and {order[2]} on top",
+    )
+    for task, order in COLOR_BLOCK_STACK_TASK_SPECS.items()
+})
 
 
 _FRUIT_TASK_SPECS = {
+    BANANA_TO_TRAY_TASK: ("banana", "yellow", "tray", "in"),
+    STRAWBERRY_TO_TRAY_TASK: ("strawberry", "red", "tray", "in"),
+    PEAR_TO_TRAY_TASK: ("pear", "green", "tray", "in"),
     BANANA_TO_PLATE_TASK: ("banana", "yellow", "plate", "on"),
-    STRAWBERRY_TO_PLATE_TASK: ("strawberry", "red", "plate", "on"),
-    STRAWBERRY_TO_BOWL_TASK: ("strawberry", "red", "bowl", "in"),
     PEAR_TO_PLATE_TASK: ("pear", "green", "plate", "on"),
     PEAR_TO_BOWL_TASK: ("pear", "green", "bowl", "in"),
 }
@@ -248,11 +285,7 @@ def resolve_episode_instruction(
             seed=seed, task_id=task_id, entity="geometry",
         )
         if task_id == LYING_BOX_TO_PLATE_TASK:
-            plate = _colored_noun(
-                "plate", "white",
-                seed=seed, task_id=task_id, entity="plate",
-            )
-            return f"Place the {geometry} on the {plate}"
+            return f"Place the {geometry} in the tray"
         return f"Align the {geometry} with the white region"
 
     if scene.startswith(("Geometry Plate -", "Geometry Region -")) or (
@@ -280,11 +313,7 @@ def resolve_episode_instruction(
             seed=seed, task_id=task_id, entity="geometry",
         )
         if scene.startswith("Geometry Plate -"):
-            plate = _colored_noun(
-                "plate", "white",
-                seed=seed, task_id=task_id, entity="plate",
-            )
-            return f"Place the {geometry} on the {plate}"
+            return f"Place the {geometry} in the tray"
         if scene in ("Cylinder to Narrow Box", "Lying Box to Narrow Box"):
             return f"Place the {geometry} in the narrow wooden box"
         return f"Align the {geometry} with the white region"
@@ -320,6 +349,21 @@ def resolve_episode_instruction(
             f"in the {bowl}"
         )
 
+    fruit_sequence = FRUIT_TRAY_SEQUENCE_TASK_SPECS.get(task_id)
+    if fruit_sequence is not None:
+        first, second = fruit_sequence
+        colors = {"banana": "yellow", "strawberry": "red"}
+        first_noun = _colored_noun(
+            first, colors[first], seed=seed, task_id=task_id, entity=first,
+        )
+        second_noun = _colored_noun(
+            second, colors[second], seed=seed, task_id=task_id, entity=second,
+        )
+        return (
+            f"Place the {first_noun} in the tray, then place the "
+            f"{second_noun} in the tray"
+        )
+
     fruit_spec = _FRUIT_TASK_SPECS.get(task_id)
     if fruit_spec is not None:
         fruit_name, fruit_color, receptacle_name, preposition = fruit_spec
@@ -327,17 +371,24 @@ def resolve_episode_instruction(
             fruit_name, fruit_color,
             seed=seed, task_id=task_id, entity="fruit",
         )
-        receptacle_prefix = f"fruit_task_{receptacle_name}_"
+        receptacle_prefix = (
+            "tray_khaki_"
+            if receptacle_name == "tray"
+            else f"fruit_task_{receptacle_name}_"
+        )
         receptacle_body = next((
             name for name in active_body_names
             if name.startswith(receptacle_prefix)
         ), None)
         if receptacle_body is None:
             return base_instruction
-        receptacle_color = receptacle_body.rsplit("_", 1)[-1]
-        receptacle = _colored_noun(
-            receptacle_name, receptacle_color,
-            seed=seed, task_id=task_id, entity=receptacle_name,
+        receptacle = (
+            "tray"
+            if receptacle_name == "tray"
+            else _colored_noun(
+                receptacle_name, receptacle_body.rsplit("_", 1)[-1],
+                seed=seed, task_id=task_id, entity=receptacle_name,
+            )
         )
         return f"Place the {fruit} {preposition} the {receptacle}"
 

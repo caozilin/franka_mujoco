@@ -51,6 +51,8 @@ class BlockToPlateEvaluator:
         allow_lift_inferred_grasp: bool = True,
         plate_body_name: str = "teleop_plate",
         plate_geom_name: str = "teleop_plate_top",
+        interior_site_name: str | None = None,
+        receptacle_label: str = "plate",
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
@@ -75,6 +77,14 @@ class BlockToPlateEvaluator:
         self.plate_geom = _required_id(
             model, mujoco.mjtObj.mjOBJ_GEOM, plate_geom_name,
         )
+        self.interior_site = (
+            None
+            if interior_site_name is None
+            else _required_id(
+                model, mujoco.mjtObj.mjOBJ_SITE, interior_site_name,
+            )
+        )
+        self.receptacle_label = receptacle_label
         self.table_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
         )
@@ -171,11 +181,25 @@ class BlockToPlateEvaluator:
     ) -> None:
         del gripper_closed, frame_index, time_s
         plate_center = data.geom_xpos[self.plate_geom]
-        plate_radius = float(self.model.geom_size[self.plate_geom, 0])
         center_error = float(np.linalg.norm(
             data.xipos[self.target_body, :2] - plate_center[:2],
         ))
-        inside_xy = center_error <= plate_radius
+        if self.interior_site is None:
+            plate_radius = float(self.model.geom_size[self.plate_geom, 0])
+            inside_xy = center_error <= plate_radius
+            local_xy = None
+            interior_half_xy = None
+        else:
+            site_rotation = data.site_xmat[self.interior_site].reshape(3, 3)
+            local_xy = (
+                (data.xipos[self.target_body] - data.site_xpos[self.interior_site])
+                @ site_rotation
+            )[:2]
+            interior_half_xy = self.model.site_size[self.interior_site, :2]
+            plate_radius = float(np.min(interior_half_xy))
+            inside_xy = bool(np.all(
+                np.abs(local_xy) <= interior_half_xy - self.plate_edge_margin_m
+            ))
 
         plate_body = self.contacts.receptacle_body
         support_contact = False
@@ -204,6 +228,16 @@ class BlockToPlateEvaluator:
             "center_error_m": center_error,
             "support_contact": support_contact,
             "plate_radius_m": plate_radius,
+            "inside_receptacle": inside_xy,
+            "receptacle": self.receptacle_label,
+            **(
+                {}
+                if local_xy is None or interior_half_xy is None
+                else {
+                    "center_local_xy_m": local_xy.tolist(),
+                    "interior_half_xy_m": interior_half_xy.tolist(),
+                }
+            ),
         }
 
     @property
@@ -237,7 +271,7 @@ class BlockToPlateEvaluator:
 
 
 class GeometryToPlateEvaluator(BlockToPlateEvaluator):
-    """Evaluate the sole active geometry object in an isolated plate scene."""
+    """Evaluate the sole active geometry object in the shared tray."""
 
     def __init__(
         self,
@@ -267,6 +301,10 @@ class GeometryToPlateEvaluator(BlockToPlateEvaluator):
             topple_body_names=(),
             require_target_upright=not sphere,
             require_stability=not sphere,
+            plate_body_name="tray_khaki_medium",
+            plate_geom_name="tray_khaki_medium_bottom",
+            interior_site_name="tray_khaki_medium_interior_site",
+            receptacle_label="tray",
             **kwargs,
         )
 

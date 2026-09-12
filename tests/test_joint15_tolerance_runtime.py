@@ -9,7 +9,7 @@ import numpy as np
 
 from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.tasks.phases import ManipulationPhase
-from tasktol.tolerance.frame import frame_from_heading
+from tasktol.tolerance.frame import frame_from_heading, heading_code
 from tasktol.tolerance.prediction import (
     MODEL_TOLERANCE_MAXIMUM_RAD,
     StagePredictionDecoder,
@@ -154,6 +154,16 @@ def test_frame_code_fallback_is_stage_local_and_canonical_on_entry() -> None:
     )
     np.testing.assert_allclose(canonical, (1.0, 0.0))
     np.testing.assert_allclose(canonical_frame, frame_from_heading((1.0, 0.0)))
+
+
+def test_heading_code_uses_projected_x_axis_when_stage_y_is_vertical() -> None:
+    stage_rotation = np.array((
+        (1.0, 0.0, 0.0),
+        (0.0, 0.0, -1.0),
+        (0.0, 1.0, 0.0),
+    ))
+
+    np.testing.assert_allclose(heading_code(stage_rotation), (1.0, 0.0))
 
 
 def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:

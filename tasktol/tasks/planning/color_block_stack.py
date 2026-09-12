@@ -1,4 +1,4 @@
-"""Sequentially stack red, green and purple 4 cm cubes on paper."""
+"""Build one of the six ordered yellow/red/purple cube stacks."""
 
 from __future__ import annotations
 
@@ -15,19 +15,13 @@ from .pick_place import (
 )
 from .types import MotionLimits, TaskFrame
 from ...simulation.robot import RobotHandles
+from ..catalog import COLOR_BLOCK_STACK_TASK_SPECS
 
 
-_COLORS = ("red", "green", "purple")
-_CUBE_EDGE_M = 0.040
 # Lower into a shallow solver contact before opening.  A centimetre-scale
 # release gap makes these small cubes fall and convert tiny tilt errors into
 # lateral impact; half a millimetre leaves only contact-solver penetration.
 _RELEASE_CLEARANCE_M = 0.0005
-_XARM_STACK_LEVEL_XY_OFFSETS_M = (
-    (0.002, -0.003),
-    (-0.002, 0.000),
-    (0.000, -0.002),
-)
 
 
 def _required_id(
@@ -57,9 +51,18 @@ def _rotation_distance(first: np.ndarray, second: np.ndarray) -> float:
 class StackColoredBlocks:
     """Build one direct top-pick/top-place sequence per requested color."""
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        task_name: str,
+    ) -> None:
         self.model = model
         self.handles = handles
+        try:
+            self.order = COLOR_BLOCK_STACK_TASK_SPECS[task_name]
+        except KeyError as error:
+            raise ValueError(f"Unknown color-stack task: {task_name}") from error
 
     def plan(
         self,
@@ -68,8 +71,28 @@ class StackColoredBlocks:
         current_rotation: np.ndarray,
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
-        paper_body = _required_id(
-            self.model, mujoco.mjtObj.mjOBJ_BODY, "stack_paper_target",
+        body_names = {
+            color: f"stack_cube_{color}" for color in self.order
+        }
+        geom_names = {}
+        for color, body_name in body_names.items():
+            body_id = _required_id(
+                self.model, mujoco.mjtObj.mjOBJ_BODY, body_name,
+            )
+            active = [
+                int(geom_id)
+                for geom_id in np.flatnonzero(self.model.geom_bodyid == body_id)
+                if self.model.geom_contype[geom_id] != 0
+            ]
+            if len(active) != 1:
+                raise RuntimeError(
+                    f"Expected one active geom for {body_name}, found {active}",
+                )
+            geom_names[color] = mujoco.mj_id2name(
+                self.model, mujoco.mjtObj.mjOBJ_GEOM, active[0],
+            )
+        base_body = _required_id(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, body_names[self.order[0]],
         )
         table_body = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
@@ -79,8 +102,13 @@ class StackColoredBlocks:
             data.geom_xpos[table_geom, 2]
             + self.model.geom_size[table_geom, 2]
         )
-        paper_center = data.xpos[paper_body].copy()
-        paper_rotation = data.xmat[paper_body].reshape(3, 3).copy()
+        base_center = data.xpos[base_body].copy()
+        base_rotation = data.xmat[base_body].reshape(3, 3).copy()
+        base_geom = _required_id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM,
+            geom_names[self.order[0]],
+        )
+        cube_edge_m = 2.0 * float(self.model.geom_size[base_geom, 0])
 
         frames: list[TaskFrame] = []
         start_position = np.asarray(current_position, dtype=float).copy()
@@ -109,9 +137,9 @@ class StackColoredBlocks:
         )
         release_clearance_m = _RELEASE_CLEARANCE_M
 
-        for level, color in enumerate(_COLORS):
-            body_name = f"stack_cube_{color}"
-            geom_name = f"{body_name}_geom"
+        for level, color in enumerate(self.order[1:], start=1):
+            body_name = body_names[color]
+            geom_name = geom_names[color]
             geom_id = _required_id(
                 self.model, mujoco.mjtObj.mjOBJ_GEOM, geom_name,
             )
@@ -124,7 +152,7 @@ class StackColoredBlocks:
                 gripper_envelope=gripper_envelope,
                 # Pinch the upper-middle portion so the fingertip collision
                 # envelope remains above the supporting block or table.
-                grasp_height_bias_m=0.004,
+                grasp_height_bias_m=0.0,
             ).plan(
                 data, start_position, start_rotation, limits,
             )
@@ -133,14 +161,13 @@ class StackColoredBlocks:
 
             cube_center = data.geom_xpos[geom_id].copy()
             cube_rotation = data.geom_xmat[geom_id].reshape(3, 3).copy()
-            # Preserve the rigid grasp transform while solving the final tool
-            # orientation.  This makes the cube's own X/Y axes coincide with
-            # the paper X/Y axes, irrespective of its randomized pickup yaw.
+            # Preserve the rigid grasp transform while aligning the moved
+            # cube's square axes with the randomized bottom cube.
             cube_rotation_in_gripper = (
                 pick.grasp_rotation.T @ cube_rotation
             )
-            # All four quarter-turns have cube edges exactly parallel to the
-            # square paper.  Select the equivalent solution requiring the
+            # All four quarter-turns keep the cube edges mutually parallel.
+            # Select the equivalent solution requiring the
             # least wrist rotation; square-axis identity is not observable.
             placement_candidates = []
             for quarter_turn in range(4):
@@ -150,7 +177,7 @@ class StackColoredBlocks:
                     (np.sin(angle), np.cos(angle), 0.0),
                     (0.0, 0.0, 1.0),
                 ))
-                desired_cube_rotation = paper_rotation @ in_plane
+                desired_cube_rotation = base_rotation @ in_plane
                 placement_candidates.append(
                     desired_cube_rotation @ cube_rotation_in_gripper.T
                 )
@@ -164,15 +191,10 @@ class StackColoredBlocks:
                 pick.grasp_rotation.T
                 @ (cube_center - pick.grasp_position)
             )
-            desired_center = paper_center.copy()
-            if self.handles.spec.uid == "xarm7":
-                desired_center[:2] += np.asarray(
-                    _XARM_STACK_LEVEL_XY_OFFSETS_M[level], dtype=float,
-                )
+            desired_center = base_center.copy()
             desired_center[2] = (
                 table_top
-                + 0.5 * _CUBE_EDGE_M
-                + level * _CUBE_EDGE_M
+                + (level + 0.5) * cube_edge_m
                 + release_clearance_m
             )
             place_position = (

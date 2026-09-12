@@ -17,6 +17,7 @@ from ..tasks.catalog import (
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     BANANA_PLATE_THEN_PEAR_BOWL_TASK,
+    FRUIT_TRAY_SEQUENCE_TASK_SPECS,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
     POT_LID_TASKS,
@@ -25,6 +26,9 @@ from ..tasks.catalog import (
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
     STACK_COLORED_BLOCKS_TASK,
+    COLOR_BLOCK_STACK_TASK_SPECS,
+    COLOR_BLOCK_STACK_TASKS,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.subtasks import identify_pick_place_subtasks
@@ -67,6 +71,12 @@ _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS = {
     (STACK_COLORED_BLOCKS_TASK, "purple cube"): (
         (0, 1, 0), (0, 0, 0),
     ),
+    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, "pot lid"): (
+        (0, 1, 1), (0, 0, 1),
+    ),
+    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, "pear"): (
+        (1, 1, 1), (1, 1, 1),
+    ),
 }
 
 _LONG_TASK_SUBTASK_LABELS = {
@@ -75,7 +85,27 @@ _LONG_TASK_SUBTASK_LABELS = {
     STACK_COLORED_BLOCKS_TASK: (
         "red cube", "green cube", "purple cube",
     ),
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK: (
+        "pot lid", "pear", "pot lid",
+    ),
 }
+
+for _task, _order in FRUIT_TRAY_SEQUENCE_TASK_SPECS.items():
+    _LONG_TASK_SUBTASK_LABELS[_task] = _order
+    for _fruit in _order:
+        _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS[(_task, _fruit)] = (
+            ((1, 1, 0), (1, 1, 1))
+            if _fruit == "banana"
+            else ((1, 1, 1), (1, 1, 1))
+        )
+
+for _task, _order in COLOR_BLOCK_STACK_TASK_SPECS.items():
+    _labels = tuple(f"{color} cube" for color in _order[1:])
+    _LONG_TASK_SUBTASK_LABELS[_task] = _labels
+    for _label in _labels:
+        _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS[(_task, _label)] = (
+            (0, 1, 0), (0, 0, 0),
+        )
 
 
 def long_task_subtask_stage_rotation_masks(
@@ -207,7 +237,7 @@ def declared_stage_rotation_masks(
         return UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS
     if task == BALL_TO_PLATE_TASK:
         return ((1, 1, 1), (1, 1, 1))
-    if task == STACK_COLORED_BLOCKS_TASK:
+    if task in (*COLOR_BLOCK_STACK_TASKS, STACK_COLORED_BLOCKS_TASK):
         return ((0, 1, 0), (0, 0, 0))
     if task == ROTATE_KNOB_TASK:
         return ((0, 1, 0), (0, 0, 0))

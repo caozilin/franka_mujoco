@@ -134,6 +134,34 @@ def _beside_pot_xy(
     ))[1].copy()
 
 
+def lid_table_destination(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: RobotHandles,
+    *,
+    expected_kind: str | None = None,
+) -> np.ndarray:
+    """Return the shared planner's upright lid pose beside the active pot."""
+    kind, pot_name, _ = active_pot_lid_variant(model)
+    if expected_kind is not None and kind != expected_kind:
+        raise RuntimeError(
+            f"Lid destination requires {expected_kind!r}, active variant is {kind!r}",
+        )
+    pot_id = _id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
+    _, table_top = _table_bounds(model, data)
+    robot_root = int(model.body_rootid[int(handles.link_body_ids[0])])
+    return np.array((
+        *_beside_pot_xy(
+            model,
+            data,
+            pot_id,
+            data.xpos[pot_id, :2],
+            data.xpos[robot_root, :2],
+        ),
+        table_top + 0.004 + _TABLE_RELEASE_CLEARANCE_M,
+    ))
+
+
 class ManipulatePotLid:
     """Top-grasp the active lid and either uncover or cover its pot."""
 
@@ -217,8 +245,6 @@ class ManipulatePotLid:
             gripper_offset_z_m=grasp_offset,
         )
 
-        bounds, table_top = _table_bounds(self.model, data)
-        del bounds
         lid_position = data.xpos[lid_id].copy()
         pot_position = data.xpos[pot_id].copy()
         handle_offset = grasp_center - lid_position
@@ -227,19 +253,12 @@ class ManipulatePotLid:
             destination_lid = np.array((pot_position[0], pot_position[1], pot_position[2] + 0.090))
             final_phase = "Lower lid onto pot"
         else:
-            robot_root = int(
-                self.model.body_rootid[int(self.handles.link_body_ids[0])]
+            destination_lid = lid_table_destination(
+                self.model,
+                data,
+                self.handles,
+                expected_kind=kind,
             )
-            destination_lid = np.array((
-                *_beside_pot_xy(
-                    self.model,
-                    data,
-                    pot_id,
-                    pot_position[:2],
-                    data.xpos[robot_root, :2],
-                ),
-                table_top + 0.004 + _TABLE_RELEASE_CLEARANCE_M,
-            ))
             final_phase = "Lower lid onto table"
         place_position = destination_lid + handle_offset + ee_offset
         transfer = pick.lifted_position.copy()
@@ -270,4 +289,8 @@ class ManipulatePotLid:
         return tuple(frames)
 
 
-__all__ = ("ManipulatePotLid", "active_pot_lid_variant")
+__all__ = (
+    "ManipulatePotLid",
+    "active_pot_lid_variant",
+    "lid_table_destination",
+)

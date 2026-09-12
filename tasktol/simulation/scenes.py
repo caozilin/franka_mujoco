@@ -75,6 +75,7 @@ OPEN_CYLINDRICAL_POT_LID_SCENE = "Open Cylindrical Pot Lid"
 OPEN_HANDLE_POT_LID_SCENE = "Open Handle Pot Lid"
 CLOSE_CYLINDRICAL_POT_LID_SCENE = "Close Cylindrical Pot Lid"
 CLOSE_HANDLE_POT_LID_SCENE = "Close Handle Pot Lid"
+ROUND_HANDLE_POT_PEAR_SCENE = "Round Handle Pot with Pear"
 INDEPENDENT_POT_LID_SCENES = (
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
@@ -120,7 +121,7 @@ def _paper_variant(kind: str, size: str, *, upright: bool, target: str) -> tuple
     suffix = f"{kind}_{size}{'_upright' if upright else ''}"
     object_name = f"paper_object_{suffix}"
     if target == "plate":
-        return object_name, "teleop_plate"
+        return object_name, "tray_khaki_medium"
     return object_name, f"paper_decal_{suffix}"
 
 
@@ -132,10 +133,12 @@ _GEOMETRY_SCENE_VARIANTS = {
         _paper_variant("box", size, upright=False, target="plate") for size in ("small", "medium", "large")
     ),
     GEOMETRY_PLATE_CUBE_SCENE: tuple(
-        (f"paper_object_cube_{size}", "teleop_plate") for size in (2, 3, 4)
+        (f"paper_object_cube_{size}", "tray_khaki_medium")
+        for size in (2, 3, 4)
     ),
     GEOMETRY_PLATE_BALL_SCENE: tuple(
-        (f"paper_object_ball_{size}", "teleop_plate") for size in ("small", "medium", "large")
+        (f"paper_object_ball_{size}", "tray_khaki_medium")
+        for size in ("small", "medium", "large")
     ),
     GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: tuple(
         _paper_variant("cylinder", size, upright=True, target="plate") for size in ("small", "medium", "large")
@@ -161,7 +164,7 @@ _GEOMETRY_SCENE_VARIANTS = {
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE: tuple(
         (
             f"paper_object_box_{size}",
-            "teleop_plate",
+            "tray_khaki_medium",
             f"paper_decal_box_{size}",
         )
         for size in ("small", "medium", "large")
@@ -186,6 +189,16 @@ _POT_LID_SCENE_VARIANTS = {
 _COMPOSED_SCENE_VARIANTS = {
     **_GEOMETRY_SCENE_VARIANTS,
     **_POT_LID_SCENE_VARIANTS,
+    "Fruit Receptacles": ((
+        "fruit_task_banana",
+        "fruit_task_strawberry",
+        "tray_khaki_medium",
+    ),),
+    ROUND_HANDLE_POT_PEAR_SCENE: ((
+        "teleop_pot",
+        "teleop_pot_lid",
+        "fruit_task_pear",
+    ),),
     ADJUST_CYLINDRICAL_BOTTLE_SCENE: (
         ("adjust_bottle_base0",),
         ("adjust_bottle_base1",),
@@ -284,6 +297,7 @@ class SceneManager:
         BOX_TO_NARROW_BOX_SCENE,
         TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         *INDEPENDENT_POT_LID_SCENES,
+        ROUND_HANDLE_POT_PEAR_SCENE,
         *UNSEEN_OBJECT_SCENES,
         EMPTY_SCENE,
     )
@@ -321,17 +335,16 @@ class SceneManager:
             for color in _INSERT_OBJECT_COLORS
             for mode in _ACTIVE_INSERT_CONTAINER_MODES
         ),
-        "Fruit Receptacles": tuple(
-            (
-                "fruit_task_banana",
-                "fruit_task_strawberry",
-                "fruit_task_pear",
-                f"fruit_task_plate_{plate_color}",
-                f"fruit_task_bowl_{bowl_color}",
-            )
-            for plate_color in ("white", "red")
-            for bowl_color in ("white", "red")
-        ),
+        "Fruit Receptacles": ((
+            "fruit_task_banana",
+            "fruit_task_strawberry",
+            "tray_khaki_medium",
+        ),),
+        ROUND_HANDLE_POT_PEAR_SCENE: ((
+            "teleop_pot",
+            "teleop_pot_lid",
+            "fruit_task_pear",
+        ),),
         "Paper Placement": (
             *(
                 (
@@ -366,12 +379,10 @@ class SceneManager:
             )
             for size in (2, 3, 4)
         ),
-        "Color Block Stack": ((
-            "stack_cube_red",
-            "stack_cube_green",
-            "stack_cube_purple",
-            "stack_paper_target",
-        ),),
+        "Color Block Stack": tuple(
+            ("stack_cube_yellow", "stack_cube_red", "stack_cube_purple")
+            for _ in (3, 4, 5)
+        ),
         "Rotate Knob": tuple(
             (f"rotate_knob_{size}",)
             for size in ("small", "medium", "large")
@@ -568,29 +579,25 @@ class SceneManager:
         ),
         _ObjectState(
             "fruit_task_banana", "Fruit Receptacles",
-            (0.30, -0.15, 0.275, 1.0, 0.0, 0.0, 0.0),
+            (0.22, -0.17, 0.275, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
             "fruit_task_strawberry", "Fruit Receptacles",
-            (0.40, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0),
+            (0.22, 0.17, 0.275, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(
-            "fruit_task_pear", "Fruit Receptacles",
+            "fruit_task_pear", ROUND_HANDLE_POT_PEAR_SCENE,
             (
-                0.33, 0.15, 0.3085,
+                0.22, 0.17, 0.3085,
                 0.707106781, 0.0, 0.707106781, 0.0,
             ),
         ),
         *(
-            _ObjectState(
-                f"fruit_task_plate_{color}", "Fruit Receptacles",
-            )
+            _ObjectState(f"fruit_task_plate_{color}", _RETIRED_SCENE)
             for color in ("white", "red")
         ),
         *(
-            _ObjectState(
-                f"fruit_task_bowl_{color}", "Fruit Receptacles",
-            )
+            _ObjectState(f"fruit_task_bowl_{color}", _RETIRED_SCENE)
             for color in ("white", "red")
         ),
         *(
@@ -742,19 +749,17 @@ class SceneManager:
             _ObjectState(f"rotate_knob_{size}", "Rotate Knob")
             for size in ("small", "medium", "large")
         ),
-        _ObjectState(
-            "stack_cube_red", "Color Block Stack",
-            (0.35, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
+        *(
+            _ObjectState(
+                f"stack_cube_{color}", "Color Block Stack",
+                (x, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
+            )
+            for color, x in zip(
+                ("yellow", "red", "purple"),
+                (0.35, 0.49, 0.63),
+                strict=True,
+            )
         ),
-        _ObjectState(
-            "stack_cube_green", "Color Block Stack",
-            (0.49, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
-        ),
-        _ObjectState(
-            "stack_cube_purple", "Color Block Stack",
-            (0.63, 0.10, 0.295, 1.0, 0.0, 0.0, 0.0),
-        ),
-        _ObjectState("stack_paper_target", "Color Block Stack"),
     )
 
     @classmethod
@@ -1085,6 +1090,11 @@ class SceneManager:
     @property
     def active_body_names(self) -> tuple[str, ...]:
         return tuple(sorted(self._active_body_names))
+
+    @property
+    def selected_variant_index(self) -> int:
+        """Return the currently selected deterministic scene variant."""
+        return int(self._selected_variant)
 
     @property
     def active_geometry_color_name(self) -> str | None:

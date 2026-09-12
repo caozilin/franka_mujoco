@@ -347,10 +347,10 @@ def dataset_tasks_for_robot(
 
 
 _UNSEEN_REFERENCE_TASKS = {
-    "unseen_apple_to_plate": "pear_to_plate",
-    "unseen_apple_to_bowl": "pear_to_bowl",
-    "unseen_lemon_to_plate": "pear_to_plate",
-    "unseen_lemon_to_bowl": "pear_to_bowl",
+    "unseen_apple_to_plate": "pear_to_tray",
+    "unseen_apple_to_bowl": "pear_to_tray",
+    "unseen_lemon_to_plate": "pear_to_tray",
+    "unseen_lemon_to_bowl": "pear_to_tray",
     "unseen_sports_ball_to_plate": "geometry_plate_ball",
     "unseen_upright_box_to_plate": "geometry_plate_box_upright",
     "unseen_upright_box_to_region": "geometry_region_box_upright",

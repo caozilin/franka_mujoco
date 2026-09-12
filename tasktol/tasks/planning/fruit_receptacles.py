@@ -7,6 +7,7 @@ import numpy as np
 
 from .pick_place import (
     _nearest_downward_rotation,
+    _geom_world_vertical_half_extent,
     _plan_top_pick,
     append_blended_motion,
     append_dwell,
@@ -14,21 +15,30 @@ from .pick_place import (
 )
 from .types import MotionLimits, TaskFrame
 from ..catalog import (
+    FRUIT_TRAY_SEQUENCE_TASK_SPECS,
     BANANA_TO_PLATE_TASK,
+    BANANA_TO_TRAY_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
-    STRAWBERRY_TO_BOWL_TASK,
-    STRAWBERRY_TO_PLATE_TASK,
+    PEAR_TO_TRAY_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
 )
 from ...simulation.robot import RobotHandles
 
 
 _TASK_SPECS = {
+    BANANA_TO_TRAY_TASK: ("banana", "tray"),
+    STRAWBERRY_TO_TRAY_TASK: ("strawberry", "tray"),
+    PEAR_TO_TRAY_TASK: ("pear", "tray"),
     BANANA_TO_PLATE_TASK: ("banana", "plate"),
-    STRAWBERRY_TO_PLATE_TASK: ("strawberry", "plate"),
-    STRAWBERRY_TO_BOWL_TASK: ("strawberry", "bowl"),
     PEAR_TO_PLATE_TASK: ("pear", "plate"),
     PEAR_TO_BOWL_TASK: ("pear", "bowl"),
+}
+_RECEPTACLE_PREFIXES = {
+    "plate": "fruit_task_plate_",
+    "bowl": "fruit_task_bowl_",
+    "tray": "tray_khaki_",
+    "pot": "teleop_pot",
 }
 _FRUIT_GEOMETRY = {
     # Geometric-centre offset in the local body frame, vertical half extent,
@@ -149,14 +159,28 @@ class PlaceFruit:
         self,
         model: mujoco.MjModel,
         handles: RobotHandles,
-        task_name: str,
+        task_name: str | None = None,
+        *,
+        fruit: str | None = None,
+        receptacle: str | None = None,
+        receptacle_body_name: str | None = None,
     ) -> None:
         self.model = model
         self.handles = handles
-        try:
-            self.fruit, self.receptacle = _TASK_SPECS[task_name]
-        except KeyError as error:
-            raise ValueError(f"Unknown fruit task: {task_name}") from error
+        self.receptacle_body_name = receptacle_body_name
+        if fruit is not None or receptacle is not None:
+            if fruit not in _FRUIT_GEOMETRY or receptacle not in (
+                "plate", "bowl", "tray", "pot",
+            ):
+                raise ValueError(
+                    f"Unsupported fruit destination: {fruit!r} -> {receptacle!r}",
+                )
+            self.fruit, self.receptacle = str(fruit), str(receptacle)
+        else:
+            try:
+                self.fruit, self.receptacle = _TASK_SPECS[task_name]
+            except KeyError as error:
+                raise ValueError(f"Unknown fruit task: {task_name}") from error
 
     def plan(
         self,
@@ -167,14 +191,21 @@ class PlaceFruit:
         *,
         retract_after_release: bool = True,
         dwell_after_retract: bool = True,
+        destination_offset_local_xy: tuple[float, float] = (0.0, 0.0),
     ) -> tuple[TaskFrame, ...]:
         fruit_name = f"fruit_task_{self.fruit}"
         fruit_body = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, fruit_name,
         )
-        receptacle_name, receptacle_body = _active_body(
-            self.model, f"fruit_task_{self.receptacle}_",
-        )
+        if self.receptacle_body_name is None:
+            receptacle_name, receptacle_body = _active_body(
+                self.model, _RECEPTACLE_PREFIXES[self.receptacle],
+            )
+        else:
+            receptacle_name = self.receptacle_body_name
+            receptacle_body = _required_id(
+                self.model, mujoco.mjtObj.mjOBJ_BODY, receptacle_name,
+            )
         center_offset, vertical_half, horizontal_radius = _FRUIT_GEOMETRY[
             self.fruit
         ]
@@ -259,10 +290,37 @@ class PlaceFruit:
         )
         bottom_top = float(
             data.geom_xpos[bottom_geom, 2]
-            + self.model.geom_size[bottom_geom, 1]
+            + _geom_world_vertical_half_extent(
+                self.model, data, bottom_geom,
+            )
         )
         placement_rotation = pick.grasp_rotation
-        if self.receptacle == "bowl":
+        receptacle_rotation = data.xmat[receptacle_body].reshape(3, 3).copy()
+        if self.receptacle == "tray":
+            # Keep the long axis of a lying fruit parallel to the tray's long
+            # axis.  The two equivalent axis directions let the wrist choose
+            # the shorter turn from the pickup pose for any randomized tray yaw.
+            candidates = (
+                np.column_stack((
+                    receptacle_rotation[:, 0],
+                    -receptacle_rotation[:, 1],
+                    -receptacle_rotation[:, 2],
+                )),
+                np.column_stack((
+                    -receptacle_rotation[:, 0],
+                    receptacle_rotation[:, 1],
+                    -receptacle_rotation[:, 2],
+                )),
+            )
+            placement_rotation = min(
+                candidates,
+                key=lambda candidate: float(np.arccos(np.clip(
+                    0.5 * (np.trace(pick.grasp_rotation.T @ candidate) - 1.0),
+                    -1.0,
+                    1.0,
+                ))),
+            )
+        if self.receptacle in ("bowl", "pot"):
             geom_ids = np.flatnonzero(
                 self.model.geom_bodyid == receptacle_body,
             )
@@ -272,21 +330,22 @@ class PlaceFruit:
             rim_top = max(
                 float(
                     data.geom_xpos[geom_id, 2]
-                    + np.abs(
-                        data.geom_xmat[geom_id].reshape(3, 3)[2]
-                    ) @ self.model.geom_size[geom_id, :3]
+                    + _geom_world_vertical_half_extent(
+                        self.model, data, int(geom_id),
+                    )
                 )
                 for geom_id in collision_ids
             )
-            release_center_z = (
-                rim_top + 0.005
-                if self.fruit == "strawberry"
-                else rim_top + vertical_half + 0.008
-            )
+            release_center_z = rim_top + vertical_half + 0.008
         else:
             release_center_z = bottom_top + vertical_half + 0.003
 
         destination = data.xpos[receptacle_body].copy()
+        destination += receptacle_rotation @ np.array((
+            float(destination_offset_local_xy[0]),
+            float(destination_offset_local_xy[1]),
+            0.0,
+        ))
         desired_object_center = np.array((
             destination[0],
             destination[1],
@@ -405,11 +464,20 @@ class PlaceFruit:
 
 
 class PlaceFruitSequence:
-    """Plan banana-to-plate followed by pear-to-bowl as two grasp cycles."""
+    """Place the registered pair of fruits into one tray in fixed order."""
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        task_name: str,
+    ) -> None:
         self.model = model
         self.handles = handles
+        try:
+            self.order = FRUIT_TRAY_SEQUENCE_TASK_SPECS[task_name]
+        except KeyError as error:
+            raise ValueError(f"Unknown fruit sequence task: {task_name}") from error
 
     def plan(
         self,
@@ -421,10 +489,12 @@ class PlaceFruitSequence:
         frames: list[TaskFrame] = []
         position = np.asarray(current_position, dtype=float).copy()
         rotation = np.asarray(current_rotation, dtype=float).copy()
-        for task_name, retract_after_release in (
-            (BANANA_TO_PLATE_TASK, True),
-            (PEAR_TO_BOWL_TASK, False),
-        ):
+        for index, fruit in enumerate(self.order):
+            task_name = {
+                "banana": BANANA_TO_TRAY_TASK,
+                "strawberry": STRAWBERRY_TO_TRAY_TASK,
+                "pear": PEAR_TO_TRAY_TASK,
+            }[fruit]
             subtask_frames = PlaceFruit(
                 self.model, self.handles, task_name,
             ).plan(
@@ -432,8 +502,11 @@ class PlaceFruitSequence:
                 position,
                 rotation,
                 limits,
-                retract_after_release=retract_after_release,
+                retract_after_release=index == 0,
                 dwell_after_retract=False,
+                destination_offset_local_xy=(
+                    0.0, -0.045 if index == 0 else 0.045,
+                ),
             )
             frames.extend(subtask_frames)
             position = subtask_frames[-1].position.copy()
