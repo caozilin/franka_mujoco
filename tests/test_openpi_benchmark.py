@@ -40,7 +40,7 @@ def _task_json(root: Path) -> None:
             "rotation_tolerance_profiles_rad": {
                 "pregrasp": [0.0, 0.0, float(np.pi / 6.0), float(np.pi / 6.0), 0.0, 0.0],
                 "grasp": [0.0] * 6,
-                "postgrasp": [0.0, 0.0, 0.0, 0.0, float(np.pi / 4.0), float(np.pi / 4.0)],
+                "postgrasp": [0.0, 0.0, 0.0, 0.0, float(np.pi / 6.0), float(np.pi / 6.0)],
                 "release": [0.0] * 6,
             },
         },
@@ -62,7 +62,7 @@ def run_checks() -> None:
     def handler(connection: ServerConnection) -> None:
         connection.send(msgpack_numpy.packb({
             "config": (
-                "pi05_franka_mujoco_joint19"
+                "pi05_franka_mujoco_joint15"
                 if serve_tasktol["enabled"]
                 else "pi05_franka_mujoco"
             ),
@@ -79,8 +79,8 @@ def run_checks() -> None:
                 response = {"actions": actions}
                 if serve_tasktol["enabled"]:
                     response.update({
-                        "stage_target_pose": np.tile(
-                            (1.0, 0.0, 0.0, 0.0, -1.0, 0.0), (2, 1),
+                        "tolerance_frame_code": np.tile(
+                            (0.0, -1.0), (2, 1),
                         ),
                         "rotation_tolerance": np.tile(
                             (0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1),
@@ -148,12 +148,12 @@ def run_checks() -> None:
             ))
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             assert summary_path.parent.name.startswith(
-                "pi05_franka_mujoco_joint19_",
+                "pi05_franka_mujoco_joint15_",
             )
             assert "_tolerance-off_" in summary_path.parent.name
             assert summary["status"] == "complete"
             assert summary["configuration"]["model_name"] == (
-                "pi05_franka_mujoco_joint19"
+                "pi05_franka_mujoco_joint15"
             )
             assert summary["completed_episodes"] == 1
             assert summary["configuration"]["tolerance_release"] is False
@@ -178,12 +178,9 @@ def run_checks() -> None:
                 "policy_task_tolerance_prediction"
             ]
             assert off_prediction is not None
-            assert len(off_prediction["stage_target_rotation_6d_raw"]) == 6
-            assert np.asarray(
-                off_prediction["stage_target_rotation_matrix_raw"],
-            ).shape == (3, 3)
+            assert len(off_prediction["tolerance_frame_code_raw"]) == 2
             assert len(off_prediction["rotation_tolerance_rad_raw"]) == 6
-            assert off_prediction["ema"] is not None
+            assert off_prediction["descriptor_filter"] is None
             off_truth = rollout["rollout"][0]["task_tolerance_ground_truth"]
             assert off_truth["phase"] == "pregrasp"
             assert off_truth["subtask_index"] == 0
@@ -295,7 +292,7 @@ def run_checks() -> None:
                 predicted_summary_path.read_text(encoding="utf-8")
             )
             assert predicted_summary["configuration"]["tolerance_parameter_source"] == (
-                "OpenPI pi05_franka_mujoco_joint19 output"
+                "OpenPI pi05_franka_mujoco_joint15 output"
             )
             predicted_episode = (
                 predicted_summary_path.parent
@@ -325,34 +322,32 @@ def run_checks() -> None:
                 prediction["rotation_tolerance_rad_raw"],
                 (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
             )
-            assert len(prediction["stage_target_rotation_6d_raw"]) == 6
-            assert np.asarray(
-                prediction["stage_target_rotation_matrix_raw"],
-            ).shape == (3, 3)
+            assert len(prediction["tolerance_frame_code_raw"]) == 2
             np.testing.assert_allclose(
-                prediction["ema"]["rotation_tolerance_rad"],
+                prediction["descriptor_filter"]["rotation_tolerance_rad"],
                 (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
             )
             assert predicted_rollout["rollout"][0]["tolerance"][
                 "parameter_source"
-            ] == "joint19_ema"
+            ] == "joint15_descriptor_ema"
             np.testing.assert_allclose(
                 predicted_rollout["rollout"][0]["tolerance"][
                     "rotation_tolerance_rad"
                 ],
-                prediction["ema"]["rotation_tolerance_rad"],
+                prediction["descriptor_filter"]["rotation_tolerance_rad"],
             )
             np.testing.assert_allclose(
                 predicted_rollout["rollout"][0]["tolerance"][
-                    "stage_target_rotation_matrix"
+                    "tolerance_frame_rotation_matrix"
                 ],
-                prediction["ema"]["stage_target_rotation_matrix"],
+                prediction["descriptor_filter"]["tolerance_frame_rotation_matrix"],
             )
             predicted_truth = predicted_rollout["rollout"][0][
                 "task_tolerance_ground_truth"
             ]
             assert predicted_truth["sources"] == {
                 "stage_target_pose": "seeded_preset_demonstration_endpoint",
+                "tolerance_frame_code": "seeded_preset_demonstration_endpoint",
                 "rotation_tolerance": "hard_coded_v1_tolerance_summary_v2",
             }
             np.testing.assert_allclose(

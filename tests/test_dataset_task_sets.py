@@ -38,9 +38,9 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 22
-    assert len(registrations) == 26
-    assert sum(count for _, _, count in weighted_training_plan()) == 34
+    assert len(TRAINING_DATASET_SCENES) == 23
+    assert len(registrations) == 27
+    assert sum(count for _, _, count in weighted_training_plan()) == 35
 
     geometry = [
         task for _, task in registrations
@@ -103,7 +103,9 @@ def test_seeded_variant_and_instruction_record_are_reproducible() -> None:
     first = seeded_task_selection(task, 1234)
     assert first == seeded_task_selection(task, 1234)
     assert first["size"] in {"small", "medium", "large"}
-    assert first["color"] in {"red", "green", "blue"}
+    assert first["color"] in {
+        "red", "yellow", "purple", "green", "blue", "orange",
+    }
     assert first["orientation"] == "upright"
     record = task_instruction_record(task, seed=1234, episode_index=7)
     assert record["selection"] == first

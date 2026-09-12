@@ -87,7 +87,7 @@ def parse_args() -> argparse.Namespace:
         "--model-name",
         help=(
             "model/checkpoint label embedded in every result directory; "
-            "for example pi05_franka_mujoco_joint19_10000"
+            "for example pi05_franka_mujoco_joint15_10000"
         ),
     )
     parser.add_argument(
@@ -141,7 +141,7 @@ def parse_args() -> argparse.Namespace:
         help=(
             "TaskTol source: off (Specific), dataset (oracle target pose plus "
             "hard-coded v1_tolerance_summary_v2 tolerance), or policy "
-            "(joint19 target and tolerance prediction)"
+            "(joint15 frame-code and tolerance prediction)"
         ),
     )
     args = parser.parse_args()

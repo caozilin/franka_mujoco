@@ -1,0 +1,45 @@
+<mujoco model="Shallow rectangular trays">
+  <asset>
+    <mesh name="khaki_medium_tray_mesh"
+          file="assets/objects/trays/meshes/khaki_medium_tray.obj"/>
+    <material name="khaki_medium_tray_material"
+              rgba="0.72 0.64 0.53 1"
+              specular="0.18" shininess="0.22"/>
+  </asset>
+
+  <default>
+    <default class="tray_contact">
+      <geom type="box" rgba="0 0 0 0"
+            condim="3" friction="0.8 0.003 0.0005"
+            solref="0.015 1" solimp="0.90 0.97 0.004"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Reference product: outer 31 x 23 x 2 cm, opening 28 x 20 cm.
+         The tray is a fixed receptacle, matching the existing task-container
+         convention; SceneManager can still translate and yaw it per seed. -->
+    <body name="tray_khaki_medium" pos="0.49 0 0.275">
+      <geom name="tray_khaki_medium_visual" type="mesh"
+            mesh="khaki_medium_tray_mesh"
+            material="khaki_medium_tray_material"
+            contype="0" conaffinity="0" group="1"/>
+
+      <!-- A continuous base prevents small placed objects falling through.
+           Four walls preserve the measured 280 x 200 mm clear opening. -->
+      <geom name="tray_khaki_medium_bottom" class="tray_contact"
+            pos="0 0 0.0015" size="0.150 0.110 0.0015"/>
+      <geom name="tray_khaki_medium_wall_left" class="tray_contact"
+            pos="0 0.1075 0.010" size="0.140 0.0075 0.010"/>
+      <geom name="tray_khaki_medium_wall_right" class="tray_contact"
+            pos="0 -0.1075 0.010" size="0.140 0.0075 0.010"/>
+      <geom name="tray_khaki_medium_wall_front" class="tray_contact"
+            pos="0.1475 0 0.010" size="0.0075 0.100 0.010"/>
+      <geom name="tray_khaki_medium_wall_back" class="tray_contact"
+            pos="-0.1475 0 0.010" size="0.0075 0.100 0.010"/>
+      <site name="tray_khaki_medium_interior_site" type="box"
+            pos="0 0 0.003" size="0.140 0.100 0.001"
+            rgba="0 0 0 0"/>
+    </body>
+  </worldbody>
+</mujoco>

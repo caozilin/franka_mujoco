@@ -1,0 +1,114 @@
+<mujoco model="Lying rectangular block placement in a narrow wooden box">
+  <asset>
+    <texture name="block_narrow_box_wood_texture" type="2d"
+             file="assets/textures/light_beech_wood_rotated.png"/>
+    <material name="block_narrow_box_wood_material"
+              texture="block_narrow_box_wood_texture" rgba="1.0 0.78 0.52 1"
+              texrepeat="1.5 1.5" texuniform="true"
+              specular="0.10" shininess="0.12"/>
+  </asset>
+
+  <default>
+    <!-- Match the existing geometry-block grasp contact.  The higher-priority
+         container contact below takes over only during the narrow release. -->
+    <default class="narrow_box_block_contact">
+      <geom type="box" condim="6" density="600" priority="0"
+            friction="3.0 0.05 0.010"
+            solref="0.008 1" solimp="0.95 0.99 0.002"/>
+    </default>
+    <default class="block_narrow_box_contact">
+      <geom type="box" material="block_narrow_box_wood_material"
+            priority="1" condim="3" friction="0.90 0.001 0.0001"
+            solref="0.018 1" solimp="0.90 0.97 0.006"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Requested dimensions are width x height x length.  Local Z is the
+         long axis and the authored quaternion lays that axis horizontally. -->
+    <body name="narrow_box_block_large" pos="0.36 -0.10 0.310"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="narrow_box_block_large_geom"
+            class="narrow_box_block_contact" size="0.035 0.035 0.050"
+            rgba="0.88 0.12 0.10 1"/>
+    </body>
+    <body name="narrow_box_block_medium" pos="0.36 -0.10 0.305"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="narrow_box_block_medium_geom"
+            class="narrow_box_block_contact" size="0.030 0.030 0.040"
+            rgba="0.88 0.12 0.10 1"/>
+    </body>
+    <body name="narrow_box_block_small" pos="0.36 -0.10 0.295"
+          quat="0.707106781 0 0.707106781 0">
+      <freejoint/>
+      <geom name="narrow_box_block_small_geom"
+            class="narrow_box_block_contact" size="0.020 0.020 0.035"
+            rgba="0.88 0.12 0.10 1"/>
+    </body>
+
+    <!-- 7x7x10 cm block: 17x10x5.2 cm outer box, 15x8 cm cavity. -->
+    <body name="block_narrow_box_large" pos="0.62 0.10 0.275">
+      <geom name="block_narrow_box_large_bottom"
+            class="block_narrow_box_contact"
+            pos="0 0 0.0035" size="0.085 0.050 0.0035"/>
+      <geom name="block_narrow_box_large_wall_left"
+            class="block_narrow_box_contact"
+            pos="0 0.045 0.026" size="0.085 0.005 0.026"/>
+      <geom name="block_narrow_box_large_wall_right"
+            class="block_narrow_box_contact"
+            pos="0 -0.045 0.026" size="0.085 0.005 0.026"/>
+      <geom name="block_narrow_box_large_wall_front"
+            class="block_narrow_box_contact"
+            pos="0.080 0 0.026" size="0.005 0.040 0.026"/>
+      <geom name="block_narrow_box_large_wall_back"
+            class="block_narrow_box_contact"
+            pos="-0.080 0 0.026" size="0.005 0.040 0.026"/>
+      <site name="block_narrow_box_large_interior_site" type="box"
+            pos="0 0 0.007" size="0.075 0.040 0.001" rgba="0 0 0 0"/>
+    </body>
+
+    <!-- 6x6x8 cm block: 15x9x5.2 cm outer box, 13x7 cm cavity. -->
+    <body name="block_narrow_box_medium" pos="0.62 0.10 0.275">
+      <geom name="block_narrow_box_medium_bottom"
+            class="block_narrow_box_contact"
+            pos="0 0 0.0035" size="0.075 0.045 0.0035"/>
+      <geom name="block_narrow_box_medium_wall_left"
+            class="block_narrow_box_contact"
+            pos="0 0.040 0.026" size="0.075 0.005 0.026"/>
+      <geom name="block_narrow_box_medium_wall_right"
+            class="block_narrow_box_contact"
+            pos="0 -0.040 0.026" size="0.075 0.005 0.026"/>
+      <geom name="block_narrow_box_medium_wall_front"
+            class="block_narrow_box_contact"
+            pos="0.070 0 0.026" size="0.005 0.035 0.026"/>
+      <geom name="block_narrow_box_medium_wall_back"
+            class="block_narrow_box_contact"
+            pos="-0.070 0 0.026" size="0.005 0.035 0.026"/>
+      <site name="block_narrow_box_medium_interior_site" type="box"
+            pos="0 0 0.007" size="0.065 0.035 0.001" rgba="0 0 0 0"/>
+    </body>
+
+    <!-- 4x4x7 cm block: 14x7x5.2 cm outer box, 12x5 cm cavity. -->
+    <body name="block_narrow_box_small" pos="0.62 0.10 0.275">
+      <geom name="block_narrow_box_small_bottom"
+            class="block_narrow_box_contact"
+            pos="0 0 0.0035" size="0.070 0.035 0.0035"/>
+      <geom name="block_narrow_box_small_wall_left"
+            class="block_narrow_box_contact"
+            pos="0 0.030 0.026" size="0.070 0.005 0.026"/>
+      <geom name="block_narrow_box_small_wall_right"
+            class="block_narrow_box_contact"
+            pos="0 -0.030 0.026" size="0.070 0.005 0.026"/>
+      <geom name="block_narrow_box_small_wall_front"
+            class="block_narrow_box_contact"
+            pos="0.065 0 0.026" size="0.005 0.025 0.026"/>
+      <geom name="block_narrow_box_small_wall_back"
+            class="block_narrow_box_contact"
+            pos="-0.065 0 0.026" size="0.005 0.025 0.026"/>
+      <site name="block_narrow_box_small_interior_site" type="box"
+            pos="0 0 0.007" size="0.060 0.025 0.001" rgba="0 0 0 0"/>
+    </body>
+  </worldbody>
+</mujoco>

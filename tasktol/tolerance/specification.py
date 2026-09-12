@@ -9,6 +9,7 @@ the flat axis-pair order
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,6 +20,7 @@ from ..tasks.phases import ManipulationPhase
 
 ROTATION_TOLERANCE_COORDINATE_CONVENTION = "fixed_axis_xyz_rpy"
 ROTATION_TOLERANCE_COMPOSITION = "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
+ROTATION_TOLERANCE_MAXIMUM_RAD = math.radians(30.0)
 ROTATION_TOLERANCE_PROFILE_ORDER = (
     "rx_negative", "rx_positive",
     "ry_negative", "ry_positive",
@@ -43,6 +45,8 @@ def rotation_tolerance_bounds(value: object, name: str = "rotation tolerance") -
         raise ValueError(
             f"{name} must use six non-negative [Rx-, Rx+, Ry-, Ry+, Rz-, Rz+] magnitudes"
         )
+    if np.any(result > ROTATION_TOLERANCE_MAXIMUM_RAD + 1e-12):
+        raise ValueError(f"{name} values must not exceed 30 degrees")
     result.setflags(write=False)
     return result
 
@@ -52,7 +56,7 @@ def symmetric_rotation_tolerance_bounds(half_widths: object) -> np.ndarray:
     widths = _vector3(np.asarray(half_widths, dtype=float), "tolerance half-widths")
     if np.any(widths < 0.0):
         raise ValueError("Tolerance half-widths cannot be negative")
-    return np.repeat(widths, 2)
+    return rotation_tolerance_bounds(np.repeat(widths, 2), "tolerance half-widths")
 
 
 @dataclass(frozen=True)

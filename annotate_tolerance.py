@@ -116,7 +116,7 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--trials", type=int, default=20,
+        "--trials", type=int, default=50,
         help="number of random seeds per single-axis search panel",
     )
     parser.add_argument(

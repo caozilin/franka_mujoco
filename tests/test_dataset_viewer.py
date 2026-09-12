@@ -178,7 +178,7 @@ def test_catalog_and_http_range() -> None:
         assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][3] == 0.52
         assert rollout_payload["dataset"]["source_type"] == "benchmark"
 
-        # New joint19 rollout schema is rendered through one dynamic
+        # New joint15 rollout schema is rendered through one dynamic
         # annotation per frame. In tolerance-off mode the prediction remains
         # visible instead of being zeroed by runtime ranged_axes.
         rollout = json.loads(rollout_path.read_text(encoding="utf-8"))
@@ -202,12 +202,8 @@ def test_catalog_and_http_range() -> None:
             "rotation_tolerance_rad": [0.0, 0.0, 0.52, 0.52, 0.0, 0.0],
         }
         first["policy_task_tolerance_prediction"] = {
-            "ema": {
-                "stage_target_rotation_matrix": [
-                    [1.0, 0.0, 0.0],
-                    [0.0, -1.0, 0.0],
-                    [0.0, 0.0, -1.0],
-                ],
+            "descriptor_filter": {
+                "tolerance_frame_code": [0.0, -1.0],
                 "rotation_tolerance_rad": [0.01, 0.02, 0.3, 0.4, 0.05, 0.06],
             },
         }
@@ -228,8 +224,8 @@ def test_catalog_and_http_range() -> None:
             (0.01, 0.02, 0.3, 0.4, 0.05, 0.06),
         )
         assert dynamic["viewer_parameter_source"] == {
-            "stage_target_pose": "joint19_ema_not_applied",
-            "rotation_tolerance": "joint19_ema_not_applied",
+            "stage_target_pose": "seeded_preset_ground_truth",
+            "rotation_tolerance": "joint15_descriptor_not_applied",
         }
         assert dynamic["viewer_respect_runtime_ranged_axes"] is False
 

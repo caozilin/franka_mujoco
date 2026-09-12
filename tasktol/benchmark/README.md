@@ -11,17 +11,17 @@ rollout deadlines; the built-in catalogue uses the collection default of 600
 frames plus the normal five-second benchmark margin.
 
 For the complete policy-predicted TaskTol mode, start the server with the
-joint19 configuration (the generic server itself is unchanged):
+joint15 configuration (the generic server itself is unchanged):
 
 ```bash
-CKPT_DIR=/root/gpufree-share/checkpoints/pi05_franka_mujoco_joint19/franka_mujoco_joint19_lora/10000
+CKPT_DIR=/root/gpufree-share/checkpoints/pi05_franka_mujoco_joint15/franka_mujoco_joint15_lora/10000
 
 CUDA_VISIBLE_DEVICES=0 \
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.70 \
 uv run --no-sync scripts/serve_policy.py \
   --port=8000 \
   policy:checkpoint \
-  --policy.config=pi05_franka_mujoco_joint19 \
+  --policy.config=pi05_franka_mujoco_joint15 \
   --policy.dir="$CKPT_DIR"
 ```
 
@@ -85,7 +85,7 @@ uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
   --workspace-boundary-distance-min 1.0 \
   --workspace-boundary-distance-max 1.0 \
   --tolerance policy \
-  --run-name joint19_workspace_boundary
+  --run-name joint15_workspace_boundary
 ```
 
 All 11 tasks move only the source object to the workspace boundary. The
@@ -134,14 +134,14 @@ uv run python benchmark_preset_handoff.py click_bell 20 \
   --host 127.0.0.1 \
   --port 8000 \
   --run-name v3_click_bell_tol_handoff_pregrasp10 \
-  --model-name pi05_franka_mujoco_v3_joint19_30000
+  --model-name pi05_franka_mujoco_v3_joint15_30000
 ```
 
 Every episode's `rollout.json` records `episode.preset_handoff` and labels each
 frame's `action_source` as either `preset_constrained_sqp` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
-Specific. This remains true even when the joint19 server returns predicted
+Specific. This remains true even when the joint15 server returns predicted
 tolerance: the prediction is recorded but does not affect control. Enable
 policy-predicted tolerance release explicitly with:
 
@@ -223,16 +223,14 @@ all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.
 
-Every joint19 action row remains paired with its raw 6D `stage_target_pose`
-and six directional `rotation_tolerance` values. The runtime restores the 6D
-pose to a 3x3 SO(3) matrix. In Pre-grasp and Post-grasp, pose and tolerance are
-filtered independently with `0.75 * old + 0.25 * new`; the six tolerance
+Every joint15 action row remains paired with its raw 2D `tolerance_frame_code`
+and six directional `rotation_tolerance` values. In Pre-grasp and Post-grasp,
+the code is normalized (or falls back stage-locally), converted to a
+gravity-aligned SO(3) frame, then filtered with the existing SO(3) EMA; the six tolerance
 values are first clipped independently to non-negative per-axis maxima. They
 bound fixed-axis XYZ/RPY coordinates in the stage tolerance frame, composed as
 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`; they are not rotation-vector components.
-Grasp and Release remain zero-tolerance Specific stages. The runtime derives
-`tolerance_frame` from the filtered target using the same deterministic
-box-frame rule as dataset annotation. The
+Grasp and Release remain zero-tolerance Specific stages. The
 same runtime phase classifier, intent EMA, one-/two-sided boundary construction,
 transition bias, constrained SQP objective, and receding optimized target used by
 interactive `main.py` are reused. Every raw policy prediction and resulting

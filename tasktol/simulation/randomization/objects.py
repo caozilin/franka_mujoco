@@ -821,12 +821,14 @@ class ObjectLayoutRandomizer:
                 data, "teleop_plate", plate_position, plate.quaternion,
             )
 
-        colors = np.array((
-            (0.88, 0.12, 0.10, 1.0),
-            (0.12, 0.62, 0.20, 1.0),
-            (0.10, 0.32, 0.88, 1.0),
-        ))
-        color = colors[int(rng.integers(0, len(colors)))]
+        color = self.scene_manager.active_geometry_color_rgba
+        if color is None:
+            colors = np.array((
+                (0.88, 0.12, 0.10, 1.0),
+                (0.12, 0.62, 0.20, 1.0),
+                (0.10, 0.32, 0.88, 1.0),
+            ))
+            color = colors[int(rng.integers(0, len(colors)))]
         collision_geoms = manipulated.geom_ids[
             self.model.geom_contype[manipulated.geom_ids] != 0
         ]

@@ -8,7 +8,6 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from ..geometry import canonical_rotation_vector, rotation_6d_to_matrix
 from ..policies.base import ActionPolicy, PolicyStep
 from .metrics import BenchmarkEpisodeResult
 
@@ -110,7 +109,12 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         raise ValueError("Policy actions must be finite")
     actions = actions_raw[:, :7]
 
-    keys = ("stage_target_pose", "rotation_tolerance")
+    if "stage_target_pose" in output:
+        raise KeyError(
+            "Policy output contains obsolete 'stage_target_pose'; joint15 "
+            "requires 'tolerance_frame_code'"
+        )
+    keys = ("tolerance_frame_code", "rotation_tolerance")
     present = [key in output for key in keys]
     if any(present) and not all(present):
         missing = [key for key, exists in zip(keys, present) if not exists]
@@ -119,7 +123,7 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         return [PolicyStep(row.copy()) for row in actions]
 
     matrices = [
-        _matrix(output["stage_target_pose"], "stage_target_pose", columns=6),
+        _matrix(output["tolerance_frame_code"], "tolerance_frame_code", columns=2),
         _matrix(output["rotation_tolerance"], "rotation_tolerance", columns=6),
     ]
     if any(matrix.shape[0] != actions.shape[0] for matrix in matrices):
@@ -128,10 +132,6 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         PolicyStep(
             actions[index].copy(),
             matrices[0][index].copy(),
-            canonical_rotation_vector(rotation_6d_to_matrix(
-                matrices[0][index], "Policy stage_target_pose",
-            )),
-            None,
             matrices[1][index].copy(),
         )
         for index in range(actions.shape[0])

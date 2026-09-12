@@ -6,6 +6,7 @@ BALL_TO_PLATE_TASK = "Ball -> plate"
 BALL_PLATE_THEN_BLOCK_PAPER_TASK = "Ball -> plate, then cube -> paper"
 CYLINDER_TO_PLATE_TASK = "Cylinder -> plate"
 CYLINDER_TO_NARROW_BOX_TASK = "Place the lying cylinder in the narrow box"
+BOX_TO_NARROW_BOX_TASK = "Place the lying rectangular block in the narrow box"
 LYING_BOX_TO_PLATE_TASK = "Lying rectangular block -> plate"
 LYING_BOX_TO_REGION_TASK = "Lying rectangular block -> white region"
 ADJUST_BOTTLE_TASK = "Stand up the fallen bottle"
@@ -74,6 +75,7 @@ __all__ = (
     "BANANA_PLATE_THEN_PEAR_BOWL_TASK",
     "BANANA_TO_PLATE_TASK",
     "BLOCK_TO_PLATE_TASK",
+    "BOX_TO_NARROW_BOX_TASK",
     "CUBE_TO_PLATE_TASK",
     "CLICK_BELL_TASK",
     "CYLINDER_TO_PLATE_TASK",

@@ -15,6 +15,7 @@ from .scenes import SceneManager
 from .scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_TRAINING_SCENES,
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
@@ -94,6 +95,10 @@ _SCENE_INCLUDES = {
     CYLINDER_TO_NARROW_BOX_SCENE: (
         "assets/objects/cylinder_narrow_box/model.xml",
     ),
+    BOX_TO_NARROW_BOX_SCENE: (
+        "assets/objects/box_narrow_box/model.xml",
+    ),
+    "Trays": "assets/objects/trays/model.xml",
 }
 
 

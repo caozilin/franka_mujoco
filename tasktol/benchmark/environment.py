@@ -72,6 +72,7 @@ from ..tolerance.runtime import (
     configure_rotation_axis_tasks,
 )
 from ..tolerance.annotations import box_tolerance_frame
+from ..tolerance.frame import heading_code
 from ..tolerance.prediction import (
     DecodedStagePrediction,
     StagePredictionDecoder,
@@ -508,6 +509,7 @@ class MuJoCoVLABenchmarkEnvironment:
         target_rotation_6d = np.concatenate((
             target_rotation[:, 0], target_rotation[:, 1],
         ))
+        frame_code = heading_code(target_rotation)
         bounds = self._ground_truth_tolerance_bounds.get(phase)
         return {
             "phase": phase.key,
@@ -521,11 +523,13 @@ class MuJoCoVLABenchmarkEnvironment:
                     stage.rotation.target_rotation_vector_base_rad,
                 ),
             },
+            "tolerance_frame_code": _array(frame_code),
             "rotation_tolerance_rad": (
                 None if bounds is None else _array(bounds)
             ),
             "sources": {
                 "stage_target_pose": "seeded_preset_demonstration_endpoint",
+                "tolerance_frame_code": "seeded_preset_demonstration_endpoint",
                 "rotation_tolerance": (
                     None
                     if bounds is None
@@ -539,17 +543,17 @@ class MuJoCoVLABenchmarkEnvironment:
         phase: ManipulationPhase,
         policy_step: PolicyStep,
     ) -> DecodedStagePrediction | None:
-        """Decode joint19 output only during Pre/Post stages."""
+        """Decode joint15 output only during Pre/Post stages."""
         self._decoded_prediction = None
         if not policy_step.has_predicted_tolerance:
             return None
         if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             return None
-        assert policy_step.stage_target_rotation_6d is not None
+        assert policy_step.tolerance_frame_code is not None
         assert policy_step.rotation_tolerance_rad is not None
         self._decoded_prediction = self._prediction_decoder.decode(
             phase,
-            policy_step.stage_target_rotation_6d,
+            policy_step.tolerance_frame_code,
             policy_step.rotation_tolerance_rad,
         )
         return self._decoded_prediction
@@ -578,9 +582,9 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
             ):
                 raise RuntimeError(
-                    "tolerance modes require stage_target_pose and "
+                    "tolerance modes require tolerance_frame_code and "
                     "rotation_tolerance from OpenPI; start "
-                    "the server with --policy.config=pi05_franka_mujoco_joint19"
+                    "the server with --policy.config=pi05_franka_mujoco_joint15"
                 )
             stage = int(phase)
             if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
@@ -612,10 +616,20 @@ class MuJoCoVLABenchmarkEnvironment:
                     )
                 else:
                     assert decoded_prediction is not None
-                    target_rotation = decoded_prediction.target_rotation
+                    target_rotation = self.target.rotation.copy()
                     bounds = decoded_prediction.tolerance_bounds_rad
                     descriptor_mask = decoded_prediction.ranged_axes
-                tolerance_frame = box_tolerance_frame(target_rotation)
+                stage_key = _orientation_semantic_key(
+                    phase, self._active_subtask_index,
+                )
+                if self.config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE:
+                    tolerance_frame = box_tolerance_frame(target_rotation)
+                else:
+                    assert decoded_prediction is not None
+                    _, tolerance_frame = state.resolve_tolerance_frame_code(
+                        decoded_prediction.frame_code,
+                        stage_key=stage_key,
+                    )
                 state.configure_stage(
                     stage,
                     target_rotation,
@@ -623,9 +637,7 @@ class MuJoCoVLABenchmarkEnvironment:
                     np.maximum(bounds[0::2], bounds[1::2]),
                     negative_limits=bounds[0::2],
                     positive_limits=bounds[1::2],
-                    stage_key=_orientation_semantic_key(
-                        phase, self._active_subtask_index,
-                    ),
+                    stage_key=stage_key,
                 )
                 state.ranged = descriptor_mask.copy()
             if phase is not self._active_phase or semantic_changed:
@@ -674,7 +686,7 @@ class MuJoCoVLABenchmarkEnvironment:
         return {
             "mode": self.config.tolerance_mode,
             "parameter_source": (
-                "joint19_descriptor_ema"
+                "joint15_descriptor_ema"
                 if self.config.tolerance_mode
                 == TOLERANCE_MODE_POLICY_PREDICTED
                 else "hard_coded_v1_tolerance_summary_v2"
@@ -795,6 +807,11 @@ class MuJoCoVLABenchmarkEnvironment:
                 tolerance=state,
                 dt=TELEOP_DT,
             )
+            if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
+                # Joint15 predicts the tolerance frame and bounds, not an
+                # absolute stage target. The integrated VLA action remains
+                # the nominal rotation reference for this control cycle.
+                state.target = self.target.rotation.copy()
             self.active_dofs[:3] = True
             tolerance_rotation = state.frame
             _, release_mask = configure_rotation_axis_tasks(
@@ -873,16 +890,8 @@ class MuJoCoVLABenchmarkEnvironment:
             "action": _array(action),
             "policy_task_tolerance_prediction": (
                 None if not policy_step.has_predicted_tolerance else {
-                    "stage_target_rotation_6d_raw": _array(
-                        policy_step.stage_target_rotation_6d,
-                    ),
-                    "stage_target_rotation_matrix_raw": _array(
-                        rotation_matrix(
-                            policy_step.stage_target_rotation_vector_base_rad,
-                        ),
-                    ),
-                    "stage_target_rotation_vector_base_rad": _array(
-                        policy_step.stage_target_rotation_vector_base_rad,
+                    "tolerance_frame_code_raw": _array(
+                        policy_step.tolerance_frame_code,
                     ),
                     "rotation_tolerance_rad_raw": _array(
                         policy_step.rotation_tolerance_rad,
@@ -896,19 +905,17 @@ class MuJoCoVLABenchmarkEnvironment:
                     ),
                     "descriptor_filter": (
                         None
-                        if decoded_prediction is None
+                        if decoded_prediction is None or self._rotational_tolerance is None
                         else {
                             "alpha": (
                                 self._rotational_tolerance
                                 .tolerance_prediction_ema_alpha
                             ),
-                            "stage_target_rotation_matrix": _array(
-                                self._rotational_tolerance.target,
+                            "tolerance_frame_code": _array(
+                                self._rotational_tolerance.tolerance_frame_code,
                             ),
-                            "stage_target_rotation_vector_base_rad": _array(
-                                canonical_rotation_vector(
-                                    self._rotational_tolerance.target,
-                                ),
+                            "tolerance_frame_rotation_matrix": _array(
+                                self._rotational_tolerance.frame,
                             ),
                             "rotation_tolerance_rad": _array(
                                 np.column_stack((

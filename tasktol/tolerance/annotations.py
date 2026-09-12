@@ -7,10 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from ..geometry import (
-    canonical_rotation_vector,
-    rotation_matrix,
-)
+from ..geometry import rotation_matrix
 from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
@@ -27,9 +24,11 @@ from ..tasks.catalog import (
 )
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from .specification import symmetric_rotation_tolerance_bounds
+from .frame import frame_from_heading, heading_code
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
@@ -70,6 +69,7 @@ UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS = (
 
 _STATIC_SCENE_STAGE_ROTATION_MASKS = {
     CYLINDER_TO_NARROW_BOX_SCENE: ((1, 1, 0), (1, 1, 0)),
+    BOX_TO_NARROW_BOX_SCENE: ((0, 1, 0), (0, 1, 0)),
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: ((0, 1, 0), (0, 0, 1)),
     GEOMETRY_PLATE_BOX_LYING_SCENE: ((0, 1, 0), (1, 1, 1)),
     GEOMETRY_PLATE_CUBE_SCENE: ((0, 1, 0), (1, 1, 1)),
@@ -168,23 +168,7 @@ def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
 
 def box_tolerance_frame(target_rotation: np.ndarray) -> np.ndarray:
     """Build the annotated box frame: world Z and target-aligned horizontal Y."""
-    rotation = np.asarray(target_rotation, dtype=float)
-    if rotation.shape != (3, 3):
-        raise ValueError("Target rotation must be 3x3")
-    z_axis = np.array((0.0, 0.0, 1.0))
-    y_axis = rotation[:, 1].copy()
-    y_axis -= z_axis * float(y_axis @ z_axis)
-    if np.linalg.norm(y_axis) < 1e-8:
-        # Degenerate only when tool Y is vertical. Project tool X instead and
-        # rotate it by 90 degrees so the frame remains deterministic.
-        projected_x = rotation[:, 0] - z_axis * float(rotation[:, 0] @ z_axis)
-        projected_x /= np.linalg.norm(projected_x)
-        y_axis = np.cross(z_axis, projected_x)
-    y_axis /= np.linalg.norm(y_axis)
-    x_axis = np.cross(y_axis, z_axis)
-    x_axis /= np.linalg.norm(x_axis)
-    y_axis = np.cross(z_axis, x_axis)
-    return np.column_stack((x_axis, y_axis, z_axis))
+    return frame_from_heading(heading_code(target_rotation))
 
 
 def _pose(position: np.ndarray, rotvec: np.ndarray) -> dict[str, Any]:
@@ -238,14 +222,13 @@ def annotate_box_phases(
         )
         rotation = rotation_matrix(target_rotvec)
         target = _pose(np.asarray(nominal_target["position_m"]), target_rotvec)
-        tolerance_rotation = box_tolerance_frame(rotation)
-        tolerance_rotvec = canonical_rotation_vector(tolerance_rotation)
+        frame_code = heading_code(rotation)
         annotation = {
             "id": len(episode_annotations),
             "subtask_index": int(final.get("subtask_index", 0)),
             "source_phase": phase.key,
             "stage_target_pose": target,
-            "tolerance_frame_rotation_vector_base_rad": tolerance_rotvec.tolist(),
+            "tolerance_frame_code": frame_code.tolist(),
             "rotation_tolerance_profile": phase.key,
         }
         episode_annotations.append(annotation)

@@ -29,21 +29,21 @@
     </default>
   </default>
   <worldbody>
-    <!-- Cubes: edge lengths 2, 3 and 4 cm. -->
-    <body name="paper_object_cube_2" pos="0.40 -0.08 0.285">
+    <!-- Legacy IDs 2/3/4 now represent requested 3/4/5 cm edge lengths. -->
+    <body name="paper_object_cube_2" pos="0.40 -0.08 0.290">
       <freejoint/>
       <geom name="paper_object_cube_2_geom" class="paper_cube_contact"
-            type="box" size="0.010 0.010 0.010" mass="0.035"/>
-    </body>
-    <body name="paper_object_cube_3" pos="0.40 -0.08 0.290">
-      <freejoint/>
-      <geom name="paper_object_cube_3_geom" class="paper_cube_contact"
             type="box" size="0.015 0.015 0.015" mass="0.075"/>
     </body>
-    <body name="paper_object_cube_4" pos="0.40 -0.08 0.295">
+    <body name="paper_object_cube_3" pos="0.40 -0.08 0.295">
+      <freejoint/>
+      <geom name="paper_object_cube_3_geom" class="paper_cube_contact"
+            type="box" size="0.020 0.020 0.020" mass="0.135"/>
+    </body>
+    <body name="paper_object_cube_4" pos="0.40 -0.08 0.300">
       <freejoint/>
       <geom name="paper_object_cube_4_geom" class="paper_cube_contact"
-            type="box" size="0.020 0.020 0.020" mass="0.135"/>
+            type="box" size="0.025 0.025 0.025" mass="0.200"/>
     </body>
 
     <!-- Spheres used only by the isolated geometry-to-plate scene. -->
@@ -63,25 +63,24 @@
             type="sphere" size="0.030" mass="0.101"/>
     </body>
 
-    <!-- Insert Object dimensions, laid on their side exactly as in that
-         scene: medium 8x3, large 10x5 and small 9x4 cm. -->
-    <body name="paper_object_box_medium" pos="0.40 -0.08 0.290"
+    <!-- Rectangular blocks: medium 6x6x8, large 7x7x10 and small 4x4x7 cm. -->
+    <body name="paper_object_box_medium" pos="0.40 -0.08 0.305"
           quat="0.707106781 0 0.707106781 0">
       <freejoint/>
       <geom name="paper_object_box_medium_geom" class="paper_object_contact"
-            type="box" size="0.015 0.015 0.040" density="600"/>
+            type="box" size="0.030 0.030 0.040" density="600"/>
     </body>
-    <body name="paper_object_box_large" pos="0.40 -0.08 0.300"
+    <body name="paper_object_box_large" pos="0.40 -0.08 0.310"
           quat="0.707106781 0 0.707106781 0">
       <freejoint/>
       <geom name="paper_object_box_large_geom" class="paper_object_contact"
-            type="box" size="0.025 0.025 0.050" density="600"/>
+            type="box" size="0.035 0.035 0.050" density="600"/>
     </body>
     <body name="paper_object_box_small" pos="0.40 -0.08 0.295"
           quat="0.707106781 0 0.707106781 0">
       <freejoint/>
       <geom name="paper_object_box_small_geom" class="paper_object_contact"
-            type="box" size="0.020 0.020 0.045" density="600"/>
+            type="box" size="0.020 0.020 0.035" density="600"/>
     </body>
     <body name="paper_object_cylinder_medium" pos="0.40 -0.08 0.290"
           quat="0.707106781 0 0.707106781 0">
@@ -111,19 +110,19 @@
       <freejoint/>
       <geom name="paper_object_box_medium_upright_geom"
             class="paper_object_contact" type="box"
-            size="0.015 0.015 0.040" density="600"/>
+            size="0.030 0.030 0.040" density="600"/>
     </body>
     <body name="paper_object_box_large_upright" pos="0.40 -0.08 0.325">
       <freejoint/>
       <geom name="paper_object_box_large_upright_geom"
             class="paper_object_contact" type="box"
-            size="0.025 0.025 0.050" density="600"/>
+            size="0.035 0.035 0.050" density="600"/>
     </body>
-    <body name="paper_object_box_small_upright" pos="0.40 -0.08 0.320">
+    <body name="paper_object_box_small_upright" pos="0.40 -0.08 0.310">
       <freejoint/>
       <geom name="paper_object_box_small_upright_geom"
             class="paper_object_contact" type="box"
-            size="0.020 0.020 0.045" density="600"/>
+            size="0.020 0.020 0.035" density="600"/>
     </body>
     <body name="paper_object_cylinder_medium_upright" pos="0.40 -0.08 0.315">
       <freejoint/>
@@ -147,27 +146,27 @@
     <!-- Every white target region is 1 cm wider and longer than before. -->
     <body name="paper_decal_cube_2" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_2_geom" class="paper_decal_visual"
-            size="0.020 0.020 0.0001"/>
+            size="0.025 0.025 0.0001"/>
     </body>
     <body name="paper_decal_cube_3" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_3_geom" class="paper_decal_visual"
-            size="0.025 0.025 0.0001"/>
+            size="0.030 0.030 0.0001"/>
     </body>
     <body name="paper_decal_cube_4" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cube_4_geom" class="paper_decal_visual"
-            size="0.030 0.030 0.0001"/>
+            size="0.035 0.035 0.0001"/>
     </body>
     <body name="paper_decal_box_medium" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_medium_geom" class="paper_decal_visual"
-            size="0.050 0.025 0.0001"/>
+            size="0.050 0.040 0.0001"/>
     </body>
     <body name="paper_decal_box_large" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_large_geom" class="paper_decal_visual"
-            size="0.060 0.035 0.0001"/>
+            size="0.060 0.045 0.0001"/>
     </body>
     <body name="paper_decal_box_small" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_small_geom" class="paper_decal_visual"
-            size="0.055 0.030 0.0001"/>
+            size="0.045 0.030 0.0001"/>
     </body>
     <body name="paper_decal_cylinder_medium" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_cylinder_medium_geom" class="paper_decal_visual"
@@ -183,11 +182,11 @@
     </body>
     <body name="paper_decal_box_medium_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_medium_upright_geom"
-            class="paper_decal_visual" size="0.025 0.025 0.0001"/>
+            class="paper_decal_visual" size="0.040 0.040 0.0001"/>
     </body>
     <body name="paper_decal_box_large_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_large_upright_geom"
-            class="paper_decal_visual" size="0.035 0.035 0.0001"/>
+            class="paper_decal_visual" size="0.045 0.045 0.0001"/>
     </body>
     <body name="paper_decal_box_small_upright" pos="0.60 0.08 0.27535">
       <geom name="paper_decal_box_small_upright_geom"

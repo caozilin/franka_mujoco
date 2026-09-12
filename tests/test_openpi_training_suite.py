@@ -98,15 +98,15 @@ def test_model_directory_label_includes_checkpoint_version(tmp_path):
         task="*", count=1, output_root=tmp_path / "results",
     )
     v2 = openpi_runner._model_directory_label(config, {
-        "policy_config": "pi05_franka_mujoco_joint19",
-        "checkpoint_path": "/checkpoints/franka_mujoco_v2_joint19_lora/30000",
+        "policy_config": "pi05_franka_mujoco_joint15",
+        "checkpoint_path": "/checkpoints/franka_mujoco_v2_joint15_lora/30000",
     })
     v3 = openpi_runner._model_directory_label(config, {
-        "policy_config": "pi05_franka_mujoco_joint19",
-        "checkpoint_path": "/checkpoints/franka_mujoco_v3_joint19_lora/30000",
+        "policy_config": "pi05_franka_mujoco_joint15",
+        "checkpoint_path": "/checkpoints/franka_mujoco_v3_joint15_lora/30000",
     })
-    assert v2 == "pi05_franka_mujoco_joint19_v2_30000"
-    assert v3 == "pi05_franka_mujoco_joint19_v3_30000"
+    assert v2 == "pi05_franka_mujoco_joint15_v2_30000"
+    assert v3 == "pi05_franka_mujoco_joint15_v3_30000"
 
 
 def test_workspace_boundary_suite_marks_all_tasks_and_accepts_any_count(
@@ -249,7 +249,7 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     xarm_tasks = dataset_tasks_for_robot(dataset_root, "xarm7")
     ur5e_tasks = dataset_tasks_for_robot(dataset_root, "ur5e")
 
-    assert len(panda_tasks) == 26
+    assert len(panda_tasks) == 27
     assert len(xarm_tasks) == len(ur5e_tasks) == 11
     assert all(not task.directory.exists() for task in panda_tasks)
     assert all(task.width == 640 and task.height == 480 for task in panda_tasks)

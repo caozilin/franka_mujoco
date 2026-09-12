@@ -7,10 +7,10 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from ..config import WORKCELL_ELEVATION_M
+from ..config import TABLE_ELEVATION_M
 
 
-_CANONICAL_TABLE_CENTER_M = np.array((0.49, 0.0, 0.75))
+_CANONICAL_TABLE_CENTER_M = np.array((0.49, 0.0, 0.65))
 # Keep authored task layouts inside the high-quality part of every robot's
 # tabletop workspace.  Robot-specific table translations place this centre at
 # the calibrated manipulation centre; contracting around it moves both near
@@ -24,6 +24,12 @@ _INSERT_OBJECT_SIZES = (
     ("large", 0.100, 0.050),
     ("small", 0.090, 0.040),
 )
+_GEOMETRY_BOX_SIZES = (
+    ("medium", 0.080, 0.060),
+    ("large", 0.100, 0.070),
+    ("small", 0.070, 0.040),
+)
+_GEOMETRY_CUBE_EDGES = ((2, 0.030), (3, 0.040), (4, 0.050))
 _INSERT_OBJECT_SHAPES = ("box", "cylinder")
 _INSERT_OBJECT_COLORS = ("red", "green", "blue")
 _INSERT_CONTAINER_MODES = ("up", "front_left", "front_right")
@@ -46,6 +52,7 @@ GEOMETRY_REGION_CUBE_SCENE = "Geometry Region - Cube"
 GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE = "Geometry Region - Upright Cylinder"
 GEOMETRY_REGION_CYLINDER_LYING_SCENE = "Geometry Region - Lying Cylinder"
 CYLINDER_TO_NARROW_BOX_SCENE = "Cylinder to Narrow Box"
+BOX_TO_NARROW_BOX_SCENE = "Lying Box to Narrow Box"
 TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE = (
     "Tolerance Discrimination - Lying Box"
 )
@@ -163,6 +170,10 @@ _GEOMETRY_SCENE_VARIANTS = {
         (f"narrow_box_cylinder_{size}", f"narrow_box_{size}")
         for size in ("small", "medium", "large")
     ),
+    BOX_TO_NARROW_BOX_SCENE: tuple(
+        (f"narrow_box_block_{size}", f"block_narrow_box_{size}")
+        for size in ("small", "medium", "large")
+    ),
 }
 _POT_LID_SCENE_VARIANTS = {
     scene_name: tuple(
@@ -210,10 +221,20 @@ _COMPOSED_SCENE_VARIANTS = {
 }
 _GEOMETRY_COLORS = np.array((
     (0.88, 0.12, 0.10, 1.0),
-    (0.10, 0.56, 0.92, 1.0),
+    (0.95, 0.78, 0.08, 1.0),
+    (0.58, 0.22, 0.82, 1.0),
     (0.12, 0.72, 0.28, 1.0),
+    (0.10, 0.56, 0.92, 1.0),
+    (0.95, 0.38, 0.08, 1.0),
 ))
-_GEOMETRY_COLOR_NAMES = ("red", "blue", "green")
+_GEOMETRY_COLOR_NAMES = (
+    "red", "yellow", "purple", "green", "blue", "orange",
+)
+_COLOR_RANDOMIZED_GEOMETRY_SCENES = frozenset((
+    *_GEOMETRY_SCENE_VARIANTS,
+    "Paper Placement",
+    "Ball + Paper Placement",
+))
 
 
 @dataclass(frozen=True)
@@ -242,6 +263,7 @@ class SceneManager:
         "Blocks", "Pot + lid", "Water bottles", "Fruits",
         "Packaged food", "Tableware", "Sports balls", "Cups",
         "Cylindrical containers", "Rectangular objects", "RoboCasa saucepans",
+        "Trays",
         "RoboTwin bottles",
         "Adjust Bottle",
         ADJUST_CYLINDRICAL_BOTTLE_SCENE,
@@ -259,6 +281,7 @@ class SceneManager:
         "Close Pot Lid",
         *GEOMETRY_TRAINING_SCENES,
         CYLINDER_TO_NARROW_BOX_SCENE,
+        BOX_TO_NARROW_BOX_SCENE,
         TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         *INDEPENDENT_POT_LID_SCENES,
         *UNSEEN_OBJECT_SCENES,
@@ -458,6 +481,7 @@ class SceneManager:
         _ObjectState("rect_invitation_kit", "Rectangular objects", (0.60, 0.08, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("rect_three_ink_pack", "Rectangular objects", (0.60, 0.24, 0.275, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("rect_elderberry_box", "Rectangular objects", (0.42, 0.0, 0.275, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("tray_khaki_medium", "Trays"),
         _ObjectState("robocasa_saucepan_002", "RoboCasa saucepans", (0.42, -0.24, 0.320818615, 0.707106781, 0.0, 0.0, -0.707106781)),
         _ObjectState("robocasa_lid_002", "RoboCasa saucepans", (0.42, -0.24, 0.379818615, 0.707106781, 0.0, 0.0, -0.707106781)),
         _ObjectState("robocasa_saucepan_003", "RoboCasa saucepans", (0.42, 0.0, 0.313306210, 0.707106781, 0.0, 0.0, -0.707106781)),
@@ -571,14 +595,14 @@ class SceneManager:
         ),
         *(
             _ObjectState(
-                f"paper_object_cube_{size}",
+                f"paper_object_cube_{legacy_size}",
                 "Paper Placement",
                 (
-                    0.40, -0.08, 0.275 + size / 200.0,
+                    0.40, -0.08, 0.275 + 0.5 * edge,
                     1.0, 0.0, 0.0, 0.0,
                 ),
             )
-            for size in (2, 3, 4)
+            for legacy_size, edge in _GEOMETRY_CUBE_EDGES
         ),
         *(
             _ObjectState(
@@ -595,35 +619,58 @@ class SceneManager:
         ),
         *(
             _ObjectState(
-                f"paper_object_{shape}_{size_name}",
+                f"paper_object_box_{size_name}",
                 "Paper Placement",
                 (
                     0.40, -0.08, 0.275 + 0.5 * width,
                     0.707106781, 0.0, 0.707106781, 0.0,
                 ),
             )
-            for shape in ("box", "cylinder")
+            for size_name, _, width in _GEOMETRY_BOX_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"paper_object_cylinder_{size_name}",
+                "Paper Placement",
+                (
+                    0.40, -0.08, 0.275 + 0.5 * width,
+                    0.707106781, 0.0, 0.707106781, 0.0,
+                ),
+            )
             for size_name, _, width in _INSERT_OBJECT_SIZES
         ),
         *(
             _ObjectState(
-                f"paper_object_{shape}_{size_name}_upright",
+                f"paper_object_box_{size_name}_upright",
                 "Paper Placement",
                 (
                     0.40, -0.08, 0.275 + 0.5 * length,
                     1.0, 0.0, 0.0, 0.0,
                 ),
             )
-            for shape in ("box", "cylinder")
+            for size_name, length, _ in _GEOMETRY_BOX_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"paper_object_cylinder_{size_name}_upright",
+                "Paper Placement",
+                (
+                    0.40, -0.08, 0.275 + 0.5 * length,
+                    1.0, 0.0, 0.0, 0.0,
+                ),
+            )
             for size_name, length, _ in _INSERT_OBJECT_SIZES
         ),
         *(
             _ObjectState(
-                f"paper_object_cube_{size}",
+                f"paper_object_cube_{legacy_size}",
                 "Ball + Paper Placement",
-                (0.40, 0.14, 0.275 + 0.005 * size, 1.0, 0.0, 0.0, 0.0),
+                (
+                    0.40, 0.14, 0.275 + 0.5 * edge,
+                    1.0, 0.0, 0.0, 0.0,
+                ),
             )
-            for size in (2, 3, 4)
+            for legacy_size, edge in _GEOMETRY_CUBE_EDGES
         ),
         *(
             _ObjectState(f"paper_decal_cube_{size}", "Paper Placement")
@@ -670,6 +717,24 @@ class SceneManager:
             _ObjectState(
                 f"narrow_box_{size_name}",
                 CYLINDER_TO_NARROW_BOX_SCENE,
+            )
+            for size_name in ("small", "medium", "large")
+        ),
+        *(
+            _ObjectState(
+                f"narrow_box_block_{size_name}",
+                BOX_TO_NARROW_BOX_SCENE,
+                (
+                    0.36, -0.10, 0.275 + 0.5 * width,
+                    0.707106781, 0.0, 0.707106781, 0.0,
+                ),
+            )
+            for size_name, _, width in _GEOMETRY_BOX_SIZES
+        ),
+        *(
+            _ObjectState(
+                f"block_narrow_box_{size_name}",
+                BOX_TO_NARROW_BOX_SCENE,
             )
             for size_name in ("small", "medium", "large")
         ),
@@ -767,7 +832,7 @@ class SceneManager:
                 model.body_pos[table_id] - _CANONICAL_TABLE_CENTER_M
             )
             self._base_workspace_offset = (
-                np.array((0.0, 0.0, WORKCELL_ELEVATION_M))
+                np.array((0.0, 0.0, TABLE_ELEVATION_M))
                 + nominal_table_delta
             )
         self._workspace_offset = self._base_workspace_offset.copy()
@@ -889,10 +954,11 @@ class SceneManager:
                 # gravity cannot reintroduce an invisible collision.
                 data.qpos[qpos_address:qpos_address + 7] = (-10.0, -10.0, -10.0, 1.0, 0.0, 0.0, 0.0)
             data.qvel[dof_address:dof_address + 6] = 0.0
-        if scene_name in _GEOMETRY_SCENE_VARIANTS:
+        if scene_name in _COLOR_RANDOMIZED_GEOMETRY_SCENES:
             for body_name in self._active_body_names:
                 if not body_name.startswith((
                     "paper_object_", "narrow_box_cylinder_",
+                    "narrow_box_block_",
                 )):
                     continue
                 geom_ids = self._geoms[body_name]
@@ -1023,11 +1089,20 @@ class SceneManager:
     @property
     def active_geometry_color_name(self) -> str | None:
         """Return the rendered geometry color for the active training scene."""
-        if self.current_name not in _GEOMETRY_SCENE_VARIANTS:
+        if self.current_name not in _COLOR_RANDOMIZED_GEOMETRY_SCENES:
             return None
         return _GEOMETRY_COLOR_NAMES[
             self._selected_color % len(_GEOMETRY_COLOR_NAMES)
         ]
+
+    @property
+    def active_geometry_color_rgba(self) -> np.ndarray | None:
+        """Return the color paired with ``active_geometry_color_name``."""
+        if self.current_name not in _COLOR_RANDOMIZED_GEOMETRY_SCENES:
+            return None
+        return _GEOMETRY_COLORS[
+            self._selected_color % len(_GEOMETRY_COLORS)
+        ].copy()
 
     def set_layout_pose(
         self,

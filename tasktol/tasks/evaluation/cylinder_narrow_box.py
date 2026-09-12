@@ -30,8 +30,12 @@ def _required_id(
     return int(object_id)
 
 
-def _active_pair(model: mujoco.MjModel) -> tuple[str, str]:
-    cylinders: list[str] = []
+def _active_pair(
+    model: mujoco.MjModel,
+    object_prefix: str,
+    box_prefix: str,
+) -> tuple[str, str]:
+    objects: list[str] = []
     boxes: list[str] = []
     for body_id in range(model.nbody):
         name = mujoco.mj_id2name(
@@ -40,44 +44,54 @@ def _active_pair(model: mujoco.MjModel) -> tuple[str, str]:
         geom_ids = np.flatnonzero(model.geom_bodyid == body_id)
         if not np.any(model.geom_contype[geom_ids] != 0):
             continue
-        if name.startswith("narrow_box_cylinder_"):
-            cylinders.append(name)
-        elif name.startswith("narrow_box_"):
+        if name.startswith(object_prefix):
+            objects.append(name)
+        elif name.startswith(box_prefix):
             boxes.append(name)
-    if len(cylinders) != 1 or len(boxes) != 1:
+    if len(objects) != 1 or len(boxes) != 1:
         raise RuntimeError(
             "Expected one active narrow-box task pair, found "
-            f"{cylinders=} and {boxes=}",
+            f"{objects=} and {boxes=}",
         )
-    size = cylinders[0].removeprefix("narrow_box_cylinder_")
-    if boxes[0] != f"narrow_box_{size}":
-        raise RuntimeError("Active cylinder and narrow box sizes do not match")
-    return cylinders[0], boxes[0]
+    size = objects[0].removeprefix(object_prefix)
+    if boxes[0] != f"{box_prefix}{size}":
+        raise RuntimeError("Active object and narrow box sizes do not match")
+    return objects[0], boxes[0]
 
 
-def _cylinder_world_points(
+def _object_world_points(
     model: mujoco.MjModel,
     data: mujoco.MjData,
     geom_id: int,
 ) -> np.ndarray:
-    radius = float(model.geom_size[geom_id, 0])
-    half_length = float(model.geom_size[geom_id, 1])
-    angles = np.linspace(0.0, 2.0 * np.pi, 96, endpoint=False)
-    local = np.array([
-        (
-            radius * np.cos(angle),
-            radius * np.sin(angle),
-            axial,
-        )
-        for axial in (-half_length, half_length)
-        for angle in angles
-    ])
+    geom_type = int(model.geom_type[geom_id])
+    if geom_type == int(mujoco.mjtGeom.mjGEOM_BOX):
+        half_extents = model.geom_size[geom_id, :3]
+        local = np.array([
+            (x, y, z)
+            for x in (-half_extents[0], half_extents[0])
+            for y in (-half_extents[1], half_extents[1])
+            for z in (-half_extents[2], half_extents[2])
+        ])
+    else:
+        radius = float(model.geom_size[geom_id, 0])
+        half_length = float(model.geom_size[geom_id, 1])
+        angles = np.linspace(0.0, 2.0 * np.pi, 96, endpoint=False)
+        local = np.array([
+            (
+                radius * np.cos(angle),
+                radius * np.sin(angle),
+                axial,
+            )
+            for axial in (-half_length, half_length)
+            for angle in angles
+        ])
     rotation = data.geom_xmat[geom_id].reshape(3, 3)
     return data.geom_xpos[geom_id] + local @ rotation.T
 
 
 class CylinderNarrowBoxEvaluator:
-    """Require a grasped, lifted, released and stable cylinder inside its box."""
+    """Require a grasped, lifted, released and stable object inside its box."""
 
     def __init__(
         self,
@@ -87,11 +101,17 @@ class CylinderNarrowBoxEvaluator:
         stable_frames: int = 5,
         linear_speed_limit_m_s: float = 0.03,
         angular_speed_limit_rad_s: float = 0.30,
+        object_prefix: str = "narrow_box_cylinder_",
+        box_prefix: str = "narrow_box_",
+        object_label: str = "cylinder",
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
         self.model = model
-        self.cylinder_name, self.box_name = _active_pair(model)
+        self.object_label = object_label
+        self.cylinder_name, self.box_name = _active_pair(
+            model, object_prefix, box_prefix,
+        )
         self.cylinder_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, self.cylinder_name,
         )
@@ -193,7 +213,7 @@ class CylinderNarrowBoxEvaluator:
             self._ever_lifted = True
             self._subgoals["lifted"] = True
 
-        points = _cylinder_world_points(
+        points = _object_world_points(
             self.model, data, self.cylinder_geom,
         )
         box_center = data.xpos[self.box_body].copy()
@@ -290,4 +310,23 @@ class CylinderNarrowBoxEvaluator:
         }
 
 
-__all__ = ("CylinderNarrowBoxEvaluator",)
+class BoxNarrowBoxEvaluator(CylinderNarrowBoxEvaluator):
+    """Evaluate placement of a lying rectangular block in a narrow box."""
+
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData | None = None,
+        **kwargs,
+    ) -> None:
+        super().__init__(
+            model,
+            data,
+            object_prefix="narrow_box_block_",
+            box_prefix="block_narrow_box_",
+            object_label="rectangular block",
+            **kwargs,
+        )
+
+
+__all__ = ("BoxNarrowBoxEvaluator", "CylinderNarrowBoxEvaluator")

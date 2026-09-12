@@ -15,6 +15,7 @@ from typing import Any
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
@@ -48,6 +49,7 @@ from ..tasks.catalog import (
     BALL_TO_PLATE_TASK,
     BANANA_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
+    BOX_TO_NARROW_BOX_TASK,
     CLICK_BELL_TASK,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
@@ -125,7 +127,7 @@ class DatasetScene:
 
 
 _SIZES = ("small", "medium", "large")
-_COLORS = ("red", "green", "blue")
+_COLORS = ("red", "yellow", "purple", "green", "blue", "orange")
 
 
 def _geometry_task(
@@ -199,6 +201,14 @@ TRAINING_DATASET_SCENES = (
             orientation="lying",
         ),
     )),
+    DatasetScene("box_to_narrow_box", TRAINING_TASK_GROUP, BOX_TO_NARROW_BOX_SCENE, (
+        _geometry_task(
+            "box_to_narrow_box",
+            BOX_TO_NARROW_BOX_TASK,
+            "Place the lying rectangular block in the narrow wooden box",
+            orientation="lying",
+        ),
+    )),
     DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
         DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
                     VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
@@ -237,7 +247,7 @@ TRAINING_DATASET_SCENES = (
     DatasetScene("rotate_knob", TRAINING_TASK_GROUP, "Rotate Knob", (
         DatasetTask("rotate_knob", ROTATE_KNOB_TASK, 3,
                     ("Rotate the knob clockwise by 90 degrees",),
-                    VariantContract(sizes=_SIZES, colors=_COLORS)),
+                    VariantContract(sizes=_SIZES, colors=("red", "green", "blue"))),
     )),
     DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
         DatasetTask("banana_to_plate", BANANA_TO_PLATE_TASK, 1, ("Place the banana on the plate",)),

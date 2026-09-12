@@ -20,6 +20,7 @@ import numpy as np
 
 from ...geometry import canonical_rotation_vector, rotation_matrix
 from ...tolerance.annotations import box_tolerance_frame
+from ...tolerance.frame import heading_code
 
 
 STATIC_ROOT = Path(__file__).with_name("static")
@@ -271,9 +272,12 @@ class DatasetCatalog:
                         "subtask_index": subtask_index,
                         "source_phase": name,
                         "stage_target_pose": stage.get("stage_target_pose", {}),
-                        "tolerance_frame_rotation_vector_base_rad": stage.get(
-                            "tolerance_frame_rotation_vector_base_rad", [0.0, 0.0, 0.0]
-                        ),
+                        "tolerance_frame_code": heading_code(rotation_matrix(
+                            stage.get(
+                                "tolerance_frame_rotation_vector_base_rad",
+                                [0.0, 0.0, 0.0],
+                            )
+                        )).tolist(),
                         "rotation_tolerance_rad": (
                             [0.0] * 6
                             if name in ("grasp", "release")
@@ -282,8 +286,8 @@ class DatasetCatalog:
                         "rotation_tolerance_profile": name,
                     })
 
-        # Current benchmark rollouts store stage truth and joint19 prediction
-        # per frame rather than the legacy episode-level oracle. Build a
+        # Current benchmark rollouts store stage truth and joint15 prediction
+        # per frame rather than the episode-level oracle. Build a
         # viewer-only annotation for every frame so the dataset inspector and
         # timeline can render changing model/EMA parameters without flattening
         # them into one stage-wide value.
@@ -329,19 +333,13 @@ class DatasetCatalog:
             runtime = runtime if isinstance(runtime, dict) else {}
             prediction = frame.get("policy_task_tolerance_prediction")
             prediction = prediction if isinstance(prediction, dict) else {}
-            ema = prediction.get("ema")
-            ema = ema if isinstance(ema, dict) else {}
+            descriptor = prediction.get("descriptor_filter")
+            descriptor = descriptor if isinstance(descriptor, dict) else {}
 
             target_matrix = matrix_value(
                 runtime.get("stage_target_rotation_matrix")
             )
             target_source = runtime.get("parameter_source")
-            if target_matrix is None:
-                target_matrix = matrix_value(
-                    ema.get("stage_target_rotation_matrix")
-                )
-                if target_matrix is not None:
-                    target_source = "joint19_ema_not_applied"
             if target_matrix is None:
                 target_matrix = matrix_value(truth_pose.get("rotation_matrix"))
                 if target_matrix is not None:
@@ -368,8 +366,8 @@ class DatasetCatalog:
             bounds_source = runtime.get("parameter_source")
             respect_runtime_axes = bool(bounds is not None)
             if not isinstance(bounds, list) or len(bounds) != 6:
-                bounds = ema.get("rotation_tolerance_rad")
-                bounds_source = "joint19_ema_not_applied"
+                bounds = descriptor.get("rotation_tolerance_rad")
+                bounds_source = "joint15_descriptor_not_applied"
                 respect_runtime_axes = False
             if not isinstance(bounds, list) or len(bounds) != 6:
                 bounds = (
@@ -400,9 +398,7 @@ class DatasetCatalog:
                         target_matrix,
                     ).tolist(),
                 },
-                "tolerance_frame_rotation_vector_base_rad": (
-                    canonical_rotation_vector(tolerance_matrix).tolist()
-                ),
+                "tolerance_frame_code": heading_code(tolerance_matrix).tolist(),
                 "rotation_tolerance_rad": bounds,
                 "rotation_tolerance_profile": phase,
                 "viewer_parameter_source": {

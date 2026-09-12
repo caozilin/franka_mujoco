@@ -122,7 +122,7 @@ uv run python annotate_tolerance.py --scene ball_plate_then_block_paper --task b
 uv run python annotate_tolerance.py --scene fruit_receptacles --task banana_plate_then_pear_bowl --robot panda
 
 # 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
-# 固定候选为 rx={10,20,30}、ry={10,20,30}、rz={15,30,45} 度；
+# 固定候选为 rx/ry/rz={10,20,30} 度；
 # 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.2倍；任务目录已有 episode 时使用全部 episode，否则使用20个确定性随机 seed。
 uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.2 --bs 10
 保存优化器容差rollout： --save-dataset-tolerance-videos
@@ -173,10 +173,10 @@ uv run python benchmark_openpi.py "Blue block -> plate" 10 --no-environment-rand
 # 使用数据集预先计算的等价 oracle 容差参数。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
 
-# 使用 pi05_franka_mujoco_joint16 预测的阶段目标、容差坐标系和旋转容差。
+# 使用 pi05_franka_mujoco_joint15 预测二维容差坐标系 code 和六维旋转容差。
 # 不添加该参数时仍会记录预测字段，但六个轴全部保持 Specific。
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy
-#Joint19客户端
+#Joint15客户端
 uv run python benchmark_openpi.py `
   --all-training-tasks `
   --episodes-per-task 3 `
@@ -185,7 +185,7 @@ uv run python benchmark_openpi.py `
   --host 127.0.0.1 `
   --port 8000 `
   --tolerance policy `
-  --run-name joint19_policy_tolerance
+  --run-name joint15_policy_tolerance
   
 uv run python benchmark_openpi.py `
   --all-training-tasks `
@@ -195,7 +195,7 @@ uv run python benchmark_openpi.py `
   --host 127.0.0.1 `
   --port 8000 `
   --tolerance policy `
-  --run-name joint19_policy_tolerance
+  --run-name joint15_policy_tolerance
 
 uv run python benchmark_openpi.py `
   --all-training-tasks `
@@ -205,7 +205,7 @@ uv run python benchmark_openpi.py `
   --host 127.0.0.1 `
   --port 8000 `
   --tolerance off `
-  --run-name joint19_no_tolerance
+  --run-name joint15_no_tolerance
 
 uv run python benchmark_openpi.py `
   --all-unseen-object-tasks `
@@ -215,7 +215,7 @@ uv run python benchmark_openpi.py `
   --host 127.0.0.1 `
   --port 8000 `
   --tolerance policy `
-  --run-name joint19_unseen_objects 、
+  --run-name joint15_unseen_objects 、
 
 uv run python benchmark_openpi.py `
   --all-unseen-object-tasks `
@@ -225,4 +225,4 @@ uv run python benchmark_openpi.py `
   --host 127.0.0.1 `
   --port 8000 `
   --tolerance policy `
-  --run-name joint19_unseen_objects
+  --run-name joint15_unseen_objects

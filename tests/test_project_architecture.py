@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pytest
 
 from tasktol.benchmark.metrics import (
     BenchmarkEpisodeResult,
@@ -28,7 +29,7 @@ def _stage(phase: ManipulationPhase, limits: tuple[float, float, float]) -> Stag
 def main() -> None:
     tolerance = TaskTolerance(
         pregrasp=_stage(ManipulationPhase.PREGRASP, (0.0, math.pi / 6.0, 0.0)),
-        postgrasp=_stage(ManipulationPhase.POSTGRASP, (0.0, 0.0, math.pi / 4.0)),
+        postgrasp=_stage(ManipulationPhase.POSTGRASP, (0.0, 0.0, math.pi / 6.0)),
     )
     np.testing.assert_array_equal(tolerance.pregrasp.ranged_axes, (False, True, False))
     np.testing.assert_array_equal(tolerance.postgrasp.ranged_axes, (False, False, True))
@@ -41,6 +42,8 @@ def main() -> None:
     )
     np.testing.assert_allclose(asymmetric.negative_limits_rad, np.radians((5.0, 0.0, 30.0)))
     np.testing.assert_allclose(asymmetric.positive_limits_rad, np.radians((10.0, 20.0, 0.0)))
+    with pytest.raises(ValueError, match="must not exceed 30 degrees"):
+        _stage(ManipulationPhase.PREGRASP, (0.0, 0.0, math.radians(31.0)))
 
     observation = franka_mujoco_observation(
         np.array((0.4, 0.0, 0.5)), np.array((math.pi, 0.0, 0.0)),

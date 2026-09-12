@@ -101,7 +101,7 @@ class CounterfactualSearchConfig:
     task: str = "geometry_plate_box_upright"
     robot_uid: str = "panda"
     execution_mode: str = "simulation"
-    trials_per_value: int = 20
+    trials_per_value: int = 50
     sqp_evaluation_trials: int = 20
     minimum_success_rate: float = 0.90
     axis_candidate_angles_deg: tuple[

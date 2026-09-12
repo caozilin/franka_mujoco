@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 
 import numpy as np
+import pytest
 from websockets.sync.server import ServerConnection, serve
 
 from tasktol.policies.openpi import client as adapter
@@ -21,7 +22,6 @@ from tasktol.data.collector import (
     _openpi_video_frame,
     _task_metadata,
 )
-from tasktol.geometry import canonical_rotation_vector, rotation_matrix
 
 
 class _ChunkPolicy(BasePolicy):
@@ -117,14 +117,13 @@ def test_adapter_round_trip_over_local_websocket() -> None:
 
 
 def test_adapter_preserves_aligned_task_tolerance_output() -> None:
-    target_rotation = rotation_matrix(np.array((np.pi, 0.1, 0.2)))
-    target_6d = np.concatenate((target_rotation[:, 0], target_rotation[:, 1]))
+    frame_code = np.array((0.6, 0.8))
     def handler(connection: ServerConnection) -> None:
-        connection.send(msgpack_numpy.packb({"model": "joint19"}))
+        connection.send(msgpack_numpy.packb({"model": "joint15"}))
         msgpack_numpy.unpackb(connection.recv())
         connection.send(msgpack_numpy.packb({
             "actions": np.arange(32 * 7, dtype=float).reshape(32, 7),
-            "stage_target_pose": np.tile(target_6d, (32, 1)),
+            "tolerance_frame_code": np.tile(frame_code, (32, 1)),
             "rotation_tolerance": np.tile((0.0, 0.0, 0.5, 0.5, 0.0, 0.0), (32, 1)),
         }))
 
@@ -137,15 +136,10 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
         ))
         result = policy.infer({"prompt": "pick"})
         assert result["actions"].shape == (32, 7)
-        assert result["stage_target_pose"].shape == (32, 6)
+        assert result["tolerance_frame_code"].shape == (32, 2)
         assert "tolerance_frame" not in result
         assert result["rotation_tolerance"].shape == (32, 6)
-        np.testing.assert_allclose(
-            adapter.rotation_6d_to_matrix(
-                result["stage_target_pose"][7], "test target",
-            ),
-            target_rotation, atol=1e-12,
-        )
+        np.testing.assert_allclose(result["tolerance_frame_code"][7], frame_code)
     finally:
         server.shutdown()
         thread.join(timeout=2.0)
@@ -154,7 +148,7 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
 def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
     steps = _policy_steps({
         "actions": np.column_stack((np.arange(3), np.zeros((3, 6)))),
-        "stage_target_pose": np.tile((1.0, 0.0, 0.0, 0.0, 1.0, 0.0), (3, 1)),
+        "tolerance_frame_code": np.tile((0.0, 1.0), (3, 1)),
         "rotation_tolerance": np.column_stack((
             np.arange(3) + 30, np.arange(3) + 30,
             np.zeros((3, 4)),
@@ -162,13 +156,19 @@ def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
     })
     for index, step in enumerate(steps):
         assert step.action[0] == index
-        np.testing.assert_allclose(
-            step.stage_target_rotation_6d,
-            (1.0, 0.0, 0.0, 0.0, 1.0, 0.0),
-        )
+        np.testing.assert_allclose(step.tolerance_frame_code, (0.0, 1.0))
         assert step.rotation_tolerance_rad[0] == index + 30
     legacy = _policy_steps(np.zeros((2, 7)))
     assert len(legacy) == 2 and not legacy[0].has_predicted_tolerance
+
+
+def test_runner_rejects_obsolete_joint19_output() -> None:
+    with pytest.raises(KeyError, match="obsolete 'stage_target_pose'"):
+        _policy_steps({
+            "actions": np.zeros((1, 7)),
+            "stage_target_pose": np.zeros((1, 6)),
+            "rotation_tolerance": np.zeros((1, 6)),
+        })
 
 
 if __name__ == "__main__":

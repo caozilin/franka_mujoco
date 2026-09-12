@@ -135,7 +135,7 @@ def test_seeded_layout_is_reproducible_and_covers_sizes_and_colors() -> None:
             ),
         ))
     assert sizes == set(SPECS)
-    assert len(colors) == 3
+    assert len(colors) == 6
 
     model2, data2, _, manager2 = _activated()
     randomizer2 = ObjectLayoutRandomizer(model2, manager2)

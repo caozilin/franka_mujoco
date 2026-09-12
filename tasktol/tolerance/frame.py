@@ -9,6 +9,45 @@ import numpy as np
 from ..geometry import rotation_matrix, rotation_vector, project_to_rotation_matrix
 
 
+CANONICAL_HEADING_CODE = np.array((1.0, 0.0))
+HEADING_CODE_EPSILON = 1e-8
+
+
+def heading_code(stage_rotation: np.ndarray) -> np.ndarray:
+    """Encode a stage orientation as the tolerance frame's horizontal Y axis."""
+    rotation = np.asarray(stage_rotation, dtype=float)
+    if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
+        raise ValueError("Stage rotation must be a finite 3x3 matrix")
+    z_axis = np.array((0.0, 0.0, 1.0))
+    y_axis = rotation[:, 1].copy()
+    y_axis -= z_axis * float(y_axis @ z_axis)
+    if np.linalg.norm(y_axis) < HEADING_CODE_EPSILON:
+        projected_x = rotation[:, 0] - z_axis * float(rotation[:, 0] @ z_axis)
+        norm = float(np.linalg.norm(projected_x))
+        if norm < HEADING_CODE_EPSILON:
+            raise ValueError("Stage rotation has no stable horizontal heading")
+        y_axis = np.cross(z_axis, projected_x / norm)
+    code = y_axis[:2]
+    return code / np.linalg.norm(code)
+
+
+def frame_from_heading(code: np.ndarray) -> np.ndarray:
+    """Construct the gravity-aligned tolerance frame from ``[cos(phi), sin(phi)]``."""
+    heading = np.asarray(code, dtype=float)
+    if heading.shape != (2,) or not np.all(np.isfinite(heading)):
+        raise ValueError("Tolerance frame code must be a finite two-vector")
+    norm = float(np.linalg.norm(heading))
+    if norm < HEADING_CODE_EPSILON:
+        raise ValueError("Tolerance frame code norm is too small")
+    heading = heading / norm
+    y_axis = np.array((heading[0], heading[1], 0.0))
+    z_axis = np.array((0.0, 0.0, 1.0))
+    x_axis = np.cross(y_axis, z_axis)
+    x_axis /= np.linalg.norm(x_axis)
+    y_axis = np.cross(z_axis, x_axis)
+    return np.column_stack((x_axis, y_axis, z_axis))
+
+
 class ToleranceFrameEMA:
     """Stage-local exponential moving average on SO(3).
 
@@ -138,4 +177,11 @@ class ToleranceLimitsEMA:
         )
 
 
-__all__ = ("ToleranceFrameEMA", "ToleranceLimitsEMA")
+__all__ = (
+    "CANONICAL_HEADING_CODE",
+    "HEADING_CODE_EPSILON",
+    "ToleranceFrameEMA",
+    "ToleranceLimitsEMA",
+    "frame_from_heading",
+    "heading_code",
+)

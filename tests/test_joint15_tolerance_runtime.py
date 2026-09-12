@@ -1,4 +1,4 @@
-"""Joint19 pose/tolerance filtering and hard-coded oracle checks."""
+"""Joint15 frame-code/tolerance filtering and hard-coded oracle checks."""
 
 from __future__ import annotations
 
@@ -7,10 +7,9 @@ from pathlib import Path
 
 import numpy as np
 
-from tasktol.geometry import rotation_matrix
 from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.tasks.phases import ManipulationPhase
-from tasktol.tolerance.annotations import box_tolerance_frame
+from tasktol.tolerance.frame import frame_from_heading
 from tasktol.tolerance.prediction import (
     MODEL_TOLERANCE_MAXIMUM_RAD,
     StagePredictionDecoder,
@@ -21,20 +20,14 @@ from tasktol.tolerance.state import RotationalToleranceState
 from tasktol.tolerance.runtime import configure_rotation_axis_tasks
 
 
-def _rotation_6d(rotation: np.ndarray) -> np.ndarray:
-    return np.concatenate((rotation[:, 0], rotation[:, 1]))
-
-
-def test_joint19_decoder_is_stateless_and_leaves_ema_to_descriptor() -> None:
+def test_joint15_decoder_validates_code_and_leaves_fallback_to_state() -> None:
     decoder = StagePredictionDecoder()
-    identity = np.eye(3)
-    rotated = rotation_matrix(np.array((0.0, 0.0, np.pi / 2.0)))
     first = decoder.decode(
         ManipulationPhase.PREGRASP,
-        _rotation_6d(identity),
+        np.array((3.0, 4.0)),
         np.array((-1.0, 0.1, 0.2, 9.0, 0.3, 9.0)),
     )
-    np.testing.assert_allclose(first.target_rotation, identity)
+    np.testing.assert_allclose(first.frame_code, (3.0, 4.0))
     np.testing.assert_allclose(
         first.clipped_tolerance_bounds_rad,
         np.clip(
@@ -46,28 +39,21 @@ def test_joint19_decoder_is_stateless_and_leaves_ema_to_descriptor() -> None:
 
     second = decoder.decode(
         ManipulationPhase.PREGRASP,
-        _rotation_6d(rotated),
+        np.zeros(2),
         np.zeros(6),
     )
     np.testing.assert_allclose(
         second.tolerance_bounds_rad,
         np.zeros(6),
     )
-    np.testing.assert_allclose(second.target_rotation, rotated, atol=1e-12)
-    # Decoding still returns a proper SO(3) rotation.
-    np.testing.assert_allclose(
-        second.target_rotation.T @ second.target_rotation,
-        np.eye(3),
-        atol=1e-12,
-    )
-    assert np.isclose(np.linalg.det(second.target_rotation), 1.0)
+    np.testing.assert_allclose(second.frame_code, np.zeros(2))
 
     post = decoder.decode(
         ManipulationPhase.POSTGRASP,
-        _rotation_6d(rotated),
+        np.array((0.0, 1.0)),
         np.full(6, 0.1),
     )
-    np.testing.assert_allclose(post.target_rotation, rotated, atol=1e-12)
+    np.testing.assert_allclose(post.frame_code, (0.0, 1.0))
     np.testing.assert_allclose(post.tolerance_bounds_rad, np.full(6, 0.1))
 
 
@@ -76,20 +62,23 @@ def test_descriptor_alpha_one_tracks_each_decoded_prediction_exactly() -> None:
     state = RotationalToleranceState(tolerance_prediction_ema_alpha=1.0)
     semantic_key = ("task", "pregrasp", 0)
     for angle, bounds in ((0.1, 0.2), (0.7, 0.4)):
-        rotation = rotation_matrix(np.array((0.0, angle, 0.0)))
+        code = np.array((np.cos(angle), np.sin(angle)))
         prediction = decoder.decode(
             ManipulationPhase.PREGRASP,
-            _rotation_6d(rotation),
+            code,
             np.full(6, bounds),
         )
-        raw_frame = box_tolerance_frame(prediction.target_rotation)
+        normalized, raw_frame = state.resolve_tolerance_frame_code(
+            prediction.frame_code, stage_key=semantic_key,
+        )
         state.configure_stage(
             0,
-            prediction.target_rotation,
+            np.eye(3),
             raw_frame,
             np.full(3, bounds),
             stage_key=semantic_key,
         )
+        np.testing.assert_allclose(normalized, code, atol=1e-12)
         np.testing.assert_allclose(state.frame, raw_frame, atol=1e-12)
         np.testing.assert_allclose(state.negative_limits, bounds)
         np.testing.assert_allclose(state.positive_limits, bounds)
@@ -99,17 +88,20 @@ def test_raw_zero_mask_becomes_specific_while_ema_bounds_decay() -> None:
     decoder = StagePredictionDecoder()
     state = RotationalToleranceState(tolerance_prediction_ema_alpha=0.25)
     key = ("task", "pregrasp", 0)
-    rotation_6d = _rotation_6d(np.eye(3))
+    frame_code = np.array((0.0, 1.0))
 
     positive = decoder.decode(
         ManipulationPhase.PREGRASP,
-        rotation_6d,
+        frame_code,
         np.full(6, 0.4),
+    )
+    _, positive_frame = state.resolve_tolerance_frame_code(
+        positive.frame_code, stage_key=key,
     )
     state.configure_stage(
         0,
-        positive.target_rotation,
-        box_tolerance_frame(positive.target_rotation),
+        np.eye(3),
+        positive_frame,
         np.full(3, 0.4),
         negative_limits=positive.tolerance_bounds_rad[0::2],
         positive_limits=positive.tolerance_bounds_rad[1::2],
@@ -121,13 +113,16 @@ def test_raw_zero_mask_becomes_specific_while_ema_bounds_decay() -> None:
 
     zero = decoder.decode(
         ManipulationPhase.PREGRASP,
-        rotation_6d,
+        frame_code,
         np.zeros(6),
+    )
+    _, zero_frame = state.resolve_tolerance_frame_code(
+        zero.frame_code, stage_key=key,
     )
     state.configure_stage(
         0,
-        zero.target_rotation,
-        box_tolerance_frame(zero.target_rotation),
+        np.eye(3),
+        zero_frame,
         np.zeros(3),
         negative_limits=zero.tolerance_bounds_rad[0::2],
         positive_limits=zero.tolerance_bounds_rad[1::2],
@@ -139,6 +134,26 @@ def test_raw_zero_mask_becomes_specific_while_ema_bounds_decay() -> None:
     tasks, release_mask = configure_rotation_axis_tasks(state, ())
     assert all(task.kind is TaskKind.SPECIFIC for task in tasks)
     np.testing.assert_array_equal(release_mask, (False, False, False))
+
+
+def test_frame_code_fallback_is_stage_local_and_canonical_on_entry() -> None:
+    state = RotationalToleranceState(tolerance_prediction_ema_alpha=1.0)
+    normalized, frame = state.resolve_tolerance_frame_code(
+        np.array((0.0, 2.0)), stage_key=(0, 0),
+    )
+    np.testing.assert_allclose(normalized, (0.0, 1.0))
+    np.testing.assert_allclose(frame, frame_from_heading((0.0, 1.0)))
+
+    fallback, _ = state.resolve_tolerance_frame_code(
+        np.zeros(2), stage_key=(0, 0),
+    )
+    np.testing.assert_allclose(fallback, (0.0, 1.0))
+
+    canonical, canonical_frame = state.resolve_tolerance_frame_code(
+        np.zeros(2), stage_key=(2, 0),
+    )
+    np.testing.assert_allclose(canonical, (1.0, 0.0))
+    np.testing.assert_allclose(canonical_frame, frame_from_heading((1.0, 0.0)))
 
 
 def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:
@@ -158,9 +173,10 @@ def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:
     }
     assert _GROUND_TRUTH_DEG == expected
     assert expected[("panda", "geometry_plate_ball")] == (
-        20.0, 20.0, 30.0, 30.0, 45.0, 45.0,
-        20.0, 20.0, 30.0, 30.0, 45.0, 45.0,
+        20.0, 20.0, 30.0, 30.0, 30.0, 30.0,
+        20.0, 20.0, 30.0, 30.0, 30.0, 30.0,
     )
+    assert max(value for values in expected.values() for value in values) <= 30.0
     for key, degrees in expected.items():
         np.testing.assert_allclose(
             ground_truth_tolerance_bounds_rad(

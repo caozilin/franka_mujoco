@@ -131,7 +131,7 @@ def run_checks() -> None:
         )
         np.testing.assert_allclose(
             model.body_pos[table_id],
-            np.array((0.49, 0.0, 0.75)) + spec.table_offset_m,
+            np.array((0.49, 0.0, 0.65)) + spec.table_offset_m,
             atol=1e-10,
         )
         block_id = mujoco.mj_name2id(

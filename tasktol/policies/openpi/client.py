@@ -7,8 +7,6 @@ from typing import Any
 
 import numpy as np
 
-from ...geometry import rotation_6d_to_matrix
-
 
 @dataclass(frozen=True)
 class OpenPIClientConfig:
@@ -52,7 +50,12 @@ class OpenPIWebsocketPolicy:
             raise ValueError("OpenPI actions must have shape [horizon, >=7]")
         result = dict(response)
         result[self.config.action_key] = actions[:, :7]
-        tolerance_keys = ("stage_target_pose", "rotation_tolerance")
+        if "stage_target_pose" in response:
+            raise KeyError(
+                "OpenPI returned obsolete 'stage_target_pose'; joint15 requires "
+                "'tolerance_frame_code'"
+            )
+        tolerance_keys = ("tolerance_frame_code", "rotation_tolerance")
         present = [key in response for key in tolerance_keys]
         if any(present) and not all(present):
             missing = [key for key, exists in zip(tolerance_keys, present) if not exists]
@@ -61,11 +64,15 @@ class OpenPIWebsocketPolicy:
             )
         if all(present):
             result.pop("tolerance_frame", None)
+            columns_by_key = {
+                "tolerance_frame_code": 2,
+                "rotation_tolerance": 6,
+            }
             for key in tolerance_keys:
                 value = np.asarray(response[key], dtype=float)
                 if value.ndim == 1:
                     value = value[None, :]
-                columns = 6
+                columns = columns_by_key[key]
                 if value.shape != (actions.shape[0], columns):
                     raise ValueError(
                         f"OpenPI {key} must have shape [{actions.shape[0]}, {columns}]"
@@ -73,10 +80,6 @@ class OpenPIWebsocketPolicy:
                 if not np.all(np.isfinite(value)):
                     raise ValueError(f"OpenPI {key} must be finite")
                 result[key] = value
-            # Validate that every pose can be restored, but preserve the raw
-            # 6D model output for runtime filtering and rollout telemetry.
-            for row in result["stage_target_pose"]:
-                rotation_6d_to_matrix(row, "OpenPI stage_target_pose")
         return result
 
     def reset(self) -> None:

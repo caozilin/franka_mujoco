@@ -335,7 +335,7 @@ def _write_summary(
                     "seeded preset-demonstration target plus hard-coded "
                     "datasets/v1_tolerance_summary_v2.csv"
                     if config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
-                    else "OpenPI pi05_franka_mujoco_joint19 output"
+                    else "OpenPI pi05_franka_mujoco_joint15 output"
                 )
             ),
             "environment_randomization": (

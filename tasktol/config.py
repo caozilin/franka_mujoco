@@ -23,9 +23,12 @@ def scaled_solver_time_budget(
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCENE_PATH = PROJECT_ROOT / "scene.xml"
 
-# The complete tabletop workcell is mounted 0.50 m above its original world
-# datum to match the physical aluminium-extrusion installation.
+# The robot pedestal remains mounted 0.50 m above the original model datum.
 WORKCELL_ELEVATION_M = 0.50
+# The table is intentionally 10 cm lower than that original shared elevation.
+# Scene objects use this value so nominal placement and table-domain Z offsets
+# stay in one coordinate frame.
+TABLE_ELEVATION_M = WORKCELL_ELEVATION_M - 0.10
 
 FRANKA_HOME_Q = np.array(
     [

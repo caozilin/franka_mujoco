@@ -1,6 +1,6 @@
 """Task-conditioned orientation-tolerance representation and runtime state."""
 
-from .specification import StageTolerance, TaskTolerance
+from .specification import ROTATION_TOLERANCE_MAXIMUM_RAD, StageTolerance, TaskTolerance
 from .state import (
     ORIENTATION_REFERENCE_MODES,
     ORIENTATION_REFERENCE_STAGE_RELATIVE,
@@ -34,7 +34,14 @@ from .release_state import (
     RotationReleaseState,
     RotationReleaseStep,
 )
-from .frame import ToleranceFrameEMA, ToleranceLimitsEMA
+from .frame import (
+    CANONICAL_HEADING_CODE,
+    HEADING_CODE_EPSILON,
+    ToleranceFrameEMA,
+    ToleranceLimitsEMA,
+    frame_from_heading,
+    heading_code,
+)
 
 __all__ = (
     "PlannedTaskTolerance",
@@ -43,6 +50,7 @@ __all__ = (
     "constraint_consistent_release_loss_reference",
     "ORIENTATION_REFERENCE_MODES",
     "ORIENTATION_REFERENCE_STAGE_RELATIVE",
+    "ROTATION_TOLERANCE_MAXIMUM_RAD",
     "StageTolerance",
     "TaskTolerance",
     "TOLERANCE_MODE_DATASET_ORACLE",
@@ -64,4 +72,8 @@ __all__ = (
     "RotationReleaseStep",
     "ToleranceFrameEMA",
     "ToleranceLimitsEMA",
+    "CANONICAL_HEADING_CODE",
+    "HEADING_CODE_EPSILON",
+    "frame_from_heading",
+    "heading_code",
 )

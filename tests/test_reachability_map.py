@@ -83,9 +83,9 @@ def test_map_sampling_moves_toward_higher_badness() -> None:
 
 def test_tabletop_volume_covers_full_table_plus_requested_margins() -> None:
     reference, lower, upper = tabletop_reachability_volume()
-    np.testing.assert_allclose(reference, (0.49, 0.0, 0.775), atol=1e-9)
-    np.testing.assert_allclose(lower, (0.01, -0.76, 0.675), atol=1e-9)
-    np.testing.assert_allclose(upper, (0.97, 0.76, 1.075), atol=1e-9)
+    np.testing.assert_allclose(reference, (0.49, 0.0, 0.675), atol=1e-9)
+    np.testing.assert_allclose(lower, (-0.01, -0.80, 0.575), atol=1e-9)
+    np.testing.assert_allclose(upper, (0.99, 0.80, 0.975), atol=1e-9)
 
 
 def test_analytic_bound_contains_home_and_rejects_far_targets() -> None:

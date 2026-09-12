@@ -459,10 +459,10 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "initial_branch_reference_source": "selected robot Home EE pose",
             "branch_rule": "nearest equivalent 2*pi branch to previous frame",
-            "fixed_tolerance_frame_type": "canonical principal rotation vector",
-            "fixed_tolerance_frame_angle_range_rad": "[0, pi]",
-            "fixed_tolerance_frame_pi_axis_rule": (
-                "first non-zero axis component is positive"
+            "fixed_tolerance_frame_type": "2-D horizontal heading code [cos(phi), sin(phi)]",
+            "fixed_tolerance_frame_reconstruction": (
+                "y_F=[cos(phi), sin(phi), 0], z_F=[0, 0, 1], "
+                "x_F=normalize(y_F cross z_F)"
             ),
         },
         "video": {
@@ -570,6 +570,10 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "rotation_tolerance_frame_semantics": (
                 "stage-fixed axes expressed in base; active rotations are "
                 "applied about fixed x, then y, then z"
+            ),
+            "tolerance_frame_code_source": (
+                "horizontal unit y-axis of the gravity-aligned tolerance frame "
+                "constructed from the stage-end nominal rotation"
             ),
             "rotation_tolerance_value_encoding": (
                 "non-negative directional magnitudes; negate each negative-direction "

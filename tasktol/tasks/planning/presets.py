@@ -18,6 +18,7 @@ from ...geometry import (
 from ...simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
     GEOMETRY_PLATE_BOX_LYING_SCENE,
@@ -43,6 +44,7 @@ from ..catalog import (
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
     BLOCK_TO_PLATE_TASK,
+    BOX_TO_NARROW_BOX_TASK,
     CUBE_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
@@ -65,7 +67,7 @@ from ..catalog import (
     pot_lid_task_spec,
 )
 from .adjust_bottle import StandFallenBottle
-from .cylinder_narrow_box import PlaceCylinderInNarrowBox
+from .cylinder_narrow_box import PlaceBoxInNarrowBox, PlaceCylinderInNarrowBox
 from .insert_object import InsertObject
 from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
 from .ball_paper_sequence import PlaceBallThenBlockOnPaper
@@ -164,6 +166,7 @@ class PresetTaskExecutor:
         "Press Power Strip": (PRESS_POWER_STRIP_TASK,),
         "Insert Object": (INSERT_OBJECT_TASK,),
         CYLINDER_TO_NARROW_BOX_SCENE: (CYLINDER_TO_NARROW_BOX_TASK,),
+        BOX_TO_NARROW_BOX_SCENE: (BOX_TO_NARROW_BOX_TASK,),
         "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
         "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
         "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
@@ -363,12 +366,20 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        if task_name == CYLINDER_TO_NARROW_BOX_TASK:
+        if task_name in (
+            CYLINDER_TO_NARROW_BOX_TASK,
+            BOX_TO_NARROW_BOX_TASK,
+        ):
             if self.handles is None:
                 raise RuntimeError(
-                    "Cylinder to Narrow Box requires explicit robot handles",
+                    f"{scene_name} requires explicit robot handles",
                 )
-            self.frames = list(PlaceCylinderInNarrowBox(
+            planner_type = (
+                PlaceCylinderInNarrowBox
+                if task_name == CYLINDER_TO_NARROW_BOX_TASK
+                else PlaceBoxInNarrowBox
+            )
+            self.frames = list(planner_type(
                 self.model,
                 self.handles,
             ).plan(

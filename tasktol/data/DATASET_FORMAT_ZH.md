@@ -133,7 +133,7 @@ r = theta · axis,       R = Exp([r]x)
 - `ee_state.rotation_vector_base_rad`
 - `nominal_target_pose.rotation_vector_base_rad`
 - `stage_target_pose.rotation_vector_base_rad`
-- `tolerance_frame_rotation_vector_base_rad`
+- `tolerance_frame_code` 使用二维 `[cos(phi), sin(phi)]`，不是旋转向量
 
 旋转向量存在 `2π` 等效分支。当前格式使用时间连续化策略：episode 第一帧以 Franka Home 姿态 `[π, 0, 0]` 为分支参考，此后每帧选择与前一帧最近的等效 `2π` 分支。实际末端姿态还会对齐当前名义目标的分支。这可避免姿态在 `+π/-π` 附近无物理原因地跳变。
 
@@ -312,7 +312,7 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
     "position_m": [0.50, -0.20, 1.01],
     "rotation_vector_base_rad": [3.05, 0.74, 0.0]
   },
-  "tolerance_frame_rotation_vector_base_rad": [3.14, 0.0, 0.5],
+  "tolerance_frame_code": [0.8776, 0.4794],
   "rotation_tolerance_profile": "pregrasp"
 }
 ```
@@ -320,10 +320,10 @@ MuJoCo 当前使用方形像素，因此 `fx=fy`。每个 episode 的主相机�
 三件套的解析方式为：
 
 1. 阶段目标姿态：`stage_target_pose`。
-2. 容差坐标系：`tolerance_frame_rotation_vector_base_rad`。
+2. 容差坐标系 heading：`tolerance_frame_code=[cos(phi), sin(phi)]`，以世界重力方向为 Z 轴重建完整 frame。
 3. 容差值：用 `rotation_tolerance_profile` 到任务级 `annotation.rotation_tolerance_profiles_rad` 查表，得到 `[Rx负向, Rx正向, Ry负向, Ry正向, Rz负向, Rz正向]` 六个非负幅值。
 
-解析容差值时，应在固定的阶段容差系中使用上述 XYZ/RPY 顺序。阶段目标姿态和容差系本身仍以 base 系旋转向量序列化；这只是矩阵的存储表示，并不改变容差坐标的定义。
+解析容差值时，应在固定的阶段容差系中使用上述 XYZ/RPY 顺序。`stage_target_pose` 仅保留为离线标注来源；训练监督直接使用二维 `tolerance_frame_code`，不能将 stage target 作为模型输出。
 
 每个连续阶段段生成一条 annotation。阶段目标姿态取该段最后一帧的 `nominal_target_pose`，不是实际 `ee_state`；否则控制器跟踪误差会污染容差标注。
 

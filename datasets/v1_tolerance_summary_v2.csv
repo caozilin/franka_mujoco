@@ -1,0 +1,48 @@
+﻿robot_uid,training_scene_id,training_task_id,scene,task,pre_rx_neg,pre_rx_pos,pre_ry_neg,pre_ry_pos,pre_rz_neg,pre_rz_pos,post_rx_neg,post_rx_pos,post_ry_neg,post_ry_pos,post_rz_neg,post_rz_pos,source
+panda,adjust_cylindrical_bottle,adjust_cylindrical_bottle,Adjust Cylindrical Bottle,Stand up the fallen bottle,30.0,30.0,30.0,10.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,adjust_rectangular_bottle,adjust_rectangular_bottle,Adjust Rectangular Bottle,Stand up the fallen bottle,0.0,0.0,30.0,10.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,bell,click_bell,Click Bell,Click the bell,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,close_cylindrical_pot_lid,close_cylindrical_pot_lid,Close Cylindrical Pot Lid,Close the cylindrical pot lid,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,close_handle_pot_lid,close_handle_pot_lid,Close Handle Pot Lid,Close the handle pot lid,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,fruit_receptacles,banana_to_plate,Fruit Receptacles,Banana -> plate,10.0,10.0,0.0,0.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,single_axis_rx.json
+panda,fruit_receptacles,pear_to_bowl,Fruit Receptacles,Pear -> bowl,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,fruit_receptacles,pear_to_plate,Fruit Receptacles,Pear -> plate,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,fruit_receptacles,strawberry_to_bowl,Fruit Receptacles,Strawberry -> bowl,20.0,20.0,0.0,0.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,single_axis_rx.json
+panda,fruit_receptacles,strawberry_to_plate,Fruit Receptacles,Strawberry -> plate,20.0,20.0,0.0,0.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,single_axis_rx.json
+panda,geometry_plate_ball,geometry_plate_ball,Geometry Plate - Ball,Ball -> plate,20.0,20.0,30.0,30.0,30.0,30.0,20.0,20.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,geometry_plate_box_lying,geometry_plate_box_lying,Geometry Plate - Lying Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,geometry_plate_box_upright,geometry_plate_box_upright,Geometry Plate - Upright Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,geometry_plate_cube,geometry_plate_cube,Geometry Plate - Cube,Cube -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,geometry_plate_cylinder_lying,geometry_plate_cylinder_lying,Geometry Plate - Lying Cylinder,Cylinder -> plate,5.0,5.0,0.0,0.0,0.0,0.0,20.0,20.0,30.0,30.0,30.0,30.0,single_axis_rx.json
+panda,geometry_plate_cylinder_upright,geometry_plate_cylinder_upright,Geometry Plate - Upright Cylinder,Cylinder -> plate,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,geometry_region_box_lying,geometry_region_box_lying,Geometry Region - Lying Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,single_axis_ry.json
+panda,geometry_region_box_upright,geometry_region_box_upright,Geometry Region - Upright Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+panda,geometry_region_cube,geometry_region_cube,Geometry Region - Cube,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+panda,geometry_region_cylinder_lying,geometry_region_cylinder_lying,Geometry Region - Lying Cylinder,Place the object on the paper region,10.0,10.0,30.0,30.0,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,single_axis_rx_ry.json
+panda,geometry_region_cylinder_upright,geometry_region_cylinder_upright,Geometry Region - Upright Cylinder,Place the object on the paper region,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,open_cylindrical_pot_lid,open_cylindrical_pot_lid,Open Cylindrical Pot Lid,Open the cylindrical pot lid,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,open_handle_pot_lid,open_handle_pot_lid,Open Handle Pot Lid,Open the handle pot lid,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+panda,power_strip,press_power_strip,Press Power Strip,Press the power strip button,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+panda,rotate_knob,rotate_knob,Rotate Knob,Rotate the knob clockwise 90 degrees,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+ur5e,geometry_plate_ball,geometry_plate_ball,Geometry Plate - Ball,Ball -> plate,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_plate_box_lying,geometry_plate_box_lying,Geometry Plate - Lying Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_plate_box_upright,geometry_plate_box_upright,Geometry Plate - Upright Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_plate_cube,geometry_plate_cube,Geometry Plate - Cube,Cube -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_plate_cylinder_lying,geometry_plate_cylinder_lying,Geometry Plate - Lying Cylinder,Cylinder -> plate,30.0,30.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_plate_cylinder_upright,geometry_plate_cylinder_upright,Geometry Plate - Upright Cylinder,Cylinder -> plate,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+ur5e,geometry_region_box_lying,geometry_region_box_lying,Geometry Region - Lying Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+ur5e,geometry_region_box_upright,geometry_region_box_upright,Geometry Region - Upright Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+ur5e,geometry_region_cube,geometry_region_cube,Geometry Region - Cube,Place the object on the paper region,0.0,0.0,10.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+ur5e,geometry_region_cylinder_lying,geometry_region_cylinder_lying,Geometry Region - Lying Cylinder,Place the object on the paper region,30.0,30.0,30.0,30.0,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,tolerance_annotation
+ur5e,geometry_region_cylinder_upright,geometry_region_cylinder_upright,Geometry Region - Upright Cylinder,Place the object on the paper region,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_ball,geometry_plate_ball,Geometry Plate - Ball,Ball -> plate,30.0,20.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_box_lying,geometry_plate_box_lying,Geometry Plate - Lying Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_box_upright,geometry_plate_box_upright,Geometry Plate - Upright Box,Blue block -> plate,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_cube,geometry_plate_cube,Geometry Plate - Cube,Cube -> plate,0.0,0.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_cylinder_lying,geometry_plate_cylinder_lying,Geometry Plate - Lying Cylinder,Cylinder -> plate,30.0,30.0,30.0,30.0,0.0,0.0,30.0,30.0,30.0,30.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_plate_cylinder_upright,geometry_plate_cylinder_upright,Geometry Plate - Upright Cylinder,Cylinder -> plate,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation
+xarm7,geometry_region_box_lying,geometry_region_box_lying,Geometry Region - Lying Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+xarm7,geometry_region_box_upright,geometry_region_box_upright,Geometry Region - Upright Box,Place the object on the paper region,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+xarm7,geometry_region_cube,geometry_region_cube,Geometry Region - Cube,Place the object on the paper region,0.0,0.0,30.0,20.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,tolerance_annotation
+xarm7,geometry_region_cylinder_lying,geometry_region_cylinder_lying,Geometry Region - Lying Cylinder,Place the object on the paper region,30.0,30.0,30.0,30.0,0.0,0.0,30.0,30.0,0.0,0.0,0.0,0.0,tolerance_annotation
+xarm7,geometry_region_cylinder_upright,geometry_region_cylinder_upright,Geometry Region - Upright Cylinder,Place the object on the paper region,0.0,0.0,30.0,30.0,30.0,30.0,0.0,0.0,0.0,0.0,30.0,30.0,tolerance_annotation

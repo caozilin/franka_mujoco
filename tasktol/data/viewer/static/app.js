@@ -107,6 +107,15 @@ function rotvecMatrix(vector) {
   ];
 }
 
+function toleranceFrameMatrix(annotation) {
+  const code = annotation?.tolerance_frame_code;
+  if (!Array.isArray(code) || code.length !== 2) return [[1,0,0],[0,1,0],[0,0,1]];
+  const length = Math.hypot(code[0], code[1]);
+  if (length < 1e-10) return [[0,1,0],[-1,0,0],[0,0,1]];
+  const c = code[0] / length, s = code[1] / length;
+  return [[s,c,0],[-c,s,0],[0,0,1]];
+}
+
 function fixedXyzAngles(matrix) {
   // Principal [roll, pitch, yaw] for R = Rz(yaw) Ry(pitch) Rx(roll).
   const horizontal = Math.hypot(matrix[0][0], matrix[1][0]);
@@ -151,7 +160,7 @@ function toleranceError(frame, annotation) {
   if (!annotation) return [0, 0, 0];
   const actual = rotvecMatrix(frame.ee_state.rotation_vector_base_rad);
   const target = rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad);
-  const tolerance = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
+  const tolerance = toleranceFrameMatrix(annotation);
   const deltaTolerance = matMul(
     matMul(matMul(transpose(tolerance), actual), transpose(target)),
     tolerance,
@@ -538,7 +547,7 @@ function renderInspector() {
   renderPose($("#nominalPose"), frame.nominal_target_pose);
   if (annotation) {
     renderPose($("#stagePose"), annotation.stage_target_pose);
-    renderPose($("#tolerancePose"), {position_m: annotation.stage_target_pose.position_m, rotation_vector_base_rad: annotation.tolerance_frame_rotation_vector_base_rad});
+    $("#tolerancePose").innerHTML = `heading code: [${annotation.tolerance_frame_code.map(value => format(value, 4)).join(", ")}]`;
   } else {
     $("#stagePose").innerHTML = "";
     $("#tolerancePose").innerHTML = "";
@@ -692,7 +701,7 @@ function drawSpatial() {
   if (annotation) {
     const targetPosition = annotation.stage_target_pose.position_m;
     drawFrame3D(ctx,projection,targetPosition,rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad),.035,.45,"GOAL");
-    const toleranceRotation = rotvecMatrix(annotation.tolerance_frame_rotation_vector_base_rad);
+    const toleranceRotation = toleranceFrameMatrix(annotation);
     drawFrame3D(ctx,projection,targetPosition,toleranceRotation,.065,.95,"TOL");
     [0,1,2].forEach(axis => drawToleranceArc(ctx,projection,targetPosition,toleranceRotation,axis,frame._limits[2*axis],frame._limits[2*axis+1]));
   }

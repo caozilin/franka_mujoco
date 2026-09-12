@@ -28,8 +28,12 @@ def _required_id(
     return int(object_id)
 
 
-def _active_pair(model: mujoco.MjModel) -> tuple[str, str, str]:
-    active_cylinders: list[str] = []
+def _active_pair(
+    model: mujoco.MjModel,
+    object_prefix: str,
+    box_prefix: str,
+) -> tuple[str, str, str]:
+    active_objects: list[str] = []
     active_boxes: list[str] = []
     for body_id in range(model.nbody):
         name = mujoco.mj_id2name(
@@ -38,23 +42,23 @@ def _active_pair(model: mujoco.MjModel) -> tuple[str, str, str]:
         geom_ids = np.flatnonzero(model.geom_bodyid == body_id)
         if not np.any(model.geom_contype[geom_ids] != 0):
             continue
-        if name.startswith("narrow_box_cylinder_"):
-            active_cylinders.append(name)
-        elif name.startswith("narrow_box_"):
+        if name.startswith(object_prefix):
+            active_objects.append(name)
+        elif name.startswith(box_prefix):
             active_boxes.append(name)
-    if len(active_cylinders) != 1 or len(active_boxes) != 1:
+    if len(active_objects) != 1 or len(active_boxes) != 1:
         raise RuntimeError(
-            "Expected one active cylinder and one matching narrow box, found "
-            f"{active_cylinders=} and {active_boxes=}",
+            "Expected one active object and one matching narrow box, found "
+            f"{active_objects=} and {active_boxes=}",
         )
-    size = active_cylinders[0].removeprefix("narrow_box_cylinder_")
-    expected_box = f"narrow_box_{size}"
+    size = active_objects[0].removeprefix(object_prefix)
+    expected_box = f"{box_prefix}{size}"
     if active_boxes[0] != expected_box:
         raise RuntimeError(
-            f"Cylinder {active_cylinders[0]!r} requires {expected_box!r}, "
+            f"Object {active_objects[0]!r} requires {expected_box!r}, "
             f"not {active_boxes[0]!r}",
         )
-    return active_cylinders[0], active_boxes[0], size
+    return active_objects[0], active_boxes[0], size
 
 
 def _limited(limits: MotionLimits, linear_speed_m_s: float) -> MotionLimits:
@@ -76,11 +80,22 @@ def _horizontal_alignment_delta(
 
 
 class PlaceCylinderInNarrowBox:
-    """Plan the task from live cylinder and box poses."""
+    """Plan the task from live object and narrow-box poses."""
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+    def __init__(
+        self,
+        model: mujoco.MjModel,
+        handles: RobotHandles,
+        *,
+        object_prefix: str = "narrow_box_cylinder_",
+        box_prefix: str = "narrow_box_",
+        object_label: str = "cylinder",
+    ) -> None:
         self.model = model
         self.handles = handles
+        self.object_prefix = object_prefix
+        self.box_prefix = box_prefix
+        self.object_label = object_label
 
     def _placement_frames(
         self,
@@ -167,7 +182,7 @@ class PlaceCylinderInNarrowBox:
                 raised,
                 pick.grasp_rotation,
                 True,
-                "Raise cylinder to transfer height",
+                f"Raise {self.object_label} to transfer height",
                 lift_limits,
                 start_speed_m_s=lift_limits.linear_speed_m_s,
                 end_speed_m_s=lift_limits.linear_speed_m_s,
@@ -179,7 +194,7 @@ class PlaceCylinderInNarrowBox:
             above,
             placement_rotation,
             True,
-            "Align cylinder above narrow box",
+            f"Align {self.object_label} above narrow box",
             transfer_limits,
             start_speed_m_s=lift_limits.linear_speed_m_s,
             end_speed_m_s=lower_limits.linear_speed_m_s,
@@ -191,7 +206,7 @@ class PlaceCylinderInNarrowBox:
             release_position,
             placement_rotation,
             True,
-            "Lower cylinder over narrow box",
+            f"Lower {self.object_label} over narrow box",
             lower_limits,
             start_speed_m_s=lower_limits.linear_speed_m_s,
             end_speed_m_s=0.0,
@@ -201,10 +216,10 @@ class PlaceCylinderInNarrowBox:
             release_position,
             placement_rotation,
             True,
-            "Hold cylinder aligned over narrow box",
+            f"Hold {self.object_label} aligned over narrow box",
             8,
         )
-        release_phase = "Release cylinder into narrow box"
+        release_phase = f"Release {self.object_label} into narrow box"
         append_dwell(
             frames,
             release_position,
@@ -246,16 +261,18 @@ class PlaceCylinderInNarrowBox:
         current_rotation: np.ndarray,
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
-        cylinder_name, box_name, _ = _active_pair(self.model)
+        cylinder_name, box_name, _ = _active_pair(
+            self.model, self.object_prefix, self.box_prefix,
+        )
         cylinder_geom_name = f"{cylinder_name}_geom"
         selector = PlaceBlockOnPaper(
-            self.model, self.handles, object_label="cylinder",
+            self.model, self.handles, object_label=self.object_label,
         )
         picks = selector._lying_pick_candidates(
             data,
             cylinder_name,
             cylinder_geom_name,
-            "cylinder",
+            self.object_label,
             current_position,
             current_rotation,
             limits,
@@ -270,4 +287,17 @@ class PlaceCylinderInNarrowBox:
         return (*pick.frames, *placement)
 
 
-__all__ = ("PlaceCylinderInNarrowBox",)
+class PlaceBoxInNarrowBox(PlaceCylinderInNarrowBox):
+    """Plan placement of a lying rectangular block in its matched narrow box."""
+
+    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+        super().__init__(
+            model,
+            handles,
+            object_prefix="narrow_box_block_",
+            box_prefix="block_narrow_box_",
+            object_label="rectangular block",
+        )
+
+
+__all__ = ("PlaceBoxInNarrowBox", "PlaceCylinderInNarrowBox")

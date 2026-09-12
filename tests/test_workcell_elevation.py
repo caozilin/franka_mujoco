@@ -3,7 +3,7 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from tasktol.config import WORKCELL_ELEVATION_M
+from tasktol.config import TABLE_ELEVATION_M, WORKCELL_ELEVATION_M
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.scenes import SceneManager
@@ -27,8 +27,10 @@ def run_checks() -> None:
     assert min(link0, table, legs, block, front, side) >= 0
 
     assert np.isclose(data.xpos[link0, 2], WORKCELL_ELEVATION_M)
-    assert np.isclose(data.xpos[table, 2], 0.75)
-    assert np.isclose(data.xpos[block, 2], 0.82)
+    assert np.isclose(data.xpos[table, 2], 0.65)
+    assert np.isclose(data.xpos[block, 2], 0.72)
+    table_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "work_surface_geom")
+    np.testing.assert_allclose(2.0 * model.geom_size[table_geom], (0.60, 1.20, 0.05))
     assert np.isclose(model.cam_pos[front, 2], 1.40)
     assert np.isclose(model.cam_pos[side, 2], 1.42)
     assert np.isclose(ee_pose(data, handles)[0][2], 0.4868820523 + WORKCELL_ELEVATION_M, atol=1e-7)
@@ -40,7 +42,11 @@ def run_checks() -> None:
     manager.set_workspace_offset(data, randomized.offset)
     mujoco.mj_forward(model, data)
     assert np.allclose(data.xpos[legs], randomized.offset, atol=1e-12)
-    assert np.allclose(data.xpos[block], np.array((0.59, 0.12, 0.82)) + randomized.offset)
+    assert np.isclose(TABLE_ELEVATION_M, 0.40)
+    assert np.allclose(data.xpos[block], np.array((0.555, 0.096, 0.72)) + randomized.offset)
+    assert np.isclose(
+        randomized.position[2] - randomized.offset[2], 0.65,
+    )
 
 
 if __name__ == "__main__":

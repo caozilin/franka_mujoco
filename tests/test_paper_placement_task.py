@@ -27,17 +27,17 @@ from tasktol.tasks.registry import registered_tasks
 
 SCENE = "Paper Placement"
 VARIANTS = (
-    ("cube", "2", False, 0.020, 0.020),
-    ("cube", "3", False, 0.030, 0.030),
-    ("cube", "4", False, 0.040, 0.040),
-    ("box", "medium", False, 0.080, 0.030),
-    ("box", "large", False, 0.100, 0.050),
-    ("box", "small", False, 0.090, 0.040),
+    ("cube", "2", False, 0.030, 0.030),
+    ("cube", "3", False, 0.040, 0.040),
+    ("cube", "4", False, 0.050, 0.050),
+    ("box", "medium", False, 0.080, 0.060),
+    ("box", "large", False, 0.100, 0.070),
+    ("box", "small", False, 0.070, 0.040),
     ("cylinder", "medium", False, 0.080, 0.030),
     ("cylinder", "large", False, 0.100, 0.050),
     ("cylinder", "small", False, 0.090, 0.040),
-    ("box", "medium", True, 0.030, 0.030),
-    ("box", "large", True, 0.050, 0.050),
+    ("box", "medium", True, 0.060, 0.060),
+    ("box", "large", True, 0.070, 0.070),
     ("box", "small", True, 0.040, 0.040),
     ("cylinder", "medium", True, 0.030, 0.030),
     ("cylinder", "large", True, 0.050, 0.050),
@@ -98,8 +98,11 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
     }
     assert observed_colors == {
         (88, 12, 10),
-        (12, 62, 20),
-        (10, 32, 88),
+        (95, 78, 8),
+        (58, 22, 82),
+        (12, 72, 28),
+        (10, 56, 92),
+        (95, 38, 8),
     }
     assert len(yaw_pairs) > 200
     assert any(abs(object_yaw - decal_yaw) > 0.5 for object_yaw, decal_yaw in yaw_pairs)

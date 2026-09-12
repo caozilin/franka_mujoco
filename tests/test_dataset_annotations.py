@@ -9,13 +9,14 @@ from collect_dataset import collection_plan, parse_robot_ratio
 from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_BOUNDS_RAD, annotate_box_phases, box_tolerance_frame
 from tasktol.data.collector import (
     CollectionConfig,
+    DATASET_RELEASE_VERSION,
+    GENERATOR_VERSION,
     _maximum_attempts,
     _next_episode_indices,
     _task_metadata,
 )
 from tasktol.data.instructions import TASK_INSTRUCTION_VARIANTS, TASK_LANGUAGE, validate_instructions
 from tasktol.data.seeding import sample_batch_seeds
-from tasktol.policies.base import PolicyStep
 from tasktol.simulation.randomization.routing import RandomizationSeedRouting
 from tasktol.geometry import (
     canonical_rotation_vector,
@@ -23,6 +24,7 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_vector,
 )
+from tasktol.tolerance.frame import frame_from_heading, heading_code
 from tasktol.tasks.catalog import (
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
@@ -42,15 +44,8 @@ def test_fixed_rotation_labels_use_one_principal_branch() -> None:
     )
     np.testing.assert_allclose(negative_pi, (math.pi, 0.0, 0.0), atol=1e-10)
 
-    predicted = PolicyStep(
-        action=np.zeros(7),
-        tolerance_frame_rotation_vector_base_rad=source,
-    )
-    np.testing.assert_allclose(
-        predicted.tolerance_frame_rotation_vector_base_rad,
-        canonical,
-        atol=1e-12,
-    )
+    code = heading_code(rotation_matrix(source))
+    np.testing.assert_allclose(frame_from_heading(code)[:, 2], (0.0, 0.0, 1.0))
 
 
 def _frame(index: int, phase: str, yaw: float) -> dict[str, object]:
@@ -107,7 +102,8 @@ def run_checks() -> None:
     assert frames[2]["stage_annotation_id"] == frames[1]["stage_annotation_id"]
     assert frames[3]["stage_annotation_id"] == frames[4]["stage_annotation_id"]
     assert annotations[2]["rotation_tolerance_profile"] == "release"
-    frame = rotation_matrix(np.asarray(postgrasp_annotation["tolerance_frame_rotation_vector_base_rad"]))
+    assert "tolerance_frame_rotation_vector_base_rad" not in postgrasp_annotation
+    frame = frame_from_heading(np.asarray(postgrasp_annotation["tolerance_frame_code"]))
     assert np.allclose(frame.T @ frame, np.eye(3), atol=1e-10)
     assert np.allclose(frame[:, 2], (0.0, 0.0, 1.0))
     assert np.linalg.det(box_tolerance_frame(np.eye(3))) > 0.999999
@@ -127,11 +123,11 @@ def run_checks() -> None:
         "datasets/ur5e/blocks_blue_block_to_plate"
     )
     assert metadata["schema_version"] == "7.0"
-    assert metadata["dataset_release_version"] == "4.1"
-    assert metadata["generator"]["version"] == "3.1.4"
+    assert metadata["dataset_release_version"] == DATASET_RELEASE_VERSION
+    assert metadata["generator"]["version"] == GENERATOR_VERSION
     assert metadata["generator"]["mujoco_version"]
     assert metadata["rotation_representation"]["fixed_tolerance_frame_type"] == (
-        "canonical principal rotation vector"
+        "2-D horizontal heading code [cos(phi), sin(phi)]"
     )
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0

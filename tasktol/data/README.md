@@ -147,7 +147,7 @@ dataset, pass the collection root and select the robot. The annotation and
 trial cache remain in each source task directory:
 
 ```powershell
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --trials 20 --bs 10
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --trials 50 --bs 10
 ```
 
 ## Build the mixed-observation v3 dataset
@@ -214,7 +214,7 @@ while the parent process writes the manifest and atomically publishes the
 completed task:
 
 ```powershell
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 20 --bs 10
+uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 50 --bs 10
 ```
 
 Batch annotation resumes at task granularity. A task is skipped when its final
