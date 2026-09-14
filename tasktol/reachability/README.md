@@ -49,8 +49,8 @@ This retains every existing 2 mm slice and computes only the missing slices
 below and above it. The command is idempotent once the requested range exists.
 
 Each surface covers the far 50 cm of the physical table and the central 90% of
-its Y length. Its Z range is measured from all 33 size/orientation variants of
-the 11 geometry tasks. The UI's **3D boundary surface** overlay automatically
+its Y length. Its Z range is measured from all 45 size/orientation variants of
+the 15 Geometric Basis Tasks. The UI's **3D boundary surface** overlay automatically
 loads the selected robot. **Workspace boundary** moves only the pickup object;
 the Post-grasp plate or white region remains nominal.
 

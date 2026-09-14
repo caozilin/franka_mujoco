@@ -103,7 +103,7 @@ def test_open_plan_places_lid_clear_of_pot_handle() -> None:
             _, pot_name, _ = active_pot_lid_variant(model)
             pot_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
             angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
-            destination_lid = lower.position[:2] + 0.103 * np.column_stack((
+            destination_lid = lower.position[:2] + 0.0824 * np.column_stack((
                 np.cos(angles), np.sin(angles),
             ))
             assert polygon_distance(
@@ -198,9 +198,10 @@ def test_handle_grasp_targets_the_solid_bar_not_below_it() -> None:
         mujoco.mjtObj.mjOBJ_GEOM,
         "teleop_pot_lift_lid_handle_bar",
     )
-    # Panda's shallowest legal pad alignment is 1 mm below the bar centre;
-    # the former interval midpoint was about 7.7 mm below it.
-    assert -0.0011 <= close.position[2] - data.geom_xpos[bar, 2] <= 0.0
+    # Uniform scaling changes the exact pad offset, but the close target must
+    # remain inside the solid bar rather than dropping below it.
+    vertical_offset = close.position[2] - data.geom_xpos[bar, 2]
+    assert -model.geom_size[bar, 0] <= vertical_offset <= 0.0
 
 
 def test_long_finger_grippers_stay_above_the_lid() -> None:

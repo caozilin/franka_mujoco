@@ -25,7 +25,7 @@ from tasktol.tasks.catalog import (
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
-    PEAR_TO_TRAY_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     ADJUST_BOTTLE_TASK,
     PRESS_BUTTON_TASK,
@@ -113,7 +113,7 @@ def test_upright_cylinder_pregrasp_has_yaw_symmetry() -> None:
     )
     np.testing.assert_array_equal(plate.pregrasp.ranged_axes, (0, 1, 1))
     np.testing.assert_array_equal(region.pregrasp.ranged_axes, (0, 1, 1))
-    np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (0, 0, 1))
+    np.testing.assert_array_equal(plate.postgrasp.ranged_axes, (1, 1, 1))
     np.testing.assert_array_equal(region.postgrasp.ranged_axes, (0, 0, 1))
 
 
@@ -151,7 +151,7 @@ def test_long_stack_task_resolves_one_tolerance_context_per_cube() -> None:
 
 def test_fruit_tray_tasks_resolve_their_tolerances() -> None:
     banana = _resolve("Fruit Receptacles", BANANA_TO_TRAY_TASK, seed=0)
-    pear = _resolve("Fruit Receptacles", PEAR_TO_TRAY_TASK, seed=0)
+    strawberry = _resolve("Fruit Receptacles", STRAWBERRY_TO_TRAY_TASK, seed=0)
     np.testing.assert_array_equal(
         banana.subtasks[0].pregrasp.ranged_axes, (1, 1, 0),
     )
@@ -159,10 +159,10 @@ def test_fruit_tray_tasks_resolve_their_tolerances() -> None:
         banana.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
     )
     np.testing.assert_array_equal(
-        pear.subtasks[0].pregrasp.ranged_axes, (1, 1, 1),
+        strawberry.subtasks[0].pregrasp.ranged_axes, (1, 1, 1),
     )
     np.testing.assert_array_equal(
-        pear.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
+        strawberry.subtasks[0].postgrasp.ranged_axes, (1, 1, 1),
     )
 
 

@@ -46,6 +46,7 @@ _FRUIT_GEOMETRY = {
     # its side, so its long local-Z axis contributes to the planar radius.
     "banana": ((0.0, 0.0, 0.017), 0.017, 0.095),
     "strawberry": ((0.0, 0.0, 0.023), 0.023, 0.022),
+    "apple": ((0.0, 0.0, 0.036), 0.036, 0.037),
     "pear": ((0.0, 0.0, 0.036), 0.0335, 0.052),
 }
 _PEAR_SYMMETRY_AXIS_LOCAL = np.array((0.0, 0.0, 1.0))
@@ -247,6 +248,8 @@ class PlaceFruit:
                 current_rotation,
             )
             if self.fruit == "banana"
+            else np.asarray(current_rotation, dtype=float).copy()
+            if self.fruit == "apple"
             else _nearest_downward_rotation(current_rotation)
         )
         gripper_envelope = gripper_vertical_envelope(
@@ -296,7 +299,7 @@ class PlaceFruit:
         )
         placement_rotation = pick.grasp_rotation
         receptacle_rotation = data.xmat[receptacle_body].reshape(3, 3).copy()
-        if self.receptacle == "tray":
+        if self.receptacle == "tray" and self.fruit != "apple":
             # Keep the long axis of a lying fruit parallel to the tray's long
             # axis.  The two equivalent axis directions let the wrist choose
             # the shorter turn from the pickup pose for any randomized tray yaw.
@@ -490,13 +493,11 @@ class PlaceFruitSequence:
         position = np.asarray(current_position, dtype=float).copy()
         rotation = np.asarray(current_rotation, dtype=float).copy()
         for index, fruit in enumerate(self.order):
-            task_name = {
-                "banana": BANANA_TO_TRAY_TASK,
-                "strawberry": STRAWBERRY_TO_TRAY_TASK,
-                "pear": PEAR_TO_TRAY_TASK,
-            }[fruit]
             subtask_frames = PlaceFruit(
-                self.model, self.handles, task_name,
+                self.model,
+                self.handles,
+                fruit=fruit,
+                receptacle="tray",
             ).plan(
                 data,
                 position,

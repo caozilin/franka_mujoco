@@ -44,7 +44,7 @@ _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320
 _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
 _GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
-_CANDIDATE_MIN_JOINT_MARGIN_RAD = math.radians(15.0)
+_CANDIDATE_MIN_JOINT7_MARGIN_RAD = math.radians(10.0)
 _BOTTLE_TRANSFER_SPEED_M_S = 0.100
 _BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
 _BOTTLE_ACCELERATION_TIME_S = 0.500
@@ -106,9 +106,8 @@ def _select_rotation_efficient_grasp_branches(
             current_rotation.T @ branch.grasp_rotation,
         ))) <= _GRASP_EE_ROTATION_MAX_RAD
     ]
-    # Preserve feasibility if every reachable branch needs a large rotation.
-    # When at least one branch is below the threshold, discard only the large
-    # rotation alternatives and leave the remaining optimization unchanged.
+    # Return the preferred subset when one exists.  The caller retains the
+    # other branches as a feasibility fallback until planning has completed.
     return safe if safe else branches
 
 
@@ -129,6 +128,7 @@ class _PlacementCandidate:
     place_rotation: np.ndarray
     place_ik: _IKSolution
     minimum_joint_margin_rad: float
+    joint7_margin_rad: float
     prescore: float
     serial: int
 
@@ -136,11 +136,11 @@ class _PlacementCandidate:
 def _select_joint_safe_placement_candidates(
     candidates: list[_PlacementCandidate],
 ) -> list[_PlacementCandidate]:
-    """Keep candidates that satisfy the minimum joint-margin constraint."""
+    """Keep candidates with at least ten degrees of Joint 7 margin."""
     return [
         candidate for candidate in candidates
-        if candidate.minimum_joint_margin_rad
-        >= _CANDIDATE_MIN_JOINT_MARGIN_RAD
+        if candidate.joint7_margin_rad
+        >= _CANDIDATE_MIN_JOINT7_MARGIN_RAD
     ]
 
 
@@ -1005,6 +1005,19 @@ class StandFallenBottle:
                     rotated_ik.joint_margin,
                     place_ik.joint_margin,
                 )
+                joint7_margin = min(
+                    min(
+                        float(solution.q[-1] - self.handles.joint_lower[-1]),
+                        float(self.handles.joint_upper[-1] - solution.q[-1]),
+                    )
+                    for solution in (
+                        branch.pregrasp_ik,
+                        branch.grasp_ik,
+                        branch.lifted_ik,
+                        rotated_ik,
+                        place_ik,
+                    )
+                )
                 prescore = (
                     1.2 * translation_motion
                     + 0.8 * rotation_motion
@@ -1028,6 +1041,7 @@ class StandFallenBottle:
                     place_rotation,
                     place_ik,
                     joint_margin,
+                    joint7_margin,
                     prescore,
                     serial,
                 ))
@@ -1411,10 +1425,13 @@ class StandFallenBottle:
         if not branches:
             raise RuntimeError("No fixed top-down bottle grasp passed CPU IK")
         reachable_branches_before_rotation_rule = len(branches)
-        branches = _select_rotation_efficient_grasp_branches(
+        rotation_preferred_branches = _select_rotation_efficient_grasp_branches(
             branches,
             current_rotation,
         )
+        rotation_preferred_branch_indices = {
+            branch.index for branch in rotation_preferred_branches
+        }
         candidates, sampled = self._placement_candidates(
             data,
             planner,
@@ -1456,6 +1473,21 @@ class StandFallenBottle:
                 raise RuntimeError(
                     f"forced candidate serial {forced_serial} has no planned candidate"
                 )
+        rotation_preferred_planned = tuple(
+            item for item in planned
+            if item.candidate.branch.index
+            in rotation_preferred_branch_indices
+        )
+        used_rotation_fallback = False
+        if forced_branch_env is None and forced_serial_env is None:
+            if rotation_preferred_planned:
+                planned = rotation_preferred_planned
+            else:
+                # A small end-effector rotation is a preference, not a
+                # feasibility condition.  Retain a larger-rotation branch
+                # when every preferred branch fails the joint-safety filters
+                # or RRTConnect, rather than reporting a false no-solution.
+                used_rotation_fallback = True
         postgrasp_metrics = {
             int(item.candidate.serial): self._postgrasp_joint_excursion(item)
             for item in planned
@@ -1493,6 +1525,10 @@ class StandFallenBottle:
                 reachable_branches_before_rotation_rule
             ),
             "reachable_grasp_branches": len(branches),
+            "rotation_preferred_grasp_branches": len(
+                rotation_preferred_branches
+            ),
+            "used_rotation_fallback": used_rotation_fallback,
             "sampled_candidates": sampled,
             "filtered_candidates": len(candidates),
             "candidate_final_base_yaw_deg": [
@@ -1514,6 +1550,10 @@ class StandFallenBottle:
             ],
             "candidate_min_joint_margin_deg": [
                 math.degrees(item.minimum_joint_margin_rad)
+                for item in candidates
+            ],
+            "candidate_joint7_margin_deg": [
+                math.degrees(item.joint7_margin_rad)
                 for item in candidates
             ],
             "candidate_prescore": [item.prescore for item in candidates],
@@ -1560,6 +1600,9 @@ class StandFallenBottle:
             )),
             "selected_min_joint_margin_deg": math.degrees(
                 candidate.minimum_joint_margin_rad,
+            ),
+            "selected_joint7_margin_deg": math.degrees(
+                candidate.joint7_margin_rad,
             ),
             "selected_placement_x": float(candidate.placement_xy[0]),
             "selected_placement_y": float(candidate.placement_xy[1]),

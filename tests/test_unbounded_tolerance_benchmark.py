@@ -14,20 +14,24 @@ from benchmark_unbounded_tolerance import (
 
 
 def test_task_selection_and_seed_generation_are_deterministic() -> None:
-    selected = select_tasks(("geometry_plate_cube", "click_bell"))
+    selected = select_tasks((
+        "geometry_plate_box_upright_stable", "click_bell",
+    ))
     assert tuple(task.task_id for task in selected) == (
-        "geometry_plate_cube", "click_bell",
+        "geometry_plate_box_upright_stable", "click_bell",
     )
     assert episode_seeds(42, 4) == episode_seeds(42, 4)
     assert len(set(episode_seeds(42, 4))) == 4
     assert len(training_tasks()) == 24
     assert {task.task_id for task in training_tasks()} >= {
-        "geometry_plate_cube", "click_bell", "pear_to_tray",
+        "geometry_plate_box_upright_stable",
+        "click_bell",
+        "apple_then_banana_to_tray",
     }
 
 
 def test_case_keeps_task_mask_and_makes_only_masked_axes_unbounded() -> None:
-    task = select_tasks(("geometry_plate_cube",))[0]
+    task = select_tasks(("geometry_plate_box_upright_stable",))[0]
     case = build_case(
         task, 2, 123,
         robot_uid="ur5e",
@@ -38,8 +42,8 @@ def test_case_keeps_task_mask_and_makes_only_masked_axes_unbounded() -> None:
     assert case.episode_index == 2
     assert case.spec.controller_mode == "sqp_release"
     assert case.spec.sqp_unbounded_rotation is False
-    assert task_rotation_masks(task) == ((0, 1, 0), (1, 1, 1))
-    assert case.spec.sqp_stage_rotation_masks == ((0, 1, 0), (1, 1, 1))
+    assert task_rotation_masks(task) == ((0, 1, 0), (0, 0, 1))
+    assert case.spec.sqp_stage_rotation_masks == ((0, 1, 0), (0, 0, 1))
     assert case.spec.environment_seed == 123
 
     zero_weight = build_case(

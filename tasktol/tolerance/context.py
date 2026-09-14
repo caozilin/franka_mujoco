@@ -71,11 +71,17 @@ _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS = {
     (STACK_COLORED_BLOCKS_TASK, "purple cube"): (
         (0, 1, 0), (0, 0, 0),
     ),
-    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, "pot lid"): (
-        (0, 1, 1), (0, 0, 1),
+}
+
+_LONG_TASK_SUBTASK_INDEX_STAGE_ROTATION_MASKS = {
+    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, 0): (
+        (0, 1, 1), (1, 1, 1),
     ),
-    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, "pear"): (
+    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, 1): (
         (1, 1, 1), (1, 1, 1),
+    ),
+    (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, 2): (
+        (0, 1, 1), (0, 0, 1),
     ),
 }
 
@@ -115,9 +121,19 @@ def long_task_subtask_stage_rotation_masks(
 ]:
     """Return fixed ordered Pre/Post masks for a registered long task."""
     labels = _LONG_TASK_SUBTASK_LABELS.get(str(task), ())
+    def masks_for(
+        index: int, label: str,
+    ) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+        indexed = _LONG_TASK_SUBTASK_INDEX_STAGE_ROTATION_MASKS.get((
+            str(task), index,
+        ))
+        if indexed is not None:
+            return indexed
+        return _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS[(str(task), label)]
+
     return tuple(
-        (label, _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS[(str(task), label)])
-        for label in labels
+        (label, masks_for(index, label))
+        for index, label in enumerate(labels)
     )
 
 
@@ -213,8 +229,14 @@ def declared_stage_rotation_masks(
     *,
     has_grasp: bool = True,
     subtask_label: str | None = None,
+    subtask_index: int | None = None,
 ) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Return Pre/Post XYZ masks for the selected task and active objects."""
+    indexed_long_task_masks = _LONG_TASK_SUBTASK_INDEX_STAGE_ROTATION_MASKS.get((
+        task, -1 if subtask_index is None else int(subtask_index),
+    ))
+    if indexed_long_task_masks is not None:
+        return indexed_long_task_masks
     long_task_masks = _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS.get((
         task, (subtask_label or "").strip().lower(),
     ))
@@ -311,6 +333,7 @@ def resolve_task_tolerance_context(
                     task,
                     has_grasp=semantic_grasp,
                     subtask_label=label,
+                    subtask_index=index,
                 )[0],
             ),
             stage(
@@ -321,6 +344,7 @@ def resolve_task_tolerance_context(
                     task,
                     has_grasp=semantic_grasp,
                     subtask_label=label,
+                    subtask_index=index,
                 )[1],
             ),
         )

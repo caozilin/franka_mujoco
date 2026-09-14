@@ -144,7 +144,7 @@ def test_workspace_boundary_suite_marks_all_tasks_and_accepts_any_count(
     assert suite["workspace_boundary_strategy_schedule"] == (
         "object_pre_boundary_only"
     )
-    assert suite["requested_tasks"] == 11
+    assert suite["requested_tasks"] == 15
     assert suite["episodes_per_task"] == 3
     assert calls and all(call.workspace_boundary for call in calls)
     assert {
@@ -196,8 +196,8 @@ def test_workspace_boundary_mode_is_object_only_for_every_task() -> None:
         def __init__(self, name: str) -> None:
             self.directory = Path(name)
 
-    plate = Task("geometry_plate_cube")
-    region = Task("geometry_region_cube")
+    plate = Task("geometry_plate_ball")
+    region = Task("geometry_region_cylinder_lying")
     assert tuple(
         openpi_runner._workspace_boundary_mode(plate, index)
         for index in range(3)
@@ -249,8 +249,8 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     xarm_tasks = dataset_tasks_for_robot(dataset_root, "xarm7")
     ur5e_tasks = dataset_tasks_for_robot(dataset_root, "ur5e")
 
-    assert len(panda_tasks) == 32
-    assert len(xarm_tasks) == len(ur5e_tasks) == 11
+    assert len(panda_tasks) == 24
+    assert len(xarm_tasks) == len(ur5e_tasks) == 15
     assert all(not task.directory.exists() for task in panda_tasks)
     assert all(task.width == 640 and task.height == 480 for task in panda_tasks)
 
@@ -258,15 +258,17 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
         dataset_root, "geometry_plate_box_upright", "panda",
     )
     assert task.scene == "Geometry Plate - Upright Box"
-    assert task.instructions == (
-        "Place the upright rectangular block in the tray",
-    )
+    assert task.instructions == ("Place the rectangular block on the tray",)
     assert task.maximum_steps == 650
 
-    fruit = resolve_dataset_task(dataset_root, "banana_to_tray", "panda")
-    assert fruit.scene == "Fruit Receptacles"
-    assert fruit.task_id == "Banana -> tray"
-    assert fruit.instructions == ("Place the banana in the tray",)
+    fruit = resolve_dataset_task(
+        dataset_root, "apple_then_banana_to_tray", "panda",
+    )
+    assert fruit.scene == "Banana and Apple to Tray"
+    assert fruit.task_id == "Apple -> tray, then banana -> tray"
+    assert fruit.instructions == (
+        "Place the apple on the tray, then place the banana on the tray",
+    )
 
 
 def test_single_task_uses_builtin_fallback_when_real_catalogue_lacks_it(tmp_path):

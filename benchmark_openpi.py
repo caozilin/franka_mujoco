@@ -51,7 +51,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--all-workspace-boundary-tasks", action="store_true",
         help=(
-            "run the 11 geometry tasks at the selected robot's IK boundary; "
+            "run the 15 Geometric Basis Tasks at the selected robot's IK boundary; "
             "move only the source object and keep the Post target nominal"
         ),
     )

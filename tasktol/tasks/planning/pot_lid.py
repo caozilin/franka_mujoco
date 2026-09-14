@@ -19,7 +19,9 @@ from .pick_place import (
 from .types import MotionLimits, TaskFrame
 
 
-_LID_RADIUS_M = 0.103
+_LID_RADIUS_M = 0.0824
+_LID_HALF_HEIGHT_M = 0.0032
+_SEATED_LID_Z_OFFSET_M = 0.072
 _TRANSFER_CLEARANCE_M = 0.100
 _TABLE_RELEASE_CLEARANCE_M = 0.002
 _NON_PANDA_GRASP_BOTTOM_CLEARANCE_M = 0.002
@@ -158,7 +160,7 @@ def lid_table_destination(
             data.xpos[pot_id, :2],
             data.xpos[robot_root, :2],
         ),
-        table_top + 0.004 + _TABLE_RELEASE_CLEARANCE_M,
+        table_top + _LID_HALF_HEIGHT_M + _TABLE_RELEASE_CLEARANCE_M,
     ))
 
 
@@ -250,7 +252,11 @@ class ManipulatePotLid:
         handle_offset = grasp_center - lid_position
         ee_offset = pick.grasp_position - grasp_center
         if self.close_pot:
-            destination_lid = np.array((pot_position[0], pot_position[1], pot_position[2] + 0.090))
+            destination_lid = np.array((
+                pot_position[0],
+                pot_position[1],
+                pot_position[2] + _SEATED_LID_Z_OFFSET_M,
+            ))
             final_phase = "Lower lid onto pot"
         else:
             destination_lid = lid_table_destination(
@@ -266,7 +272,7 @@ class ManipulatePotLid:
         transfer[2] = max(
             pick.lifted_position[2],
             place_position[2] + _TRANSFER_CLEARANCE_M,
-            pot_position[2] + 0.190,
+            pot_position[2] + 0.152,
         )
 
         frames = list(pick.frames)

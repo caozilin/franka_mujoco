@@ -13,12 +13,16 @@ from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
     BANANA_TO_TRAY_TASK,
     BALL_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_STABLE_TASK,
     CLICK_BELL_TASK,
+    CYLINDER_TO_PLATE_STABLE_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
     PEAR_TO_BOWL_TASK,
     PEAR_TO_PLATE_TASK,
     PEAR_TO_TRAY_TASK,
+    ROTATE_KNOB_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     PRESS_POWER_STRIP_TASK,
     COLOR_BLOCK_STACK_TASKS,
     STACK_COLORED_BLOCKS_TASK,
@@ -71,11 +75,11 @@ UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS = (
 _STATIC_SCENE_STAGE_ROTATION_MASKS = {
     CYLINDER_TO_NARROW_BOX_SCENE: ((1, 1, 0), (1, 1, 0)),
     BOX_TO_NARROW_BOX_SCENE: ((0, 1, 0), (0, 1, 0)),
-    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: ((0, 1, 0), (0, 0, 1)),
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: ((0, 1, 0), (1, 1, 1)),
     GEOMETRY_PLATE_BOX_LYING_SCENE: ((0, 1, 0), (1, 1, 1)),
     GEOMETRY_PLATE_CUBE_SCENE: ((0, 1, 0), (1, 1, 1)),
     GEOMETRY_PLATE_BALL_SCENE: ((1, 1, 1), (1, 1, 1)),
-    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
+    GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: ((0, 1, 1), (1, 1, 1)),
     GEOMETRY_PLATE_CYLINDER_LYING_SCENE: ((1, 1, 0), (1, 1, 1)),
     GEOMETRY_REGION_BOX_UPRIGHT_SCENE: ((0, 1, 0), (0, 0, 0)),
     GEOMETRY_REGION_BOX_LYING_SCENE: ((0, 1, 0), (0, 0, 0)),
@@ -84,6 +88,25 @@ _STATIC_SCENE_STAGE_ROTATION_MASKS = {
     GEOMETRY_REGION_CYLINDER_LYING_SCENE: ((1, 1, 0), (1, 0, 0)),
     ADJUST_CYLINDRICAL_BOTTLE_SCENE: ((1, 1, 0), (0, 0, 1)),
     ADJUST_RECTANGULAR_BOTTLE_SCENE: ((0, 1, 0), (0, 0, 1)),
+}
+
+_STATIC_SCENE_TASK_STAGE_ROTATION_MASKS = {
+    (
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+        CYLINDER_TO_PLATE_STABLE_TASK,
+    ): ((0, 1, 1), (0, 0, 1)),
+    (
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+        CYLINDER_TO_PLATE_STABLE_TASK,
+    ): ((1, 1, 0), (1, 0, 1)),
+    (
+        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+        BLOCK_TO_PLATE_STABLE_TASK,
+    ): ((0, 1, 0), (0, 0, 1)),
+    (
+        GEOMETRY_PLATE_BOX_LYING_SCENE,
+        BLOCK_TO_PLATE_STABLE_TASK,
+    ): ((0, 1, 0), (0, 0, 1)),
 }
 
 _STATIC_TASK_STAGE_ROTATION_MASKS = {
@@ -95,6 +118,8 @@ _STATIC_TASK_STAGE_ROTATION_MASKS = {
     PEAR_TO_PLATE_TASK: ((1, 1, 1), (1, 1, 1)),
     PEAR_TO_TRAY_TASK: ((1, 1, 1), (1, 1, 1)),
     PEAR_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
+    STRAWBERRY_TO_TRAY_TASK: ((1, 1, 1), (1, 1, 1)),
+    ROTATE_KNOB_TASK: ((0, 1, 0), (0, 0, 0)),
     # These two instructions share exactly the same visual scene.  Their
     # different Post-grasp masks are the tolerance-discrimination signal:
     # the plate accepts arbitrary final rotation while the matching white
@@ -109,8 +134,11 @@ def static_stage_rotation_masks(
     task: str,
 ) -> tuple[tuple[int, int, int], tuple[int, int, int]] | None:
     """Return a model-independent mask for a registered scene or task."""
-    return _STATIC_SCENE_STAGE_ROTATION_MASKS.get(
-        str(scene), _STATIC_TASK_STAGE_ROTATION_MASKS.get(str(task)),
+    return _STATIC_SCENE_TASK_STAGE_ROTATION_MASKS.get(
+        (str(scene), str(task)),
+        _STATIC_SCENE_STAGE_ROTATION_MASKS.get(
+            str(scene), _STATIC_TASK_STAGE_ROTATION_MASKS.get(str(task)),
+        ),
     )
 
 

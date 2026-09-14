@@ -21,7 +21,10 @@ from tasktol.counterfactual.search import (
     _search_config_record,
     CounterfactualSearchConfig,
 )
-from tasktol.data.task_sets import training_tasks
+from tasktol.data.task_sets import (
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    training_tasks_for_subcategory,
+)
 
 
 def _arguments() -> argparse.Namespace:
@@ -51,7 +54,8 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
         / "geometry_plate_box_upright"
     )
     second = (
-        dataset_root / "panda" / "fruit_receptacles" / "pear_to_tray"
+        dataset_root / "panda" / "banana_apple_to_tray"
+        / "apple_then_banana_to_tray"
     )
     first.mkdir(parents=True)
     second.mkdir(parents=True)
@@ -68,7 +72,7 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
 
     assert [(job.scene, job.task) for job in jobs] == [
         ("geometry_plate_box_upright", "geometry_plate_box_upright"),
-        ("fruit_receptacles", "pear_to_tray"),
+        ("banana_apple_to_tray", "apple_then_banana_to_tray"),
     ]
     assert jobs[0].dataset_dir == first
     assert jobs[0].rollout_dir == (
@@ -76,7 +80,8 @@ def test_dataset_annotation_plan_discovers_only_present_registered_tasks(
         / "geometry_plate_box_upright"
     )
     assert jobs[1].rollout_dir == (
-        rollout_root / "panda" / "fruit_receptacles" / "pear_to_tray"
+        rollout_root / "panda" / "banana_apple_to_tray"
+        / "apple_then_banana_to_tray"
     )
 
 
@@ -106,11 +111,10 @@ def test_non_franka_batch_plan_is_limited_to_geometry_tasks(
     robot_uid: str,
 ) -> None:
     dataset_root = tmp_path / "v1"
-    geometry_pairs = [
-        (scene, task) for scene, task in training_tasks()
-        if scene.scene_id.startswith("geometry_")
-    ]
-    assert len(geometry_pairs) == 11
+    geometry_pairs = training_tasks_for_subcategory(
+        GEOMETRIC_BASIS_SUBCATEGORY,
+    )
+    assert len(geometry_pairs) == 15
     for scene, task in geometry_pairs:
         directory = (
             dataset_root / robot_uid / scene.scene_id / task.task_id
@@ -129,8 +133,10 @@ def test_non_franka_batch_plan_is_limited_to_geometry_tasks(
 
     jobs = dataset_annotation_plan(dataset_root, robot_uid)
 
-    assert len(jobs) == 11
-    assert all(job.scene.startswith("geometry_") for job in jobs)
+    assert len(jobs) == 15
+    assert {(job.scene, job.task) for job in jobs} == {
+        (scene.scene_id, task.task_id) for scene, task in geometry_pairs
+    }
 
 
 def test_config_path_alone_is_the_rollout_export_switch(tmp_path: Path) -> None:

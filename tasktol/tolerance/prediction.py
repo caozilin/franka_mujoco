@@ -65,6 +65,7 @@ _GROUND_TRUTH_DEG: dict[tuple[str, str], tuple[float, ...]] = {
     ('panda', 'pear_to_bowl'): (30,30,30,30,30,30, 30,30,30,30,30,30),
     ('panda', 'pear_to_plate'): (30,30,30,30,30,30, 30,30,30,30,30,30),
     ('panda', 'pear_to_tray'): (30,30,30,30,30,30, 30,30,30,30,30,30),
+    ('panda', 'strawberry_to_tray'): (30,30,30,30,30,30, 30,30,30,30,30,30),
     ('panda', 'geometry_plate_ball'): (20,20,30,30,30,30, 20,20,30,30,30,30),
     ('panda', 'geometry_plate_box_lying'): (0,0,30,30,0,0, 30,30,30,30,30,30),
     ('panda', 'geometry_plate_box_upright'): (0,0,30,30,0,0, 0,0,0,0,30,30),

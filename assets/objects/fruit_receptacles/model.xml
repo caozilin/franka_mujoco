@@ -2,6 +2,7 @@
   <asset>
     <mesh name="fruit_task_banana_visual" file="../../../objects/ycb/011_banana/visual.obj" smoothnormal="true"/>
     <mesh name="fruit_task_strawberry_visual" file="../../../objects/ycb/012_strawberry/visual.obj" smoothnormal="true"/>
+    <mesh name="fruit_task_apple_visual" file="../../../objects/ycb/013_apple/visual.obj" smoothnormal="true"/>
     <mesh name="fruit_task_pear_visual" file="../../../objects/ycb/016_pear/visual.obj" smoothnormal="true"/>
     <mesh name="fruit_task_pear_collision_bulb" file="assets/objects/fruit_receptacles/pear_collision_bulb.obj"
           scale="0.96 0.96 0.96"/>
@@ -13,6 +14,7 @@
     <mesh name="fruit_task_plate_visual" file="../../../objects/ycb/029_plate/visual.obj"/>
     <texture name="fruit_task_banana_tex" type="2d" file="assets/objects/ycb/011_banana/albedo.png"/>
     <texture name="fruit_task_strawberry_tex" type="2d" file="assets/objects/ycb/012_strawberry/albedo.png"/>
+    <texture name="fruit_task_apple_tex" type="2d" file="assets/objects/ycb/013_apple/albedo.png"/>
     <texture name="fruit_task_pear_tex" type="2d" file="assets/objects/ycb/016_pear/albedo.png"/>
     <texture name="fruit_task_bowl_white_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_white.png"/>
     <texture name="fruit_task_bowl_red_tex" type="2d" file="assets/objects/ycb/024_bowl/albedo_red.png"/>
@@ -20,6 +22,7 @@
     <texture name="fruit_task_plate_red_tex" type="2d" file="assets/objects/ycb/029_plate/albedo_red.png"/>
     <material name="fruit_task_banana_mat" texture="fruit_task_banana_tex" specular="0.12" shininess="0.10"/>
     <material name="fruit_task_strawberry_mat" texture="fruit_task_strawberry_tex" specular="0.18" shininess="0.14"/>
+    <material name="fruit_task_apple_mat" texture="fruit_task_apple_tex" specular="0.18" shininess="0.14"/>
     <material name="fruit_task_pear_mat" texture="fruit_task_pear_tex" specular="0.14" shininess="0.10"/>
     <material name="fruit_task_bowl_white_mat" texture="fruit_task_bowl_white_tex" specular="0.30" shininess="0.22"/>
     <material name="fruit_task_bowl_red_mat" texture="fruit_task_bowl_red_tex" specular="0.30" shininess="0.22"/>
@@ -67,6 +70,15 @@
       <geom class="fruit_task_contact" type="box" pos="0 0 0.0015"
             size="0.009 0.009 0.0015"/>
       <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_strawberry_visual" material="fruit_task_strawberry_mat"/>
+    </body>
+    <body name="fruit_task_apple" pos="0.40 0 0.275">
+      <freejoint/>
+      <inertial pos="0 0 0.036" mass="0.068" diaginertia="0.000038 0.000038 0.000038"/>
+      <geom name="fruit_task_apple_grasp_geom" class="fruit_task_contact"
+            type="ellipsoid" pos="0 0 0.036" size="0.037 0.036 0.036"/>
+      <geom class="fruit_task_contact" type="box" pos="0 0 0.0015"
+            size="0.013 0.013 0.0015"/>
+      <geom class="fruit_task_visual" type="mesh" mesh="fruit_task_apple_visual" material="fruit_task_apple_mat"/>
     </body>
     <body name="fruit_task_pear" pos="0.33 0.15 0.3085"
           quat="0.707106781 0 0.707106781 0">

@@ -1,4 +1,4 @@
-"""Banana/pear placement scene with one shared khaki tray."""
+"""Banana/strawberry placement scene with one shared khaki tray."""
 
 from __future__ import annotations
 
@@ -19,10 +19,9 @@ from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks.catalog import (
     BANANA_TO_TRAY_TASK,
-    BANANA_THEN_PEAR_TO_TRAY_TASK,
+    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
     FRUIT_RECEPTACLE_TASKS,
-    PEAR_TO_TRAY_TASK,
-    PEAR_THEN_BANANA_TO_TRAY_TASK,
+    STRAWBERRY_TO_TRAY_TASK,
     FRUIT_TRAY_SEQUENCE_TASK_SPECS,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
@@ -30,7 +29,7 @@ from tasktol.tasks.registry import registered_tasks
 
 
 SCENE = "Fruit Receptacles"
-FRUITS = {"fruit_task_banana", "fruit_task_pear"}
+FRUITS = {"fruit_task_banana", "fruit_task_strawberry"}
 TRAY = "tray_khaki_medium"
 
 
@@ -67,7 +66,7 @@ def test_scene_has_exactly_two_fruits_and_one_tray() -> None:
         assert set(manager.active_body_names) == FRUITS | {TRAY}
         assert model.body_jntnum[model.body(TRAY).id] == 0
         assert mujoco.mj_name2id(
-            model, mujoco.mjtObj.mjOBJ_BODY, "fruit_task_strawberry",
+            model, mujoco.mjtObj.mjOBJ_BODY, "fruit_task_pear",
         ) < 0
         assert {placement.names[0] for placement in layout.placements} == (
             FRUITS | {TRAY}
@@ -108,23 +107,19 @@ def test_seed_shuffles_both_fruits_across_the_two_pickup_lanes() -> None:
 
     assert signs == {
         "fruit_task_banana": {-1, 1},
-        "fruit_task_pear": {-1, 1},
+        "fruit_task_strawberry": {-1, 1},
     }
 
 
-def test_pear_starts_on_its_side_with_refined_fruit_colliders() -> None:
+def test_training_fruits_use_refined_collision_geometries() -> None:
     model = load_scene_model(SCENE, "panda")
     data = mujoco.MjData(model)
     manager = SceneManager(model, loaded_scene=SCENE)
     manager.activate(data, SCENE)
 
-    pear = model.body("fruit_task_pear")
-    pear_rotation = data.xmat[pear.id].reshape(3, 3)
-    assert abs(float(pear_rotation[2, 2])) < 1e-6
-
     for body_name, minimum in {
         "fruit_task_banana": 11,
-        "fruit_task_pear": 4,
+        "fruit_task_strawberry": 4,
     }.items():
         body_id = model.body(body_name).id
         collision_ids = np.flatnonzero(
@@ -154,20 +149,16 @@ def test_seeded_banana_grasp_uses_live_middle_segment_center() -> None:
     assert np.allclose(close_positions[0][:2], middle[:2], atol=1e-10)
 
 
-def test_scene_registers_two_single_and_two_long_tray_tasks() -> None:
+def test_scene_registers_two_single_and_one_fixed_order_long_task() -> None:
     assert FRUIT_RECEPTACLE_TASKS == (
         BANANA_TO_TRAY_TASK,
-        PEAR_TO_TRAY_TASK,
-        BANANA_THEN_PEAR_TO_TRAY_TASK,
-        PEAR_THEN_BANANA_TO_TRAY_TASK,
+        STRAWBERRY_TO_TRAY_TASK,
+        BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
     )
     assert PresetTaskExecutor.task_names(SCENE) == FRUIT_RECEPTACLE_TASKS
     registered = set(registered_tasks())
     assert {(SCENE, task) for task in FRUIT_RECEPTACLE_TASKS} <= registered
-    assert not any(
-        scene == SCENE and "Strawberry" in task
-        for scene, task in registered
-    )
+    assert not any(scene == SCENE and "Pear" in task for scene, task in registered)
 
 
 @pytest.mark.parametrize("task", FRUIT_RECEPTACLE_TASKS)

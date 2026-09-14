@@ -1154,8 +1154,9 @@ def _search_single_axis_only(
                 "remain readable and retain their original cache keys"
             ),
             "definition": (
-                "capture optimized-vs-nominal rotation at stage handoff and "
-                "constrain every cycle in the resulting stage-relative chart"
+                "capture physical and nominal rotations at stage handoff, "
+                "transport the physical pose by nominal base-frame motion, "
+                "and constrain each cycle in that stage-relative chart"
             ),
         },
         "training_scene_id": config.training_scene_id,
@@ -2709,8 +2710,9 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
                 "remain readable and retain their original cache keys"
             ),
             "definition": (
-                "capture optimized-vs-nominal rotation at stage handoff and "
-                "constrain every cycle in the resulting stage-relative chart"
+                "capture physical and nominal rotations at stage handoff, "
+                "transport the physical pose by nominal base-frame motion, "
+                "and constrain each cycle in that stage-relative chart"
             ),
         },
         "tolerance_release_measurement": (

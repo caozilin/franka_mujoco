@@ -9,36 +9,36 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import (
-    GEOMETRY_PLATE_CUBE_SCENE,
-    GEOMETRY_REGION_CUBE_SCENE,
-    OPEN_CYLINDRICAL_POT_LID_SCENE,
+    BANANA_APPLE_TRAY_SCENE,
+    CLOSE_CYLINDRICAL_POT_LID_SCENE,
+    GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    ROUND_HANDLE_POT_PEAR_SCENE,
     SceneManager,
 )
 from tasktol.tasks.catalog import (
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
-    BANANA_TO_TRAY_TASK,
-    CUBE_TO_PLATE_TASK,
-    OPEN_CYLINDRICAL_POT_LID_TASK,
-    PEAR_TO_TRAY_TASK,
+    APPLE_THEN_BANANA_TO_TRAY_TASK,
+    BLOCK_TO_PLATE_STABLE_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     STACK_COLORED_BLOCKS_TASK,
     COLOR_BLOCK_STACK_TASKS,
-    BANANA_THEN_PEAR_TO_TRAY_TASK,
+    ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 
 
 @pytest.mark.parametrize(("scene", "task"), (
-    (GEOMETRY_PLATE_CUBE_SCENE, CUBE_TO_PLATE_TASK),
-    (GEOMETRY_REGION_CUBE_SCENE, PLACE_OBJECT_ON_PAPER_TASK),
-    ("Fruit Receptacles", BANANA_TO_TRAY_TASK),
-    ("Fruit Receptacles", PEAR_TO_TRAY_TASK),
-    ("Fruit Receptacles", BANANA_THEN_PEAR_TO_TRAY_TASK),
+    (GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, BLOCK_TO_PLATE_STABLE_TASK),
+    (GEOMETRY_REGION_BOX_LYING_SCENE, PLACE_OBJECT_ON_PAPER_TASK),
+    (BANANA_APPLE_TRAY_SCENE, APPLE_THEN_BANANA_TO_TRAY_TASK),
     ("Color Block Stack", COLOR_BLOCK_STACK_TASKS[0]),
     (
-        OPEN_CYLINDRICAL_POT_LID_SCENE,
-        OPEN_CYLINDRICAL_POT_LID_TASK,
+        CLOSE_CYLINDRICAL_POT_LID_SCENE,
+        CLOSE_CYLINDRICAL_POT_LID_TASK,
     ),
+    (ROUND_HANDLE_POT_PEAR_SCENE, ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK),
 ))
 def test_training_pick_place_ends_at_final_release(
     scene: str,

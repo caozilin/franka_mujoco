@@ -16,9 +16,22 @@ objective. They cannot be traded against smoothness, manipulability, collision,
 or a ranged-rotation preference.
 
 The rotational constraints and release objective deliberately use different
-references. Hard admissibility uses `R_ref = Q_s @ R_nom` and the total
-stage-relative coordinate `e(q) = xyz(F.T @ R_fk(q) @ R_ref.T @ F)`. Specific
-axes impose `e_i = 0`; tolerant axes impose the effective hard box.
+references. At a stage transition the controller captures the physical and
+nominal handoff pair `(R_opt,s, R_nom,s)`. Because planner rotations advance by
+left-multiplied base-frame increments, hard admissibility uses
+`R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s` and the total stage-relative
+coordinate `e(q) = xyz(F.T @ R_fk(q) @ R_ref,k.T @ F)`. Specific axes impose
+`e_i = 0`; tolerant axes impose the effective hard box. Transporting the pair
+is essential for a rigid grasp: a nominal base rotation `B` maps the actual
+handoff to `B @ R_opt,s`, including when the handoff release and `B` do not
+commute.
+
+This handoff is subtask-local.  It carries a Pre-grasp realization into the
+matching Post-grasp motion, but a completed Pre/Post pair cannot bias the next
+subtask.  On the Release-to-Pre-grasp subtask transition, the new reference is
+anchored to the new subtask's nominal orientation.  The last physical command
+remains the accepted controller state for continuity; only the obsolete
+reference offset is cleared.
 
 The effective hard box is initialized from the carried previous realization,
 not from the stationary previous accepted pose. After transporting the

@@ -79,7 +79,7 @@ class FruitReceptacleEvaluator:
         if distractor_body_names is None:
             other_fruits = tuple(
                 body_name
-                for name in ("banana", "strawberry")
+                for name in ("banana", "strawberry", "apple")
                 if name != fruit
                 if mujoco.mj_name2id(
                     model,

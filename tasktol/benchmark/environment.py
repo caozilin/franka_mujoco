@@ -655,8 +655,8 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
                 handoff_rotation = accepted_state.rotation
                 # Keep the nominal planner branch independent.  The next
-                # release cycle captures optimized-vs-nominal from this
-                # accepted handoff pose instead of rebasing ``target``.
+                # release cycle captures the accepted/nominal handoff pair
+                # and transports the accepted pose by later nominal motion.
                 self._instantaneous_rotation_target = handoff_rotation.copy()
                 assert self._rotation_release_state is not None
                 self._rotation_release_state.begin_stage(
@@ -665,6 +665,10 @@ class MuJoCoVLABenchmarkEnvironment:
                     ),
                     optimized_rotation=handoff_rotation,
                     nominal_rotation=self.target.rotation,
+                    # A completed Pre/Post pair ends the lifetime of its
+                    # handoff offset.  The next subtask starts from its own
+                    # nominal reference while retaining the physical command.
+                    clear_entry_offset=semantic_changed,
                 )
             self._active_phase = phase
             return

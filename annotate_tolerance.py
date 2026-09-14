@@ -11,7 +11,11 @@ from tasktol.counterfactual import (
     search_task_tolerance,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
-from tasktol.data.task_sets import resolve_training_task, training_tasks
+from tasktol.data.task_sets import (
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    resolve_training_task,
+    training_tasks,
+)
 
 
 DEFAULT_TRAINING_ROBOT = "panda"
@@ -39,7 +43,7 @@ def dataset_annotation_plan(
     for scene, task in training_tasks():
         if (
             robot_uid != DEFAULT_TRAINING_ROBOT
-            and not scene.scene_id.startswith("geometry_")
+            and scene.subcategory != GEOMETRIC_BASIS_SUBCATEGORY
         ):
             continue
         dataset_dir = robot_root / scene.scene_id / task.task_id

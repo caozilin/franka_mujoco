@@ -108,10 +108,10 @@ _COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
     trust_region=1.0,
 )
 
-# Keep the global cache version stable so compatible completed annotations stay
-# reusable. The loader selectively invalidates only records affected by a
-# trajectory-semantics change.
-COUNTERFACTUAL_CACHE_VERSION = 46
+# Reference transport and multi-subtask planning are trajectory semantics;
+# records produced by the former fixed-offset/deferred-replan path must not be
+# reused by the current controller.
+COUNTERFACTUAL_CACHE_VERSION = 47
 
 
 @dataclass(frozen=True)
@@ -888,7 +888,6 @@ def run_counterfactual_trial(
                 spec, model, data, handles, plan, executor, environment,
             )
         runtime_frames = list(plan.frames)
-        deferred_replan_index = executor.deferred_replan_index
         robot = handles.spec
         evaluator = create_task_evaluator(spec.scene, spec.task, model, data)
         recorder = (
@@ -1082,6 +1081,7 @@ def run_counterfactual_trial(
         instantaneous_rotation_target = target.rotation.copy()
         active_phase = ManipulationPhase.PREGRASP
         previous_phase = active_phase
+        previous_subtask_index = 0
         if spec.controller_mode != "ranged":
             resolved_tolerance = resolve_task_tolerance_context(
                 model,
@@ -1166,110 +1166,12 @@ def run_counterfactual_trial(
         ]
 
         executed_frames = 0
-        dynamic_replan_count = 0
         try:
             for frame_index in range(spec.maximum_frames):
                 if frame_index >= (
                     len(runtime_frames) + _FINAL_EVALUATION_HOLD_FRAMES
                 ):
                     break
-                if (
-                    deferred_replan_index is not None
-                    and frame_index == deferred_replan_index
-                ):
-                    live_position, live_rotation = ee_pose(data, handles)
-                    replanned_frames = executor.replan_deferred_subtask(
-                        live_position, live_rotation,
-                    )
-                    signed_angle = math.radians(
-                        spec.direction * spec.angle_deg,
-                    )
-                    stage_vectors = {
-                        "pregrasp": np.radians(np.asarray(
-                            spec.pregrasp_rotation_vector_deg, dtype=float,
-                        )),
-                        "postgrasp": np.radians(np.asarray(
-                            spec.postgrasp_rotation_vector_deg, dtype=float,
-                        )),
-                    }
-                    nonzero_vectors = {
-                        stage: vector
-                        for stage, vector in stage_vectors.items()
-                        if np.linalg.norm(vector) > 1e-15
-                    }
-                    targets_replanned_subtask = spec.subtask_index == 1
-                    if targets_replanned_subtask and nonzero_vectors:
-                        replanned_plan = build_joint_counterfactual_plan(
-                            replanned_frames, nonzero_vectors,
-                        )
-                    else:
-                        replanned_plan = build_counterfactual_plan(
-                            replanned_frames,
-                            spec.stage,
-                            spec.axis,
-                            signed_angle if targets_replanned_subtask else 0.0,
-                            subtask_index=0,
-                        )
-                    runtime_frames[frame_index:] = replanned_plan.frames
-                    replanned_actions = compile_task_actions(
-                        replanned_plan.frames,
-                        live_position,
-                        live_rotation,
-                    )
-                    (
-                        replanned_actions,
-                        replanned_interventions,
-                    ) = apply_counterfactual_action_interventions(
-                        replanned_actions,
-                        live_rotation,
-                        replanned_plan.interventions,
-                    )
-                    replanned_plan = replace(
-                        replanned_plan,
-                        counterfactual_target_rotation=(
-                            replanned_interventions[-1]
-                            .counterfactual_target_rotation.copy()
-                        ),
-                        interventions=replanned_interventions,
-                    )
-                    actions[frame_index:] = replanned_actions
-                    # UI starts the new scripted increments at the measured
-                    # handoff pose.  Keeping the preview reference here would
-                    # apply the released ball orientation a second time.
-                    target.position = live_position.copy()
-                    target.rotation = live_rotation.copy()
-                    instantaneous_rotation_target = live_rotation.copy()
-                    # The deferred subtask is recompiled from the measured
-                    # handoff pose, so this is also the nominal anchor for the
-                    # new preset action sequence.
-                    dataset_nominal_position = live_position.copy()
-                    dataset_nominal_rotation = live_rotation.copy()
-                    if targets_replanned_subtask:
-                        result_plan = replanned_plan
-                        runtime_interventions = [
-                            intervention
-                            for intervention in runtime_interventions
-                            if intervention.verification_index
-                            < frame_index
-                        ]
-                        runtime_interventions.extend(
-                            replace(
-                                intervention,
-                                start_index=(
-                                    intervention.start_index + frame_index
-                                ),
-                                endpoint_index=(
-                                    intervention.endpoint_index + frame_index
-                                ),
-                                verification_index=(
-                                    intervention.verification_index
-                                    + frame_index
-                                ),
-                            )
-                            for intervention in replanned_plan.interventions
-                        )
-                    deferred_replan_index = None
-                    dynamic_replan_count += 1
                 frame = (
                     runtime_frames[frame_index]
                     if frame_index < len(runtime_frames)
@@ -1297,8 +1199,14 @@ def run_counterfactual_trial(
                     rotational_tolerance is not None
                     and active_phase is not previous_phase
                 ):
+                    current_subtask_index = int(
+                        phase_classifier.subtask_index
+                    )
+                    new_subtask = (
+                        current_subtask_index != previous_subtask_index
+                    )
                     resolved_subtask = resolved_tolerance.subtask(
-                        phase_classifier.subtask_index,
+                        current_subtask_index,
                     )
                     (
                         active_subtask_masks,
@@ -1345,9 +1253,10 @@ def run_counterfactual_trial(
                         )
                         if sqp_ik is not None:
                             release_state.begin_stage(
-                                (active_phase.key, int(phase_classifier.subtask_index)),
+                                (active_phase.key, current_subtask_index),
                                 optimized_rotation=release_state.rotation_for_joint(joint_target),
                                 nominal_rotation=target.rotation,
+                                clear_entry_offset=new_subtask,
                             )
                     else:
                         # UI semantics: Grasp and Release retain the adjacent
@@ -1359,9 +1268,10 @@ def run_counterfactual_trial(
                             # Strict gripper phases use the same nominal-
                             # relative equations with an empty release mask.
                             release_state.begin_stage(
-                                (active_phase.key, int(phase_classifier.subtask_index)),
+                                (active_phase.key, current_subtask_index),
                                 optimized_rotation=release_state.rotation_for_joint(joint_target),
                                 nominal_rotation=target.rotation,
+                                clear_entry_offset=new_subtask,
                             )
                     if sqp_ik is not None:
                         # Preserve the last accepted optimized orientation as
@@ -1377,6 +1287,7 @@ def run_counterfactual_trial(
                             handoff_state.rotation.copy()
                         )
                     previous_phase = active_phase
+                    previous_subtask_index = current_subtask_index
 
                 action = None
                 if frame_index < len(actions):
@@ -1974,10 +1885,9 @@ def run_counterfactual_trial(
             ),
             "saturation_steps": joint_tracking_saturation_steps,
         }
-        evaluation["dynamic_replan_count"] = dynamic_replan_count
-        evaluation["dynamic_replan_policy"] = (
-            "subtask 2 is replanned from measured EE position and rotation "
-            "at the same deferred boundary used by UI"
+        evaluation["trajectory_planning_policy"] = (
+            "all subtask frames and actions are fixed before execution; "
+            "realized tolerance release does not trigger replanning"
         )
         evaluation["rotation_error_metric"] = (
             "actual EE tracking residual to the UI-projected legal rotation "

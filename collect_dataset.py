@@ -12,6 +12,7 @@ from tasktol.data.instructions import validate_instructions
 from tasktol.data.task_sets import (
     DatasetScene,
     DatasetTask,
+    GEOMETRIC_BASIS_SUBCATEGORY,
     training_tasks,
     weighted_training_plan,
 )
@@ -23,11 +24,11 @@ from tasktol.simulation.scenes import SceneManager
 DEFAULT_ROBOT_RATIO = (1, 1, 1)
 DEFAULT_TRAINING_COPIES = 5
 DEFAULT_TRAINING_ROBOT = "panda"
-GEOMETRY_TRAINING_TASK_COUNT = 11
+GEOMETRY_TRAINING_TASK_COUNT = 15
 
 
 def _is_geometry_training_scene(scene: DatasetScene) -> bool:
-    return scene.scene_id.startswith("geometry_")
+    return scene.subcategory == GEOMETRIC_BASIS_SUBCATEGORY
 
 
 def _weighted_training_plan_for_robot(
@@ -42,7 +43,7 @@ def _weighted_training_plan_for_robot(
     )
     if len(geometry) != GEOMETRY_TRAINING_TASK_COUNT:
         raise RuntimeError(
-            "Expected exactly 11 registered geometry training tasks, "
+            "Expected exactly 15 registered Geometric Basis Tasks, "
             f"found {len(geometry)}",
         )
     return geometry
@@ -131,6 +132,7 @@ def _write_collection_registration(
     path = job.output_dir / "collection_registration.json"
     path.write_text(json.dumps({
         "dataset_scene_id": job.scene.scene_id,
+        "task_subcategory": job.scene.subcategory,
         "runtime_scene": job.scene.runtime_scene,
         "dataset_task_id": job.task.task_id,
         "runtime_task_id": job.task.runtime_task,

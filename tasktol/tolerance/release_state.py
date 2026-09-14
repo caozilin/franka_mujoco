@@ -20,7 +20,8 @@ class RotationReleaseStep:
     """Immutable rotational constraint data for one outer control cycle."""
 
     nominal_rotation: np.ndarray
-    stage_handoff_relative_rotation_base: np.ndarray
+    stage_handoff_rotation: np.ndarray
+    stage_handoff_nominal_rotation: np.ndarray
     tolerance_frame: np.ndarray
     mask: np.ndarray
     lower_limits: np.ndarray
@@ -34,7 +35,8 @@ class RotationReleaseStep:
     def __post_init__(self) -> None:
         for name in (
             "nominal_rotation",
-            "stage_handoff_relative_rotation_base",
+            "stage_handoff_rotation",
+            "stage_handoff_nominal_rotation",
             "tolerance_frame",
             "mask",
             "lower_limits",
@@ -51,7 +53,8 @@ class RotationReleaseStep:
 
     def stage_reference_rotation(self) -> np.ndarray:
         return stage_reference_rotation(
-            self.stage_handoff_relative_rotation_base,
+            self.stage_handoff_rotation,
+            self.stage_handoff_nominal_rotation,
             self.nominal_rotation,
         )
 
@@ -60,7 +63,8 @@ class RotationReleaseStep:
         return stage_relative_rotation_coordinates(
             rotation,
             self.nominal_rotation,
-            self.stage_handoff_relative_rotation_base,
+            self.stage_handoff_rotation,
+            self.stage_handoff_nominal_rotation,
             self.tolerance_frame,
         )
 
@@ -103,7 +107,10 @@ class RotationReleaseState:
     """Persistent physical state for one active manipulation stage."""
 
     stage_key: Hashable | None = None
-    stage_handoff_relative_rotation_base: np.ndarray = field(
+    stage_handoff_rotation: np.ndarray = field(
+        default_factory=lambda: np.eye(3),
+    )
+    stage_handoff_nominal_rotation: np.ndarray = field(
         default_factory=lambda: np.eye(3),
     )
     accepted_rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
@@ -118,7 +125,8 @@ class RotationReleaseState:
 
     def reset(self) -> None:
         self.stage_key = None
-        self.stage_handoff_relative_rotation_base = np.eye(3)
+        self.stage_handoff_rotation = np.eye(3)
+        self.stage_handoff_nominal_rotation = np.eye(3)
         self.accepted_rotation = np.eye(3)
         self.accepted_nominal_rotation = np.eye(3)
 
@@ -128,15 +136,26 @@ class RotationReleaseState:
         *,
         optimized_rotation: np.ndarray,
         nominal_rotation: np.ndarray,
+        clear_entry_offset: bool = False,
         rotation_for_joint: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
-        """Capture the accepted optimized-vs-nominal SO(3) handoff."""
+        """Capture one stage handoff, optionally starting a clean subtask.
+
+        Within a subtask, the physical handoff anchors the next stage so a
+        Pre-grasp realization is transported through Post-grasp.  At the next
+        subtask boundary, ``clear_entry_offset`` anchors the new reference to
+        its own nominal pose instead.  The accepted physical pose is retained
+        independently and is never fabricated as nominal.
+        """
         optimized = np.asarray(optimized_rotation, dtype=float)
         nominal = np.asarray(nominal_rotation, dtype=float)
         if optimized.shape != (3, 3) or nominal.shape != (3, 3):
             raise ValueError("Handoff rotations must have shape (3, 3)")
         self.stage_key = stage_key
-        self.stage_handoff_relative_rotation_base = optimized @ nominal.T
+        self.stage_handoff_rotation = (
+            nominal.copy() if clear_entry_offset else optimized.copy()
+        )
+        self.stage_handoff_nominal_rotation = nominal.copy()
         self.accepted_rotation = optimized.copy()
         self.accepted_nominal_rotation = nominal.copy()
         if rotation_for_joint is not None:
@@ -162,11 +181,16 @@ class RotationReleaseState:
             raise ValueError("Release mask and limits must have shape (3,)")
         if np.any(lower > 0.0) or np.any(upper < 0.0) or np.any(lower > upper):
             raise ValueError("Release limits must satisfy lower <= 0 <= upper")
-        handoff = self.stage_handoff_relative_rotation_base
         accepted_reference = stage_reference_rotation(
-            handoff, self.accepted_nominal_rotation,
+            self.stage_handoff_rotation,
+            self.stage_handoff_nominal_rotation,
+            self.accepted_nominal_rotation,
         )
-        current_reference = stage_reference_rotation(handoff, nominal)
+        current_reference = stage_reference_rotation(
+            self.stage_handoff_rotation,
+            self.stage_handoff_nominal_rotation,
+            nominal,
+        )
         # The project defines release as the left/spatial residual
         # D = R_actual @ R_reference.T.  Carry D unchanged while nominal
         # reference motion advances; the factors do not generally commute.
@@ -185,13 +209,15 @@ class RotationReleaseState:
         effective_box_baseline_error = stage_relative_rotation_coordinates(
             carried_rotation,
             nominal,
-            handoff,
+            self.stage_handoff_rotation,
+            self.stage_handoff_nominal_rotation,
             frame,
         )
         return RotationReleaseStep(
             nominal_rotation=nominal.copy(),
-            stage_handoff_relative_rotation_base=(
-                self.stage_handoff_relative_rotation_base.copy()
+            stage_handoff_rotation=self.stage_handoff_rotation.copy(),
+            stage_handoff_nominal_rotation=(
+                self.stage_handoff_nominal_rotation.copy()
             ),
             tolerance_frame=frame.copy(),
             mask=ranged.copy(),

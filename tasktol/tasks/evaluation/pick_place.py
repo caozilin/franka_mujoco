@@ -218,7 +218,31 @@ class BlockToPlateEvaluator:
         valid_final = bool(
             inside_xy
             and support_contact
+            and (
+                not self.require_target_upright
+                or self._target_up_local is not None
+                and float(np.clip(
+                    (
+                        data.xmat[self.target_body].reshape(3, 3)
+                        @ self._target_up_local
+                    ) @ np.array((0.0, 0.0, 1.0)),
+                    -1.0,
+                    1.0,
+                )) >= np.cos(self.target_upright_angle_rad)
+            )
             and not is_blocking_collision(self.collision)
+        )
+        target_tilt_rad = (
+            None
+            if self._target_up_local is None
+            else float(np.arccos(np.clip(
+                (
+                    data.xmat[self.target_body].reshape(3, 3)
+                    @ self._target_up_local
+                ) @ np.array((0.0, 0.0, 1.0)),
+                -1.0,
+                1.0,
+            )))
         )
         self._success = valid_final
         self._subgoals["placed"] = valid_final
@@ -230,6 +254,8 @@ class BlockToPlateEvaluator:
             "plate_radius_m": plate_radius,
             "inside_receptacle": inside_xy,
             "receptacle": self.receptacle_label,
+            "target_tilt_rad": target_tilt_rad,
+            "target_upright_required": self.require_target_upright,
             **(
                 {}
                 if local_xy is None or interior_half_xy is None
@@ -292,6 +318,10 @@ class GeometryToPlateEvaluator(BlockToPlateEvaluator):
             raise RuntimeError(f"Expected one active geometry object, found {active}")
         body_name, geom_name, geom_id = active[0]
         sphere = int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_SPHERE)
+        require_target_upright = bool(kwargs.pop(
+            "require_target_upright", False,
+        ))
+        require_stability = bool(kwargs.pop("require_stability", not sphere))
         super().__init__(
             model,
             data,
@@ -299,8 +329,8 @@ class GeometryToPlateEvaluator(BlockToPlateEvaluator):
             target_geom_name=geom_name,
             distractor_body_names=(),
             topple_body_names=(),
-            require_target_upright=not sphere,
-            require_stability=not sphere,
+            require_target_upright=require_target_upright,
+            require_stability=require_stability,
             plate_body_name="tray_khaki_medium",
             plate_geom_name="tray_khaki_medium_bottom",
             interior_site_name="tray_khaki_medium_interior_site",

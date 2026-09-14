@@ -38,17 +38,21 @@ from ..reachability.layout import (
 
 
 WORKSPACE_BOUNDARY_GEOMETRY_TASKS = frozenset({
-    "geometry_plate_box_upright",
-    "geometry_plate_box_lying",
-    "geometry_plate_cube",
     "geometry_plate_ball",
     "geometry_plate_cylinder_upright",
+    "geometry_plate_cylinder_upright_stable",
     "geometry_plate_cylinder_lying",
+    "geometry_plate_cylinder_lying_stable",
+    "cylinder_to_narrow_box",
+    "geometry_plate_box_upright",
+    "geometry_plate_box_upright_stable",
+    "geometry_plate_box_lying",
+    "geometry_plate_box_lying_stable",
     "geometry_region_box_upright",
     "geometry_region_box_lying",
-    "geometry_region_cube",
     "geometry_region_cylinder_upright",
     "geometry_region_cylinder_lying",
+    "box_to_narrow_box",
 })
 
 
@@ -56,10 +60,12 @@ def _workspace_boundary_task_family(task: Any) -> str:
     task_key = task.directory.name
     if task_key not in WORKSPACE_BOUNDARY_GEOMETRY_TASKS:
         raise ValueError(
-            f"Task {task_key!r} is not one of the 11 geometry "
+            f"Task {task_key!r} is not one of the 15 Geometric Basis "
             "workspace-boundary tasks",
         )
-    return "region" if task_key.startswith("geometry_region_") else "plate"
+    if task_key.endswith("_to_narrow_box"):
+        return "box"
+    return "region" if task_key.startswith("geometry_region_") else "tray"
 
 
 def _workspace_boundary_mode(task: Any, episode_index: int) -> str:
@@ -625,7 +631,7 @@ def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
 def run_openpi_workspace_boundary_suite(
     config: OpenPIBenchmarkConfig,
 ) -> Path:
-    """Run all 11 geometry tasks on the selected robot's IK boundary."""
+    """Run all 15 Geometric Basis Tasks on the robot's IK boundary."""
     return run_openpi_training_suite(replace(
         config,
         workspace_boundary=True,

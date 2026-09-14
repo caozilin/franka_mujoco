@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
-from typing import Callable
 
 import mujoco
 import numpy as np
@@ -18,6 +17,7 @@ from ...geometry import (
 from ...simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BANANA_APPLE_TRAY_SCENE,
     BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
@@ -39,16 +39,19 @@ from ...simulation.scenes import (
     ROUND_HANDLE_POT_PEAR_SCENE,
     SceneManager,
 )
-from ...simulation.robot import RobotHandles, ee_pose
+from ...simulation.robot import RobotHandles
 from ..catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    APPLE_THEN_BANANA_TO_TRAY_TASK,
     BLOCK_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_STABLE_TASK,
     BOX_TO_NARROW_BOX_TASK,
     CUBE_TO_PLATE_TASK,
     CLICK_BELL_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_STABLE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
     FRUIT_RECEPTACLE_TASKS,
     FRUIT_TRAY_SEQUENCE_TASK_SPECS,
@@ -171,6 +174,7 @@ class PresetTaskExecutor:
         CYLINDER_TO_NARROW_BOX_SCENE: (CYLINDER_TO_NARROW_BOX_TASK,),
         BOX_TO_NARROW_BOX_SCENE: (BOX_TO_NARROW_BOX_TASK,),
         "Fruit Receptacles": FRUIT_RECEPTACLE_TASKS,
+        BANANA_APPLE_TRAY_SCENE: (APPLE_THEN_BANANA_TO_TRAY_TASK,),
         "Paper Placement": (PLACE_OBJECT_ON_PAPER_TASK,),
         "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
         "Color Block Stack": COLOR_BLOCK_STACK_TASKS,
@@ -183,12 +187,24 @@ class PresetTaskExecutor:
             CLOSE_CYLINDRICAL_POT_LID_TASK,
             CLOSE_HANDLE_POT_LID_TASK,
         ),
-        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: (BLOCK_TO_PLATE_TASK,),
-        GEOMETRY_PLATE_BOX_LYING_SCENE: (BLOCK_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE: (
+            BLOCK_TO_PLATE_TASK,
+            BLOCK_TO_PLATE_STABLE_TASK,
+        ),
+        GEOMETRY_PLATE_BOX_LYING_SCENE: (
+            BLOCK_TO_PLATE_TASK,
+            BLOCK_TO_PLATE_STABLE_TASK,
+        ),
         GEOMETRY_PLATE_CUBE_SCENE: (CUBE_TO_PLATE_TASK,),
         GEOMETRY_PLATE_BALL_SCENE: (BALL_TO_PLATE_TASK,),
-        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: (CYLINDER_TO_PLATE_TASK,),
-        GEOMETRY_PLATE_CYLINDER_LYING_SCENE: (CYLINDER_TO_PLATE_TASK,),
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE: (
+            CYLINDER_TO_PLATE_TASK,
+            CYLINDER_TO_PLATE_STABLE_TASK,
+        ),
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE: (
+            CYLINDER_TO_PLATE_TASK,
+            CYLINDER_TO_PLATE_STABLE_TASK,
+        ),
         GEOMETRY_REGION_BOX_UPRIGHT_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
         GEOMETRY_REGION_BOX_LYING_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
         GEOMETRY_REGION_CUBE_SCENE: (PLACE_OBJECT_ON_PAPER_TASK,),
@@ -229,14 +245,7 @@ class PresetTaskExecutor:
         self._last_trajectory_command: TaskCommand | None = None
         self._last_gripper_closed = False
         self._end_at_release = False
-        self._deferred_replanner: Callable[
-            [np.ndarray, np.ndarray], tuple[TaskFrame, ...]
-        ] | None = None
-        self._deferred_replan_index: int | None = None
-        self._awaiting_deferred_replan = False
-        self.dynamic_replan_count = 0
         self.last_planning_stats: dict[str, object] = {}
-        self._live_data: mujoco.MjData | None = None
         self.active = False
         self.status = "Preset task: idle"
 
@@ -253,12 +262,7 @@ class PresetTaskExecutor:
         self._last_trajectory_command = None
         self._last_gripper_closed = False
         self._end_at_release = False
-        self._deferred_replanner = None
-        self._deferred_replan_index = None
-        self._awaiting_deferred_replan = False
-        self.dynamic_replan_count = 0
         self.last_planning_stats = {}
-        self._live_data = None
         self.active = False
         self.status = f"Preset task: {reason}"
 
@@ -272,12 +276,7 @@ class PresetTaskExecutor:
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
-        self._deferred_replanner = None
-        self._deferred_replan_index = None
-        self._awaiting_deferred_replan = False
-        self.dynamic_replan_count = 0
         self.last_planning_stats = {}
-        self._live_data = data
         self._end_at_release = (
             scene_name, task_name,
         ) in _training_runtime_tasks()
@@ -406,7 +405,10 @@ class PresetTaskExecutor:
                 f" - {self.frames[0].phase}"
             )
             return
-        if task_name in FRUIT_RECEPTACLE_TASKS:
+        if (
+            task_name in FRUIT_RECEPTACLE_TASKS
+            or task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS
+        ):
             if self.handles is None:
                 raise RuntimeError(
                     "Fruit Receptacles requires explicit robot handles",
@@ -477,24 +479,14 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             )
-            second_preview = planner.plan_second_subtask(
+            second_subtask = planner.plan_second_subtask(
                 data,
                 first_subtask[-1].position,
                 first_subtask[-1].rotation,
                 motion_limits,
             )
-            self.frames = [*first_subtask, *second_preview]
+            self.frames = [*first_subtask, *second_subtask]
             self._compile_actions(current_position, current_rotation)
-            self._deferred_replan_index = next(
-                index
-                for index, frame in enumerate(self.frames)
-                if frame is second_preview[0]
-            )
-            self._deferred_replanner = lambda position, rotation: (
-                planner.plan_second_subtask(
-                    data, position, rotation, motion_limits,
-                )
-            )
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -572,24 +564,14 @@ class PresetTaskExecutor:
                 motion_limits,
             )
             preview_data = planner.preview_data_after_lid_release(data)
-            remaining_preview = planner.plan_remaining_subtasks(
+            remaining_subtasks = planner.plan_remaining_subtasks(
                 preview_data,
                 first_subtask[-1].position,
                 first_subtask[-1].rotation,
                 motion_limits,
             )
-            self.frames = [*first_subtask, *remaining_preview]
+            self.frames = [*first_subtask, *remaining_subtasks]
             self._compile_actions(current_position, current_rotation)
-            self._deferred_replan_index = next(
-                index
-                for index, frame in enumerate(self.frames)
-                if frame is remaining_preview[0]
-            )
-            self._deferred_replanner = lambda position, rotation: (
-                planner.plan_remaining_subtasks(
-                    data, position, rotation, motion_limits,
-                )
-            )
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -799,64 +781,6 @@ class PresetTaskExecutor:
             self.frames, initial_position, initial_rotation,
         )
 
-    def _activate_deferred_replan(
-        self,
-        current_position: np.ndarray | None = None,
-        current_rotation: np.ndarray | None = None,
-    ) -> None:
-        if not self._awaiting_deferred_replan:
-            return
-        replanner = self._deferred_replanner
-        if replanner is None:
-            raise RuntimeError("Deferred task replanner is unavailable")
-        if current_position is None or current_rotation is None:
-            if self.handles is None:
-                raise RuntimeError("Deferred replanning requires robot handles")
-            if self._live_data is None:
-                raise RuntimeError("Deferred replanning requires live data")
-            current_position, current_rotation = ee_pose(
-                self._live_data, self.handles,
-            )
-        live_position = np.asarray(current_position, dtype=float)
-        live_rotation = np.asarray(current_rotation, dtype=float)
-        self.frames = list(replanner(live_position, live_rotation))
-        self._deferred_replanner = None
-        self._deferred_replan_index = None
-        self._awaiting_deferred_replan = False
-        # Released rotational axes may leave subtask 1 away from its nominal
-        # endpoint.  Compile the new increments from that same measured pose
-        # used by the replanner.  Anchoring them to the old nominal endpoint
-        # would apply the released offset a second time and prevent the cube's
-        # constrained pre-grasp axes from returning to their planned pose.
-        self._compile_actions(live_position, live_rotation)
-        self.index = 0
-        self._gate_ticks = 0
-        self._last_trajectory_command = None
-        self.active = True
-        self.dynamic_replan_count += 1
-
-    @property
-    def deferred_replan_index(self) -> int | None:
-        """Index where the preview ends and live subtask planning must begin."""
-        return self._deferred_replan_index
-
-    def replan_deferred_subtask(
-        self,
-        current_position: np.ndarray,
-        current_rotation: np.ndarray,
-    ) -> tuple[TaskFrame, ...]:
-        """Replace the preview suffix using the measured handoff pose.
-
-        Offline consumers such as counterfactual rollout do not advance this
-        executor through :meth:`trajectory_action`, so they need one explicit
-        entry point that preserves the exact same deferred replanner as UI.
-        """
-        if self._deferred_replanner is None:
-            raise RuntimeError("Deferred task replanner is unavailable")
-        self._awaiting_deferred_replan = True
-        self._activate_deferred_replan(current_position, current_rotation)
-        return tuple(self.frames)
-
     def command(
         self,
         actual_position: np.ndarray,
@@ -866,10 +790,6 @@ class PresetTaskExecutor:
     ) -> TaskCommand | None:
         if not self.active or not self.frames:
             return None
-        if self._awaiting_deferred_replan:
-            self._activate_deferred_replan(
-                actual_position, actual_rotation,
-            )
         constrained = np.ones(6, dtype=bool) if active_dofs is None else np.asarray(active_dofs, dtype=bool)
         if constrained.shape != (6,):
             raise ValueError("active_dofs must contain six Cartesian-axis flags")
@@ -886,16 +806,6 @@ class PresetTaskExecutor:
         if reached or self._gate_ticks >= self._MAX_GATE_TICKS:
             self.index += 1
             self._gate_ticks = 0
-            if (
-                self._deferred_replan_index is not None
-                and self.index >= self._deferred_replan_index
-            ):
-                self._awaiting_deferred_replan = True
-                self.status = "Preset task: replanning subtask 2"
-                return TaskCommand(
-                    frame.position.copy(), frame_rotation.copy(),
-                    frame.gripper_closed, self.status,
-                )
             if self.index >= len(self.frames):
                 self.active = False
                 self.status = "Preset task: completed"
@@ -914,18 +824,9 @@ class PresetTaskExecutor:
         """
         if not self.active or not self.frames:
             return None
-        if self._awaiting_deferred_replan:
-            self._activate_deferred_replan()
-
         frame = self.frames[self.index]
         self.index += 1
-        if (
-            self._deferred_replan_index is not None
-            and self.index >= self._deferred_replan_index
-        ):
-            self._awaiting_deferred_replan = True
-            self.status = "Preset task: replanning subtask 2"
-        elif self.index >= len(self.frames):
+        if self.index >= len(self.frames):
             self.active = False
             self.status = "Preset task: completed"
         else:
@@ -943,18 +844,10 @@ class PresetTaskExecutor:
         """Return one precomputed 10 Hz 6+1 incremental action."""
         if not self.active or not self.actions:
             return None
-        if self._awaiting_deferred_replan:
-            self._activate_deferred_replan()
         action = self.actions[self.index]
         self.index += 1
         self._last_gripper_closed = action.gripper_closed
-        if (
-            self._deferred_replan_index is not None
-            and self.index >= self._deferred_replan_index
-        ):
-            self._awaiting_deferred_replan = True
-            self.status = "Preset task: replanning subtask 2"
-        elif self.index >= len(self.actions):
+        if self.index >= len(self.actions):
             self.active = False
             self.status = "Preset task: completed"
         else:
@@ -974,8 +867,6 @@ class PresetTaskExecutor:
         if limit <= 0 or not self.active or not self.actions:
             return ()
         end = self.index + limit
-        if self._deferred_replan_index is not None:
-            end = min(end, self._deferred_replan_index)
         return tuple(self.actions[self.index:end])
 
     def peek_rate_scaled_trajectory_actions(
@@ -998,10 +889,7 @@ class PresetTaskExecutor:
         last_closed = self._last_gripper_closed
         preview: list[TaskAction] = []
         for _ in range(limit):
-            if index >= len(self.actions) or (
-                self._deferred_replan_index is not None
-                and index >= self._deferred_replan_index
-            ):
+            if index >= len(self.actions):
                 break
             if index == 0:
                 action = self.actions[index]
@@ -1026,9 +914,6 @@ class PresetTaskExecutor:
                 self.actions[index:min(
                     index + steps,
                     len(self.actions),
-                    self._deferred_replan_index
-                    if self._deferred_replan_index is not None
-                    else len(self.actions),
                 )]
             )
             if not consumed:
@@ -1089,8 +974,6 @@ class PresetTaskExecutor:
             action = self.trajectory_action()
             assert action is not None
             consumed.append(action)
-            if self._awaiting_deferred_replan:
-                break
         self._trajectory_credit -= len(consumed)
         if not consumed:
             return None
@@ -1149,8 +1032,6 @@ class PresetTaskExecutor:
             assert next_command is not None
             command = next_command
             consumed += 1
-            if self._awaiting_deferred_replan:
-                break
         self._trajectory_credit -= consumed
         self._last_trajectory_command = command
         return command

@@ -132,7 +132,7 @@ def _training_boundary_roles(
     task_name: str,
     active_names: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    """Resolve movable roots for the 11 geometry workspace-boundary tasks."""
+    """Resolve movable roots for the 15 Geometric Basis Tasks."""
     paper_sources = tuple(
         name for name in active_names if name.startswith("paper_object_")
     )
@@ -147,6 +147,17 @@ def _training_boundary_roles(
         # Boundary evaluation always moves the source object. The Post-grasp
         # target (tray or white region) deliberately keeps its normal pose.
         return source, (), "source_only"
+
+    for source_prefix in ("narrow_box_cylinder_", "narrow_box_block_"):
+        sources = tuple(
+            name for name in active_names if name.startswith(source_prefix)
+        )
+        if sources:
+            return (
+                (_one_active_name(active_names, prefix=source_prefix),),
+                (),
+                "source_only",
+            )
 
     raise ValueError(
         f"Workspace-boundary placement is not registered for "

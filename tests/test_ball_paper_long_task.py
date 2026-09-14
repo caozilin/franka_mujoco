@@ -11,7 +11,6 @@ from tasktol.counterfactual.runner import (
 )
 from tasktol.data.collector import CollectionConfig
 from tasktol.data.instructions import TASK_INSTRUCTION_VARIANTS, TASK_LANGUAGE
-from tasktol.geometry import rotation_matrix
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
@@ -22,7 +21,6 @@ from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
 from tasktol.tasks.registry import registered_tasks
 from tasktol.tasks.subtasks import identify_pick_place_subtasks
 from tasktol.tolerance.context import resolve_task_tolerance_context
-from tasktol.tolerance.runtime import advance_reference_pose
 
 
 SCENE = "Ball + Paper Placement"
@@ -239,7 +237,7 @@ def test_seed_freely_randomizes_sources_and_swaps_targets() -> None:
     )
 
 
-def test_second_subtask_is_replanned_at_runtime_boundary() -> None:
+def test_second_subtask_is_fully_planned_before_execution() -> None:
     model, data, handles, _ = _setup(seed=0)
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
@@ -250,6 +248,16 @@ def test_second_subtask_is_replanned_at_runtime_boundary() -> None:
         position,
         rotation,
     )
+    spans = identify_pick_place_subtasks(executor.frames)
+    assert [span.label for span in spans] == ["Ball", "Cube"]
+    planned_frames = tuple(
+        (frame.position.copy(), frame.rotation.copy(), frame.phase)
+        for frame in executor.frames
+    )
+    planned_actions = tuple(action.value.copy() for action in executor.actions)
+
+    # Changing the future object's live pose after planning must not rebuild
+    # the second subtask from feedback.
     cube_body = next(
         body_id for body_id in range(model.nbody)
         if (model.body(body_id).name or "").startswith("paper_object_cube_")
@@ -261,27 +269,23 @@ def test_second_subtask_is_replanned_at_runtime_boundary() -> None:
     cube_qpos = int(model.jnt_qposadr[cube_joint])
     data.qpos[cube_qpos + 1] += 0.025
     mujoco.mj_forward(model, data)
-    last_first_subtask_action = None
-    while "replanning subtask 2" not in executor.status:
-        last_first_subtask_action = executor.trajectory_action()
-        assert last_first_subtask_action is not None
-    assert last_first_subtask_action.phase == "Retract after ball placement"
-    assert executor.dynamic_replan_count == 0
-    assert executor.trajectory_action() is not None
-    assert executor.dynamic_replan_count == 1
-    assert executor.frames[0].phase == "Move above cube"
-    final_approach = [
-        frame for frame in executor.frames
-        if frame.phase == "Move above cube"
-    ][-1]
-    cube_geom = int(model.body_geomadr[cube_body])
-    np.testing.assert_allclose(
-        final_approach.position[:2], data.geom_xpos[cube_geom, :2],
-        atol=1e-10,
-    )
+    while executor.active:
+        assert executor.trajectory_action() is not None
+        assert "replanning" not in executor.status
+
+    assert len(executor.frames) == len(planned_frames)
+    assert len(executor.actions) == len(planned_actions)
+    for frame, (position, rotation, phase) in zip(
+        executor.frames, planned_frames, strict=True,
+    ):
+        np.testing.assert_allclose(frame.position, position)
+        np.testing.assert_allclose(frame.rotation, rotation)
+        assert frame.phase == phase
+    for action, planned in zip(executor.actions, planned_actions, strict=True):
+        np.testing.assert_allclose(action.value, planned)
 
 
-def test_replanned_actions_remove_released_first_subtask_rotation() -> None:
+def test_first_subtask_release_cannot_rewrite_preplanned_action_suffix() -> None:
     model, data, handles, _ = _setup(seed=0)
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
@@ -292,33 +296,28 @@ def test_replanned_actions_remove_released_first_subtask_rotation() -> None:
         position,
         rotation,
     )
-    while "replanning subtask 2" not in executor.status:
+    second_start = identify_pick_place_subtasks(executor.frames)[1].pregrasp_index
+    planned_suffix = tuple(
+        action.value.copy() for action in executor.actions[second_start:]
+    )
+    for _ in range(second_start):
         assert executor.trajectory_action() is not None
 
-    # Model a sizeable orientation actually released during ball placement.
-    # The complete second plan must telescope from this live pose to each of
-    # its absolute frames, rather than applying this offset twice.
-    live_position = executor.frames[executor.index - 1].position.copy()
-    live_rotation = (
-        rotation_matrix(np.deg2rad((20.0, -15.0, 30.0)))
-        @ executor.frames[executor.index - 1].rotation
+    # The executor accepts no measured-pose input on this path.  Even a large
+    # physical change at the boundary cannot alter the already compiled suffix.
+    data.qpos[handles.qpos_ids] += np.deg2rad(
+        np.array((10.0, -8.0, 6.0, -5.0, 4.0, -3.0, 2.0)),
     )
-    executor.replan_deferred_subtask(live_position, live_rotation)
+    mujoco.mj_forward(model, data)
+    emitted_suffix = []
+    while executor.active:
+        action = executor.trajectory_action()
+        assert action is not None
+        emitted_suffix.append(action.value.copy())
 
-    integrated_position = live_position.copy()
-    integrated_rotation = live_rotation.copy()
-    for action, frame in zip(executor.actions, executor.frames, strict=True):
-        integrated_position, integrated_rotation = advance_reference_pose(
-            integrated_position,
-            integrated_rotation,
-            action.value,
-        )
-        np.testing.assert_allclose(
-            integrated_position, frame.position, atol=1e-10,
-        )
-        np.testing.assert_allclose(
-            integrated_rotation, frame.rotation, atol=1e-10,
-        )
+    assert len(emitted_suffix) == len(planned_suffix)
+    for emitted, planned in zip(emitted_suffix, planned_suffix, strict=True):
+        np.testing.assert_allclose(emitted, planned)
 
 
 def test_representative_panda_execution_completes_both_subtasks() -> None:
@@ -337,4 +336,7 @@ def test_representative_panda_execution_completes_both_subtasks() -> None:
         "ball_to_plate", "cube_to_paper",
     }
     assert result.evaluation["collision"] is None
-    assert result.evaluation["dynamic_replan_count"] == 1
+    assert result.evaluation["trajectory_planning_policy"] == (
+        "all subtask frames and actions are fixed before execution; "
+        "realized tolerance release does not trigger replanning"
+    )

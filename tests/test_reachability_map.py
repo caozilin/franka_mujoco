@@ -29,7 +29,10 @@ from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import get_robot_spec
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
-from tasktol.data.task_sets import training_tasks
+from tasktol.data.task_sets import (
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    training_tasks_for_subcategory,
+)
 
 
 def _map(positions: np.ndarray, badness: np.ndarray) -> ReachabilityMap:
@@ -168,12 +171,11 @@ def test_blocks_difficulty_is_zero_noop_and_map_guided(tmp_path: Path) -> None:
     )
 
 
-def test_workspace_boundary_roles_cover_11_geometry_training_tasks() -> None:
-    registered = tuple(
-        (scene, task) for scene, task in training_tasks()
-        if scene.scene_id.startswith("geometry_")
+def test_workspace_boundary_roles_cover_15_geometric_basis_tasks() -> None:
+    registered = training_tasks_for_subcategory(
+        GEOMETRIC_BASIS_SUBCATEGORY,
     )
-    assert len(registered) == 11
+    assert len(registered) == 15
     assert WORKSPACE_BOUNDARY_MODES == ("pre_boundary",)
     for scene, task in registered:
         model = load_scene_model(scene.runtime_scene, "panda")

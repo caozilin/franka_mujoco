@@ -12,10 +12,13 @@ from .catalog import (
     APPLE_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
     BALL_PLATE_THEN_BLOCK_PAPER_TASK,
+    APPLE_THEN_BANANA_TO_TRAY_TASK,
     BLOCK_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_STABLE_TASK,
     BOX_TO_NARROW_BOX_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_STABLE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
     BANANA_TO_TRAY_TASK,
     FRUIT_TRAY_SEQUENCE_TASK_SPECS,
@@ -60,6 +63,7 @@ from .evaluation.pick_place import (
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BANANA_APPLE_TRAY_SCENE,
     BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
@@ -237,7 +241,12 @@ _EVALUATOR_FACTORIES: dict[
 }
 
 for _task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS:
-    _EVALUATOR_FACTORIES[("Fruit Receptacles", _task_name)] = (
+    _fruit_scene = (
+        BANANA_APPLE_TRAY_SCENE
+        if _task_name == APPLE_THEN_BANANA_TO_TRAY_TASK
+        else "Fruit Receptacles"
+    )
+    _EVALUATOR_FACTORIES[(_fruit_scene, _task_name)] = (
         lambda model, data, task_name=_task_name: FruitSequenceEvaluator(
             model, data, task_name,
         )
@@ -259,6 +268,24 @@ for _scene_name, _task_name in (
     (GEOMETRY_PLATE_CYLINDER_LYING_SCENE, CYLINDER_TO_PLATE_TASK),
 ):
     _EVALUATOR_FACTORIES[(_scene_name, _task_name)] = GeometryToPlateEvaluator
+
+for _scene_name, _task_name in (
+    (GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, BLOCK_TO_PLATE_STABLE_TASK),
+    (GEOMETRY_PLATE_BOX_LYING_SCENE, BLOCK_TO_PLATE_STABLE_TASK),
+    (
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+        CYLINDER_TO_PLATE_STABLE_TASK,
+    ),
+    (
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+        CYLINDER_TO_PLATE_STABLE_TASK,
+    ),
+):
+    _EVALUATOR_FACTORIES[(_scene_name, _task_name)] = (
+        lambda model, data: GeometryToPlateEvaluator(
+            model, data, require_target_upright=True,
+        )
+    )
 
 for _scene_name in (
     GEOMETRY_REGION_BOX_UPRIGHT_SCENE,

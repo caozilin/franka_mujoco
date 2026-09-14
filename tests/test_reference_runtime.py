@@ -8,6 +8,7 @@ from tasktol.geometry import rotation_matrix
 from tasktol.tasks.planning.presets import compile_task_actions, PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction, TaskFrame
 from tasktol.tolerance.runtime import advance_reference_pose
+from tasktol.tolerance.release_state import RotationReleaseState
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,42 @@ def test_base_post_rotation_is_invariant_to_pregrasp_release() -> None:
 
     np.testing.assert_allclose(
         final_object,
+        base_post_rotation @ object_at_grasp,
+        atol=1e-12,
+    )
+
+
+def test_stage_reference_transports_noncommuting_handoff_as_one_rigid_body() -> None:
+    nominal_gripper = rotation_matrix(np.array((0.0, 0.35, 0.0)))
+    pregrasp_release = rotation_matrix(np.array((0.25, 0.0, 0.0)))
+    actual_gripper = pregrasp_release @ nominal_gripper
+    object_at_grasp = rotation_matrix(np.array((0.1, -0.3, 0.2)))
+    object_in_gripper = actual_gripper.T @ object_at_grasp
+
+    state = RotationReleaseState()
+    state.begin_stage(
+        ("adjust_bottle", "postgrasp"),
+        optimized_rotation=actual_gripper,
+        nominal_rotation=nominal_gripper,
+    )
+    base_post_rotation = rotation_matrix(np.array((0.0, 0.0, -0.6)))
+    current_nominal = base_post_rotation @ nominal_gripper
+    step = state.prepare_cycle(
+        current_nominal,
+        np.eye(3),
+        np.zeros(3, dtype=bool),
+        np.zeros(3),
+        np.zeros(3),
+    )
+
+    expected_gripper = base_post_rotation @ actual_gripper
+    old_fixed_offset_result = pregrasp_release @ current_nominal
+    assert not np.allclose(expected_gripper, old_fixed_offset_result)
+    np.testing.assert_allclose(
+        step.stage_reference_rotation(), expected_gripper, atol=1e-12,
+    )
+    np.testing.assert_allclose(
+        step.stage_reference_rotation() @ object_in_gripper,
         base_post_rotation @ object_at_grasp,
         atol=1e-12,
     )
@@ -126,7 +163,7 @@ def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
         assert "future_action.rotation_in_base" not in source, relative_path
         assert "action.rotation_in_base" not in source, relative_path
 
-    # Stage handoff observes the accepted pose for Q_s/telemetry but must not
+    # Stage handoff observes the accepted pose for reference transport but must not
     # replace the independent action-integrated nominal branch.
     teleop_source = (PROJECT_ROOT / "tasktol/teleop/app.py").read_text(
         encoding="utf-8",

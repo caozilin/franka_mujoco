@@ -191,31 +191,42 @@ def nominal_rotation_coordinates(
 
 
 def stage_reference_rotation(
-    stage_handoff_relative_rotation_base: np.ndarray,
+    stage_handoff_rotation: np.ndarray,
+    stage_handoff_nominal_rotation: np.ndarray,
     nominal_rotation: np.ndarray,
 ) -> np.ndarray:
-    """Return the physical nominal reference adjusted at stage handoff.
+    """Transport the physical stage handoff by nominal base-frame motion.
 
-    The handoff snapshot is an absolute SO(3) offset ``Q`` captured as
-    ``R_optimized @ R_nominal.T``.  It is applied in base coordinates before
-    the current nominal planner rotation is compared with the optimized pose.
+    The action integrator advances orientation by left-multiplying base-frame
+    increments.  Apply the same accumulated increment to the accepted handoff
+    pose so a rigidly grasped object follows the authored nominal motion:
+
+    ``R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s``.
     """
-    snapshot = np.asarray(stage_handoff_relative_rotation_base, dtype=float)
+    handoff = np.asarray(stage_handoff_rotation, dtype=float)
+    handoff_nominal = np.asarray(
+        stage_handoff_nominal_rotation, dtype=float,
+    )
     nominal = np.asarray(nominal_rotation, dtype=float)
-    if snapshot.shape != (3, 3) or nominal.shape != (3, 3):
-        raise ValueError("Stage reference requires two 3x3 rotations")
-    return snapshot @ nominal
+    if any(value.shape != (3, 3) for value in (
+        handoff, handoff_nominal, nominal,
+    )):
+        raise ValueError("Stage reference requires three 3x3 rotations")
+    nominal_motion = nominal @ handoff_nominal.T
+    return nominal_motion @ handoff
 
 
 def stage_relative_rotation_coordinates(
     actual_rotation: np.ndarray,
     nominal_rotation: np.ndarray,
-    stage_handoff_relative_rotation_base: np.ndarray,
+    stage_handoff_rotation: np.ndarray,
+    stage_handoff_nominal_rotation: np.ndarray,
     tolerance_frame: np.ndarray,
 ) -> np.ndarray:
     """Return the current stage-relative fixed-XYZ rotation coordinates."""
     reference = stage_reference_rotation(
-        stage_handoff_relative_rotation_base,
+        stage_handoff_rotation,
+        stage_handoff_nominal_rotation,
         nominal_rotation,
     )
     return rotation_tolerance_coordinates(actual_rotation, reference, tolerance_frame)

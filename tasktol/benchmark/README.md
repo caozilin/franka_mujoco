@@ -75,7 +75,7 @@ one and zero respectively. Every `benchmark.json` records the requested ratio
 and the per-episode Boolean plan.
 
 To evaluate spatial generalization at the selected robot's 2 mm IK workspace
-boundary, run the 11 geometry training tasks with any positive episode count:
+boundary, run the 15 Geometric Basis Tasks with any positive episode count:
 
 ```bash
 uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
@@ -88,10 +88,11 @@ uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
   --run-name joint15_workspace_boundary
 ```
 
-All 11 tasks move only the source object to the workspace boundary. The
+All 15 tasks move only the source object to the workspace boundary. The
 Post-grasp target object stays at its normal placement: the plate remains
-nominal in the six plate tasks, and the white paper region remains nominal in
-the five region tasks. Panda, xArm7 and UR5e each load their own
+nominal in the nine tray tasks, the white target remains nominal in four
+region tasks, and the narrow box remains nominal in two insertion tasks.
+Panda, xArm7 and UR5e each load their own
 `<robot>_workspace_boundary_v2.npz` surface. Factor 1 is the IK curve; every
 0.1 adds 5 cm along its XY normal. The complete object footprint is clipped to
 the far-50-cm, central-90% rectangle and may touch, but never cross, an edge.
@@ -101,7 +102,8 @@ legacy `--placement-difficulty` option.
 
 Batch mode always uses only tasks whose metadata belongs to the selected
 robot. Without a collected dataset, the equivalent built-in catalogue contains
-25 Panda tasks and 11 geometry tasks each for xArm7 and UR5e. Single-task mode
+24 Panda tasks and 15 Geometric Basis Tasks each for xArm7 and UR5e.
+Single-task mode
 is intentionally broader. It first prefers real metadata for that robot, then
 another robot's matching metadata, and finally the built-in registration. For
 example:
@@ -287,7 +289,7 @@ and one inference every ten frames can be run with:
 
 ```bash
 uv run python benchmark_offline_observations.py \
-  geometry_plate_box_upright geometry_plate_ball pear_to_tray \
+  geometry_plate_box_upright geometry_plate_ball apple_then_banana_to_tray \
   --seeds-per-task 5 \
   --replan-steps 10 \
   --host 127.0.0.1 \

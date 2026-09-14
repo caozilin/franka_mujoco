@@ -5,6 +5,9 @@ import pytest
 from tasktol.data.task_sets import (
     TRAINING_DATASET_SCENES,
     TRAINING_TASK_GROUP,
+    CONTEXTUAL_SUBCATEGORY,
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    MULTI_SUBTASK_SUBCATEGORY,
     TOLERANCE_DISCRIMINATION_DATASET_SCENES,
     TOLERANCE_DISCRIMINATION_GROUP,
     UNSEEN_DATASET_SCENES,
@@ -16,6 +19,7 @@ from tasktol.data.task_sets import (
     seeded_task_selection,
     task_instruction_record,
     training_tasks,
+    training_tasks_for_subcategory,
     tolerance_discrimination_tasks,
     unseen_object_tasks,
     weighted_training_plan,
@@ -38,27 +42,35 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 24
-    assert len(registrations) == 32
-    assert sum(count for _, _, count in weighted_training_plan()) == 40
+    assert len(TRAINING_DATASET_SCENES) == 20
+    assert len(registrations) == 24
+    assert sum(count for _, _, count in weighted_training_plan()) == 31
 
     geometry = [
-        task for _, task in registrations
-        if task.task_id.startswith("geometry_")
+        task for _, task in training_tasks_for_subcategory(
+            GEOMETRIC_BASIS_SUBCATEGORY,
+        )
     ]
-    assert len(geometry) == 11
+    assert len(geometry) == 15
     assert all(task.weight == 1 for task in geometry)
     assert sum("ball" in task.task_id for task in geometry) == 1
+    assert len(training_tasks_for_subcategory(CONTEXTUAL_SUBCATEGORY)) == 6
+    assert len(training_tasks_for_subcategory(MULTI_SUBTASK_SUBCATEGORY)) == 3
 
     weights = {task.task_id: task.weight for _, task in registrations}
     assert weights["click_bell"] == 2
-    assert weights["press_power_strip"] == 2
     assert weights["adjust_cylindrical_bottle"] == 4
     assert weights["adjust_rectangular_bottle"] == 2
     assert weights["rotate_knob"] == 3
     assert "ball_plate_then_block_paper" not in weights
     assert "banana_plate_then_pear_bowl" not in weights
-    assert sum(task_id.startswith("stack_") for task_id in weights) == 6
+    assert sum(task_id.startswith("stack_") for task_id in weights) == 1
+    assert "press_power_strip" not in weights
+    assert "open_cylindrical_pot_lid" not in weights
+    assert "open_handle_pot_lid" not in weights
+    assert "banana_then_strawberry_to_tray" not in weights
+    assert "apple_then_banana_to_tray" in weights
+    assert "round_handle_pot_pear_sequence" in weights
 
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:
@@ -116,7 +128,7 @@ def test_seeded_variant_and_instruction_record_are_reproducible() -> None:
 def test_two_level_scene_choices_use_canonical_english_ids() -> None:
     training_choices = scene_choices_for_group(TRAINING_TASK_GROUP)
     assert "geometry_plate_box_upright" in training_choices
-    assert "fruit_receptacles" in training_choices
+    assert "banana_apple_to_tray" in training_choices
     assert runtime_scene_from_choice(
         TRAINING_TASK_GROUP, "geometry_plate_box_upright",
     ) == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
@@ -268,8 +280,11 @@ def test_each_geometry_scene_activates_only_one_object_and_one_target() -> None:
                 assert sum(name.startswith("paper_decal_") for name in active) == 1
 
 
-def test_each_geometry_scene_has_one_working_planner_and_evaluator() -> None:
-    for scene_name in GEOMETRY_TRAINING_SCENES:
+def test_each_geometric_basis_task_has_a_working_planner_and_evaluator() -> None:
+    for scene, task in training_tasks_for_subcategory(
+        GEOMETRIC_BASIS_SUBCATEGORY,
+    ):
+        scene_name = scene.runtime_scene
         model = load_scene_model(scene_name)
         data = mujoco.MjData(model)
         handles = find_handles(model)
@@ -277,9 +292,8 @@ def test_each_geometry_scene_has_one_working_planner_and_evaluator() -> None:
         manager = SceneManager(model, loaded_scene=scene_name)
         manager.select_seeded_variant(7)
         manager.activate(data, scene_name)
-        task_names = PresetTaskExecutor.task_names(scene_name)
-        assert len(task_names) == 1
-        task_name = task_names[0]
+        task_name = task.runtime_task
+        assert task_name in PresetTaskExecutor.task_names(scene_name)
         position, rotation = ee_pose(data, handles)
         executor = PresetTaskExecutor(model, handles)
         executor.start(task_name, scene_name, data, position, rotation)

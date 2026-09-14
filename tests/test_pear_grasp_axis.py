@@ -6,8 +6,8 @@ import numpy as np
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
-from tasktol.simulation.scenes import SceneManager
-from tasktol.tasks.catalog import PEAR_TO_TRAY_TASK
+from tasktol.simulation.scenes import ROUND_HANDLE_POT_PEAR_SCENE, SceneManager
+from tasktol.tasks.catalog import ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK
 from tasktol.tasks.planning.fruit_receptacles import (
     _PEAR_GRASP_AXIS_DISTANCE_M,
     _PEAR_GRASP_CONTACT_CENTER_ABOVE_COM_M,
@@ -17,10 +17,11 @@ from tasktol.tasks.planning.fruit_receptacles import (
 )
 from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
 from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.subtasks import identify_pick_place_subtasks
 
 
 def test_pear_has_no_hidden_finger_pinch_bands() -> None:
-    model = load_scene_model("Fruit Receptacles", "panda")
+    model = load_scene_model(ROUND_HANDLE_POT_PEAR_SCENE, "panda")
     pear_body = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_BODY, "fruit_task_pear",
     )
@@ -74,27 +75,26 @@ def test_pear_rotation_uses_green_silhouette_axis_bias() -> None:
 
 
 def test_pear_grasp_is_strictly_centered_and_aligned_on_symmetry_axis() -> None:
-    model = load_scene_model("Fruit Receptacles", "panda")
+    model = load_scene_model(ROUND_HANDLE_POT_PEAR_SCENE, "panda")
     data = mujoco.MjData(model)
     handles = find_handles(model)
     set_home(model, data, handles)
-    manager = SceneManager(model, loaded_scene="Fruit Receptacles")
-    manager.activate(data, "Fruit Receptacles")
+    manager = SceneManager(model, loaded_scene=ROUND_HANDLE_POT_PEAR_SCENE)
+    manager.activate(data, ROUND_HANDLE_POT_PEAR_SCENE)
     ObjectLayoutRandomizer(model, manager).apply(data, seed=17)
     mujoco.mj_forward(model, data)
 
     current_position, current_rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
     executor.start(
-        PEAR_TO_TRAY_TASK,
-        "Fruit Receptacles",
+        ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+        ROUND_HANDLE_POT_PEAR_SCENE,
         data,
         current_position,
         current_rotation,
     )
-    grasp = next(
-        frame for frame in executor.frames if frame.phase == "Close gripper"
-    )
+    pear_span = identify_pick_place_subtasks(executor.frames)[1]
+    grasp = executor.frames[pear_span.pregrasp_index + 1]
 
     pear_body = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_BODY, "fruit_task_pear",

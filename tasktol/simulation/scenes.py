@@ -76,6 +76,7 @@ OPEN_HANDLE_POT_LID_SCENE = "Open Handle Pot Lid"
 CLOSE_CYLINDRICAL_POT_LID_SCENE = "Close Cylindrical Pot Lid"
 CLOSE_HANDLE_POT_LID_SCENE = "Close Handle Pot Lid"
 ROUND_HANDLE_POT_PEAR_SCENE = "Round Handle Pot with Pear"
+BANANA_APPLE_TRAY_SCENE = "Banana and Apple to Tray"
 INDEPENDENT_POT_LID_SCENES = (
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
@@ -194,6 +195,11 @@ _COMPOSED_SCENE_VARIANTS = {
         "fruit_task_strawberry",
         "tray_khaki_medium",
     ),),
+    BANANA_APPLE_TRAY_SCENE: ((
+        "fruit_task_banana",
+        "fruit_task_apple",
+        "tray_khaki_medium",
+    ),),
     ROUND_HANDLE_POT_PEAR_SCENE: ((
         "teleop_pot",
         "teleop_pot_lid",
@@ -297,6 +303,7 @@ class SceneManager:
         BOX_TO_NARROW_BOX_SCENE,
         TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
         *INDEPENDENT_POT_LID_SCENES,
+        BANANA_APPLE_TRAY_SCENE,
         ROUND_HANDLE_POT_PEAR_SCENE,
         *UNSEEN_OBJECT_SCENES,
         EMPTY_SCENE,
@@ -338,6 +345,11 @@ class SceneManager:
         "Fruit Receptacles": ((
             "fruit_task_banana",
             "fruit_task_strawberry",
+            "tray_khaki_medium",
+        ),),
+        BANANA_APPLE_TRAY_SCENE: ((
+            "fruit_task_banana",
+            "fruit_task_apple",
             "tray_khaki_medium",
         ),),
         ROUND_HANDLE_POT_PEAR_SCENE: ((
@@ -433,15 +445,15 @@ class SceneManager:
         _ObjectState("teleop_pen", _RETIRED_SCENE, (0.45, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
         _ObjectState("teleop_pen_holder", _RETIRED_SCENE),
         _ObjectState("teleop_pot", "Pot + lid"),
-        _ObjectState("teleop_pot_lid", "Pot + lid", (0.53, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lid", "Pot + lid", (0.53, -0.05, 0.347, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Pot + lid"),
-        _ObjectState("teleop_pot_lift_lid", "Pot + lid", (0.53, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift_lid", "Pot + lid", (0.53, 0.18, 0.347, 1.0, 0.0, 0.0, 0.0)),
         # Task scenes contain exactly one seeded pot/lid pair.  Open starts
         # with the lid seated; Close starts with it resting beside the pot.
         _ObjectState("teleop_pot", "Open Pot Lid"),
-        _ObjectState("teleop_pot_lid", "Open Pot Lid", (0.53, -0.05, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lid", "Open Pot Lid", (0.53, -0.05, 0.347, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Open Pot Lid"),
-        _ObjectState("teleop_pot_lift_lid", "Open Pot Lid", (0.53, 0.18, 0.365, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lift_lid", "Open Pot Lid", (0.53, 0.18, 0.347, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot", "Close Pot Lid"),
         _ObjectState("teleop_pot_lid", "Close Pot Lid", (0.53, 0.30, 0.279, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Close Pot Lid"),
@@ -583,6 +595,14 @@ class SceneManager:
         ),
         _ObjectState(
             "fruit_task_strawberry", "Fruit Receptacles",
+            (0.22, 0.17, 0.275, 1.0, 0.0, 0.0, 0.0),
+        ),
+        _ObjectState(
+            "fruit_task_banana", BANANA_APPLE_TRAY_SCENE,
+            (0.22, -0.17, 0.275, 1.0, 0.0, 0.0, 0.0),
+        ),
+        _ObjectState(
+            "fruit_task_apple", BANANA_APPLE_TRAY_SCENE,
             (0.22, 0.17, 0.275, 1.0, 0.0, 0.0, 0.0),
         ),
         _ObjectState(

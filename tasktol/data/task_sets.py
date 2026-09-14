@@ -15,6 +15,7 @@ from typing import Any
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BANANA_APPLE_TRAY_SCENE,
     BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_PLATE_BALL_SCENE,
@@ -30,8 +31,6 @@ from ..simulation.scenes import (
     GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
     GEOMETRY_TRAINING_SCENES,
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
-    OPEN_CYLINDRICAL_POT_LID_SCENE,
-    OPEN_HANDLE_POT_LID_SCENE,
     ROUND_HANDLE_POT_PEAR_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
@@ -48,23 +47,20 @@ from ..tasks.catalog import (
     APPLE_TO_BOWL_TASK,
     APPLE_TO_PLATE_TASK,
     BALL_TO_PLATE_TASK,
-    BANANA_TO_TRAY_TASK,
-    BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
+    APPLE_THEN_BANANA_TO_TRAY_TASK,
     BLOCK_TO_PLATE_TASK,
+    BLOCK_TO_PLATE_STABLE_TASK,
     BOX_TO_NARROW_BOX_TASK,
     CLICK_BELL_TASK,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
-    CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CYLINDER_TO_PLATE_STABLE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
     LEMON_TO_BOWL_TASK,
     LEMON_TO_PLATE_TASK,
     LYING_BOX_TO_PLATE_TASK,
     LYING_BOX_TO_REGION_TASK,
-    OPEN_CYLINDRICAL_POT_LID_TASK,
-    OPEN_HANDLE_POT_LID_TASK,
-    STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
@@ -79,6 +75,14 @@ from ..tasks.catalog import (
 
 EXISTING_SCENE_GROUP = "existing_scenes"
 TRAINING_TASK_GROUP = "training_tasks"
+GEOMETRIC_BASIS_SUBCATEGORY = "Geometric Basis Tasks"
+CONTEXTUAL_SUBCATEGORY = "Contextual Tasks"
+MULTI_SUBTASK_SUBCATEGORY = "Multi-Subtask Tasks"
+TRAINING_SUBCATEGORIES = (
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    CONTEXTUAL_SUBCATEGORY,
+    MULTI_SUBTASK_SUBCATEGORY,
+)
 TOLERANCE_DISCRIMINATION_GROUP = "容差判别"
 UNSEEN_OBJECT_GROUP = "unseen_objects"
 _CURATED_SCENE_GROUPS = (
@@ -125,6 +129,7 @@ class DatasetScene:
     runtime_scene: str
     tasks: tuple[DatasetTask, ...] = ()
     object_names: tuple[str, ...] = ()
+    subcategory: str | None = None
 
 
 _SIZES = ("small", "medium", "large")
@@ -150,139 +155,245 @@ def _geometry_task(
 
 
 TRAINING_DATASET_SCENES = (
-    DatasetScene("geometry_plate_box_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, (
-        _geometry_task("geometry_plate_box_upright", BLOCK_TO_PLATE_TASK,
-                       "Place the upright rectangular block in the tray", orientation="upright"),
-    )),
-    DatasetScene("geometry_plate_box_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BOX_LYING_SCENE, (
-        _geometry_task("geometry_plate_box_lying", BLOCK_TO_PLATE_TASK,
-                       "Place the lying rectangular block in the tray", orientation="lying"),
-    )),
-    DatasetScene("geometry_plate_cube", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CUBE_SCENE, (
-        _geometry_task("geometry_plate_cube", CUBE_TO_PLATE_TASK,
-                       "Place the cube in the tray"),
-    )),
-    DatasetScene("geometry_plate_ball", TRAINING_TASK_GROUP, GEOMETRY_PLATE_BALL_SCENE, (
-        _geometry_task("geometry_plate_ball", BALL_TO_PLATE_TASK,
-                       "Place the ball in the tray"),
-    )),
-    DatasetScene("geometry_plate_cylinder_upright", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE, (
-        _geometry_task("geometry_plate_cylinder_upright", CYLINDER_TO_PLATE_TASK,
-                       "Place the upright cylinder in the tray", orientation="upright"),
-    )),
-    DatasetScene("geometry_plate_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_PLATE_CYLINDER_LYING_SCENE, (
-        _geometry_task("geometry_plate_cylinder_lying", CYLINDER_TO_PLATE_TASK,
-                       "Place the lying cylinder in the tray", orientation="lying"),
-    )),
-    DatasetScene("geometry_region_box_upright", TRAINING_TASK_GROUP, GEOMETRY_REGION_BOX_UPRIGHT_SCENE, (
-        _geometry_task("geometry_region_box_upright", PLACE_OBJECT_ON_PAPER_TASK,
-                       "Align the upright rectangular block with the white region", orientation="upright"),
-    )),
-    DatasetScene("geometry_region_box_lying", TRAINING_TASK_GROUP, GEOMETRY_REGION_BOX_LYING_SCENE, (
-        _geometry_task("geometry_region_box_lying", PLACE_OBJECT_ON_PAPER_TASK,
-                       "Align the lying rectangular block with the white region", orientation="lying"),
-    )),
-    DatasetScene("geometry_region_cube", TRAINING_TASK_GROUP, GEOMETRY_REGION_CUBE_SCENE, (
-        _geometry_task("geometry_region_cube", PLACE_OBJECT_ON_PAPER_TASK,
-                       "Align the cube with the white region"),
-    )),
-    DatasetScene("geometry_region_cylinder_upright", TRAINING_TASK_GROUP, GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE, (
-        _geometry_task("geometry_region_cylinder_upright", PLACE_OBJECT_ON_PAPER_TASK,
-                       "Align the upright cylinder with the white region", orientation="upright"),
-    )),
-    DatasetScene("geometry_region_cylinder_lying", TRAINING_TASK_GROUP, GEOMETRY_REGION_CYLINDER_LYING_SCENE, (
-        _geometry_task("geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
-                       "Align the lying cylinder with the white region", orientation="lying"),
-    )),
-    DatasetScene("cylinder_to_narrow_box", TRAINING_TASK_GROUP, CYLINDER_TO_NARROW_BOX_SCENE, (
-        _geometry_task(
-            "cylinder_to_narrow_box",
-            CYLINDER_TO_NARROW_BOX_TASK,
-            "Place the lying cylinder in the narrow wooden box",
-            orientation="lying",
-        ),
-    )),
-    DatasetScene("box_to_narrow_box", TRAINING_TASK_GROUP, BOX_TO_NARROW_BOX_SCENE, (
-        _geometry_task(
-            "box_to_narrow_box",
-            BOX_TO_NARROW_BOX_TASK,
-            "Place the lying rectangular block in the narrow wooden box",
-            orientation="lying",
-        ),
-    )),
-    DatasetScene("bell", TRAINING_TASK_GROUP, "Click Bell", (
-        DatasetTask("click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
-                    VariantContract(object_names=("click_bell_base0", "click_bell_base1"), colors=("white", "blue"))),
-    )),
-    DatasetScene("power_strip", TRAINING_TASK_GROUP, "Press Power Strip", (
-        DatasetTask("press_power_strip", PRESS_POWER_STRIP_TASK, 2,
-                    ("Press the power strip switch",),
-                    VariantContract(object_names=("power_strip_525", "power_strip_555"))),
-    )),
-    DatasetScene("open_cylindrical_pot_lid", TRAINING_TASK_GROUP, OPEN_CYLINDRICAL_POT_LID_SCENE, (
-        DatasetTask("open_cylindrical_pot_lid", OPEN_CYLINDRICAL_POT_LID_TASK, 1,
-                    ("Remove the cylindrical lid and place it beside the pot",)),
-    )),
-    DatasetScene("open_handle_pot_lid", TRAINING_TASK_GROUP, OPEN_HANDLE_POT_LID_SCENE, (
-        DatasetTask("open_handle_pot_lid", OPEN_HANDLE_POT_LID_TASK, 1,
-                    ("Remove the handle lid and place it beside the pot",)),
-    )),
-    DatasetScene("close_cylindrical_pot_lid", TRAINING_TASK_GROUP, CLOSE_CYLINDRICAL_POT_LID_SCENE, (
-        DatasetTask("close_cylindrical_pot_lid", CLOSE_CYLINDRICAL_POT_LID_TASK, 1,
-                    ("Place the cylindrical lid on the pot",)),
-    )),
-    DatasetScene("close_handle_pot_lid", TRAINING_TASK_GROUP, CLOSE_HANDLE_POT_LID_SCENE, (
-        DatasetTask("close_handle_pot_lid", CLOSE_HANDLE_POT_LID_TASK, 1,
-                    ("Place the handle lid on the pot",)),
-    )),
-    DatasetScene("adjust_cylindrical_bottle", TRAINING_TASK_GROUP, ADJUST_CYLINDRICAL_BOTTLE_SCENE, (
-        DatasetTask("adjust_cylindrical_bottle", ADJUST_BOTTLE_TASK, 4,
-                    ("Stand up the fallen water bottle",),
-                    VariantContract(object_names=("adjust_bottle_base0", "adjust_bottle_base1"))),
-    )),
-    DatasetScene("adjust_rectangular_bottle", TRAINING_TASK_GROUP, ADJUST_RECTANGULAR_BOTTLE_SCENE, (
-        DatasetTask("adjust_rectangular_bottle", ADJUST_BOTTLE_TASK, 2,
-                    ("Stand up the fallen water bottle",),
-                    VariantContract(object_names=("adjust_bottle_ganten",))),
-    )),
-    DatasetScene("rotate_knob", TRAINING_TASK_GROUP, "Rotate Knob", (
-        DatasetTask("rotate_knob", ROTATE_KNOB_TASK, 3,
-                    ("Rotate the knob clockwise by 90 degrees",),
-                    VariantContract(sizes=_SIZES, colors=("red", "green", "blue"))),
-    )),
-    DatasetScene("fruit_receptacles", TRAINING_TASK_GROUP, "Fruit Receptacles", (
-        DatasetTask("banana_to_tray", BANANA_TO_TRAY_TASK, 1, ("Place the banana in the tray",)),
-        DatasetTask("strawberry_to_tray", STRAWBERRY_TO_TRAY_TASK, 1, ("Place the strawberry in the tray",)),
-        DatasetTask(
-            "banana_then_strawberry_to_tray",
-            BANANA_THEN_STRAWBERRY_TO_TRAY_TASK,
-            1,
-            ("Place the banana in the tray, then place the strawberry in the tray",),
-        ),
-    )),
-    DatasetScene("color_block_stack", TRAINING_TASK_GROUP, "Color Block Stack", tuple(
-        DatasetTask(
-            f"stack_{'_'.join(order)}",
-            task,
-            1,
-            (f"Stack the {order[0]}, {order[1]}, and {order[2]} cubes from bottom to top",),
-            VariantContract(sizes=("3", "4", "5"), colors=order),
-        )
-        for task, order in COLOR_BLOCK_STACK_TASK_SPECS.items()
-    )),
     DatasetScene(
-        "round_handle_pot_pear_sequence",
-        TRAINING_TASK_GROUP,
+        "geometry_plate_ball", TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_BALL_SCENE,
+        (_geometry_task(
+            "geometry_plate_ball", BALL_TO_PLATE_TASK,
+            "Place the ball on the tray",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_plate_cylinder_upright", TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_CYLINDER_UPRIGHT_SCENE,
+        (
+            _geometry_task(
+                "geometry_plate_cylinder_upright", CYLINDER_TO_PLATE_TASK,
+                "Place the cylinder on the tray", orientation="upright",
+            ),
+            _geometry_task(
+                "geometry_plate_cylinder_upright_stable",
+                CYLINDER_TO_PLATE_STABLE_TASK,
+                "Place the cylinder on the tray without tilting it",
+                orientation="upright",
+            ),
+        ),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_region_cylinder_upright", TRAINING_TASK_GROUP,
+        GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+        (_geometry_task(
+            "geometry_region_cylinder_upright", PLACE_OBJECT_ON_PAPER_TASK,
+            "Place the cylinder in the white target area",
+            orientation="upright",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_plate_cylinder_lying", TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE,
+        (
+            _geometry_task(
+                "geometry_plate_cylinder_lying", CYLINDER_TO_PLATE_TASK,
+                "Place the cylinder on the tray", orientation="lying",
+            ),
+            _geometry_task(
+                "geometry_plate_cylinder_lying_stable",
+                CYLINDER_TO_PLATE_STABLE_TASK,
+                "Place the cylinder on the tray without tilting it",
+                orientation="lying",
+            ),
+        ),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_region_cylinder_lying", TRAINING_TASK_GROUP,
+        GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        (_geometry_task(
+            "geometry_region_cylinder_lying", PLACE_OBJECT_ON_PAPER_TASK,
+            "Place the cylinder in the white target area",
+            orientation="lying",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "cylinder_to_narrow_box", TRAINING_TASK_GROUP,
+        CYLINDER_TO_NARROW_BOX_SCENE,
+        (_geometry_task(
+            "cylinder_to_narrow_box", CYLINDER_TO_NARROW_BOX_TASK,
+            "Place the cylinder in the box", orientation="lying",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_plate_box_upright", TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
+        (
+            _geometry_task(
+                "geometry_plate_box_upright", BLOCK_TO_PLATE_TASK,
+                "Place the rectangular block on the tray",
+                orientation="upright",
+            ),
+            _geometry_task(
+                "geometry_plate_box_upright_stable",
+                BLOCK_TO_PLATE_STABLE_TASK,
+                "Place the rectangular block on the tray without tilting it",
+                orientation="upright",
+            ),
+        ),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_region_box_upright", TRAINING_TASK_GROUP,
+        GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+        (_geometry_task(
+            "geometry_region_box_upright", PLACE_OBJECT_ON_PAPER_TASK,
+            "Place the rectangular block in the white target area",
+            orientation="upright",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_plate_box_lying", TRAINING_TASK_GROUP,
+        GEOMETRY_PLATE_BOX_LYING_SCENE,
+        (
+            _geometry_task(
+                "geometry_plate_box_lying", BLOCK_TO_PLATE_TASK,
+                "Place the rectangular block on the tray",
+                orientation="lying",
+            ),
+            _geometry_task(
+                "geometry_plate_box_lying_stable",
+                BLOCK_TO_PLATE_STABLE_TASK,
+                "Place the rectangular block on the tray without tilting it",
+                orientation="lying",
+            ),
+        ),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "geometry_region_box_lying", TRAINING_TASK_GROUP,
+        GEOMETRY_REGION_BOX_LYING_SCENE,
+        (_geometry_task(
+            "geometry_region_box_lying", PLACE_OBJECT_ON_PAPER_TASK,
+            "Place the rectangular block in the white target area",
+            orientation="lying",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "box_to_narrow_box", TRAINING_TASK_GROUP,
+        BOX_TO_NARROW_BOX_SCENE,
+        (_geometry_task(
+            "box_to_narrow_box", BOX_TO_NARROW_BOX_TASK,
+            "Place the rectangular block in the box", orientation="lying",
+        ),),
+        subcategory=GEOMETRIC_BASIS_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "adjust_cylindrical_bottle", TRAINING_TASK_GROUP,
+        ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+        (DatasetTask(
+            "adjust_cylindrical_bottle", ADJUST_BOTTLE_TASK, 4,
+            ("Stand the bottle upright",),
+            VariantContract(object_names=(
+                "adjust_bottle_base0", "adjust_bottle_base1",
+            )),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "adjust_rectangular_bottle", TRAINING_TASK_GROUP,
+        ADJUST_RECTANGULAR_BOTTLE_SCENE,
+        (DatasetTask(
+            "adjust_rectangular_bottle", ADJUST_BOTTLE_TASK, 2,
+            ("Stand the bottle upright",),
+            VariantContract(object_names=("adjust_bottle_ganten",)),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "bell", TRAINING_TASK_GROUP, "Click Bell",
+        (DatasetTask(
+            "click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
+            VariantContract(
+                object_names=("click_bell_base0", "click_bell_base1"),
+                colors=("white", "blue"),
+            ),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "rotate_knob", TRAINING_TASK_GROUP, "Rotate Knob",
+        (DatasetTask(
+            "rotate_knob", ROTATE_KNOB_TASK, 3,
+            ("Rotate the knob 90 degrees clockwise",),
+            VariantContract(
+                sizes=_SIZES, colors=("red", "green", "blue"),
+            ),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "close_cylindrical_pot_lid", TRAINING_TASK_GROUP,
+        CLOSE_CYLINDRICAL_POT_LID_SCENE,
+        (DatasetTask(
+            "close_cylindrical_pot_lid", CLOSE_CYLINDRICAL_POT_LID_TASK, 1,
+            ("Replace the lid on the pot",),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "close_handle_pot_lid", TRAINING_TASK_GROUP,
+        CLOSE_HANDLE_POT_LID_SCENE,
+        (DatasetTask(
+            "close_handle_pot_lid", CLOSE_HANDLE_POT_LID_TASK, 1,
+            ("Replace the lid on the pot",),
+        ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "banana_apple_to_tray", TRAINING_TASK_GROUP,
+        BANANA_APPLE_TRAY_SCENE,
+        (DatasetTask(
+            "apple_then_banana_to_tray", APPLE_THEN_BANANA_TO_TRAY_TASK, 1,
+            (
+                "Place the apple on the tray, then place the banana on the tray",
+            ),
+        ),),
+        subcategory=MULTI_SUBTASK_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "color_block_stack", TRAINING_TASK_GROUP, "Color Block Stack",
+        tuple(
+            DatasetTask(
+                f"stack_{'_'.join(order)}", task, 1,
+                (
+                    "Place the red block squarely on the yellow block, then "
+                    "place the purple block squarely on the red block",
+                ),
+                VariantContract(sizes=("3", "4", "5"), colors=order),
+            )
+            for task, order in COLOR_BLOCK_STACK_TASK_SPECS.items()
+        ),
+        subcategory=MULTI_SUBTASK_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "round_handle_pot_pear_sequence", TRAINING_TASK_GROUP,
         ROUND_HANDLE_POT_PEAR_SCENE,
         (DatasetTask(
             "round_handle_pot_pear_sequence",
             ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
             1,
             (
-                "Place the round-handle lid beside the pot, put the pear "
-                "inside, then close the lid",
+                "Remove the lid from the pot and place it on the table, then "
+                "place the pear in the pot, and finally replace the lid on "
+                "the pot",
             ),
         ),),
+        subcategory=MULTI_SUBTASK_SUBCATEGORY,
     ),
 )
 
@@ -465,6 +576,19 @@ def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     )
 
 
+def training_tasks_for_subcategory(
+    subcategory: str,
+) -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    """Return the ordered training subset for one public task taxonomy."""
+    if subcategory not in TRAINING_SUBCATEGORIES:
+        raise ValueError(f"Unknown training subcategory: {subcategory!r}")
+    return tuple(
+        (scene, task)
+        for scene, task in training_tasks()
+        if scene.subcategory == subcategory
+    )
+
+
 def unseen_object_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     """Return benchmark-only tasks that intentionally have no demonstrations."""
     return tuple(
@@ -614,6 +738,10 @@ __all__ = (
     "DatasetTask",
     "EXISTING_SCENE_GROUP",
     "TRAINING_DATASET_SCENES",
+    "GEOMETRIC_BASIS_SUBCATEGORY",
+    "CONTEXTUAL_SUBCATEGORY",
+    "MULTI_SUBTASK_SUBCATEGORY",
+    "TRAINING_SUBCATEGORIES",
     "TRAINING_TASK_GROUP",
     "TOLERANCE_DISCRIMINATION_DATASET_SCENES",
     "TOLERANCE_DISCRIMINATION_GROUP",
@@ -632,6 +760,7 @@ __all__ = (
     "task_instruction_record",
     "tolerance_discrimination_tasks",
     "training_tasks",
+    "training_tasks_for_subcategory",
     "unseen_object_tasks",
     "tasks_for_runtime_scene",
     "tasks_for_scene_choice",

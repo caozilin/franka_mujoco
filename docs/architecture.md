@@ -20,14 +20,15 @@ the Panda base frame and is currently Specific.
 
 At each 10 Hz action step:
 
-1. a semantic stage transition captures
-   `Q_s = R_opt,s @ R_nom,s.T` from the last accepted physical command without
-   overwriting the nominal planner state;
+1. a semantic stage transition captures the paired physical and nominal
+   orientations `R_opt,s` and `R_nom,s` without overwriting the nominal planner
+   state;
 2. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
 3. the tolerance frame and both directional limits are filtered once with the
    same stage-local EMA coefficient;
-4. constrained SQP evaluates fixed-XYZ coordinates about
-   `R_ref,k = Q_s @ R_nom,k` in the filtered tolerance frame;
+4. constrained SQP transports the physical handoff by the nominal base-frame
+   motion, `R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`, and evaluates fixed-XYZ
+   coordinates about that reference in the filtered tolerance frame;
 5. Specific axes are hard zero equalities and tolerant axes are hard box
    inequalities. If the accepted pose is outside a contracted predicted box,
    only that violated side is enlarged to the current coordinate;
@@ -36,7 +37,14 @@ At each 10 Hz action step:
 7. the resulting joint target is interpolated at the MuJoCo physics rate.
 
 Grasp and Release are rigid and carry no tolerant directions. Frame, bound,
-and mask updates within a semantic stage never recapture the handoff offset.
+and mask updates within a semantic stage never recapture the handoff pair.
+The pair is scoped to one manipulation subtask: its Pre-grasp realization is
+transported through that subtask's Post-grasp motion, then discarded when the
+completed Release transitions to the next subtask's Pre-grasp stage.  The new
+subtask anchors its rotational reference to its own nominal trajectory.
+All subtask frames and nominal actions are planned before execution.  Runtime
+tolerance realization never rebuilds a later subtask from the measured
+end-effector pose; only the subtask-local constrained controller reacts online.
 
 ## Data and evaluation
 

@@ -11,6 +11,7 @@ import numpy as np
 
 from ..tolerance.specification import rotation_tolerance_bounds
 from ..data.task_sets import (
+    GEOMETRIC_BASIS_SUBCATEGORY,
     tolerance_discrimination_tasks,
     training_tasks,
     unseen_object_tasks,
@@ -199,14 +200,17 @@ def builtin_training_tasks_for_robot(
     """Build benchmark metadata from the repository's curated task registry.
 
     Panda supports the complete training registry.  The other robot models use
-    the same 11 geometry tasks as weighted dataset collection.  Synthetic
+    the same 15 Geometric Basis Tasks as weighted dataset collection. Synthetic
     directories preserve the public dataset task identity without creating
     files on disk.
     """
     maximum_duration_s = _BUILTIN_MAXIMUM_FRAMES / _BENCHMARK_CONTROL_HZ
     result: list[DatasetTaskSpec] = []
     for scene, task in training_tasks():
-        if robot_uid != "panda" and not scene.scene_id.startswith("geometry_"):
+        if (
+            robot_uid != "panda"
+            and scene.subcategory != GEOMETRIC_BASIS_SUBCATEGORY
+        ):
             continue
         result.append(DatasetTaskSpec(
             directory=(
@@ -347,15 +351,25 @@ def dataset_tasks_for_robot(
 
 
 _UNSEEN_REFERENCE_TASKS = {
-    "unseen_apple_to_plate": "pear_to_tray",
-    "unseen_apple_to_bowl": "pear_to_tray",
-    "unseen_lemon_to_plate": "pear_to_tray",
-    "unseen_lemon_to_bowl": "pear_to_tray",
-    "unseen_sports_ball_to_plate": "geometry_plate_ball",
-    "unseen_upright_box_to_plate": "geometry_plate_box_upright",
-    "unseen_upright_box_to_region": "geometry_region_box_upright",
-    "unseen_press_button": "click_bell",
-    "unseen_press_four_slot_power_strip": "press_power_strip",
+    # Prefer the current fruit sequence while retaining deadline inheritance
+    # for already-collected v1 datasets with the prior single-fruit tasks.
+    "unseen_apple_to_plate": (
+        "apple_then_banana_to_tray", "strawberry_to_tray", "pear_to_tray",
+    ),
+    "unseen_apple_to_bowl": (
+        "apple_then_banana_to_tray", "strawberry_to_tray", "pear_to_tray",
+    ),
+    "unseen_lemon_to_plate": (
+        "apple_then_banana_to_tray", "strawberry_to_tray", "pear_to_tray",
+    ),
+    "unseen_lemon_to_bowl": (
+        "apple_then_banana_to_tray", "strawberry_to_tray", "pear_to_tray",
+    ),
+    "unseen_sports_ball_to_plate": ("geometry_plate_ball",),
+    "unseen_upright_box_to_plate": ("geometry_plate_box_upright",),
+    "unseen_upright_box_to_region": ("geometry_region_box_upright",),
+    "unseen_press_button": ("click_bell",),
+    "unseen_press_four_slot_power_strip": ("press_power_strip",),
 }
 
 
@@ -368,8 +382,12 @@ def benchmark_only_tasks_for_robot(
     by_directory = {task.directory.name: task for task in dataset_tasks}
     result: list[DatasetTaskSpec] = []
     for scene, task in unseen_object_tasks():
-        reference_name = _UNSEEN_REFERENCE_TASKS[task.task_id]
-        reference = by_directory.get(reference_name)
+        reference_names = _UNSEEN_REFERENCE_TASKS[task.task_id]
+        reference = next((
+            by_directory[name]
+            for name in reference_names
+            if name in by_directory
+        ), None)
         if reference is None:
             continue
         result.append(DatasetTaskSpec(
@@ -389,7 +407,7 @@ def benchmark_only_tasks_for_robot(
             rotation_tolerance_profiles_rad={},
             robot_uid=robot_uid,
             benchmark_only=True,
-            reference_task_directory=reference_name,
+            reference_task_directory=reference.directory.name,
         ))
     return tuple(result)
 

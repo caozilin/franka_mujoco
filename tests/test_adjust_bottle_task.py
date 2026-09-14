@@ -78,26 +78,26 @@ def test_grasp_ee_rotation_over_100_degrees_forces_opposite_branch() -> None:
     ) == [high, both_high]
 
 
-def test_low_joint_margin_forces_other_90_degree_turn() -> None:
+def test_low_joint7_margin_filters_candidate() -> None:
     near_limit = SimpleNamespace(
-        minimum_joint_margin_rad=math.radians(14.99),
+        joint7_margin_rad=math.radians(9.99),
     )
     safe_turn = SimpleNamespace(
-        minimum_joint_margin_rad=math.radians(15.01),
+        joint7_margin_rad=math.radians(10.01),
     )
     assert _select_joint_safe_placement_candidates(
         [near_limit, safe_turn],
     ) == [safe_turn]
 
     safer_turn = SimpleNamespace(
-        minimum_joint_margin_rad=math.radians(35.0),
+        joint7_margin_rad=math.radians(35.0),
     )
     assert _select_joint_safe_placement_candidates(
         [safe_turn, safer_turn],
     ) == [safe_turn, safer_turn]
 
     also_near_limit = SimpleNamespace(
-        minimum_joint_margin_rad=math.radians(5.0),
+        joint7_margin_rad=math.radians(5.0),
     )
     assert _select_joint_safe_placement_candidates(
         [near_limit, also_near_limit],
@@ -456,9 +456,10 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     ][0]
     if stats["reachable_grasp_branches"] == 1:
         assert stats["selected_grasp_ee_rotation_deg"] <= 100.0 + 1e-8
-    margins = stats["candidate_min_joint_margin_deg"]
-    if any(margin >= 15.0 for margin in margins):
-        assert all(margin >= 15.0 for margin in margins)
+    assert all(
+        margin >= 10.0
+        for margin in stats["candidate_joint7_margin_deg"]
+    )
     assert abs(stats["selected_final_base_yaw_deg"]) == 90.0
     np.testing.assert_allclose(
         (stats["selected_placement_x"], stats["selected_placement_y"]),
@@ -547,6 +548,52 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
     )
     assert frames[-1].phase == "Release bottle"
     assert not frames[-1].gripper_closed
+
+
+def test_rectangular_bottle_seed_prefers_low_rotation_grasp_branch() -> None:
+    seed = 2334851559
+    scene_name = "Adjust Rectangular Bottle"
+    spec = get_robot_spec("panda")
+    model = load_scene_model(scene_name, "panda")
+    configure_contact_solver(model, 0.001)
+    handles = find_handles(model, spec)
+    configure_gripper(
+        model,
+        handles,
+        DEFAULT_GRIPPER_FORCE_SCALE,
+        DEFAULT_MAX_GRIPPER_FORCE,
+        DEFAULT_FINGER_SLIDE_FRICTION,
+    )
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=scene_name)
+    manager.activate(data, scene_name)
+    ObjectLayoutRandomizer(model, manager).apply(
+        data, seed, variant_indices=(0,),
+    )
+    set_gripper_fully_open(model, data, handles)
+    for _ in range(int(round(1.0 / model.opt.timestep))):
+        mujoco.mj_step(model, data)
+
+    position, rotation = ee_pose(data, handles)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(
+        ADJUST_BOTTLE_TASK,
+        scene_name,
+        data,
+        position,
+        rotation,
+    )
+    stats = executor.last_planning_stats
+
+    assert executor.frames
+    assert not stats["used_rotation_fallback"]
+    assert stats["rotation_preferred_grasp_branches"] == 1
+    assert stats["reachable_grasp_branches"] == 2
+    assert stats["selected_grasp_ee_rotation_deg"] <= 100.0
+    assert stats["selected_min_joint_margin_deg"] < 15.0
+    assert stats["selected_joint7_margin_deg"] >= 10.0
+    assert stats["rrt_candidates_attempted"] > 0
 
 
 def test_execution_avoids_robot_bottle_collision() -> None:

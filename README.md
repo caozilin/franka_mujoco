@@ -97,6 +97,26 @@ with the same checkpoint. The exact server command is documented in
 Older OpenPI controller-comparison switches are retained only to reproduce
 archived experiments. They are not part of the maintained constrained-SQP runtime.
 
+Run the Panda preset-trajectory closed-loop release-loss ablation without an
+OpenPI server using:
+
+```bash
+uv run python benchmark_preset_loss_ablation.py \
+  --episodes-per-task 20 \
+  --workers 4 \
+  --rotation-tolerance-deg 45
+```
+
+This evaluates every registered training task under tolerance-off and active
+tolerance with release-loss weights 1, 0.5, and 0. It shows one global progress
+bar and writes overall, per-task, and per-episode success and kinematic metrics.
+The episode CSV also reports the Pre-grasp/Post-grasp rotation masks (`rx/ry/rz`),
+the cumulative absolute release at the end of each stage, and the maximum
+absolute release reached during each stage. These release statistics are kept
+at episode level only. For multi-subtask episodes, endpoint release is summed
+across subtasks and the stage maximum is taken across subtasks. The JSONL keeps
+the corresponding signed final values and extrema for each subtask.
+
 For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
 placement and grasp/planning perturbations.

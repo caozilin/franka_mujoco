@@ -10,13 +10,13 @@ from typing import Callable
 import mujoco
 import numpy as np
 
-from ..data.task_sets import training_tasks
+from ..data.task_sets import GEOMETRIC_BASIS_SUBCATEGORY, training_tasks
 from ..simulation.loader import load_scene_model
 from ..simulation.randomization.objects import ObjectLayoutRandomizer
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.robot import ee_pose, find_handles, set_home
 from ..simulation.robots import get_robot_spec
-from ..simulation.scenes import GEOMETRY_TRAINING_SCENES, SceneManager
+from ..simulation.scenes import SceneManager
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.subtasks import identify_pick_place_subtasks
 from .boundary_surface import (
@@ -84,10 +84,10 @@ def tabletop_search_bounds(
 def geometry_grasp_height_range(
     robot_uid: str,
 ) -> tuple[float, float, list[dict[str, object]]]:
-    """Scan all 11 geometry tasks/variants for their nominal Pre-grasp Z."""
+    """Scan all 15 Geometric Basis task variants for nominal Pre-grasp Z."""
     records: list[dict[str, object]] = []
     for scene_spec, task_spec in training_tasks():
-        if scene_spec.runtime_scene not in GEOMETRY_TRAINING_SCENES:
+        if scene_spec.subcategory != GEOMETRIC_BASIS_SUBCATEGORY:
             continue
         scene_name = scene_spec.runtime_scene
         model = load_scene_model(scene_name, robot_uid)

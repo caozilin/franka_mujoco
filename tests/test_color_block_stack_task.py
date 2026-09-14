@@ -1,4 +1,4 @@
-"""Six ordered yellow/red/purple stacks with randomized 3/4/5 cm cubes."""
+"""Fixed yellow/red/purple stack with randomized 3/4/5 cm cubes."""
 
 from __future__ import annotations
 
@@ -28,9 +28,11 @@ SCENE = "Color Block Stack"
 _BODIES = {"stack_cube_yellow", "stack_cube_red", "stack_cube_purple"}
 
 
-def test_scene_registers_all_six_ordered_stack_tasks() -> None:
-    assert len(COLOR_BLOCK_STACK_TASKS) == 6
-    assert len(set(COLOR_BLOCK_STACK_TASK_SPECS.values())) == 6
+def test_scene_registers_only_the_yellow_red_purple_stack_task() -> None:
+    assert len(COLOR_BLOCK_STACK_TASKS) == 1
+    assert set(COLOR_BLOCK_STACK_TASK_SPECS.values()) == {
+        ("yellow", "red", "purple"),
+    }
     assert PresetTaskExecutor.task_names(SCENE) == COLOR_BLOCK_STACK_TASKS
     assert {(SCENE, task) for task in COLOR_BLOCK_STACK_TASKS} <= set(
         registered_tasks()
@@ -67,8 +69,8 @@ def test_cube_size_position_and_yaw_are_seeded_random_variables() -> None:
     assert len(yaws) > 30
 
 
-@pytest.mark.parametrize("task", COLOR_BLOCK_STACK_TASKS)
-def test_each_order_plans_exactly_two_pick_place_cycles(task: str) -> None:
+def test_fixed_order_plans_exactly_two_pick_place_cycles() -> None:
+    task = COLOR_BLOCK_STACK_TASKS[0]
     _, _, _, plan, _, _ = _setup_trial(CounterfactualTrialSpec(
         scene=SCENE,
         task=task,
@@ -95,7 +97,7 @@ def test_each_order_plans_exactly_two_pick_place_cycles(task: str) -> None:
 
 @pytest.mark.parametrize("seed", (0, 1, 2))
 def test_all_three_cube_sizes_stack_physically(seed: int) -> None:
-    task = COLOR_BLOCK_STACK_TASKS[seed]
+    task = COLOR_BLOCK_STACK_TASKS[0]
     result = run_counterfactual_trial(CounterfactualTrialSpec(
         scene=SCENE,
         task=task,

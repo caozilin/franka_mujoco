@@ -15,6 +15,7 @@ from .scenes import SceneManager
 from .scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
+    BANANA_APPLE_TRAY_SCENE,
     BOX_TO_NARROW_BOX_SCENE,
     CYLINDER_TO_NARROW_BOX_SCENE,
     GEOMETRY_TRAINING_SCENES,
@@ -93,6 +94,10 @@ _SCENE_INCLUDES = {
     UNSEEN_POWER_STRIP_SCENE: "assets/objects/press_devices/model.xml",
     "Insert Object": "assets/objects/object_insert/model.xml",
     "Fruit Receptacles": (
+        "assets/objects/fruit_receptacles/model.xml",
+        "assets/objects/trays/model.xml",
+    ),
+    BANANA_APPLE_TRAY_SCENE: (
         "assets/objects/fruit_receptacles/model.xml",
         "assets/objects/trays/model.xml",
     ),

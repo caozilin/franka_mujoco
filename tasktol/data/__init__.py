@@ -2,6 +2,9 @@
 
 from .task_sets import (
     DATASET_SCENES,
+    CONTEXTUAL_SUBCATEGORY,
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    MULTI_SUBTASK_SUBCATEGORY,
     TRAINING_DATASET_SCENES,
     TOLERANCE_DISCRIMINATION_DATASET_SCENES,
     UNSEEN_DATASET_SCENES,
@@ -9,12 +12,16 @@ from .task_sets import (
     resolve_training_task,
     seeded_task_selection,
     task_instruction_record,
+    training_tasks_for_subcategory,
     weighted_training_plan,
 )
 
 __all__ = (
     "CollectionConfig",
     "DATASET_SCENES",
+    "CONTEXTUAL_SUBCATEGORY",
+    "GEOMETRIC_BASIS_SUBCATEGORY",
+    "MULTI_SUBTASK_SUBCATEGORY",
     "TRAINING_DATASET_SCENES",
     "TOLERANCE_DISCRIMINATION_DATASET_SCENES",
     "UNSEEN_DATASET_SCENES",
@@ -23,6 +30,7 @@ __all__ = (
     "resolve_training_task",
     "seeded_task_selection",
     "task_instruction_record",
+    "training_tasks_for_subcategory",
     "weighted_training_plan",
 )
 

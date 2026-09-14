@@ -1,4 +1,4 @@
-"""Build one of the six ordered yellow/red/purple cube stacks."""
+"""Build the fixed yellow/red/purple cube stack."""
 
 from __future__ import annotations
 

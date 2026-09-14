@@ -11,6 +11,7 @@ import numpy as np
 
 from ...config import WORKCELL_ELEVATION_M
 from ..scenes import (
+    BANANA_APPLE_TRAY_SCENE,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
     ROUND_HANDLE_POT_PEAR_SCENE,
@@ -964,6 +965,18 @@ class ObjectLayoutRandomizer:
                 next(name for name in templates if name.startswith("ycb_plate_")),
                 next(name for name in templates if name.startswith("ycb_bowl_")),
             )
+        elif self.scene_manager.current_name == BANANA_APPLE_TRAY_SCENE:
+            fruit_regions = {
+                "fruit_task_banana": training_regions["fruit_task_banana"],
+                "fruit_task_apple": training_regions["fruit_task_strawberry"],
+            }
+            yaw_limits = {
+                "fruit_task_banana": training_yaw_limits[
+                    "fruit_task_banana"
+                ],
+                "fruit_task_apple": np.pi,
+            }
+            receptacle_names = ("tray_khaki_medium",)
         else:
             fruit_regions = training_regions
             yaw_limits = training_yaw_limits
@@ -1332,6 +1345,83 @@ class ObjectLayoutRandomizer:
             ),
         )
 
+    def _apply_round_handle_pot_pear_layout(
+        self,
+        data: mujoco.MjData,
+        seed: int,
+        table_bounds: np.ndarray,
+        outer_reach: float,
+        preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Keep the large pot and pickup pear in separate reliable zones."""
+        groups = self._groups(data)
+        pot_group = next(
+            group for group in groups
+            if {member.body_name for member in group.members}
+            == {"teleop_pot", "teleop_pot_lid"}
+        )
+        pear_group = next(
+            group for group in groups
+            if tuple(member.body_name for member in group.members)
+            == ("fruit_task_pear",)
+        )
+        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
+            int(seed),
+            self._RNG_STREAM_ID,
+            zlib.crc32(b"Round Handle Pot with Pear layout"),
+        ))))
+        slots = (
+            (
+                pot_group,
+                self.scene_manager.workspace_xy(np.array((0.53, -0.05))),
+                np.array((0.012, 0.018)),
+                np.deg2rad(20.0),
+            ),
+            (
+                pear_group,
+                self.scene_manager.workspace_xy(np.array((0.28, 0.18))),
+                np.array((0.015, 0.018)),
+                np.pi,
+            ),
+        )
+        for _ in range(self.limits.maximum_layout_attempts):
+            accepted: list[np.ndarray] = []
+            sampled: list[
+                tuple[_GroupTemplate, np.ndarray, float, np.ndarray]
+            ] = []
+            for group, center, jitter, yaw_limit in slots:
+                anchor = center + rng.uniform(-jitter, jitter)
+                yaw = float(rng.uniform(-yaw_limit, yaw_limit))
+                footprint = self._rotate(group.footprint_local, yaw) + anchor
+                if not self._valid_footprint(
+                    footprint, table_bounds, outer_reach, accepted,
+                ):
+                    break
+                accepted.append(footprint)
+                sampled.append((group, anchor, yaw, footprint))
+            else:
+                for group, anchor, yaw, _ in sampled:
+                    self._apply_group(data, group, anchor, yaw)
+                mujoco.mj_forward(self.model, data)
+                return RandomizedObjectLayout(
+                    seed,
+                    table_bounds,
+                    (self.workspace.minimum_planar_reach_m, outer_reach),
+                    preferred_center,
+                    position_std,
+                    tuple(LayoutPlacement(
+                        tuple(member.body_name for member in group.members),
+                        anchor.copy(),
+                        yaw,
+                        footprint.copy(),
+                    ) for group, anchor, yaw, footprint in sampled),
+                    polygon_distance(accepted[0], accepted[1]),
+                )
+        raise RuntimeError(
+            "Unable to sample the round-handle pot and pear safe layout",
+        )
+
     def apply(
         self,
         data: mujoco.MjData,
@@ -1376,7 +1466,9 @@ class ObjectLayoutRandomizer:
                 ),
             )
         if self.scene_manager.current_name in (
-            "Fruit Receptacles", UNSEEN_FRUIT_RECEPTACLES_SCENE,
+            "Fruit Receptacles",
+            BANANA_APPLE_TRAY_SCENE,
+            UNSEEN_FRUIT_RECEPTACLES_SCENE,
         ):
             return self._validate_initial_clearance(
                 data,
@@ -1401,6 +1493,14 @@ class ObjectLayoutRandomizer:
             return self._validate_initial_clearance(
                 data,
                 self._apply_color_block_stack_layout(
+                    data, seed, table_bounds, outer_reach,
+                    preferred_center, position_std,
+                ),
+            )
+        if self.scene_manager.current_name == ROUND_HANDLE_POT_PEAR_SCENE:
+            return self._validate_initial_clearance(
+                data,
+                self._apply_round_handle_pot_pear_layout(
                     data, seed, table_bounds, outer_reach,
                     preferred_center, position_std,
                 ),

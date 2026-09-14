@@ -25,9 +25,10 @@ def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
     state = _state(accepted, nominal)
 
     np.testing.assert_allclose(
-        state.stage_handoff_relative_rotation_base,
-        accepted @ nominal.T,
+        state.stage_handoff_rotation,
+        accepted,
     )
+    np.testing.assert_allclose(state.stage_handoff_nominal_rotation, nominal)
     step = state.prepare_cycle(
         nominal,
         np.eye(3),
@@ -39,6 +40,54 @@ def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
         step.effective_box_baseline_error, 0.0, atol=1e-12,
     )
     np.testing.assert_allclose(step.stage_reference_rotation(), accepted, atol=1e-12)
+
+
+def test_new_subtask_clears_previous_pre_post_handoff_offset() -> None:
+    first_nominal = rotation_matrix(np.array((0.0, 0.35, 0.0)))
+    pre_release = rotation_matrix(np.array((0.25, 0.0, 0.0)))
+    first_actual = pre_release @ first_nominal
+    state = RotationReleaseState()
+
+    # Within subtask 0, the Pre-grasp realization is inherited by Post-grasp.
+    state.begin_stage(
+        ("postgrasp", 0),
+        optimized_rotation=first_actual,
+        nominal_rotation=first_nominal,
+    )
+    post_motion = rotation_matrix(np.array((0.0, 0.0, -0.6)))
+    post_nominal = post_motion @ first_nominal
+    post_step = state.prepare_cycle(
+        post_nominal, np.eye(3), np.zeros(3, dtype=bool),
+        np.zeros(3), np.zeros(3),
+    )
+    np.testing.assert_allclose(
+        post_step.stage_reference_rotation(),
+        post_motion @ first_actual,
+        atol=1e-12,
+    )
+
+    # Starting subtask 1 removes subtask 0's handoff offset.  Keep the real
+    # accepted pose as physical history, but do not use it as the new zero.
+    previous_physical = post_step.stage_reference_rotation()
+    second_nominal = rotation_matrix(np.array((-0.1, 0.2, 0.4)))
+    state.begin_stage(
+        ("pregrasp", 1),
+        optimized_rotation=previous_physical,
+        nominal_rotation=second_nominal,
+        clear_entry_offset=True,
+    )
+    second_step = state.prepare_cycle(
+        second_nominal, np.eye(3), np.zeros(3, dtype=bool),
+        np.zeros(3), np.zeros(3),
+    )
+
+    np.testing.assert_allclose(
+        second_step.stage_reference_rotation(), second_nominal, atol=1e-12,
+    )
+    np.testing.assert_allclose(state.accepted_rotation, previous_physical)
+    assert not np.allclose(
+        second_step.stage_reference_rotation(), previous_physical,
+    )
 
 
 @pytest.mark.parametrize(
@@ -207,7 +256,8 @@ def test_dynamic_frame_reexpresses_the_same_carried_physical_release() -> None:
 
 def test_cycle_data_changes_do_not_recapture_the_stage_snapshot() -> None:
     state = _state(rotation_matrix(np.array((0.1, 0.0, 0.0))), np.eye(3))
-    snapshot = state.stage_handoff_relative_rotation_base.copy()
+    handoff = state.stage_handoff_rotation.copy()
+    handoff_nominal = state.stage_handoff_nominal_rotation.copy()
 
     step = state.prepare_cycle(
         rotation_matrix(np.array((0.0, 0.1, 0.0))),
@@ -217,7 +267,10 @@ def test_cycle_data_changes_do_not_recapture_the_stage_snapshot() -> None:
         np.array((0.0, 0.3, 0.2)),
     )
 
-    np.testing.assert_allclose(state.stage_handoff_relative_rotation_base, snapshot)
+    np.testing.assert_allclose(state.stage_handoff_rotation, handoff)
+    np.testing.assert_allclose(
+        state.stage_handoff_nominal_rotation, handoff_nominal,
+    )
     np.testing.assert_allclose(
         step.tolerance_frame,
         rotation_matrix(np.array((0.0, 0.0, 0.2))),
@@ -299,8 +352,10 @@ def test_noncommuting_reference_motion_preserves_spatial_release() -> None:
     step = state.prepare_cycle(
         current_nominal, frame, mask, lower, upper,
     )
-    accepted_reference = state.stage_handoff_relative_rotation_base @ (
+    accepted_reference = (
         state.accepted_nominal_rotation
+        @ state.stage_handoff_nominal_rotation.T
+        @ state.stage_handoff_rotation
     )
     previous_release = accepted_rotation @ accepted_reference.T
     current_reference = step.stage_reference_rotation()

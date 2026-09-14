@@ -54,18 +54,29 @@ memory that scales the incremental-release penalty. The effective activity is
 `max(current_activity, filtered_activity)`, so motion onset is immediate while
 recent intent decays gradually after the command stops.
 
-At a semantic stage transition the constrained controller captures the
-physical SO(3) handoff `Q_s = R_opt,s @ R_nom,s.T`. Each cycle then constructs
-`R_ref,k = Q_s @ R_nom,k`; the nominal trajectory remains owned by the action
-integrator and is never overwritten by an optimized command. Candidate errors
-are ordered fixed-XYZ coordinates of
+At a semantic stage transition the constrained controller captures the paired
+physical and nominal SO(3) handoff `(R_opt,s, R_nom,s)`. Each cycle transports
+the physical handoff by the nominal base-frame motion,
+`R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`; the nominal trajectory remains
+owned by the action integrator and is never overwritten by an optimized
+command. This ordering makes a rigid grasp follow the authored base-frame
+motion even when the handoff release and later motion do not commute. Candidate
+errors are ordered fixed-XYZ coordinates of
 `F_k.T @ R_fk(q) @ R_ref,k.T @ F_k`.
+
+The captured pair belongs to exactly one manipulation subtask.  It transfers
+that subtask's Pre-grasp realization into its Post-grasp motion and is cleared
+when Release completes and the next subtask enters Pre-grasp.  The next
+subtask therefore begins from its own nominal rotational reference rather than
+inheriting an offset from the previously manipulated object.
+Multi-subtask nominal frames and actions are compiled in full before execution;
+accepted tolerance release does not trigger live-pose replanning of a suffix.
 
 The tolerance frame and signed directional limits are filtered once per outer
 cycle with one stage-local EMA coefficient. Frame filtering follows the SO(3)
 log/exp update, while limit filtering is Euclidean. A stage transition resets
 both filters to that stage's first raw prediction; mask, frame, or limit changes
-inside the stage do not recapture `Q_s`.
+inside the stage do not recapture the handoff pair.
 
 The discrete tolerant/Specific mask comes from the current raw/clipped
 descriptor, not from EMA magnitudes: a raw zero becomes Specific immediately

@@ -1,10 +1,12 @@
 """Stable scene/task identifiers shared across project subsystems."""
 
 BLOCK_TO_PLATE_TASK = "Blue block -> plate"
+BLOCK_TO_PLATE_STABLE_TASK = "Rectangular block -> tray without tilting"
 CUBE_TO_PLATE_TASK = "Cube -> plate"
 BALL_TO_PLATE_TASK = "Ball -> plate"
 BALL_PLATE_THEN_BLOCK_PAPER_TASK = "Ball -> plate, then cube -> paper"
 CYLINDER_TO_PLATE_TASK = "Cylinder -> plate"
+CYLINDER_TO_PLATE_STABLE_TASK = "Cylinder -> tray without tilting"
 CYLINDER_TO_NARROW_BOX_TASK = "Place the lying cylinder in the narrow box"
 BOX_TO_NARROW_BOX_TASK = "Place the lying rectangular block in the narrow box"
 LYING_BOX_TO_PLATE_TASK = "Lying rectangular block -> plate"
@@ -24,6 +26,7 @@ PEAR_TO_TRAY_TASK = "Pear -> tray"
 BANANA_THEN_STRAWBERRY_TO_TRAY_TASK = (
     "Banana -> tray, then strawberry -> tray"
 )
+APPLE_THEN_BANANA_TO_TRAY_TASK = "Apple -> tray, then banana -> tray"
 APPLE_TO_PLATE_TASK = "Apple -> plate"
 APPLE_TO_BOWL_TASK = "Apple -> bowl"
 LEMON_TO_PLATE_TASK = "Lemon -> plate"
@@ -38,6 +41,7 @@ FRUIT_RECEPTACLE_TASKS = (
 )
 FRUIT_TRAY_SEQUENCE_TASK_SPECS = {
     BANANA_THEN_STRAWBERRY_TO_TRAY_TASK: ("banana", "strawberry"),
+    APPLE_THEN_BANANA_TO_TRAY_TASK: ("apple", "banana"),
 }
 PLACE_OBJECT_ON_PAPER_TASK = "Place the object on the paper region"
 STACK_COLORED_BLOCKS_TASK = "Stack the red, green, and purple blocks"
@@ -90,11 +94,14 @@ __all__ = (
     "BANANA_TO_PLATE_TASK",
     "BANANA_TO_TRAY_TASK",
     "BANANA_THEN_STRAWBERRY_TO_TRAY_TASK",
+    "APPLE_THEN_BANANA_TO_TRAY_TASK",
     "BLOCK_TO_PLATE_TASK",
+    "BLOCK_TO_PLATE_STABLE_TASK",
     "BOX_TO_NARROW_BOX_TASK",
     "CUBE_TO_PLATE_TASK",
     "CLICK_BELL_TASK",
     "CYLINDER_TO_PLATE_TASK",
+    "CYLINDER_TO_PLATE_STABLE_TASK",
     "CYLINDER_TO_NARROW_BOX_TASK",
     "INSERT_OBJECT_TASK",
     "LEMON_TO_BOWL_TASK",

@@ -47,6 +47,10 @@ class PotLidEvaluator:
         return self._success and not is_blocking_collision(self.safety.collision)
 
     @property
+    def collision(self):
+        return self.safety.collision
+
+    @property
     def should_abort(self) -> bool:
         return is_blocking_collision(self.safety.collision)
 

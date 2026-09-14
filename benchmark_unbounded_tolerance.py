@@ -142,8 +142,13 @@ def build_case(
     randomize_environment: bool,
     unbounded_rotation_tolerance_deg: float = 45.0,
     release_loss_weight: float = 1.0,
+    tolerance_enabled: bool = True,
 ) -> EpisodeCase:
-    masks = task_rotation_masks(task)
+    masks = (
+        task_rotation_masks(task)
+        if tolerance_enabled
+        else ((0, 0, 0), (0, 0, 0))
+    )
     tolerance = unbounded_rotation_tolerance_deg
     return EpisodeCase(
         task=task,
@@ -163,7 +168,9 @@ def build_case(
             angle_deg=0,
             maximum_frames=maximum_frames,
             object_clearance_m=object_clearance_m,
-            controller_mode="sqp_release",
+            controller_mode=(
+                "sqp_release" if tolerance_enabled else "sqp_specific"
+            ),
             # Use the CLI-provided finite bounds for every stage.  The runner
             # replaces masked axes with +/-inf when this flag is enabled.
             sqp_unbounded_rotation=False,

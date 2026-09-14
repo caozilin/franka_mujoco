@@ -323,7 +323,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     active_scene_choice = initial_scene_choice or active_scene_name
     evaluation_commanded = False
     task_gripper_closed = False
-    observed_dynamic_replans = 0
+    active_subtask_index = 0
     previous_front_camera_config: tuple[int, float, float, float] | None = None
     previous_domain_config: tuple[object, ...] | None = None
     previous_tolerance_context_key: tuple[object, ...] | None = None
@@ -390,9 +390,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_recorder.toggle()
 
     def cancel_preset(reason: str) -> None:
-        nonlocal observed_dynamic_replans
+        nonlocal active_subtask_index
         preset_task.cancel(reason)
-        observed_dynamic_replans = 0
+        active_subtask_index = 0
         # A cancelled preset is a new manual-control context. Do not carry
         # its stage-local release state into the next command stream.
         release_state.reset()
@@ -412,7 +412,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
         nonlocal preset_evaluator, preset_evaluator_frame
         nonlocal preset_result_status
-        nonlocal observed_dynamic_replans
+        nonlocal active_subtask_index
         nonlocal live_release_loss_multipliers
         nonlocal live_release_mask
         pressed: set[str] = set()
@@ -458,7 +458,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             release_context_prefix = (
                 active_scene_choice,
                 snapshot.preset_task_name,
-                int(observed_dynamic_replans),
+                int(active_subtask_index),
             )
             previous_active_stage = rotational_tolerance.active_stage
             if snapshot.active_stage in (1, 3):
@@ -764,7 +764,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         current_position, current_rotation,
                     )
                     task_gripper_closed = False
-                    observed_dynamic_replans = 0
+                    active_subtask_index = 0
                     home_hold = False
                     trajectory_recorder.playing = False
                     current_q = data.qpos[handles.qpos_ids].copy()
@@ -803,10 +803,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             )
             if stage_changed:
                 # Keep the action-integrated nominal branch unchanged.  The
-                # next outer cycle captures optimized-vs-nominal as Q_s in
-                # ``release_state.begin_stage`` and constructs Q_s R_nom,k.
-                # Telemetry may follow the currently executed handoff pose,
-                # but that observation must not replace R_nom.
+                # next outer cycle captures its nominal/physical handoff pair
+                # and transports the physical pose by later base-frame
+                # nominal motion.  Telemetry may follow the currently
+                # executed pose, but that observation must not replace R_nom.
                 handoff_rotation = release_state.rotation_for_joint(
                     joint_command,
                 )
@@ -919,15 +919,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         teleop_speed_scale,
                     )
                     if (
-                        preset_task.dynamic_replan_count
-                        != observed_dynamic_replans
-                    ):
-                        # A new grasp subtask must not inherit the released
-                        # orientation error offset from the previous object.
-                        observed_dynamic_replans = (
-                            preset_task.dynamic_replan_count
-                        )
-                    if (
                         preset_evaluation_active
                         and task_action is not None
                         and not preset_task.active
@@ -945,19 +936,24 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         if panel is not None
                         else "(no preset task)"
                     ),
-                    # A dynamic preset replan starts a new manipulation
-                    # subtask. Its stage can be numerically identical to the
-                    # previous one, but its handoff snapshot is distinct.
-                    int(observed_dynamic_replans),
+                    # Subtasks are planned before execution, but each has an
+                    # independent handoff-offset lifetime.
+                    int(active_subtask_index),
                     int(rotational_tolerance.active_stage),
                 )
                 if release_state.stage_key != release_key:
+                    previous_release_key = release_state.stage_key
+                    new_subtask = bool(
+                        previous_release_key is not None
+                        and previous_release_key[:-1] != release_key[:-1]
+                    )
                     release_state.begin_stage(
                         release_key,
                         optimized_rotation=release_state.rotation_for_joint(
                             joint_command,
                         ),
                         nominal_rotation=target.rotation,
+                        clear_entry_offset=new_subtask,
                     )
                 replay_step = None if task_action is not None else trajectory_recorder.next_step()
                 if task_action is not None:
@@ -1131,6 +1127,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             phase_observation = gripper_phase_classifier.update_from_data(
                 data, gripper_closed,
             )
+            active_subtask_index = phase_observation.subtask_index
             if panel is not None:
                 panel.set_gripper_phase(phase_observation)
 
