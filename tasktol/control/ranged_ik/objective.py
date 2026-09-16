@@ -11,6 +11,17 @@ from ...geometry import (
 )
 
 from .kinematics import PandaKinematics
+from .conditioning import (
+    ConditioningGradientConsistency,
+    ConditioningMetrics,
+    ConditioningSafeguardConfig,
+    bound_aware_finite_difference,
+    conditioning_activation,
+    conditioning_gradient_consistency,
+    conditioning_metrics,
+    conditioning_penalty,
+    conditioning_region,
+)
 from .losses import (
     groove,
     groove_derivative,
@@ -62,6 +73,9 @@ class ObjectiveSettings:
     sigma_min_weight: float = 0.0
     # J_bar = [J_position / length; J_rotation]. Fixed across task masks.
     sigma_min_length_scale_m: float = 1.0
+    conditioning: ConditioningSafeguardConfig = (
+        ConditioningSafeguardConfig()
+    )
 
     def __post_init__(self) -> None:
         for name in (
@@ -79,7 +93,7 @@ class ObjectiveSettings:
             raise ValueError("sigma_min_length_scale_m must be finite and positive")
 
     @classmethod
-    def delta_q_squared_sigma_min(
+    def delta_q_squared_sigma_min_legacy(
         cls,
         *,
         motion_weight: float = 1.0,
@@ -102,6 +116,58 @@ class ObjectiveSettings:
             squared_acceleration_weight=acceleration_weight,
             sigma_min_weight=sigma_min_weight,
             sigma_min_length_scale_m=length_scale_m,
+        )
+
+    @classmethod
+    def delta_q_squared_sigma_min(
+        cls,
+        *,
+        motion_weight: float = 1.0,
+        acceleration_weight: float = 0.0,
+        sigma_min_weight: float = 1.0,
+        length_scale_m: float = 1.0,
+    ) -> "ObjectiveSettings":
+        """Compatibility alias for the explicit legacy sigma-min profile."""
+        return cls.delta_q_squared_sigma_min_legacy(
+            motion_weight=motion_weight,
+            acceleration_weight=acceleration_weight,
+            sigma_min_weight=sigma_min_weight,
+            length_scale_m=length_scale_m,
+        )
+
+    @classmethod
+    def delta_q_squared_conditioning_safeguard(
+        cls,
+        *,
+        motion_weight: float = 1.0,
+        acceleration_weight: float = 0.0,
+        conditioning_weight: float = 0.10,
+        eta_low: float = 0.05,
+        eta_high: float = 0.10,
+        sigma_epsilon: float = 1.0e-12,
+        finite_difference_relative_step: float = 1.0e-5,
+    ) -> "ObjectiveSettings":
+        """Minimize motion/acceleration plus a conditioning safeguard."""
+        if not np.isfinite(motion_weight) or motion_weight < 0.0:
+            raise ValueError("motion_weight must be finite and non-negative")
+        if not np.isfinite(acceleration_weight) or acceleration_weight < 0.0:
+            raise ValueError(
+                "acceleration_weight must be finite and non-negative"
+            )
+        return replace(
+            cls.delta_q_squared_only(),
+            squared_delta_q_weight=motion_weight,
+            squared_acceleration_weight=acceleration_weight,
+            conditioning=ConditioningSafeguardConfig(
+                enabled=True,
+                eta_low=eta_low,
+                eta_high=eta_high,
+                weight=conditioning_weight,
+                sigma_epsilon=sigma_epsilon,
+                finite_difference_relative_step=(
+                    finite_difference_relative_step
+                ),
+            ),
         )
 
     @classmethod
@@ -509,6 +575,8 @@ class RangedObjective:
                 -self.settings.sigma_min_weight
                 * self.minimum_singular_value(state)
             )
+        if self.settings.conditioning.enabled:
+            parts["conditioning"] = self.conditioning_penalty(state)
         if self.settings.joint_limit_weight != 0.0:
             parts["joint_limits"] = self.settings.joint_limit_weight * (float(np.sum(swamp(q, self.kinematics.handles.joint_lower, self.kinematics.handles.joint_upper, self.limit_loss))) + q.size)
         if use_manipulability:
@@ -545,6 +613,107 @@ class RangedObjective:
         jacobian = state.jacobian.copy()
         jacobian[:3] /= self.settings.sigma_min_length_scale_m
         return float(np.linalg.svd(jacobian, compute_uv=False)[-1])
+
+    def conditioning_metrics(self, state) -> ConditioningMetrics:
+        return conditioning_metrics(
+            state.jacobian,
+            self.kinematics.handles.spec.joint_velocity_limits,
+            sigma_epsilon=self.settings.conditioning.sigma_epsilon,
+        )
+
+    def conditioning_penalty(self, state) -> float:
+        return conditioning_penalty(
+            self.conditioning_metrics(state),
+            self.settings.conditioning,
+        )
+
+    def conditioning_activation(self, state) -> float:
+        return conditioning_activation(
+            self.conditioning_metrics(state),
+            self.settings.conditioning,
+        )
+
+    def conditioning_region(self, state) -> str:
+        return conditioning_region(
+            self.conditioning_metrics(state),
+            self.settings.conditioning,
+        )
+
+    def conditioning_gradient(
+        self,
+        q: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        *,
+        relative_step: float | None = None,
+        current_metrics: ConditioningMetrics | None = None,
+    ) -> np.ndarray:
+        """Differentiate the hinge penalty at the current SQP iterate.
+
+        The safeguard is exactly flat when ``eta >= eta_high``. Returning
+        its exact zero derivative there avoids probing unrelated nearby
+        states without freezing the metric across SQP major iterations.
+        """
+        config = self.settings.conditioning
+        if not config.enabled or config.weight == 0.0:
+            return np.zeros_like(q)
+        metrics = current_metrics
+        if metrics is None:
+            current_state = self.kinematics.evaluate(
+                q,
+                include_manipulability=False,
+                include_link_points=False,
+            )
+            metrics = self.conditioning_metrics(current_state)
+        if metrics.inverse_condition_index >= config.eta_high:
+            return np.zeros_like(q)
+
+        def penalty_at(probe: np.ndarray) -> float:
+            probe_state = self.kinematics.evaluate(
+                probe,
+                include_manipulability=False,
+                include_link_points=False,
+            )
+            return self.conditioning_penalty(probe_state)
+
+        return bound_aware_finite_difference(
+            q,
+            lower,
+            upper,
+            penalty_at,
+            relative_step=(
+                self.settings.conditioning.finite_difference_relative_step
+                if relative_step is None else float(relative_step)
+            ),
+        )
+
+    def conditioning_gradient_consistency(
+        self,
+        q: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+    ) -> ConditioningGradientConsistency:
+        step = self.settings.conditioning.finite_difference_relative_step
+        state = self.kinematics.evaluate(
+            q,
+            include_manipulability=False,
+            include_link_points=False,
+        )
+        metrics = self.conditioning_metrics(state)
+        return conditioning_gradient_consistency(
+            self.conditioning_gradient(
+                q, lower, upper, relative_step=0.5 * step,
+                current_metrics=metrics,
+            ),
+            self.conditioning_gradient(
+                q, lower, upper, relative_step=step,
+                current_metrics=metrics,
+            ),
+            self.conditioning_gradient(
+                q, lower, upper, relative_step=2.0 * step,
+                current_metrics=metrics,
+            ),
+        )
 
     def gradient(
         self,
@@ -734,6 +903,13 @@ class RangedObjective:
                 gradient[index] -= self.settings.sigma_min_weight * (
                     samples[1] - samples[0]
                 ) / (hi - lo)
+        if self.settings.conditioning.enabled:
+            gradient += self.conditioning_gradient(
+                q,
+                lower,
+                upper,
+                current_metrics=self.conditioning_metrics(state),
+            )
         if self.settings.joint_limit_weight != 0.0:
             gradient += (
                 self.settings.joint_limit_weight
@@ -923,7 +1099,7 @@ class RangedObjective:
         # the non-negative percentage chart, report its improvement magnitude.
         manipulability = max(0.0, parts.get("manipulability", 0.0)) + max(
             0.0, -parts.get("sigma_min", 0.0),
-        )
+        ) + max(0.0, parts.get("conditioning", 0.0))
         self_collision = max(0.0, parts.get("self_collision", 0.0))
         return {
             "Pose tracking": max(0.0, pose),

@@ -134,7 +134,11 @@ class KeyboardPanel:
     }
     LOSS_CHOICES = {
         "Legacy RangedIK": "ranged",
-        "Δq² − σmin": "delta_q_squared_sigma_min",
+        "A: Δq² only": "delta_q_squared_only",
+        "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
+        "C: Δq² + conditioning": (
+            "delta_q_squared_conditioning_safeguard"
+        ),
     }
     # Backwards-compatible name used by UI smoke tests and external launchers.
     CONTROLLER_LABEL = "Stage-relative SQP"
@@ -606,7 +610,7 @@ class KeyboardPanel:
         ]
         self._sqp_loss_weight_entries = []
         for label, variable in zip(
-            ("Δq²", "Δ²q²", "σmin"),
+            ("Δq²", "Δ²q² (B)", "secondary"),
             self._sqp_loss_weight_vars,
             strict=True,
         ):
@@ -1253,6 +1257,16 @@ class KeyboardPanel:
             f"Gripper: {'CLOSED' if self.closed else 'OPEN'} (C/V)   |   {self._gripper_phase_detail}   |   H Home"
         )
     def set_gripper(self, closed: bool) -> None: self.closed = closed; self._refresh_task_state()
+    def configure_automated_run(
+        self, *, domain_seed: int, speed_scale: float,
+    ) -> None:
+        """Queue one preset run while preserving the normal UI execution path."""
+        self._domain_seed.set(str(int(domain_seed)))
+        self._domain_seed_value = int(domain_seed)
+        self._teleop_speed_scale.set(f"{float(speed_scale):g}")
+        self._teleop_speed_scale_value = float(speed_scale)
+        self._execute_preset_task = True
+
     def snapshot(self) -> InputSnapshot:
         try: self.root.update_idletasks(); self.root.update()
         except tk.TclError: self.running = False
@@ -1408,11 +1422,61 @@ class KeyboardPanel:
             self._draw_penalty_chart({})
         elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
+            conditioning_enabled = bool(
+                diagnostics.conditioning_enabled
+            )
+            if not diagnostics.feasible:
+                status_color = "#ec7063"
+            elif conditioning_enabled:
+                status_color = {
+                    "healthy": "#58d68d",
+                    "transition": "#f5b041",
+                    "critical": "#ec7063",
+                }[diagnostics.conditioning_region]
+            else:
+                status_color = "#d7dee7"
+            self._ik_state_label.configure(fg=status_color)
+            conditioning_status = (
+                (
+                    "conditioning safeguard: inactive for this profile   "
+                    f"eta={diagnostics.inverse_condition_index:.5f} "
+                    "(diagnostic only)"
+                )
+                if not conditioning_enabled
+                else (
+                    "conditioning region="
+                    f"{diagnostics.conditioning_region.upper()}   "
+                    f"eta={diagnostics.inverse_condition_index:.5f}   "
+                    f"activation={diagnostics.conditioning_activation:.3f}   "
+                    f"L_dex={diagnostics.conditioning_penalty:.3e}\n"
+                    f"sigma_min,N={diagnostics.sigma_min_normalized:.5f}   "
+                    f"sigma_max,N={diagnostics.sigma_max_normalized:.5f}   "
+                    "bands: critical<="
+                    f"{diagnostics.conditioning_eta_low:.2f} | "
+                    "transition | healthy>="
+                    f"{diagnostics.conditioning_eta_high:.2f}"
+                )
+            )
             self.ik_state.set(
                 f"Single-step SQP  {feasibility}  cost={diagnostics.cost:.3f}   "
                 f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
                 f"|ep|={diagnostics.position_residual:.2e}   "
-                f"|eR|={diagnostics.strict_rotation_residual:.2e}"
+                f"|eR|={diagnostics.strict_rotation_residual:.2e}\n"
+                f"status={diagnostics.status}   "
+                f"dmin={diagnostics.sigma_min_gap_normalized:.3e}\n"
+                f"{conditioning_status}"
+                + (
+                    ""
+                    if diagnostics.conditioning_gradient_norm is None
+                    else (
+                        "   "
+                        f"|gC|={diagnostics.conditioning_gradient_norm:.3e}   "
+                        "dh/2="
+                        f"{diagnostics.conditioning_gradient_relative_error_half_step:.3e}   "
+                        "cos="
+                        f"{diagnostics.conditioning_gradient_cosine_half_step:.6f}"
+                    )
+                )
             )
             self._draw_penalty_chart(diagnostics.task_penalties)
     def close(self) -> None:

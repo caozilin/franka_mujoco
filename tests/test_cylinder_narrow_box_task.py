@@ -90,6 +90,12 @@ def test_three_cylinder_box_pairs_have_requested_dimensions_and_clearance() -> N
         for wall in ("left", "right", "front", "back"):
             geom = model.geom(f"narrow_box_{size}_wall_{wall}")
             assert np.isclose(2.0 * geom.size[2], 0.052)
+            np.testing.assert_allclose(
+                geom.friction, (0.05, 0.0001, 0.0001),
+            )
+        np.testing.assert_allclose(
+            bottom.friction, (0.05, 0.0001, 0.0001),
+        )
 
 
 def test_scene_task_training_and_requested_masks_are_registered() -> None:
@@ -277,7 +283,7 @@ def test_evaluator_requires_manipulation_history_and_stable_box_support() -> Non
     assert result["final_conditions"]["inside_box"] is True
 
 
-def test_evaluator_does_not_require_the_object_center_below_the_rim() -> None:
+def test_evaluator_rejects_an_object_with_center_of_mass_above_the_rim() -> None:
     model, data, _, manager = _activated(2)
     cylinder = next(
         name for name in manager.active_body_names
@@ -291,9 +297,9 @@ def test_evaluator_does_not_require_the_object_center_below_the_rim() -> None:
     dof_id = int(model.jnt_dofadr[joint_id])
     box_position = data.xpos[box_body].copy()
 
-    # Stand the cylinder upright at the box centre. Its centre is above the
-    # rim, but its complete XY footprint is inside and its bottom is on the
-    # box floor, so orientation-independent placement must succeed.
+    # Stand the cylinder upright at the box centre. Although its footprint is
+    # inside and its bottom is on the floor, its centre of mass is above the
+    # rim and therefore must not count as a successful insertion.
     half_length = float(model.geom(f"{cylinder}_geom").size[1])
     data.qpos[qpos_id:qpos_id + 7] = (
         box_position[0],
@@ -315,10 +321,62 @@ def test_evaluator_does_not_require_the_object_center_below_the_rim() -> None:
         evaluator.observe_frame(data, False)
 
     result = evaluator.result(True)
-    assert result["success"] is True, result
-    assert result["final_conditions"]["inside_box"] is True
+    assert result["success"] is False, result
+    assert result["final_conditions"]["inside_box"] is False
     assert result["final_conditions"]["on_box_floor"] is True
     assert result["final_conditions"]["center_below_rim"] is False
+    assert result["final_conditions"]["center_of_mass_inside_box"] is False
+
+
+def test_evaluator_accepts_partial_insertion_without_floor_contact() -> None:
+    model, data, _, manager = _activated(2)
+    cylinder = next(
+        name for name in manager.active_body_names
+        if name.startswith("narrow_box_cylinder_")
+    )
+    box = "narrow_box_large"
+    cylinder_body = model.body(cylinder).id
+    box_body = model.body(box).id
+    joint_id = int(model.body_jntadr[cylinder_body])
+    qpos_id = int(model.jnt_qposadr[joint_id])
+    dof_id = int(model.jnt_dofadr[joint_id])
+    box_position = data.xpos[box_body].copy()
+
+    # Suspend the horizontal cylinder with its centre of mass below the rim,
+    # while keeping it above and out of contact with the box floor.
+    box_rotation = data.xmat[box_body].reshape(3, 3)
+    goal_rotation = box_rotation @ np.array((
+        (0.0, 0.0, 1.0),
+        (0.0, 1.0, 0.0),
+        (-1.0, 0.0, 0.0),
+    ))
+    quaternion = np.empty(4)
+    mujoco.mju_mat2Quat(quaternion, goal_rotation.reshape(-1))
+    data.qpos[qpos_id:qpos_id + 7] = (
+        box_position[0],
+        box_position[1],
+        box_position[2] + 0.045,
+        *quaternion,
+    )
+    data.qvel[dof_id:dof_id + 6] = 0.0
+    mujoco.mj_forward(model, data)
+
+    evaluator = create_task_evaluator(SCENE, TASK, model, data)
+    evaluator._ever_grasped = True
+    evaluator._ever_lifted = True
+    evaluator._subgoals["grasped"] = True
+    evaluator._subgoals["lifted"] = True
+    for _ in range(5):
+        evaluator.observe_contacts(data, 0, 0.0)
+        evaluator.observe_frame(data, False)
+
+    result = evaluator.result(True)
+    assert result["success"] is True, result
+    assert result["final_conditions"]["inside_box"] is True
+    assert result["final_conditions"]["center_of_mass_inside_box"] is True
+    assert result["final_conditions"]["on_box_floor"] is False
+    assert result["final_conditions"]["support_contact"] is False
+    assert result["final_conditions"]["insertion_depth_m"] >= 0.005
 
 
 @pytest.mark.parametrize("variant_index", range(3))

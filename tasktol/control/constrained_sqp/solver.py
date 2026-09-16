@@ -54,12 +54,30 @@ class FullSpaceSQPSolver:
     def __init__(self, settings: SQPSettings = SQPSettings()) -> None:
         self.settings = settings
         self.qp = SmallActiveSetQP(settings.max_qp_iterations)
+        # Retained as observable compatibility state. Curvature is local to
+        # one solve call and is never persisted across control cycles.
         self._hessian: np.ndarray | None = None
         self._constraint_signature: tuple[int, int, int] | None = None
 
     def reset(self) -> None:
         self._hessian = None
         self._constraint_signature = None
+
+    def _initial_hessian(self, size: int) -> np.ndarray:
+        if self.settings.hessian_mode == "fixed":
+            return self.settings.fixed_hessian_scale * np.eye(size)
+        if self.settings.hessian_mode == "bfgs":
+            return np.eye(size)
+        raise ValueError(
+            "FullSpaceSQPSolver requires a resolved Hessian mode",
+        )
+
+    def _neutral_hessian(self, size: int) -> np.ndarray:
+        scale = (
+            self.settings.fixed_hessian_scale
+            if self.settings.hessian_mode == "fixed" else 1.0
+        )
+        return scale * np.eye(size)
 
     def _gradient(
         self,
@@ -295,19 +313,12 @@ class FullSpaceSQPSolver:
         cost = objective(q)
         gradient = gradient_at(q)
         values = constraints(q)
-        signature = (
-            q.size, values.equality.size, values.inequality.size,
-        )
-        if self._constraint_signature != signature:
-            # Never retain a Hessian for possible reuse after switching to a
-            # different constraint dimension, even if a later cycle returns
-            # to the old signature.
-            self.reset()
-        hessian = (
-            self._hessian.copy()
-            if self._hessian is not None
-            else np.eye(q.size)
-        )
+        # Each control tick changes the motion reference, Cartesian target,
+        # and generally the constraint Lagrangian. BFGS secant history from a
+        # previous call therefore belongs to a different NLP. Keep all
+        # curvature local to this solve.
+        self.reset()
+        hessian = self._initial_hessian(q.size)
         if constraint_jacobian is None:
             def jacobian(
                 value: np.ndarray,
@@ -408,20 +419,6 @@ class FullSpaceSQPSolver:
                     equality_block_size,
                 )
             qp_iterations += qp_result.iterations
-            if box_only and not qp_result.success:
-                # A stale/ill-conditioned cross-frame BFGS model must not
-                # terminate an otherwise unconstrained weighted-objective
-                # solve. Match PANOC's history-reset behaviour and retry with
-                # a neutral positive-definite metric.
-                hessian = np.eye(q.size)
-                qp_result = self.qp.solve_box(
-                    hessian,
-                    qp_gradient,
-                    step_lower,
-                    step_upper,
-                    tolerance=self.settings.inequality_tolerance,
-                )
-                qp_iterations += qp_result.iterations
             if (
                 not qp_result.success
                 and elastic_phase_one
@@ -520,8 +517,8 @@ class FullSpaceSQPSolver:
             if phase_one:
                 # Phase-I curvature belongs to the temporary feasibility
                 # model and must not contaminate the true objective Hessian.
-                hessian = np.eye(q.size)
-            else:
+                hessian = self._neutral_hessian(q.size)
+            elif self.settings.hessian_mode == "bfgs":
                 # SLSQP updates an approximation of the Lagrangian Hessian.
                 if reduced_used:
                     lagrangian_gradient = gradient
@@ -553,9 +550,8 @@ class FullSpaceSQPSolver:
             inequality_jacobian = new_inequality_jacobian
 
         feasible = self._is_feasible(values)
-        if feasible and np.all(np.isfinite(hessian)):
-            self._hessian = hessian.copy()
-            self._constraint_signature = signature
+        self._hessian = None
+        self._constraint_signature = None
         if feasible and not converged and status in {
             "major iteration limit", "time limit",
         }:

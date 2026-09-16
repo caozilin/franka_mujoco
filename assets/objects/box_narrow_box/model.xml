@@ -18,8 +18,13 @@
     </default>
     <default class="block_narrow_box_contact">
       <geom type="box" material="block_narrow_box_wood_material"
-            priority="1" condim="3" friction="0.90 0.001 0.0001"
+            priority="1" condim="3" friction="0.05 0.0001 0.0001"
             solref="0.018 1" solimp="0.90 0.97 0.006"/>
+      <!-- Keep the complete interior low-friction so neither the guide walls
+           nor the floor impede release-tolerance settling. -->
+      <default class="block_narrow_box_wall_contact">
+        <geom friction="0.05 0.0001 0.0001"/>
+      </default>
     </default>
   </default>
 
@@ -54,16 +59,16 @@
             class="block_narrow_box_contact"
             pos="0 0 0.0035" size="0.085 0.050 0.0035"/>
       <geom name="block_narrow_box_large_wall_left"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 0.045 0.026" size="0.085 0.005 0.026"/>
       <geom name="block_narrow_box_large_wall_right"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 -0.045 0.026" size="0.085 0.005 0.026"/>
       <geom name="block_narrow_box_large_wall_front"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0.080 0 0.026" size="0.005 0.040 0.026"/>
       <geom name="block_narrow_box_large_wall_back"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="-0.080 0 0.026" size="0.005 0.040 0.026"/>
       <site name="block_narrow_box_large_interior_site" type="box"
             pos="0 0 0.007" size="0.075 0.040 0.001" rgba="0 0 0 0"/>
@@ -75,16 +80,16 @@
             class="block_narrow_box_contact"
             pos="0 0 0.0035" size="0.075 0.045 0.0035"/>
       <geom name="block_narrow_box_medium_wall_left"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 0.040 0.026" size="0.075 0.005 0.026"/>
       <geom name="block_narrow_box_medium_wall_right"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 -0.040 0.026" size="0.075 0.005 0.026"/>
       <geom name="block_narrow_box_medium_wall_front"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0.070 0 0.026" size="0.005 0.035 0.026"/>
       <geom name="block_narrow_box_medium_wall_back"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="-0.070 0 0.026" size="0.005 0.035 0.026"/>
       <site name="block_narrow_box_medium_interior_site" type="box"
             pos="0 0 0.007" size="0.065 0.035 0.001" rgba="0 0 0 0"/>
@@ -96,16 +101,16 @@
             class="block_narrow_box_contact"
             pos="0 0 0.0035" size="0.070 0.035 0.0035"/>
       <geom name="block_narrow_box_small_wall_left"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 0.030 0.026" size="0.070 0.005 0.026"/>
       <geom name="block_narrow_box_small_wall_right"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0 -0.030 0.026" size="0.070 0.005 0.026"/>
       <geom name="block_narrow_box_small_wall_front"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="0.065 0 0.026" size="0.005 0.025 0.026"/>
       <geom name="block_narrow_box_small_wall_back"
-            class="block_narrow_box_contact"
+            class="block_narrow_box_wall_contact"
             pos="-0.065 0 0.026" size="0.005 0.025 0.026"/>
       <site name="block_narrow_box_small_interior_site" type="box"
             pos="0 0 0.007" size="0.060 0.025 0.001" rgba="0 0 0 0"/>

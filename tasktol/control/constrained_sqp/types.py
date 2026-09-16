@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 
 @dataclass(frozen=True)
 class SQPSettings:
@@ -25,7 +27,23 @@ class SQPSettings:
     # iterate stays in this small joint-space neighbourhood.
     expensive_gradient_refresh_rad: float = 0.015
     use_nullspace_reduction: bool = False
+    # ``profile`` selects fixed 2*w*I curvature for A/C and per-solve BFGS
+    # for ranged/legacy-B. Explicit ``fixed`` and ``bfgs`` remain available
+    # for controlled ablations.
+    hessian_mode: str = "bfgs"
+    fixed_hessian_scale: float = 2.0
     # Permit an internal constraint-only restoration phase when the current
     # warm start is infeasible (for example after a trajectory phase changes
     # from ranged to strict orientation constraints).
     elastic_phase_one: bool = False
+
+    def __post_init__(self) -> None:
+        if self.hessian_mode not in ("profile", "bfgs", "fixed"):
+            raise ValueError(
+                "hessian_mode must be 'profile', 'bfgs', or 'fixed'",
+            )
+        if (
+            not np.isfinite(self.fixed_hessian_scale)
+            or self.fixed_hessian_scale <= 0.0
+        ):
+            raise ValueError("fixed_hessian_scale must be finite and positive")

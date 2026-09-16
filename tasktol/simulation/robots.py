@@ -18,6 +18,7 @@ class RobotSpec:
     gripper_actuator: str
     ee_site: str
     home_q: np.ndarray
+    joint_velocity_limits: np.ndarray
     link_body_names: tuple[str, ...]
     finger_joint_names: tuple[str, str]
     gripper_open_ctrl: float
@@ -43,6 +44,18 @@ class RobotSpec:
     manipulability_display_offset: float = 0.0
     self_collision_display_offset: float = 0.0
 
+    def __post_init__(self) -> None:
+        limits = np.asarray(self.joint_velocity_limits, dtype=float)
+        if limits.shape != (self.arm_dof,):
+            raise ValueError(
+                f"{self.label} joint velocity limits must have shape "
+                f"({self.arm_dof},)",
+            )
+        if not np.all(np.isfinite(limits)) or np.any(limits <= 0.0):
+            raise ValueError(
+                f"{self.label} joint velocity limits must be finite and positive",
+            )
+
     @property
     def arm_dof(self) -> int:
         return len(self.joint_names)
@@ -57,6 +70,9 @@ PANDA = RobotSpec(
     gripper_actuator="actuator8",
     ee_site="ee_site",
     home_q=np.array((0.0, -math.pi / 4.0, 0.0, -3.0 * math.pi / 4.0, 0.0, math.pi / 2.0, math.pi / 4.0)),
+    joint_velocity_limits=np.array((
+        2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61,
+    )),
     link_body_names=tuple(f"link{i}" for i in range(8)),
     finger_joint_names=("finger_joint1", "finger_joint2"),
     gripper_open_ctrl=255.0,
@@ -90,6 +106,7 @@ XARM7 = RobotSpec(
     gripper_actuator="gripper",
     ee_site="link_tcp",
     home_q=np.array((0.0, -0.247, 0.0, 0.909, 0.0, 1.15644, 0.0)),
+    joint_velocity_limits=np.full(7, math.pi),
     link_body_names=("link_base", *(f"link{i}" for i in range(1, 8))),
     finger_joint_names=("left_driver_joint", "right_driver_joint"),
     gripper_open_ctrl=0.0,
@@ -143,6 +160,7 @@ UR5E = RobotSpec(
         -math.pi / 2.0,
         -0.26590805,
     )),
+    joint_velocity_limits=np.full(6, math.pi),
     link_body_names=("base", "shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"),
     finger_joint_names=("rb_left_driver_joint", "rb_right_driver_joint"),
     gripper_open_ctrl=0.0,

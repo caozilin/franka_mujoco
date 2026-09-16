@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+import json
 import math
 from pathlib import Path
 import time
@@ -21,7 +22,11 @@ from ..config import (
     TELEOP_DT,
     VIEWER_REFRESH_HZ,
 )
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.constrained_sqp import (
+    MAX_CONSECUTIVE_SOLVER_FAILURES,
+    ConstrainedSQPIK,
+    SQPSettings,
+)
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ranged_ik.objective import ObjectiveSettings
@@ -113,6 +118,32 @@ def _resolved_initial_scene_choice(
         ),
         None,
     )
+
+
+def _initial_profile_loss_weights(
+    args: argparse.Namespace,
+    objective_settings: ObjectiveSettings,
+) -> np.ndarray:
+    """Initialize A/B/C independently of the active legacy profile.
+
+    The UI starts on ``ranged``, whose objective has zero squared-motion
+    weight.  That zero must not leak into A/B/C when the user switches the
+    profile: all three profiles are defined with a unit ``delta_q`` weight.
+    """
+    secondary_weight = (
+        objective_settings.conditioning.weight
+        if objective_settings.conditioning.enabled
+        else (
+            objective_settings.sigma_min_weight
+            if objective_settings.sigma_min_weight != 0.0
+            else args.sqp_conditioning_weight
+        )
+    )
+    return np.array((
+        args.sqp_motion_weight,
+        args.sqp_acceleration_weight,
+        secondary_weight,
+    ), dtype=float)
 
 
 def _front_camera_center_pose(
@@ -245,24 +276,50 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         target=home_rotation, frame=home_rotation,
     )
     sqp_time_budget = float("inf") if args.sqp_max_time <= 0.0 else args.sqp_max_time
-    objective_settings = (
-        ObjectiveSettings.reference_defaults()
-        if args.sqp_loss == "ranged"
-        else ObjectiveSettings.delta_q_squared_sigma_min(
+    if args.sqp_loss == "ranged":
+        objective_settings = ObjectiveSettings.reference_defaults()
+    elif args.sqp_loss == "delta-q-squared-only":
+        objective_settings = replace(
+            ObjectiveSettings.delta_q_squared_only(),
+            squared_delta_q_weight=args.sqp_motion_weight,
+        )
+    elif args.sqp_loss in (
+        "delta-q-squared-sigma-min",
+        "delta-q-squared-sigma-min-legacy",
+    ):
+        objective_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
             motion_weight=args.sqp_motion_weight,
             acceleration_weight=args.sqp_acceleration_weight,
             sigma_min_weight=args.sqp_sigma_min_weight,
             length_scale_m=args.sqp_sigma_min_length_scale,
         )
-    )
+    else:
+        objective_settings = (
+            ObjectiveSettings.delta_q_squared_conditioning_safeguard(
+                motion_weight=args.sqp_motion_weight,
+                acceleration_weight=args.sqp_acceleration_weight,
+                conditioning_weight=args.sqp_conditioning_weight,
+                eta_low=args.sqp_conditioning_eta_low,
+                eta_high=args.sqp_conditioning_eta_high,
+                sigma_epsilon=args.sqp_conditioning_sigma_epsilon,
+                finite_difference_relative_step=(
+                    args.sqp_conditioning_fd_relative_step
+                ),
+            )
+        )
     constrained_sqp = ConstrainedSQPIK(
         model,
         handles,
         SQPSettings(
             max_iterations=args.sqp_max_iterations,
             max_time_s=sqp_time_budget,
+            hessian_mode=args.sqp_hessian_mode,
+            fixed_hessian_scale=args.sqp_fixed_hessian_scale,
         ),
         objective_settings,
+        diagnose_conditioning_gradient=(
+            args.sqp_diagnose_conditioning_gradient
+        ),
     )
     objective_settings = constrained_sqp.objective_settings
     joint_target = robot_spec.home_q.copy()
@@ -281,11 +338,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
-    initial_loss_profile = (
-        "ranged"
-        if args.sqp_loss == "ranged"
-        else "delta_q_squared_sigma_min"
-    )
+    initial_loss_profile = {
+        "ranged": "ranged",
+        "delta-q-squared-only": "delta_q_squared_only",
+        "delta-q-squared-sigma-min": "delta_q_squared_sigma_min_legacy",
+        "delta-q-squared-sigma-min-legacy": (
+            "delta_q_squared_sigma_min_legacy"
+        ),
+        "delta-q-squared-conditioning-safeguard": (
+            "delta_q_squared_conditioning_safeguard"
+        ),
+    }[args.sqp_loss]
     legacy_objective_settings = ObjectiveSettings.reference_defaults()
     legacy_weights = np.array((
         legacy_objective_settings.position_weight,
@@ -313,11 +376,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             objective_settings.release_loss_weight,
         ))
     )
-    initial_sqp_loss_weights = np.array((
-        objective_settings.squared_delta_q_weight,
-        objective_settings.squared_acceleration_weight,
-        objective_settings.sigma_min_weight,
-    ))
+    initial_sqp_loss_weights = _initial_profile_loss_weights(
+        args,
+        objective_settings,
+    )
     initial_scene_choice = _resolved_initial_scene_choice(
         args.scene_group,
         args.scene,
@@ -339,6 +401,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_loss_profile=initial_loss_profile,
         initial_sqp_loss_weights=initial_sqp_loss_weights,
     )
+    if panel is not None and args.auto_execute_preset:
+        panel.configure_automated_run(
+            domain_seed=args.domain_seed,
+            speed_scale=args.teleop_speed_scale,
+        )
     # The main preview uses the same fixed front camera as recorded observations.
     # Expand this model instance's offscreen buffer before constructing the
     # three UI renderers; scene XML and offline collection remain unchanged.
@@ -400,6 +467,43 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     evaluation_reference_start_rotation = target.rotation.copy()
     evaluation_reference_goal_rotation = target.rotation.copy()
     evaluation_summary = evaluation_recorder.summary
+    diagnostic_trace: list[dict[str, object]] = []
+
+    def active_profile_loss_weights() -> list[float]:
+        settings = constrained_sqp.objective_settings
+        secondary = (
+            settings.conditioning.weight
+            if settings.conditioning.enabled
+            else settings.sigma_min_weight
+        )
+        return [
+            float(settings.squared_delta_q_weight),
+            float(settings.squared_acceleration_weight),
+            float(secondary),
+        ]
+
+    def write_diagnostic_trace() -> None:
+        if args.diagnostics_output is None:
+            return
+        args.diagnostics_output.parent.mkdir(parents=True, exist_ok=True)
+        args.diagnostics_output.write_text(json.dumps({
+            "scene": args.scene,
+            "scene_choice": active_scene_choice,
+            "robot": robot_spec.uid,
+            "seed": args.domain_seed,
+            "speed_scale": args.teleop_speed_scale,
+            "sqp_loss_argument": args.sqp_loss,
+            "sqp_loss_profile": constrained_sqp.loss_profile,
+            "sqp_loss_weights": active_profile_loss_weights(),
+            "hessian_mode_policy": args.sqp_hessian_mode,
+            "hessian_mode": constrained_sqp.solver.settings.hessian_mode,
+            "fixed_hessian_scale": (
+                constrained_sqp.solver.settings.fixed_hessian_scale
+            ),
+            "preset_status": displayed_preset_status(),
+            "trace": diagnostic_trace,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def rebase_evaluation_reference(
         position: np.ndarray,
         rotation: np.ndarray,
@@ -1129,6 +1233,81 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_state,
                     active_dofs,
                 )
+                if args.diagnostics_output is not None:
+                    diagnostic_trace.append({
+                        "cycle": len(diagnostic_trace),
+                        "loss_profile": constrained_sqp.loss_profile,
+                        "loss_weights": active_profile_loss_weights(),
+                        "hessian_mode": (
+                            constrained_sqp.solver.settings.hessian_mode
+                        ),
+                        "fixed_hessian_scale": float(
+                            constrained_sqp
+                            .solver.settings.fixed_hessian_scale
+                        ),
+                        "phase": int(scripted_phase),
+                        "phase_name": scripted_phase.key,
+                        "preset_active": bool(preset_task.active),
+                        "status": str(diagnostics.status),
+                        "publishable": bool(diagnostics.feasible),
+                        "consecutive_failures": int(
+                            diagnostics.consecutive_failures
+                        ),
+                        "converged": bool(diagnostics.converged),
+                        "iterations": int(diagnostics.iterations),
+                        "qp_iterations": int(diagnostics.qp_iterations),
+                        "elapsed_ms": float(diagnostics.elapsed_ms),
+                        "position_residual": float(
+                            diagnostics.position_residual
+                        ),
+                        "rotation_residual": float(
+                            diagnostics.strict_rotation_residual
+                        ),
+                        "inverse_condition_index": float(
+                            diagnostics.inverse_condition_index
+                        ),
+                        "sigma_min_gap_normalized": float(
+                            diagnostics
+                            .conditioning_diagnostic_sigma_min_gap_normalized
+                            if diagnostics
+                            .conditioning_diagnostic_sigma_min_gap_normalized
+                            is not None
+                            else diagnostics.sigma_min_gap_normalized
+                        ),
+                        "conditioning_gradient_norm": (
+                            diagnostics.conditioning_gradient_norm
+                        ),
+                        "conditioning_activation": float(
+                            diagnostics.conditioning_activation
+                        ),
+                        "conditioning_region": (
+                            diagnostics.conditioning_region
+                        ),
+                        "gradient_relative_error_half_step": (
+                            diagnostics
+                            .conditioning_gradient_relative_error_half_step
+                        ),
+                        "gradient_relative_error_double_step": (
+                            diagnostics
+                            .conditioning_gradient_relative_error_double_step
+                        ),
+                        "gradient_cosine_half_step": (
+                            diagnostics.conditioning_gradient_cosine_half_step
+                        ),
+                        "gradient_cosine_double_step": (
+                            diagnostics
+                            .conditioning_gradient_cosine_double_step
+                        ),
+                        "joint_target": joint_target.tolist(),
+                        "cartesian_target": target.position.tolist(),
+                    })
+                if (
+                    preset_cycle
+                    and diagnostics.consecutive_failures
+                    >= MAX_CONSECUTIVE_SOLVER_FAILURES
+                ):
+                    cancel_preset("optimizer_failure")
+                    preset_result_status = "failed: optimizer_failure"
                 live_release_mask = release_mask.copy()
                 live_release_loss_multipliers = constrained_sqp.release_loss_multipliers(
                     rotation_tasks,
@@ -1309,6 +1488,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             wrist_renderer.close()
         if side_renderer is not None:
             side_renderer.close()
+        write_diagnostic_trace()
         if requested_scene is not None or requested_robot is not None:
             return {
                 "scene": requested_scene or active_scene_name,
@@ -1469,6 +1649,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         wrist_renderer.close()
     if side_renderer is not None:
         side_renderer.close()
+    write_diagnostic_trace()
     if requested_scene is not None or requested_robot is not None:
         return {
             "scene": requested_scene or active_scene_name,
@@ -1484,6 +1665,13 @@ def parse_args() -> argparse.Namespace:
         description="Multi-robot MuJoCo teleoperation with stage-relative SQP.",
     )
     parser.add_argument("--duration", type=float, default=None)
+    parser.add_argument(
+        "--auto-execute-preset", action="store_true",
+        help="Queue EXECUTE on the first UI poll for reproducible diagnostics.",
+    )
+    parser.add_argument("--domain-seed", type=int, default=-1)
+    parser.add_argument("--teleop-speed-scale", type=float, default=5.0)
+    parser.add_argument("--diagnostics-output", type=Path, default=None)
     parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default=GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, help="Load exactly one UI-visible object scene into the isolated worker.")
     parser.add_argument("--scene-group", choices=scene_groups(), default=TRAINING_TASK_GROUP, help="Initial first-level scene collection shown in the UI.")
     parser.add_argument("--scene-choice", default=None, help="Initial second-level logical scene selection.")
@@ -1507,8 +1695,30 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
     parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
     parser.add_argument(
+        "--sqp-hessian-mode",
+        choices=("profile", "bfgs", "fixed"),
+        default="profile",
+        help=(
+            "SQP curvature policy; profile uses fixed exact motion curvature "
+            "for A/C and per-solve BFGS for ranged/legacy-B."
+        ),
+    )
+    parser.add_argument(
+        "--sqp-fixed-hessian-scale", type=float, default=2.0,
+    )
+    parser.add_argument(
+        "--sqp-diagnose-conditioning-gradient", action="store_true",
+        help="Compare the C gradient at h/2, h, and 2h after each solve.",
+    )
+    parser.add_argument(
         "--sqp-loss",
-        choices=("ranged", "delta-q-squared-sigma-min"),
+        choices=(
+            "ranged",
+            "delta-q-squared-only",
+            "delta-q-squared-sigma-min",
+            "delta-q-squared-sigma-min-legacy",
+            "delta-q-squared-conditioning-safeguard",
+        ),
         default="ranged",
         help="SQP secondary objective; Cartesian tasks and joint limits remain hard constraints.",
     )
@@ -1516,4 +1726,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sqp-acceleration-weight", type=float, default=0.0)
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0)
+    parser.add_argument("--sqp-conditioning-weight", type=float, default=0.1)
+    parser.add_argument(
+        "--sqp-conditioning-eta-low", type=float, default=0.05,
+    )
+    parser.add_argument(
+        "--sqp-conditioning-eta-high", type=float, default=0.10,
+    )
+    parser.add_argument(
+        "--sqp-conditioning-sigma-epsilon", type=float, default=1.0e-12,
+    )
+    parser.add_argument(
+        "--sqp-conditioning-fd-relative-step", type=float, default=1.0e-5,
+    )
     return parser.parse_args()

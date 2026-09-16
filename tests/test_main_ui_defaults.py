@@ -9,7 +9,12 @@ import numpy as np
 from main import _DEFAULT_SCENE, _DEFAULT_SCENE_GROUP, _remove_option
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-from tasktol.teleop.app import _resolved_initial_scene_choice, parse_args
+from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.teleop.app import (
+    _initial_profile_loss_weights,
+    _resolved_initial_scene_choice,
+    parse_args,
+)
 from tasktol.teleop import ui as teleop_ui
 from tasktol.teleop.ui import KeyboardPanel
 
@@ -20,9 +25,14 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "ranged"
+    assert args.sqp_hessian_mode == "profile"
     assert KeyboardPanel.LOSS_CHOICES == {
         "Legacy RangedIK": "ranged",
-        "Δq² − σmin": "delta_q_squared_sigma_min",
+        "A: Δq² only": "delta_q_squared_only",
+        "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
+        "C: Δq² + conditioning": (
+            "delta_q_squared_conditioning_safeguard"
+        ),
     }
 
     defaults = inspect.signature(KeyboardPanel).parameters
@@ -33,6 +43,19 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
         "Single-step SQP": "sqp",
     }
     assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == "Single-step SQP"
+
+
+def test_ranged_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    args = parse_args()
+
+    np.testing.assert_allclose(
+        _initial_profile_loss_weights(
+            args,
+            ObjectiveSettings.reference_defaults(),
+        ),
+        (1.0, 0.0, 0.1),
+    )
 
 
 def test_supervisor_defaults_do_not_override_training_task_selection() -> None:

@@ -84,6 +84,12 @@ def test_three_block_box_pairs_have_requested_dimensions_and_clearance() -> None
         for wall in ("left", "right", "front", "back"):
             geom = model.geom(f"block_narrow_box_{size}_wall_{wall}")
             assert np.isclose(2.0 * geom.size[2], 0.052)
+            np.testing.assert_allclose(
+                geom.friction, (0.05, 0.0001, 0.0001),
+            )
+        np.testing.assert_allclose(
+            bottom.friction, (0.05, 0.0001, 0.0001),
+        )
 
 
 def test_geometry_blocks_and_cubes_use_the_new_universal_sizes() -> None:

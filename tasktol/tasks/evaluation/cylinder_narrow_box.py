@@ -17,6 +17,7 @@ from .predicates import (
 
 _BOX_HEIGHT_M = 0.052
 _BOX_FLOOR_TOP_M = 0.007
+_MIN_INSERTION_DEPTH_M = 0.005
 
 
 def _required_id(
@@ -221,12 +222,39 @@ class CylinderNarrowBoxEvaluator:
         local_points = (points - box_center) @ box_rotation
         interior_half_xy = self.model.site_size[self.interior_site, :2]
         maximum_xy = np.max(np.abs(local_points[:, :2]), axis=0)
-        inside_xy = bool(np.all(
-            maximum_xy <= interior_half_xy + 0.002,
+        local_minimum = np.min(local_points, axis=0)
+        local_maximum = np.max(local_points, axis=0)
+        cylinder_bottom = float(local_minimum[2])
+        cylinder_top = float(local_maximum[2])
+        cylinder_center_local = (
+            data.geom_xpos[self.cylinder_geom] - box_center
+        ) @ box_rotation
+        cylinder_center_z = float(cylinder_center_local[2])
+        center_of_mass_local = (
+            data.xipos[self.cylinder_body] - box_center
+        ) @ box_rotation
+        center_inside_xy = bool(np.all(
+            np.abs(center_of_mass_local[:2]) <= interior_half_xy,
         ))
-        cylinder_bottom = float(np.min(local_points[:, 2]))
-        cylinder_center_z = float(
-            ((data.geom_xpos[self.cylinder_geom] - box_center) @ box_rotation)[2]
+        center_of_mass_inside = bool(
+            center_inside_xy
+            and _BOX_FLOOR_TOP_M <= center_of_mass_local[2] <= _BOX_HEIGHT_M
+        )
+        insertion_depth = _BOX_HEIGHT_M - cylinder_bottom
+        overlap_x = min(local_maximum[0], interior_half_xy[0]) - max(
+            local_minimum[0], -interior_half_xy[0],
+        )
+        overlap_y = min(local_maximum[1], interior_half_xy[1]) - max(
+            local_minimum[1], -interior_half_xy[1],
+        )
+        overlap_z = min(cylinder_top, _BOX_HEIGHT_M) - max(
+            cylinder_bottom, _BOX_FLOOR_TOP_M,
+        )
+        partly_inside = bool(
+            center_of_mass_inside
+            and overlap_x >= _MIN_INSERTION_DEPTH_M
+            and overlap_y >= _MIN_INSERTION_DEPTH_M
+            and overlap_z >= _MIN_INSERTION_DEPTH_M
         )
         on_floor = bool(
             _BOX_FLOOR_TOP_M - 0.003
@@ -249,9 +277,7 @@ class CylinderNarrowBoxEvaluator:
         valid_final = bool(
             self._ever_grasped
             and self._ever_lifted
-            and inside_xy
-            and on_floor
-            and support_contact
+            and partly_inside
             and released
             and stable
             and not is_blocking_collision(self.collision)
@@ -260,11 +286,20 @@ class CylinderNarrowBoxEvaluator:
         self._success = self._stable_count >= self.stable_frames
         self._subgoals["placed"] = self._success
         self._last_conditions = {
-            "inside_box": inside_xy,
+            "inside_box": partly_inside,
+            "center_inside_box_xy": center_inside_xy,
+            "center_of_mass_inside_box": center_of_mass_inside,
+            "center_of_mass_local_x_m": float(center_of_mass_local[0]),
+            "center_of_mass_local_y_m": float(center_of_mass_local[1]),
+            "center_of_mass_local_z_m": float(center_of_mass_local[2]),
+            "insertion_depth_m": float(insertion_depth),
+            "minimum_insertion_depth_m": _MIN_INSERTION_DEPTH_M,
+            "interior_overlap_x_m": float(overlap_x),
+            "interior_overlap_y_m": float(overlap_y),
+            "interior_overlap_z_m": float(overlap_z),
             "on_box_floor": on_floor,
-            # Retain this as a diagnostic for dataset analysis, but do not use
-            # it as a success requirement: a tilted or upright object is valid
-            # once its footprint is inside the box and it is stably supported.
+            # Retain floor/support diagnostics for dataset analysis; partial
+            # insertion no longer requires either condition.
             "center_below_rim": bool(center_below_rim),
             "support_contact": support_contact,
             "released": released,

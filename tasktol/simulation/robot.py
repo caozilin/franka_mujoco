@@ -30,6 +30,18 @@ class RobotHandles:
 
 
 def find_handles(model: mujoco.MjModel, spec: RobotSpec = PANDA) -> RobotHandles:
+    if np.asarray(spec.joint_velocity_limits).shape != (spec.arm_dof,):
+        raise ValueError(
+            f"{spec.label} joint velocity limits must have shape "
+            f"({spec.arm_dof},)",
+        )
+    if (
+        not np.all(np.isfinite(spec.joint_velocity_limits))
+        or np.any(spec.joint_velocity_limits <= 0.0)
+    ):
+        raise ValueError(
+            f"{spec.label} joint velocity limits must be finite and positive",
+        )
     joint_ids = np.array([
         mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) for name in spec.joint_names
     ])

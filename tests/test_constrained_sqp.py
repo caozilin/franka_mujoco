@@ -189,6 +189,49 @@ def test_elastic_phase_one_reaches_a_hard_equality_over_bounded_steps() -> None:
     np.testing.assert_allclose(result.q, (1.0,), atol=1e-6)
 
 
+def test_fixed_hessian_mode_uses_exact_quadratic_metric_without_bfgs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    solver = FullSpaceSQPSolver(SQPSettings(
+        max_iterations=5,
+        max_time_s=2.0,
+        trust_region=2.0,
+        hessian_mode="fixed",
+        fixed_hessian_scale=2.0,
+    ))
+
+    def forbidden_bfgs(*_args):
+        raise AssertionError("fixed Hessian mode must not call BFGS")
+
+    monkeypatch.setattr(solver, "_damped_bfgs", forbidden_bfgs)
+
+    def objective(value: np.ndarray, breakdown: bool):
+        cost = float((value[0] - 1.0) ** 2)
+        return (cost, {}) if breakdown else cost
+
+    def constraints(_value: np.ndarray) -> ConstraintValues:
+        return ConstraintValues(
+            equality=np.empty(0),
+            inequality=np.empty(0),
+            position_residual=0.0,
+            rotation_residual=0.0,
+            inequality_violation=0.0,
+        )
+
+    result = solver.solve(
+        objective,
+        constraints,
+        np.array((0.0,)),
+        np.array((-2.0,)),
+        np.array((2.0,)),
+        objective_gradient=lambda value: 2.0 * (value - 1.0),
+    )
+
+    assert result.converged, result.status
+    np.testing.assert_allclose(result.q, (1.0,), atol=1e-9)
+    assert solver._hessian is None
+
+
 def test_analytic_pose_error_jacobian_matches_finite_difference() -> None:
     model, data, handles, _, _ = _home()
     controller = ConstrainedSQPIK(model, handles)
@@ -778,7 +821,7 @@ def test_feasible_whitelisted_termination_publishes_and_commits_history(
     np.testing.assert_allclose(controller._previous_state, accepted)
     np.testing.assert_allclose(controller._previous_state2, previous)
     assert diagnostics.feasible
-    assert controller.solver._hessian is not None
+    assert diagnostics.consecutive_failures == 0
 
 
 def test_warm_start_is_solver_seed_but_not_motion_history(
@@ -831,7 +874,7 @@ def test_loss_profile_switch_preserves_legacy_weights(
     controller.set_loss_profile(
         "delta_q_squared_sigma_min", np.array((0.7, 0.1, 0.2)),
     )
-    assert controller.loss_profile == "delta_q_squared_sigma_min"
+    assert controller.loss_profile == "delta_q_squared_sigma_min_legacy"
     assert controller.objective_settings.squared_delta_q_weight == 0.7
     assert controller.objective_settings.squared_acceleration_weight == 0.1
     assert controller.objective_settings.sigma_min_weight == 0.2
@@ -851,6 +894,54 @@ def test_loss_profile_switch_preserves_legacy_weights(
         ),
         legacy,
     )
+
+
+def test_a_b_c_loss_profiles_share_constraints_but_not_secondary_losses() -> None:
+    model, _, handles, _, _ = _home()
+    controller = ConstrainedSQPIK(model, handles)
+
+    controller.set_loss_profile(
+        "delta_q_squared_only", np.array((0.7, 8.0, 9.0)),
+    )
+    assert controller.loss_profile == "delta_q_squared_only"
+    assert controller.objective_settings.squared_delta_q_weight == 0.7
+    assert controller.objective_settings.squared_acceleration_weight == 0.0
+    assert controller.objective_settings.sigma_min_weight == 0.0
+    assert not controller.objective_settings.conditioning.enabled
+    assert controller.solver.settings.hessian_mode == "fixed"
+    assert controller.solver.settings.fixed_hessian_scale == 1.4
+
+    controller.set_loss_profile(
+        "delta_q_squared_sigma_min_legacy", np.array((0.8, 0.2, 0.3)),
+    )
+    assert controller.loss_profile == "delta_q_squared_sigma_min_legacy"
+    assert controller.objective_settings.squared_delta_q_weight == 0.8
+    assert controller.objective_settings.squared_acceleration_weight == 0.2
+    assert controller.objective_settings.sigma_min_weight == 0.3
+    assert not controller.objective_settings.conditioning.enabled
+    assert controller.solver.settings.hessian_mode == "bfgs"
+
+    controller.set_loss_profile(
+        "delta_q_squared_conditioning_safeguard",
+        np.array((0.9, 7.0, 0.4)),
+    )
+    assert (
+        controller.loss_profile
+        == "delta_q_squared_conditioning_safeguard"
+    )
+    assert controller.objective_settings.squared_delta_q_weight == 0.9
+    assert controller.objective_settings.squared_acceleration_weight == 7.0
+    assert controller.objective_settings.sigma_min_weight == 0.0
+    assert controller.objective_settings.conditioning.enabled
+    assert controller.objective_settings.conditioning.eta_low == 0.05
+    assert controller.objective_settings.conditioning.eta_high == 0.1
+    assert controller.objective_settings.conditioning.weight == 0.4
+    assert controller.solver.settings.hessian_mode == "fixed"
+    assert controller.solver.settings.fixed_hessian_scale == 15.8
+    assert controller.solver.settings.step_tolerance == 1.0e-5
+
+    controller.set_loss_profile("delta_q_squared_only")
+    assert controller.solver.settings.step_tolerance == 1.0e-7
 
 
 @pytest.mark.parametrize(
@@ -884,6 +975,7 @@ def test_feasible_failed_or_unknown_termination_is_rejected(
     np.testing.assert_allclose(controller._previous_state, accepted)
     np.testing.assert_allclose(controller._previous_state2, previous)
     assert not diagnostics.feasible
+    assert diagnostics.consecutive_failures == 1
     assert controller.solver._hessian is None
     assert controller.solver._constraint_signature is None
 
@@ -913,6 +1005,66 @@ def test_terminal_qp_failure_rejects_a_nonlinear_feasible_intermediate(
     assert diagnostics.status == "QP failed: maximum iterations"
     assert controller.solver._hessian is None
     assert controller.solver._constraint_signature is None
+
+
+def test_consecutive_failure_count_resets_on_next_publishable_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        controller,
+        _,
+        first,
+        accepted,
+        _,
+        _,
+        candidate,
+        data,
+        position,
+        rotation,
+    ) = _controller_acceptance_case(
+        monkeypatch,
+        "time limit",
+        feasible=False,
+    )
+    assert first.consecutive_failures == 1
+
+    failed = _stubbed_solver_result(
+        candidate,
+        "QP failed: inconsistent active constraints",
+        feasible=False,
+    )
+    monkeypatch.setattr(
+        controller.solver,
+        "solve",
+        lambda *_args, **_kwargs: failed,
+    )
+    for expected in (2, 3):
+        command, diagnostics = controller.solve(
+            data,
+            TargetPose(position, rotation),
+            np.ones(6, dtype=bool),
+            rotation,
+        )
+        np.testing.assert_allclose(command, accepted)
+        assert diagnostics.consecutive_failures == expected
+
+    published = _stubbed_solver_result(
+        candidate,
+        "converged",
+        feasible=True,
+    )
+    monkeypatch.setattr(
+        controller.solver,
+        "solve",
+        lambda *_args, **_kwargs: published,
+    )
+    _, diagnostics = controller.solve(
+        data,
+        TargetPose(position, rotation),
+        np.ones(6, dtype=bool),
+        rotation,
+    )
+    assert diagnostics.consecutive_failures == 0
 
 
 def test_infeasible_result_is_rejected_even_with_whitelisted_status(
@@ -994,13 +1146,23 @@ def test_rejected_solve_does_not_commit_tasktol_release_state(
     )
 
 
-def test_constraint_signature_change_discards_old_hessian() -> None:
+def test_new_solve_discards_cross_cycle_hessian_even_with_same_signature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     solver = FullSpaceSQPSolver(SQPSettings(
         max_iterations=1,
-        max_time_s=0.0,
+        max_time_s=2.0,
     ))
     solver._hessian = np.array(((7.0,),))
     solver._constraint_signature = (1, 0, 0)
+    first_hessians: list[np.ndarray] = []
+    original_solve = solver.qp.solve
+
+    def capture_hessian(hessian: np.ndarray, *args, **kwargs):
+        first_hessians.append(hessian.copy())
+        return original_solve(hessian, *args, **kwargs)
+
+    monkeypatch.setattr(solver.qp, "solve", capture_hessian)
 
     def objective(value: np.ndarray, breakdown: bool):
         cost = float(value @ value)
@@ -1028,5 +1190,6 @@ def test_constraint_signature_change_discards_old_hessian() -> None:
     )
 
     assert not result.feasible
+    np.testing.assert_allclose(first_hessians[0], np.eye(1))
     assert solver._hessian is None
     assert solver._constraint_signature is None

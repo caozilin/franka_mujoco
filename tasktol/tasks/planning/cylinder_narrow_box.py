@@ -7,6 +7,7 @@ import math
 import mujoco
 import numpy as np
 
+from ...config import GRIPPER_TRAVEL_TIME
 from ...simulation.robot import RobotHandles
 from .paper_placement import PlaceBlockOnPaper
 from .pick_place import append_blended_motion, append_dwell
@@ -15,6 +16,7 @@ from .types import MotionLimits, TaskFrame
 
 _BOX_HEIGHT_M = 0.052
 _DROP_CLEARANCE_ABOVE_RIM_M = 0.010
+_POST_RELEASE_SETTLE_TIME_S = 1.0
 
 
 def _required_id(
@@ -219,13 +221,17 @@ class PlaceCylinderInNarrowBox:
             8,
         )
         release_phase = f"Release {self.object_label} into narrow box"
+        release_and_settle_ticks = max(1, int(math.ceil(
+            (GRIPPER_TRAVEL_TIME + _POST_RELEASE_SETTLE_TIME_S)
+            * limits.command_rate_hz
+        )))
         append_dwell(
             frames,
             release_position,
             placement_rotation,
             False,
             release_phase,
-            20,
+            release_and_settle_ticks,
         )
         return tuple(frames)
 

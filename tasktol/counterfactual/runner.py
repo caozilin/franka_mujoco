@@ -20,7 +20,11 @@ from ..config import (
 )
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.constrained_sqp import (
+    MAX_CONSECUTIVE_SOLVER_FAILURES,
+    ConstrainedSQPIK,
+    SQPSettings,
+)
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -116,7 +120,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = SQPSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 47
+COUNTERFACTUAL_CACHE_VERSION = 48
 
 
 @dataclass(frozen=True)
@@ -180,6 +184,19 @@ class CounterfactualTrialSpec:
     sqp_objective_weights: tuple[
         float, float, float, float, float, float, float, float, float
     ] = (50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01, 1.0)
+    sqp_loss_profile: str = "ranged"
+    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
+    sqp_conditioning_eta_low: float = 0.05
+    sqp_conditioning_eta_high: float = 0.10
+    sqp_conditioning_sigma_epsilon: float = 1.0e-12
+    sqp_conditioning_fd_relative_step: float = 1.0e-5
+    # Zero disables the wall-clock deadline, matching offline dataset runs.
+    # A positive value reproduces the real-time UI budget.
+    sqp_max_time_s: float = 0.0
+    sqp_trust_region: float = 1.0
+    sqp_hessian_mode: str = "profile"
+    sqp_fixed_hessian_scale: float = 2.0
+    sqp_diagnose_conditioning_gradient: bool = False
 
 
 @dataclass(frozen=True)
@@ -823,6 +840,13 @@ def run_counterfactual_trial(
     sqp_objective_weights = np.asarray(
         spec.sqp_objective_weights, dtype=float,
     )
+    sqp_loss_weights = np.asarray(spec.sqp_loss_weights, dtype=float)
+    sqp_profiles = (
+        "ranged",
+        "delta_q_squared_only",
+        "delta_q_squared_sigma_min_legacy",
+        "delta_q_squared_conditioning_safeguard",
+    )
     if (
         sqp_limits_deg.shape != (3,)
         or not np.all(np.isfinite(sqp_limits_deg))
@@ -839,6 +863,27 @@ def run_counterfactual_trial(
         or sqp_objective_weights.shape != (9,)
         or not np.all(np.isfinite(sqp_objective_weights))
         or np.any(sqp_objective_weights < 0.0)
+        or spec.sqp_loss_profile not in sqp_profiles
+        or sqp_loss_weights.shape != (3,)
+        or not np.all(np.isfinite(sqp_loss_weights))
+        or np.any(sqp_loss_weights < 0.0)
+        or not np.isfinite(spec.sqp_conditioning_eta_low)
+        or not np.isfinite(spec.sqp_conditioning_eta_high)
+        or not (
+            0.0 <= spec.sqp_conditioning_eta_low
+            < spec.sqp_conditioning_eta_high <= 1.0
+        )
+        or not np.isfinite(spec.sqp_conditioning_sigma_epsilon)
+        or spec.sqp_conditioning_sigma_epsilon <= 0.0
+        or not np.isfinite(spec.sqp_conditioning_fd_relative_step)
+        or spec.sqp_conditioning_fd_relative_step <= 0.0
+        or not np.isfinite(spec.sqp_max_time_s)
+        or spec.sqp_max_time_s < 0.0
+        or not np.isfinite(spec.sqp_trust_region)
+        or spec.sqp_trust_region <= 0.0
+        or spec.sqp_hessian_mode not in ("profile", "bfgs", "fixed")
+        or not np.isfinite(spec.sqp_fixed_hessian_scale)
+        or spec.sqp_fixed_hessian_scale <= 0.0
     ):
         raise ValueError("Invalid SQP limits or stage masks")
     has_subtask_release = subtask_sqp_masks.size > 0
@@ -932,13 +977,57 @@ def run_counterfactual_trial(
         if spec.controller_mode in (
             "sqp_specific", "sqp_release", "hybrid_stage_release",
         ):
+            if spec.sqp_loss_profile == "ranged":
+                sqp_settings = ObjectiveSettings.reference_defaults()
+            elif spec.sqp_loss_profile == "delta_q_squared_only":
+                sqp_settings = replace(
+                    ObjectiveSettings.delta_q_squared_only(),
+                    squared_delta_q_weight=float(sqp_loss_weights[0]),
+                )
+            elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
+                sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
+                    motion_weight=float(sqp_loss_weights[0]),
+                    acceleration_weight=float(sqp_loss_weights[1]),
+                    sigma_min_weight=float(sqp_loss_weights[2]),
+                )
+            else:
+                sqp_settings = (
+                    ObjectiveSettings.delta_q_squared_conditioning_safeguard(
+                        motion_weight=float(sqp_loss_weights[0]),
+                        conditioning_weight=float(sqp_loss_weights[2]),
+                        eta_low=float(spec.sqp_conditioning_eta_low),
+                        eta_high=float(spec.sqp_conditioning_eta_high),
+                        sigma_epsilon=float(
+                            spec.sqp_conditioning_sigma_epsilon
+                        ),
+                        finite_difference_relative_step=float(
+                            spec.sqp_conditioning_fd_relative_step
+                        ),
+                    )
+                )
             sqp_ik = ConstrainedSQPIK(
                 model,
                 controller_handles,
-                _COUNTERFACTUAL_SQP_SETTINGS,
-                ObjectiveSettings.reference_defaults(),
+                replace(
+                    _COUNTERFACTUAL_SQP_SETTINGS,
+                    max_time_s=(
+                        float("inf")
+                        if spec.sqp_max_time_s <= 0.0
+                        else float(spec.sqp_max_time_s)
+                    ),
+                    trust_region=float(spec.sqp_trust_region),
+                    hessian_mode=spec.sqp_hessian_mode,
+                    fixed_hessian_scale=float(
+                        spec.sqp_fixed_hessian_scale
+                    ),
+                ),
+                sqp_settings,
+                diagnose_conditioning_gradient=(
+                    spec.sqp_diagnose_conditioning_gradient
+                ),
             )
-            sqp_ik.set_objective_weights(sqp_objective_weights)
+            if spec.sqp_loss_profile == "ranged":
+                sqp_ik.set_objective_weights(sqp_objective_weights)
         target = TargetPose(*ee_pose(data, handles))
         # Keep the preset/action-integrated target independent from the
         # controller reference.  Rotational tolerance is allowed to change
@@ -983,6 +1072,11 @@ def run_counterfactual_trial(
         maximum_joint_tracking_error_rad = 0.0
         maximum_joint_tracking_correction_rad = 0.0
         joint_tracking_saturation_steps = 0
+        sqp_conditioning_samples: list[dict[str, object]] = []
+        sqp_solver_statuses: list[str] = []
+        sqp_solver_elapsed_ms: list[float] = []
+        sqp_solver_rejected = 0
+        sqp_solver_trace: list[dict[str, Any]] = []
         gripper_ctrl = robot.gripper_open_ctrl
         gripper_closed = False
         gripper_speed = abs(
@@ -1355,6 +1449,117 @@ def run_counterfactual_trial(
                     instantaneous_rotation_target = (
                         release_state.accepted_rotation.copy()
                     )
+                    sqp_solver_statuses.append(str(diagnostics.status))
+                    sqp_solver_elapsed_ms.append(float(diagnostics.elapsed_ms))
+                    if spec.sqp_diagnose_conditioning_gradient:
+                        sqp_solver_trace.append({
+                            "frame": int(frame_index),
+                            "phase": int(active_phase),
+                            "phase_name": active_phase.key,
+                            "subtask_index": int(
+                                phase_classifier.subtask_index
+                            ),
+                            "status": str(diagnostics.status),
+                            "publishable": bool(diagnostics.feasible),
+                            "consecutive_failures": int(
+                                diagnostics.consecutive_failures
+                            ),
+                            "converged": bool(diagnostics.converged),
+                            "iterations": int(diagnostics.iterations),
+                            "optimality": float(diagnostics.optimality),
+                            "elapsed_ms": float(diagnostics.elapsed_ms),
+                            "position_residual": float(
+                                diagnostics.position_residual
+                            ),
+                            "rotation_residual": float(
+                                diagnostics.strict_rotation_residual
+                            ),
+                            "effective_constraint_violation": float(
+                                diagnostics.effective_constraint_violation
+                            ),
+                            "inverse_condition_index": float(
+                                diagnostics
+                                .conditioning_diagnostic_inverse_condition_index
+                                if diagnostics
+                                .conditioning_diagnostic_inverse_condition_index
+                                is not None
+                                else diagnostics.inverse_condition_index
+                            ),
+                            "sigma_min_gap_normalized": float(
+                                diagnostics
+                                .conditioning_diagnostic_sigma_min_gap_normalized
+                                if diagnostics
+                                .conditioning_diagnostic_sigma_min_gap_normalized
+                                is not None
+                                else diagnostics.sigma_min_gap_normalized
+                            ),
+                            "conditioning_gradient_norm": (
+                                diagnostics.conditioning_gradient_norm
+                            ),
+                            "gradient_relative_error_half_step": (
+                                diagnostics
+                                .conditioning_gradient_relative_error_half_step
+                            ),
+                            "gradient_relative_error_double_step": (
+                                diagnostics
+                                .conditioning_gradient_relative_error_double_step
+                            ),
+                            "gradient_cosine_half_step": (
+                                diagnostics
+                                .conditioning_gradient_cosine_half_step
+                            ),
+                            "gradient_cosine_double_step": (
+                                diagnostics
+                                .conditioning_gradient_cosine_double_step
+                            ),
+                        })
+                    if not diagnostics.feasible:
+                        sqp_solver_rejected += 1
+                    else:
+                        sqp_conditioning_samples.append({
+                            "sigma_min_raw": float(diagnostics.sigma_min_raw),
+                            "sigma_min_normalized": float(
+                                diagnostics.sigma_min_normalized
+                            ),
+                            "sigma_max_normalized": float(
+                                diagnostics.sigma_max_normalized
+                            ),
+                            "sigma_min_gap_normalized": float(
+                                diagnostics.sigma_min_gap_normalized
+                            ),
+                            "inverse_condition_index": float(
+                                diagnostics.inverse_condition_index
+                            ),
+                            "conditioning_penalty": float(
+                                diagnostics.conditioning_penalty
+                            ),
+                            "conditioning_activation": float(
+                                diagnostics.conditioning_activation
+                            ),
+                            "conditioning_region": (
+                                diagnostics.conditioning_region
+                            ),
+                            "conditioning_active": bool(
+                                diagnostics.conditioning_active
+                            ),
+                        })
+                    if (
+                        diagnostics.consecutive_failures
+                        >= MAX_CONSECUTIVE_SOLVER_FAILURES
+                    ):
+                        hard_failure_reasons.append("optimizer_failure")
+                        hard_failure_details.append({
+                            "frame": int(frame_index),
+                            "phase": active_phase.key,
+                            "subtask_index": int(
+                                phase_classifier.subtask_index
+                            ),
+                            "status": str(diagnostics.status),
+                            "consecutive_failures": int(
+                                diagnostics.consecutive_failures
+                            ),
+                        })
+                        break
                 else:
                     active_dofs[3:] = True
                     joint_target, diagnostics = ranged_ik.solve(
@@ -1769,7 +1974,102 @@ def run_counterfactual_trial(
             "mode": "stage_local_action_injection",
             "nominal_actions_preserved_outside_stage": True,
         }
+        evaluation["executed_frames"] = int(executed_frames)
         if spec.controller_mode != "ranged":
+            evaluation["sqp_loss_profile"] = spec.sqp_loss_profile
+            evaluation["sqp_loss_weights"] = list(spec.sqp_loss_weights)
+            evaluation["sqp_hessian"] = {
+                "policy": spec.sqp_hessian_mode,
+                "mode": sqp_ik.solver.settings.hessian_mode,
+                "fixed_scale": float(
+                    sqp_ik.solver.settings.fixed_hessian_scale
+                ),
+            }
+            status_counts = {
+                status: sqp_solver_statuses.count(status)
+                for status in sorted(set(sqp_solver_statuses))
+            }
+            evaluation["sqp_solver"] = {
+                "cycles": len(sqp_solver_statuses),
+                "accepted_cycles": (
+                    len(sqp_solver_statuses) - sqp_solver_rejected
+                ),
+                "rejected_cycles": sqp_solver_rejected,
+                "status_counts": status_counts,
+                "maximum_elapsed_ms": (
+                    max(sqp_solver_elapsed_ms)
+                    if sqp_solver_elapsed_ms else 0.0
+                ),
+                "mean_elapsed_ms": (
+                    float(np.mean(sqp_solver_elapsed_ms))
+                    if sqp_solver_elapsed_ms else 0.0
+                ),
+                "time_budget_ms": (
+                    None
+                    if spec.sqp_max_time_s <= 0.0
+                    else 1000.0 * spec.sqp_max_time_s
+                ),
+            }
+            if sqp_solver_trace:
+                evaluation["sqp_solver_trace"] = sqp_solver_trace
+            if sqp_conditioning_samples:
+                eta = np.asarray([
+                    sample["inverse_condition_index"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=float)
+                raw = np.asarray([
+                    sample["sigma_min_raw"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=float)
+                normalized = np.asarray([
+                    sample["sigma_min_normalized"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=float)
+                penalties = np.asarray([
+                    sample["conditioning_penalty"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=float)
+                active = np.asarray([
+                    sample["conditioning_active"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=bool)
+                activation = np.asarray([
+                    sample["conditioning_activation"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=float)
+                regions = np.asarray([
+                    sample["conditioning_region"]
+                    for sample in sqp_conditioning_samples
+                ], dtype=object)
+                evaluation["sqp_conditioning"] = {
+                    "samples": int(eta.size),
+                    "minimum_inverse_condition_index": float(np.min(eta)),
+                    "mean_inverse_condition_index": float(np.mean(eta)),
+                    "fraction_below_eta_high": float(np.mean(
+                        eta < spec.sqp_conditioning_eta_high
+                    )),
+                    "minimum_sigma_min_raw": float(np.min(raw)),
+                    "minimum_sigma_min_normalized": float(
+                        np.min(normalized)
+                    ),
+                    "maximum_conditioning_penalty": float(
+                        np.max(penalties)
+                    ),
+                    "active_fraction": float(np.mean(active)),
+                    "mean_activation": float(np.mean(activation)),
+                    "healthy_fraction": float(np.mean(
+                        regions == "healthy"
+                    )),
+                    "transition_fraction": float(np.mean(
+                        regions == "transition"
+                    )),
+                    "critical_fraction": float(np.mean(
+                        regions == "critical"
+                    )),
+                    "eta_low": float(spec.sqp_conditioning_eta_low),
+                    "eta_high": float(spec.sqp_conditioning_eta_high),
+                    "eta_target": float(spec.sqp_conditioning_eta_high),
+                }
             release_signs: dict[str, list[int]] = {}
             fallback_axes: dict[str, list[bool]] = {}
             for stage in ("pregrasp", "postgrasp"):

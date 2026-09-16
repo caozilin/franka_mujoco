@@ -37,6 +37,7 @@ _PUBLISHABLE_SOLVER_STATUSES = frozenset({
     "feasible (time limit)",
     "feasible (major iteration limit)",
 })
+MAX_CONSECUTIVE_SOLVER_FAILURES = 3
 
 
 def _is_publishable_result(result: SQPSolverResult) -> bool:
@@ -48,7 +49,18 @@ def _is_publishable_result(result: SQPSolverResult) -> bool:
 
 @dataclass(frozen=True)
 class ConstrainedSQPDiagnostics:
-    sigma_min: float
+    sigma_min_raw: float
+    sigma_min_normalized: float
+    sigma_max_normalized: float
+    sigma_min_gap_normalized: float
+    inverse_condition_index: float
+    conditioning_enabled: bool
+    conditioning_eta_low: float
+    conditioning_eta_high: float
+    conditioning_penalty: float
+    conditioning_activation: float
+    conditioning_region: str
+    conditioning_active: bool
     manipulability: float | None
     nullspace_speed: float
     cost: float
@@ -64,12 +76,25 @@ class ConstrainedSQPDiagnostics:
     strict_rotation_residual: float
     effective_constraint_violation: float
     status: str
+    consecutive_failures: int = 0
+    conditioning_gradient_norm: float | None = None
+    conditioning_gradient_relative_error_half_step: float | None = None
+    conditioning_gradient_relative_error_double_step: float | None = None
+    conditioning_gradient_cosine_half_step: float | None = None
+    conditioning_gradient_cosine_double_step: float | None = None
+    conditioning_diagnostic_inverse_condition_index: float | None = None
+    conditioning_diagnostic_sigma_min_gap_normalized: float | None = None
     controller_mode: str = "sqp"
     release_loss_multiplier: float = 0.05
     stage_relative_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
     incremental_release_rad: np.ndarray | None = None
     predicted_tolerance_violation_rad: np.ndarray | None = None
+
+    @property
+    def sigma_min(self) -> float:
+        """Compatibility alias for the former raw full-Jacobian diagnostic."""
+        return self.sigma_min_raw
 
 
 def rotation_release_error_and_jacobian(
@@ -109,19 +134,34 @@ class ConstrainedSQPIK:
         self,
         model: mujoco.MjModel,
         handles: RobotHandles,
-        settings: SQPSettings = SQPSettings(),
+        settings: SQPSettings = SQPSettings(hessian_mode="profile"),
         objective_settings: ObjectiveSettings | None = None,
+        *,
+        diagnose_conditioning_gradient: bool = False,
     ) -> None:
         self.handles = handles
         self.kinematics = RobotKinematics(model, handles)
+        self._hessian_mode_policy = settings.hessian_mode
+        self._configured_fixed_hessian_scale = (
+            settings.fixed_hessian_scale
+        )
+        self._configured_step_tolerance = settings.step_tolerance
         self.solver = FullSpaceSQPSolver(settings)
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
+        )
+        self.diagnose_conditioning_gradient = bool(
+            diagnose_conditioning_gradient
+        )
+        self._conditioning_config = replace(
+            self.objective_settings.conditioning,
+            enabled=True,
         )
         quadratic_initial = (
             self.objective_settings.squared_delta_q_weight != 0.0
             or self.objective_settings.squared_acceleration_weight != 0.0
             or self.objective_settings.sigma_min_weight != 0.0
+            or self.objective_settings.conditioning.enabled
         )
         self._ranged_objective_settings = (
             ObjectiveSettings.reference_defaults()
@@ -130,17 +170,20 @@ class ConstrainedSQPIK:
         )
         self._loss_profile = "ranged"
         self._set_loss_profile_from_initial_settings()
+        self._apply_profile_hessian_mode()
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
         self._previous_state2: np.ndarray | None = None
         self._warm_start: np.ndarray | None = None
+        self._consecutive_failures = 0
 
     def reset(self) -> None:
         self._xopt = None
         self._previous_state = None
         self._previous_state2 = None
         self._warm_start = None
+        self._consecutive_failures = 0
         self.solver.reset()
 
     def set_warm_start(self, q: np.ndarray) -> None:
@@ -189,48 +232,125 @@ class ConstrainedSQPIK:
 
     def _set_loss_profile_from_initial_settings(self) -> None:
         """Detect a constructor-supplied quadratic profile without changing it."""
-        if (
-            self.objective_settings.squared_delta_q_weight != 0.0
-            or self.objective_settings.squared_acceleration_weight != 0.0
-            or self.objective_settings.sigma_min_weight != 0.0
-        ):
-            self._loss_profile = "delta_q_squared_sigma_min"
+        if self.objective_settings.conditioning.enabled:
+            self._loss_profile = "delta_q_squared_conditioning_safeguard"
+        elif self.objective_settings.sigma_min_weight != 0.0:
+            self._loss_profile = "delta_q_squared_sigma_min_legacy"
+        elif self.objective_settings.squared_delta_q_weight != 0.0:
+            self._loss_profile = "delta_q_squared_only"
+
+    def _apply_profile_hessian_mode(self) -> None:
+        """Resolve curvature policy for the active objective family."""
+        mode = self._hessian_mode_policy
+        scale = self._configured_fixed_hessian_scale
+        step_tolerance = self._configured_step_tolerance
+        if mode == "profile":
+            if self._loss_profile in (
+                "delta_q_squared_only",
+                "delta_q_squared_conditioning_safeguard",
+            ):
+                mode = "fixed"
+                scale = max(
+                    2.0 * (
+                        self.objective_settings.squared_delta_q_weight
+                        + self.objective_settings.squared_acceleration_weight
+                    ),
+                    np.finfo(float).eps,
+                )
+            else:
+                mode = "bfgs"
+        if self._loss_profile == "delta_q_squared_conditioning_safeguard":
+            # C's safeguard gradient is sampled at this scale. Requiring a
+            # smaller SQP step than the available first-order resolution can
+            # turn a feasible stationary point into a merit-line-search
+            # failure.
+            step_tolerance = max(
+                step_tolerance,
+                self.objective_settings
+                .conditioning.finite_difference_relative_step,
+            )
+        self.solver.settings = replace(
+            self.solver.settings,
+            hessian_mode=mode,
+            fixed_hessian_scale=scale,
+            step_tolerance=step_tolerance,
+        )
+        self.solver.reset()
 
     def set_loss_profile(
         self,
         profile: str,
         weights: np.ndarray | None = None,
     ) -> None:
-        """Switch between legacy RangedIK and the quadratic sigma-min loss.
+        """Switch among legacy RangedIK and the A/B/C quadratic profiles.
 
         Legacy weights are kept in a separate snapshot, so changing profiles
         in the UI does not destroy the user's previous RangedIK settings.
-        ``weights`` for the new profile are ordered as
-        ``(delta_q_squared, acceleration_squared, sigma_min)``.
+        ``weights`` are ordered as ``(delta_q_squared, acceleration_squared,
+        secondary)``. Profile A ignores the latter two entries; B and C use
+        acceleration as a one-step second-difference penalty.
         """
-        if profile not in ("ranged", "delta_q_squared_sigma_min"):
+        if profile == "delta_q_squared_sigma_min":
+            profile = "delta_q_squared_sigma_min_legacy"
+        profiles = (
+            "ranged",
+            "delta_q_squared_only",
+            "delta_q_squared_sigma_min_legacy",
+            "delta_q_squared_conditioning_safeguard",
+        )
+        if profile not in profiles:
             raise ValueError(f"Unknown SQP loss profile: {profile}")
         if profile == "ranged":
             updated = self._ranged_objective_settings
         else:
             if weights is None:
-                weights = np.array((1.0, 0.0, 1.0), dtype=float)
+                weights = np.array((
+                    1.0,
+                    0.0,
+                    0.1 if profile.endswith("conditioning_safeguard") else 1.0,
+                ), dtype=float)
             values = np.asarray(weights, dtype=float)
             if values.shape != (3,) or not np.all(np.isfinite(values)):
                 raise ValueError("New SQP loss weights must contain three finite values")
             values = np.clip(values, 0.0, 1000.0)
             if self._loss_profile == "ranged":
                 self._ranged_objective_settings = self.objective_settings
-            updated = ObjectiveSettings.delta_q_squared_sigma_min(
-                motion_weight=float(values[0]),
-                acceleration_weight=float(values[1]),
-                sigma_min_weight=float(values[2]),
-                length_scale_m=self.objective_settings.sigma_min_length_scale_m,
-            )
+            if profile == "delta_q_squared_only":
+                updated = replace(
+                    ObjectiveSettings.delta_q_squared_only(),
+                    squared_delta_q_weight=float(values[0]),
+                )
+            elif profile == "delta_q_squared_sigma_min_legacy":
+                updated = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
+                    motion_weight=float(values[0]),
+                    acceleration_weight=float(values[1]),
+                    sigma_min_weight=float(values[2]),
+                    length_scale_m=(
+                        self.objective_settings.sigma_min_length_scale_m
+                    ),
+                )
+            else:
+                config = self._conditioning_config
+                updated = (
+                    ObjectiveSettings
+                    .delta_q_squared_conditioning_safeguard(
+                        motion_weight=float(values[0]),
+                        acceleration_weight=float(values[1]),
+                        conditioning_weight=float(values[2]),
+                        eta_low=config.eta_low,
+                        eta_high=config.eta_high,
+                        sigma_epsilon=config.sigma_epsilon,
+                        finite_difference_relative_step=(
+                            config.finite_difference_relative_step
+                        ),
+                    )
+                )
+                self._conditioning_config = updated.conditioning
         if profile != self._loss_profile or updated != self.objective_settings:
             self.objective_settings = updated
             self._loss_profile = profile
-            self.solver.reset()
+            self._consecutive_failures = 0
+            self._apply_profile_hessian_mode()
 
     def set_release_loss_schedule(
         self, offset: float, gain: float, power: float,
@@ -479,6 +599,9 @@ class ConstrainedSQPIK:
         # termination. Algorithmic, numerical, and unknown failures may leave
         # a feasible intermediate iterate, but never publish it.
         publishable = _is_publishable_result(result)
+        self._consecutive_failures = (
+            0 if publishable else self._consecutive_failures + 1
+        )
         command = result.q if publishable else last_command
         # History records commands returned by this controller, including a
         # repeated command after a rejected solve. A warm start is only a
@@ -530,8 +653,54 @@ class ConstrainedSQPIK:
                     )
                 ),
             )
+        condition = objective.conditioning_metrics(command_state)
+        condition_penalty = objective.conditioning_penalty(command_state)
+        condition_activation = objective.conditioning_activation(
+            command_state,
+        )
+        condition_region = objective.conditioning_region(command_state)
+        gradient_consistency = None
+        diagnostic_condition = None
+        if (
+            self.diagnose_conditioning_gradient
+            and objective.settings.conditioning.enabled
+        ):
+            diagnostic_state = self.kinematics.evaluate(
+                result.q,
+                include_manipulability=False,
+                include_link_points=False,
+            )
+            diagnostic_condition = objective.conditioning_metrics(
+                diagnostic_state
+            )
+            gradient_consistency = objective.conditioning_gradient_consistency(
+                result.q,
+                self.handles.joint_lower,
+                self.handles.joint_upper,
+            )
         diagnostics = ConstrainedSQPDiagnostics(
-            sigma_min=objective.minimum_singular_value(command_state),
+            sigma_min_raw=condition.sigma_min_raw,
+            sigma_min_normalized=condition.sigma_min_normalized,
+            sigma_max_normalized=condition.sigma_max_normalized,
+            sigma_min_gap_normalized=condition.sigma_min_gap_normalized,
+            inverse_condition_index=condition.inverse_condition_index,
+            conditioning_enabled=bool(
+                objective.settings.conditioning.enabled
+            ),
+            conditioning_eta_low=float(
+                objective.settings.conditioning.eta_low
+            ),
+            conditioning_eta_high=float(
+                objective.settings.conditioning.eta_high
+            ),
+            conditioning_penalty=condition_penalty,
+            conditioning_activation=condition_activation,
+            conditioning_region=condition_region,
+            conditioning_active=bool(
+                objective.settings.conditioning.enabled
+                and condition.inverse_condition_index
+                < objective.settings.conditioning.eta_high
+            ),
             manipulability=command_state.manipulability,
             nullspace_speed=0.0,
             cost=float(command_cost),
@@ -549,6 +718,35 @@ class ConstrainedSQPIK:
                 command_constraints.inequality_violation
             ),
             status=result.status,
+            consecutive_failures=self._consecutive_failures,
+            conditioning_gradient_norm=(
+                None if gradient_consistency is None
+                else gradient_consistency.gradient_norm
+            ),
+            conditioning_gradient_relative_error_half_step=(
+                None if gradient_consistency is None
+                else gradient_consistency.relative_error_half_step
+            ),
+            conditioning_gradient_relative_error_double_step=(
+                None if gradient_consistency is None
+                else gradient_consistency.relative_error_double_step
+            ),
+            conditioning_gradient_cosine_half_step=(
+                None if gradient_consistency is None
+                else gradient_consistency.cosine_half_step
+            ),
+            conditioning_gradient_cosine_double_step=(
+                None if gradient_consistency is None
+                else gradient_consistency.cosine_double_step
+            ),
+            conditioning_diagnostic_inverse_condition_index=(
+                None if diagnostic_condition is None
+                else diagnostic_condition.inverse_condition_index
+            ),
+            conditioning_diagnostic_sigma_min_gap_normalized=(
+                None if diagnostic_condition is None
+                else diagnostic_condition.sigma_min_gap_normalized
+            ),
             release_loss_multiplier=objective.release_loss_multiplier,
             stage_relative_tolerance_release_rad=None if release_candidate is None else release_candidate.stage_relative_tolerance_release_rad,
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
