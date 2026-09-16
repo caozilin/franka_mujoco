@@ -58,7 +58,11 @@ from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
     pot_lid_task_variant_index,
 )
-from ..tasks.phases import ManipulationPhase, PhaseClassifier
+from ..tasks.phases import (
+    ManipulationPhase,
+    PhaseClassifier,
+    scripted_manipulation_phase,
+)
 from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.planning.presets import (
     compile_task_actions,
@@ -68,7 +72,8 @@ from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.context import resolve_task_tolerance_context
 from ..tolerance.runtime import (
     advance_reference_pose,
-    configure_rotation_axis_tasks,
+    rebase_rotation_subtask,
+    solve_stage_relative_target,
 )
 from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
@@ -1251,38 +1256,36 @@ def run_counterfactual_trial(
                         rotational_tolerance.ranged = (
                             active_subtask_masks[stage_index].copy()
                         )
-                        if sqp_ik is not None:
-                            release_state.begin_stage(
-                                (active_phase.key, current_subtask_index),
-                                optimized_rotation=release_state.rotation_for_joint(joint_target),
-                                nominal_rotation=target.rotation,
-                                clear_entry_offset=new_subtask,
-                            )
                     else:
                         # UI semantics: Grasp and Release retain the adjacent
                         # stable coordinate frame but force all rotations to
                         # Specific while the fingers are moving.
                         rotational_tolerance.active_stage = int(active_phase)
                         rotational_tolerance.ranged[:] = False
-                        if sqp_ik is not None:
-                            # Strict gripper phases use the same nominal-
-                            # relative equations with an empty release mask.
-                            release_state.begin_stage(
-                                (active_phase.key, current_subtask_index),
-                                optimized_rotation=release_state.rotation_for_joint(joint_target),
-                                nominal_rotation=target.rotation,
-                                clear_entry_offset=new_subtask,
-                            )
                     if sqp_ik is not None:
-                        # Preserve the last accepted optimized orientation as
-                        # the stage handoff snapshot without rebasing the
-                        # independent nominal planner branch.
-                        assert sqp_ik is not None
                         handoff_state = sqp_ik.kinematics.evaluate(
                             joint_target,
                             include_manipulability=False,
                             include_link_points=False,
                         )
+                        stage_key = (
+                            active_phase.key,
+                            current_subtask_index,
+                        )
+                        if new_subtask:
+                            rebase_rotation_subtask(
+                                target,
+                                rotational_tolerance,
+                                release_state,
+                                stage_key=stage_key,
+                                accepted_rotation=handoff_state.rotation,
+                            )
+                        else:
+                            release_state.begin_stage(
+                                stage_key,
+                                optimized_rotation=handoff_state.rotation,
+                                nominal_rotation=target.rotation,
+                            )
                         instantaneous_rotation_target = (
                             handoff_state.rotation.copy()
                         )
@@ -1329,26 +1332,21 @@ def run_counterfactual_trial(
                     assert rotational_tolerance is not None
                     assert sqp_ik is not None
                     controller = sqp_ik
-                    _, release_mask = configure_rotation_axis_tasks(
-                        rotational_tolerance,
-                        (controller,),
-                    )
-                    active_dofs[3:] = ~release_mask
-                    cycle_rotation_target = target.rotation.copy()
                     assert release_state.stage_key is not None
-                    release_step = release_state.prepare_cycle(
-                        cycle_rotation_target,
-                        rotational_tolerance.frame,
+                    (
+                        joint_target,
+                        diagnostics,
+                        _,
                         release_mask,
-                        -rotational_tolerance.negative_limits,
-                        rotational_tolerance.positive_limits,
+                        release_step,
+                    ) = solve_stage_relative_target(
+                        controller,
+                        data,
+                        target,
+                        rotational_tolerance,
+                        release_state,
+                        active_dofs,
                     )
-                    joint_target, diagnostics = controller.solve(
-                        data, target, active_dofs, rotational_tolerance.frame,
-                        rotation_release_step=release_step,
-                    )
-                    if diagnostics.feasible:
-                        release_state.commit(joint_target, release_step)
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
@@ -1720,6 +1718,17 @@ def run_counterfactual_trial(
                 phase_observation = phase_classifier.update_from_data(
                     data,
                     gripper_closed,
+                    phase_override=scripted_manipulation_phase(
+                        frame.phase,
+                        gripper_closed,
+                        active_phase,
+                        has_future_grasp=any(
+                            future.gripper_closed
+                            for future in runtime_frames[
+                                min(frame_index + 1, len(runtime_frames)):
+                            ]
+                        ),
+                    ),
                 )
                 active_phase = phase_observation.phase
                 if evaluator.should_abort:

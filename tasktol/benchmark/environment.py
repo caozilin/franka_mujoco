@@ -22,6 +22,7 @@ from ..config import (
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.ranged_ik.objective import ObjectiveSettings
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
@@ -69,9 +70,10 @@ from ..tolerance.oracle import (
 )
 from ..tolerance.runtime import (
     advance_reference_pose,
-    configure_rotation_axis_tasks,
+    rebase_rotation_subtask,
+    solve_stage_relative_target,
 )
-from ..tolerance.annotations import box_tolerance_frame
+from ..tolerance.annotations import box_tolerance_frame, static_stage_rotation_masks
 from ..tolerance.frame import heading_code
 from ..tolerance.prediction import (
     DecodedStagePrediction,
@@ -147,6 +149,11 @@ class BenchmarkEnvironmentConfig:
     workspace_boundary_distance_min: float = WORKSPACE_BOUNDARY_DISTANCE_MIN
     workspace_boundary_distance_max: float = WORKSPACE_BOUNDARY_DISTANCE_MAX
     terminate_on_evaluation: bool = True
+    record_media: bool = True
+    write_rollout: bool = True
+    objective_settings: ObjectiveSettings | None = None
+    oracle_tolerance_limit_rad: float | None = None
+    oracle_stage_tolerance_limits_rad: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -196,6 +203,23 @@ class BenchmarkEnvironmentConfig:
             and not self.dataset_task_id
         ):
             raise ValueError("ground-truth tolerance mode requires dataset_task_id")
+        if (
+            self.oracle_tolerance_limit_rad is not None
+            and not 0.0 <= self.oracle_tolerance_limit_rad <= math.pi
+        ):
+            raise ValueError("oracle_tolerance_limit_rad must be in [0, pi]")
+        if self.oracle_stage_tolerance_limits_rad is not None:
+            if self.oracle_tolerance_limit_rad is not None:
+                raise ValueError(
+                    "oracle scalar and stage-specific tolerance limits are mutually exclusive"
+                )
+            limits = tuple(float(value) for value in self.oracle_stage_tolerance_limits_rad)
+            if len(limits) != 2 or any(
+                not 0.0 <= value <= math.pi for value in limits
+            ):
+                raise ValueError(
+                    "oracle_stage_tolerance_limits_rad must contain PRE/POST limits in [0, pi]"
+                )
 
 
 class MuJoCoVLABenchmarkEnvironment:
@@ -363,6 +387,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self.ik = ConstrainedSQPIK(
             model, controller_handles,
             SQPSettings(max_iterations=20, max_time_s=0.095),
+            self.config.objective_settings,
         )
         self._rotation_release_state = RotationReleaseState(
             rotation_for_joint=lambda q: self.ik.kinematics.evaluate(
@@ -385,26 +410,27 @@ class MuJoCoVLABenchmarkEnvironment:
         self.metrics = MultiRateEvaluationRecorder(model, handles, TELEOP_DT)
         self.metrics.start()
 
-        self._main_renderer = mujoco.Renderer(
-            model, height=self.config.height, width=self.config.width,
-        )
-        self._wrist_renderer = mujoco.Renderer(
-            model, height=self.config.height, width=self.config.width,
-        )
-        self._main_writer = imageio_ffmpeg.write_frames(
-            str(self.config.output_dir / "main_rgb.mp4"),
-            (self.config.width, self.config.height), fps=10,
-            codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-            quality=8, macro_block_size=1,
-        )
-        self._wrist_writer = imageio_ffmpeg.write_frames(
-            str(self.config.output_dir / "wrist_rgb.mp4"),
-            (self.config.width, self.config.height), fps=10,
-            codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-            quality=8, macro_block_size=1,
-        )
-        self._main_writer.send(None)
-        self._wrist_writer.send(None)
+        if self.config.record_media:
+            self._main_renderer = mujoco.Renderer(
+                model, height=self.config.height, width=self.config.width,
+            )
+            self._wrist_renderer = mujoco.Renderer(
+                model, height=self.config.height, width=self.config.width,
+            )
+            self._main_writer = imageio_ffmpeg.write_frames(
+                str(self.config.output_dir / "main_rgb.mp4"),
+                (self.config.width, self.config.height), fps=10,
+                codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+                quality=8, macro_block_size=1,
+            )
+            self._wrist_writer = imageio_ffmpeg.write_frames(
+                str(self.config.output_dir / "wrist_rgb.mp4"),
+                (self.config.width, self.config.height), fps=10,
+                codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+                quality=8, macro_block_size=1,
+            )
+            self._main_writer.send(None)
+            self._wrist_writer.send(None)
         self._domain_randomization = {
             "seed_routing": seed_routing_metadata,
             "scene_variant_index": fixed_variant_index,
@@ -435,21 +461,43 @@ class MuJoCoVLABenchmarkEnvironment:
         if not dataset_task_id:
             self._ground_truth_unavailable_reason = "dataset_task_id is unavailable"
             return
-        try:
-            for phase in (
-                ManipulationPhase.PREGRASP,
-                ManipulationPhase.POSTGRASP,
+        if (
+            self.config.oracle_tolerance_limit_rad is not None
+            or self.config.oracle_stage_tolerance_limits_rad is not None
+        ):
+            pre_mask, post_mask = static_stage_rotation_masks(
+                self.case.scene, self.case.task,
+            )
+            limits = (
+                (float(self.config.oracle_tolerance_limit_rad),) * 2
+                if self.config.oracle_stage_tolerance_limits_rad is None
+                else tuple(self.config.oracle_stage_tolerance_limits_rad)
+            )
+            for phase, mask, limit in (
+                (ManipulationPhase.PREGRASP, pre_mask, limits[0]),
+                (ManipulationPhase.POSTGRASP, post_mask, limits[1]),
             ):
-                self._ground_truth_tolerance_bounds[phase] = (
-                    ground_truth_tolerance_bounds_rad(
-                        self.config.robot_uid,
-                        str(dataset_task_id),
-                        phase,
-                    )
+                self._ground_truth_tolerance_bounds[phase] = np.where(
+                    np.repeat(np.asarray(mask, dtype=bool), 2),
+                    limit,
+                    0.0,
                 )
-        except KeyError as error:
-            self._ground_truth_tolerance_bounds = {}
-            self._ground_truth_unavailable_reason = str(error)
+        else:
+            try:
+                for phase in (
+                    ManipulationPhase.PREGRASP,
+                    ManipulationPhase.POSTGRASP,
+                ):
+                    self._ground_truth_tolerance_bounds[phase] = (
+                        ground_truth_tolerance_bounds_rad(
+                            self.config.robot_uid,
+                            str(dataset_task_id),
+                            phase,
+                        )
+                    )
+            except KeyError as error:
+                self._ground_truth_tolerance_bounds = {}
+                self._ground_truth_unavailable_reason = str(error)
 
         # The tolerance values do not affect preset endpoint generation. Zero
         # placeholders let target-pose telemetry remain available for tasks
@@ -654,22 +702,25 @@ class MuJoCoVLABenchmarkEnvironment:
                     include_link_points=False,
                 )
                 handoff_rotation = accepted_state.rotation
-                # Keep the nominal planner branch independent.  The next
-                # release cycle captures the accepted/nominal handoff pair
-                # and transports the accepted pose by later nominal motion.
                 self._instantaneous_rotation_target = handoff_rotation.copy()
                 assert self._rotation_release_state is not None
-                self._rotation_release_state.begin_stage(
-                    _orientation_semantic_key(
-                        phase, self._active_subtask_index,
-                    ),
-                    optimized_rotation=handoff_rotation,
-                    nominal_rotation=self.target.rotation,
-                    # A completed Pre/Post pair ends the lifetime of its
-                    # handoff offset.  The next subtask starts from its own
-                    # nominal reference while retaining the physical command.
-                    clear_entry_offset=semantic_changed,
+                stage_key = _orientation_semantic_key(
+                    phase, self._active_subtask_index,
                 )
+                if semantic_changed:
+                    rebase_rotation_subtask(
+                        self.target,
+                        state,
+                        self._rotation_release_state,
+                        stage_key=stage_key,
+                        accepted_rotation=handoff_rotation,
+                    )
+                else:
+                    self._rotation_release_state.begin_stage(
+                        stage_key,
+                        optimized_rotation=handoff_rotation,
+                        nominal_rotation=self.target.rotation,
+                    )
             self._active_phase = phase
             return
         raise AssertionError("Unexpected tolerance mode")
@@ -734,13 +785,19 @@ class MuJoCoVLABenchmarkEnvironment:
 
     def _make_observation(self) -> dict[str, Any]:
         assert self.data is not None and self.case is not None
-        assert self._main_renderer is not None and self._wrist_renderer is not None
         position, rotation = ee_pose(self.data, self.handles)
         rotvec = continuous_rotation_vector(rotation, self.previous_rotvec)
         self.previous_rotvec = rotvec
         fingers = self.phase_classifier.finger_positions(self.data)
-        main_rgb = _render(self._main_renderer, self.data, "front_view")
-        wrist_rgb = _render(self._wrist_renderer, self.data, "wrist_camera")
+        if self.config.record_media:
+            assert self._main_renderer is not None
+            assert self._wrist_renderer is not None
+            main_rgb = _render(self._main_renderer, self.data, "front_view")
+            wrist_rgb = _render(self._wrist_renderer, self.data, "wrist_camera")
+        else:
+            shape = (self.config.height, self.config.width, 3)
+            main_rgb = np.zeros(shape, dtype=np.uint8)
+            wrist_rgb = np.zeros(shape, dtype=np.uint8)
         self._cached_raw = {
             "position": position,
             "rotation": rotation,
@@ -780,7 +837,13 @@ class MuJoCoVLABenchmarkEnvironment:
         evaluation_start_rotation = self.target.rotation.copy()
         next_gripper_closed = bool(action[6] >= 0.0)
         phase_observation = self.phase_classifier.update_from_data(
-            self.data, next_gripper_closed,
+            self.data,
+            next_gripper_closed,
+            phase_override=(
+                None
+                if policy_step.phase_override is None
+                else ManipulationPhase.from_key(policy_step.phase_override)
+            ),
         )
         if phase_observation.subtask_changed:
             self._active_subtask_index = phase_observation.subtask_index
@@ -794,13 +857,11 @@ class MuJoCoVLABenchmarkEnvironment:
             decoded_prediction,
             semantic_changed=phase_observation.subtask_changed,
         )
-        release_step = None
         release_mask = np.zeros(3, dtype=bool)
         if self._rotational_tolerance is None:
             self.target.position, self.target.rotation = advance_reference_pose(
                 self.target.position, self.target.rotation, action,
             )
-            tolerance_rotation = None
             self.active_dofs[:] = True
         else:
             state = self._rotational_tolerance
@@ -816,30 +877,32 @@ class MuJoCoVLABenchmarkEnvironment:
                 # absolute stage target. The integrated VLA action remains
                 # the nominal rotation reference for this control cycle.
                 state.target = self.target.rotation.copy()
-            self.active_dofs[:3] = True
-            tolerance_rotation = state.frame
-            _, release_mask = configure_rotation_axis_tasks(
-                state, (self.ik,),
-            )
-            self.active_dofs[3:] = ~release_mask
-            assert self._rotation_release_state is not None
-            release_step = self._rotation_release_state.prepare_cycle(
-                self.target.rotation,
-                state.frame,
-                release_mask,
-                -state.negative_limits,
-                state.positive_limits,
-            )
         self.gripper_closed = next_gripper_closed
         nominal_target_position = self.target.position.copy()
         nominal_target_rotation = self.target.rotation.copy()
-        joint_target, diagnostics = self.ik.solve(
-            self.data,
-            self.target,
-            self.active_dofs,
-            tolerance_rotation,
-            rotation_release_step=release_step,
-        )
+        release_step = None
+        if self._rotational_tolerance is None:
+            joint_target, diagnostics = self.ik.solve(
+                self.data,
+                self.target,
+                self.active_dofs,
+            )
+        else:
+            assert self._rotation_release_state is not None
+            (
+                joint_target,
+                diagnostics,
+                _,
+                release_mask,
+                release_step,
+            ) = solve_stage_relative_target(
+                self.ik,
+                self.data,
+                self.target,
+                self._rotational_tolerance,
+                self._rotation_release_state,
+                self.active_dofs,
+            )
         optimized_pose = self.ik.kinematics.evaluate(
             joint_target,
             include_manipulability=False,
@@ -847,8 +910,6 @@ class MuJoCoVLABenchmarkEnvironment:
         )
         if release_step is not None:
             assert self._rotation_release_state is not None
-            if diagnostics.feasible:
-                self._rotation_release_state.commit(joint_target, release_step)
             accepted_candidate = self._rotation_release_state.candidate(
                 self._rotation_release_state.accepted_rotation,
                 release_step,
@@ -869,8 +930,10 @@ class MuJoCoVLABenchmarkEnvironment:
         # expectation. FK position error and every non-tolerance rotation
         # residual are absent.
 
-        self._main_writer.send(raw["main_rgb"])
-        self._wrist_writer.send(raw["wrist_rgb"])
+        if self._main_writer is not None:
+            self._main_writer.send(raw["main_rgb"])
+        if self._wrist_writer is not None:
+            self._wrist_writer.send(raw["wrist_rgb"])
         self._frames.append({
             "index": frame_index,
             "time_s": frame_index * TELEOP_DT,
@@ -954,6 +1017,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
             },
             "optimizer": {
+                "joint_target_rad": _array(joint_target),
                 "iterations": int(diagnostics.iterations),
                 "cost": float(diagnostics.cost),
                 "elapsed_ms": float(diagnostics.elapsed_ms),
@@ -985,6 +1049,7 @@ class MuJoCoVLABenchmarkEnvironment:
             evaluation_goal_position,
             evaluation_goal_rotation,
             joint_target,
+            interval_index=frame_index,
         )
         for physics_index in range(self.physics_steps):
             alpha = (physics_index + 1) / self.physics_steps
@@ -1136,9 +1201,10 @@ class MuJoCoVLABenchmarkEnvironment:
             "trajectory_metric_domains": self.metrics.summary.as_dict(),
             "rollout": self._frames,
         }
-        (self.config.output_dir / "rollout.json").write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
-        )
+        if self.config.write_rollout:
+            (self.config.output_dir / "rollout.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
         return self._final_result
 
     def _close_media(self) -> None:

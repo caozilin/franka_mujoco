@@ -51,13 +51,14 @@ from tasktol.simulation.robot import (
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks import ManipulationPhase
 from tasktol.tasks.catalog import ADJUST_BOTTLE_TASK, BLOCK_TO_PLATE_TASK
+from tasktol.tasks.phases import scripted_manipulation_phase
 from tasktol.tasks.planning.presets import PresetTaskExecutor
-from tasktol.tasks.planning.types import TaskAction
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.runtime import (
     advance_reference_pose,
     configure_rotation_axis_tasks,
+    solve_stage_relative_target,
 )
 from tasktol.tolerance.state import RotationalToleranceState
 from tasktol.tolerance.release_state import RotationReleaseState
@@ -130,23 +131,6 @@ def _trajectory_metrics(
         "total_joint_movement_rad": float(np.sum(movement)),
         "mean_manipulability": _mean(manipulability),
     }
-
-
-def _script_phase(
-    action: TaskAction,
-    previous: ManipulationPhase,
-) -> ManipulationPhase:
-    """Map descriptive preset labels onto the canonical TaskTol phases."""
-    label = action.phase.casefold()
-    if "release" in label:
-        return ManipulationPhase.RELEASE
-    if action.gripper_closed:
-        if "close gripper" in label:
-            return ManipulationPhase.GRASP
-        return ManipulationPhase.POSTGRASP
-    if previous in (ManipulationPhase.POSTGRASP, ManipulationPhase.RELEASE):
-        return ManipulationPhase.RELEASE
-    return ManipulationPhase.PREGRASP
 
 
 def _run(case: Case) -> dict[str, Any]:
@@ -239,8 +223,16 @@ def _run(case: Case) -> dict[str, Any]:
     solver_converged: list[bool] = []
     phase_counts = {phase.key: 0 for phase in ManipulationPhase}
 
-    for action in actions:
-        phase = _script_phase(action, previous_phase)
+    for action_index, action in enumerate(actions):
+        phase = scripted_manipulation_phase(
+            action.phase,
+            action.gripper_closed,
+            previous_phase,
+            has_future_grasp=any(
+                future.gripper_closed
+                for future in actions[action_index + 1:]
+            ),
+        )
         phase_counts[phase.key] += 1
         if case.tolerance and phase in (
             ManipulationPhase.PREGRASP,
@@ -281,27 +273,27 @@ def _run(case: Case) -> dict[str, Any]:
         )
 
         active_dofs[:] = True
-        _, release_mask = configure_rotation_axis_tasks(
-            tolerance, (ranged, sqp),
-        )
-        active_dofs[3:] = ~release_mask
-
         solve_started = time.perf_counter()
         if case.controller == "sqp":
-            release_step = release_state.prepare_cycle(
-                target.rotation,
-                tolerance.frame,
+            (
+                joint_target,
+                diagnostics,
+                _,
                 release_mask,
-                -tolerance.negative_limits,
-                tolerance.positive_limits,
+                _,
+            ) = solve_stage_relative_target(
+                sqp,
+                data,
+                target,
+                tolerance,
+                release_state,
+                active_dofs,
             )
-            joint_target, diagnostics = sqp.solve(
-                data, target, active_dofs, tolerance.frame,
-                rotation_release_step=release_step,
-            )
-            if diagnostics.feasible:
-                release_state.commit(joint_target, release_step)
         else:
+            _, release_mask = configure_rotation_axis_tasks(
+                tolerance, (ranged,),
+            )
+            active_dofs[3:] = ~release_mask
             joint_target, diagnostics = ranged.solve(
                 data, target, active_dofs, tolerance.frame,
             )

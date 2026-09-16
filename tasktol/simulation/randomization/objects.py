@@ -779,13 +779,55 @@ class ObjectLayoutRandomizer:
         object_yaw = float(rng.uniform(-object_yaw_limit, object_yaw_limit))
         decal_yaw = (
             object_yaw
-            if (
-                is_ball_cube_sequence
-                or object_name.endswith("_upright")
-                or self.scene_manager.current_name == UNSEEN_BOX_REGION_SCENE
-            )
+            if is_ball_cube_sequence
             else float(rng.uniform(-np.pi, np.pi))
         )
+
+        if not is_ball_cube_sequence and not is_tolerance_discrimination:
+            groups = {
+                member.body_name: group
+                for group in self._groups(data)
+                for member in group.members
+            }
+            object_group = groups[object_name]
+            decal_group = groups[decal_name]
+            for _ in range(self.limits.maximum_layout_attempts):
+                object_anchor = rng.normal(preferred_center, position_std)
+                object_footprint = (
+                    self._rotate(object_group.footprint_local, object_yaw)
+                    + object_anchor
+                )
+                if not self._valid_footprint(
+                    object_footprint, table_bounds, outer_reach, [],
+                ):
+                    continue
+                decal_anchor = rng.normal(preferred_center, position_std)
+                decal_footprint = (
+                    self._rotate(decal_group.footprint_local, decal_yaw)
+                    + decal_anchor
+                )
+                if not self._valid_footprint(
+                    decal_footprint,
+                    table_bounds,
+                    outer_reach,
+                    [object_footprint],
+                ):
+                    continue
+                # Mesh-derived footprints can change by a few millimetres
+                # after MuJoCo recomputes the transformed scene. Keep a small
+                # sampling buffer so the final geometry check still preserves
+                # the configured source-to-target clearance.
+                if polygon_distance(
+                    object_footprint, decal_footprint,
+                ) < self.limits.minimum_clearance_m + 0.010:
+                    continue
+                object_position[:2] = object_anchor
+                decal_position[:2] = decal_anchor
+                break
+            else:
+                raise RuntimeError(
+                    "Unable to sample separated object and white-region poses",
+                )
 
         def yaw_quaternion(yaw: float) -> np.ndarray:
             return np.array((
@@ -1112,7 +1154,7 @@ class ObjectLayoutRandomizer:
         preferred_center: np.ndarray,
         position_std: np.ndarray,
     ) -> RandomizedObjectLayout:
-        """Randomize knob color and its articulated initial angle."""
+        """Randomize the knob base pose, color and articulated initial angle."""
         root_name = next(
             name for name in self.scene_manager.active_body_names
             if name.startswith("rotate_knob_")
@@ -1126,35 +1168,39 @@ class ObjectLayoutRandomizer:
             mujoco.mjtObj.mjOBJ_JOINT,
             f"{root_name}_joint",
         )
-        root_body_id = mujoco.mj_name2id(
-            self.model,
-            mujoco.mjtObj.mjOBJ_BODY,
-            root_name,
-        )
         paddle_visual_id = mujoco.mj_name2id(
             self.model,
             mujoco.mjtObj.mjOBJ_GEOM,
             f"{root_name}_paddle_visual_geom",
         )
-        if joint_id < 0 or root_body_id < 0 or paddle_visual_id < 0:
+        if joint_id < 0 or paddle_visual_id < 0:
             raise RuntimeError(
                 f"Rotate Knob is missing joint or geom for {root_name}",
             )
+        knob_group = next(
+            group for group in self._groups(data)
+            if tuple(member.body_name for member in group.members)
+            == (root_name,)
+        )
+        for _ in range(self.limits.maximum_group_attempts):
+            anchor = rng.normal(preferred_center, position_std)
+            base_yaw = float(rng.uniform(-np.pi, np.pi))
+            footprint = (
+                self._rotate(knob_group.footprint_local, base_yaw) + anchor
+            )
+            if self._valid_footprint(
+                footprint, table_bounds, outer_reach, [],
+            ):
+                break
+        else:
+            raise RuntimeError("Unable to sample a valid Rotate Knob base pose")
+        self._apply_group(data, knob_group, anchor, base_yaw)
         qpos_id = int(self.model.jnt_qposadr[joint_id])
         dof_id = int(self.model.jnt_dofadr[joint_id])
         initial_angle = float(rng.uniform(
             -np.deg2rad(15.0),
             np.deg2rad(15.0),
         ))
-        # Keep the device frame neutral so the visible paddle direction and
-        # the articulated joint angle share the requested [-15, +15] range.
-        base_yaw = 0.0
-        self.model.body_quat[root_body_id] = (
-            np.cos(0.5 * base_yaw),
-            0.0,
-            0.0,
-            np.sin(0.5 * base_yaw),
-        )
         data.qpos[qpos_id] = initial_angle
         data.qvel[dof_id] = 0.0
         colors = np.array((
@@ -1175,7 +1221,9 @@ class ObjectLayoutRandomizer:
             ),
             preferred_center,
             position_std,
-            (),
+            (LayoutPlacement(
+                (root_name,), anchor.copy(), base_yaw, footprint.copy(),
+            ),),
             self.limits.minimum_clearance_m,
         )
 

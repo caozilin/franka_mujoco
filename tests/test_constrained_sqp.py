@@ -781,6 +781,78 @@ def test_feasible_whitelisted_termination_publishes_and_commits_history(
     assert controller.solver._hessian is not None
 
 
+def test_warm_start_is_solver_seed_but_not_motion_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model, data, handles, position, rotation = _home()
+    controller = ConstrainedSQPIK(
+        model,
+        handles,
+        objective_settings=ObjectiveSettings.delta_q_squared_sigma_min(),
+    )
+    accepted = data.qpos[handles.qpos_ids].copy()
+    previous = accepted - 1.0e-4
+    warm_start = accepted + np.array(
+        (0.4, -0.4, 0.2, -0.2, 0.1, -0.1, 0.05),
+    ) * 1.0e-4
+    controller._xopt = accepted.copy()
+    controller._previous_state = previous.copy()
+    controller._previous_state2 = previous.copy()
+    controller.set_warm_start(warm_start)
+    captured: dict[str, object] = {}
+
+    def fake_solve(evaluate, _constraints, seed, *_args, **_kwargs):
+        captured["seed"] = seed.copy()
+        captured["motion"] = evaluate.__self__.motion
+        return _stubbed_solver_result(accepted, "converged", feasible=True)
+
+    monkeypatch.setattr(controller.solver, "solve", fake_solve)
+    controller.solve(
+        data,
+        TargetPose(position, rotation),
+        np.ones(6, dtype=bool),
+        rotation,
+    )
+
+    np.testing.assert_allclose(captured["seed"], warm_start)
+    motion = captured["motion"]
+    assert isinstance(motion, MotionState)
+    np.testing.assert_allclose(motion.xopt, accepted)
+    np.testing.assert_allclose(motion.previous_state, previous)
+    assert controller._warm_start is None
+
+
+def test_loss_profile_switch_preserves_legacy_weights(
+) -> None:
+    model, _, handles, _, _ = _home()
+    controller = ConstrainedSQPIK(model, handles)
+    legacy = np.array((11.0, 7.0, 0.3, 0.2, 0.1, 0.05, 0.8, 0.01, 0.4))
+    controller.set_objective_weights(legacy)
+    controller.set_loss_profile(
+        "delta_q_squared_sigma_min", np.array((0.7, 0.1, 0.2)),
+    )
+    assert controller.loss_profile == "delta_q_squared_sigma_min"
+    assert controller.objective_settings.squared_delta_q_weight == 0.7
+    assert controller.objective_settings.squared_acceleration_weight == 0.1
+    assert controller.objective_settings.sigma_min_weight == 0.2
+    controller.set_loss_profile("ranged")
+    assert controller.loss_profile == "ranged"
+    np.testing.assert_allclose(
+        (
+            controller.objective_settings.position_weight,
+            controller.objective_settings.rotation_weight,
+            controller.objective_settings.velocity_weight,
+            controller.objective_settings.acceleration_weight,
+            controller.objective_settings.jerk_weight,
+            controller.objective_settings.joint_limit_weight,
+            controller.objective_settings.manipulability_weight,
+            controller.objective_settings.self_collision_weight,
+            controller.objective_settings.release_loss_weight,
+        ),
+        legacy,
+    )
+
+
 @pytest.mark.parametrize(
     "status",
     (
@@ -800,7 +872,7 @@ def test_feasible_failed_or_unknown_termination_is_rejected(
         diagnostics,
         accepted,
         previous,
-        previous2,
+        _,
         _,
         *_rest,
     ) = _controller_acceptance_case(
@@ -809,8 +881,8 @@ def test_feasible_failed_or_unknown_termination_is_rejected(
 
     np.testing.assert_allclose(command, accepted)
     np.testing.assert_allclose(controller._xopt, accepted)
-    np.testing.assert_allclose(controller._previous_state, previous)
-    np.testing.assert_allclose(controller._previous_state2, previous2)
+    np.testing.assert_allclose(controller._previous_state, accepted)
+    np.testing.assert_allclose(controller._previous_state2, previous)
     assert not diagnostics.feasible
     assert controller.solver._hessian is None
     assert controller.solver._constraint_signature is None
@@ -825,7 +897,7 @@ def test_terminal_qp_failure_rejects_a_nonlinear_feasible_intermediate(
         diagnostics,
         accepted,
         previous,
-        previous2,
+        _,
         candidate,
         *_rest,
     ) = _controller_acceptance_case(
@@ -835,8 +907,8 @@ def test_terminal_qp_failure_rejects_a_nonlinear_feasible_intermediate(
     assert not np.allclose(candidate, accepted)
     np.testing.assert_allclose(command, accepted)
     np.testing.assert_allclose(controller._xopt, accepted)
-    np.testing.assert_allclose(controller._previous_state, previous)
-    np.testing.assert_allclose(controller._previous_state2, previous2)
+    np.testing.assert_allclose(controller._previous_state, accepted)
+    np.testing.assert_allclose(controller._previous_state2, previous)
     assert not diagnostics.feasible
     assert diagnostics.status == "QP failed: maximum iterations"
     assert controller.solver._hessian is None
@@ -852,7 +924,7 @@ def test_infeasible_result_is_rejected_even_with_whitelisted_status(
         diagnostics,
         accepted,
         previous,
-        previous2,
+        _,
         _,
         *_rest,
     ) = _controller_acceptance_case(
@@ -861,8 +933,8 @@ def test_infeasible_result_is_rejected_even_with_whitelisted_status(
 
     np.testing.assert_allclose(command, accepted)
     np.testing.assert_allclose(controller._xopt, accepted)
-    np.testing.assert_allclose(controller._previous_state, previous)
-    np.testing.assert_allclose(controller._previous_state2, previous2)
+    np.testing.assert_allclose(controller._previous_state, accepted)
+    np.testing.assert_allclose(controller._previous_state2, previous)
     assert not diagnostics.feasible
     assert controller.solver._hessian is None
     assert controller.solver._constraint_signature is None

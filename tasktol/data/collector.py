@@ -31,7 +31,11 @@ from ..config import (
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
-from ..tasks.phases import PhaseClassifier
+from ..tasks.phases import (
+    ManipulationPhase,
+    PhaseClassifier,
+    scripted_manipulation_phase,
+)
 from ..control.dls import TargetPose
 from ..control.joint_tracker import (
     JointReferenceTracker,
@@ -862,6 +866,7 @@ def _collect_episode(
     )
     gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
+    scripted_phase = ManipulationPhase.PREGRASP
     gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
@@ -925,8 +930,19 @@ def _collect_episode(
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
             joint_target, diagnostics = ik.solve(data, target, active_dofs)
+            scripted_phase = scripted_manipulation_phase(
+                "" if planned_action is None else planned_action.phase,
+                gripper_closed,
+                scripted_phase,
+                has_future_grasp=any(
+                    future.gripper_closed
+                    for future in executor.actions[executor.index:]
+                ),
+            )
             phase_observation = phase_classifier.update_from_data(
-                data, gripper_closed,
+                data,
+                gripper_closed,
+                phase_override=scripted_phase,
             )
             phase = phase_observation.phase.key
             nominal_rotvec = continuous_rotation_vector(

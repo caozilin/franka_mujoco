@@ -118,15 +118,42 @@ class ConstrainedSQPIK:
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
         )
+        quadratic_initial = (
+            self.objective_settings.squared_delta_q_weight != 0.0
+            or self.objective_settings.squared_acceleration_weight != 0.0
+            or self.objective_settings.sigma_min_weight != 0.0
+        )
+        self._ranged_objective_settings = (
+            ObjectiveSettings.reference_defaults()
+            if quadratic_initial
+            else self.objective_settings
+        )
+        self._loss_profile = "ranged"
+        self._set_loss_profile_from_initial_settings()
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
         self._previous_state2: np.ndarray | None = None
+        self._warm_start: np.ndarray | None = None
 
     def reset(self) -> None:
         self._xopt = None
         self._previous_state = None
         self._previous_state2 = None
+        self._warm_start = None
+        self.solver.reset()
+
+    def set_warm_start(self, q: np.ndarray) -> None:
+        """Replace the next SQP seed while preserving accepted motion history."""
+        candidate = np.asarray(q, dtype=float)
+        expected_shape = (self.handles.spec.arm_dof,)
+        if candidate.shape != expected_shape or not np.all(np.isfinite(candidate)):
+            raise ValueError(f"SQP warm start must have shape {expected_shape} and be finite")
+        if np.any(candidate < self.handles.joint_lower) or np.any(
+            candidate > self.handles.joint_upper
+        ):
+            raise ValueError("SQP warm start must satisfy joint limits")
+        self._warm_start = candidate.copy()
         self.solver.reset()
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
@@ -151,6 +178,58 @@ class ConstrainedSQPIK:
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
+            if self._loss_profile == "ranged":
+                self._ranged_objective_settings = updated
+            self.solver.reset()
+
+    @property
+    def loss_profile(self) -> str:
+        """Name of the currently active secondary objective family."""
+        return self._loss_profile
+
+    def _set_loss_profile_from_initial_settings(self) -> None:
+        """Detect a constructor-supplied quadratic profile without changing it."""
+        if (
+            self.objective_settings.squared_delta_q_weight != 0.0
+            or self.objective_settings.squared_acceleration_weight != 0.0
+            or self.objective_settings.sigma_min_weight != 0.0
+        ):
+            self._loss_profile = "delta_q_squared_sigma_min"
+
+    def set_loss_profile(
+        self,
+        profile: str,
+        weights: np.ndarray | None = None,
+    ) -> None:
+        """Switch between legacy RangedIK and the quadratic sigma-min loss.
+
+        Legacy weights are kept in a separate snapshot, so changing profiles
+        in the UI does not destroy the user's previous RangedIK settings.
+        ``weights`` for the new profile are ordered as
+        ``(delta_q_squared, acceleration_squared, sigma_min)``.
+        """
+        if profile not in ("ranged", "delta_q_squared_sigma_min"):
+            raise ValueError(f"Unknown SQP loss profile: {profile}")
+        if profile == "ranged":
+            updated = self._ranged_objective_settings
+        else:
+            if weights is None:
+                weights = np.array((1.0, 0.0, 1.0), dtype=float)
+            values = np.asarray(weights, dtype=float)
+            if values.shape != (3,) or not np.all(np.isfinite(values)):
+                raise ValueError("New SQP loss weights must contain three finite values")
+            values = np.clip(values, 0.0, 1000.0)
+            if self._loss_profile == "ranged":
+                self._ranged_objective_settings = self.objective_settings
+            updated = ObjectiveSettings.delta_q_squared_sigma_min(
+                motion_weight=float(values[0]),
+                acceleration_weight=float(values[1]),
+                sigma_min_weight=float(values[2]),
+                length_scale_m=self.objective_settings.sigma_min_length_scale_m,
+            )
+        if profile != self._loss_profile or updated != self.objective_settings:
+            self.objective_settings = updated
+            self._loss_profile = profile
             self.solver.reset()
 
     def set_release_loss_schedule(
@@ -328,8 +407,17 @@ class ConstrainedSQPIK:
         rotation_release_step: RotationReleaseStep | None = None,
     ) -> tuple[np.ndarray, ConstrainedSQPDiagnostics]:
         measured_q = data.qpos[self.handles.qpos_ids].copy()
-        seed = measured_q if self._xopt is None else self._xopt.copy()
-        previous = seed if self._previous_state is None else self._previous_state
+        last_command = measured_q if self._xopt is None else self._xopt.copy()
+        seed = (
+            last_command.copy()
+            if self._warm_start is None
+            else self._warm_start.copy()
+        )
+        previous = (
+            last_command
+            if self._previous_state is None
+            else self._previous_state
+        )
         previous2 = previous if self._previous_state2 is None else self._previous_state2
         tasks = self._resolve_axis_tasks(np.asarray(active_dofs, dtype=bool))
         chart_rotation = (
@@ -347,7 +435,7 @@ class ConstrainedSQPIK:
             self.kinematics,
             target,
             active_dofs,
-            MotionState(seed, previous, previous2),
+            MotionState(last_command, previous, previous2),
             self.objective_settings,
             self._objective_tasks(tasks),
             chart_rotation,
@@ -385,17 +473,21 @@ class ConstrainedSQPIK:
                 self.handles.joint_upper,
                 self.solver.settings.expensive_gradient_refresh_rad,
             ),
+            elastic_phase_one=self.solver.settings.elastic_phase_one,
         )
         # Commit only a nonlinear-feasible result with an explicitly accepted
         # termination. Algorithmic, numerical, and unknown failures may leave
         # a feasible intermediate iterate, but never publish it.
         publishable = _is_publishable_result(result)
-        command = result.q if publishable else seed
-        if publishable:
-            self._previous_state2 = previous.copy()
-            self._previous_state = seed.copy()
-            self._xopt = result.q.copy()
-        else:
+        command = result.q if publishable else last_command
+        # History records commands returned by this controller, including a
+        # repeated command after a rejected solve. A warm start is only a
+        # numerical seed and never enters the physical motion history.
+        self._previous_state2 = previous.copy()
+        self._previous_state = last_command.copy()
+        self._xopt = command.copy()
+        self._warm_start = None
+        if not publishable:
             self.solver.reset()
 
         command_constraints = (
@@ -409,9 +501,6 @@ class ConstrainedSQPIK:
             command,
             include_manipulability=True,
             include_link_points=False,
-        )
-        singular_values = np.linalg.svd(
-            command_state.jacobian, compute_uv=False,
         )
         if publishable:
             command_cost = result.cost
@@ -442,7 +531,7 @@ class ConstrainedSQPIK:
                 ),
             )
         diagnostics = ConstrainedSQPDiagnostics(
-            sigma_min=float(singular_values[-1]),
+            sigma_min=objective.minimum_singular_value(command_state),
             manipulability=command_state.manipulability,
             nullspace_speed=0.0,
             cost=float(command_cost),

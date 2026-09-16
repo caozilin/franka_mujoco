@@ -308,6 +308,15 @@ class RotationalToleranceState:
         self._instant_activity.fill(0.0)
         self._instant_action.fill(0.0)
 
+    def reset_subtask_history(self) -> None:
+        """Clear every stage-local history at a semantic subtask boundary."""
+        self.reset_intent()
+        self._frame_ema.reset()
+        self._limits_ema.reset()
+        self._descriptor_stage_key = None
+        self._frame_code_stage_key = None
+        self._last_valid_frame_code = CANONICAL_HEADING_CODE.copy()
+
     def update_intent(
         self,
         rotation_action: np.ndarray,

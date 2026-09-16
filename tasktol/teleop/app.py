@@ -24,9 +24,14 @@ from ..config import (
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
+from ..control.ranged_ik.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
 from ..tasks.evaluation.types import TaskEvaluator
-from ..tasks.phases import PhaseClassifier
+from ..tasks.phases import (
+    ManipulationPhase,
+    PhaseClassifier,
+    scripted_manipulation_phase,
+)
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
@@ -61,13 +66,13 @@ from .runtime import (
     advance_preset_physics_step,
     observe_preset_frame,
     observe_preset_physics,
-    solve_preset_target,
 )
 from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.runtime import (
     advance_reference_pose,
-    configure_rotation_axis_tasks,
+    rebase_rotation_subtask,
+    solve_stage_relative_target,
 )
 from ..tolerance.context import resolve_task_tolerance_context
 from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
@@ -240,6 +245,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         target=home_rotation, frame=home_rotation,
     )
     sqp_time_budget = float("inf") if args.sqp_max_time <= 0.0 else args.sqp_max_time
+    objective_settings = (
+        ObjectiveSettings.reference_defaults()
+        if args.sqp_loss == "ranged"
+        else ObjectiveSettings.delta_q_squared_sigma_min(
+            motion_weight=args.sqp_motion_weight,
+            acceleration_weight=args.sqp_acceleration_weight,
+            sigma_min_weight=args.sqp_sigma_min_weight,
+            length_scale_m=args.sqp_sigma_min_length_scale,
+        )
+    )
     constrained_sqp = ConstrainedSQPIK(
         model,
         handles,
@@ -247,6 +262,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             max_iterations=args.sqp_max_iterations,
             max_time_s=sqp_time_budget,
         ),
+        objective_settings,
     )
     objective_settings = constrained_sqp.objective_settings
     joint_target = robot_spec.home_q.copy()
@@ -265,7 +281,43 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
-    initial_weights = np.array((objective_settings.position_weight, objective_settings.rotation_weight, objective_settings.velocity_weight, objective_settings.acceleration_weight, objective_settings.jerk_weight, objective_settings.joint_limit_weight, objective_settings.manipulability_weight, objective_settings.self_collision_weight, objective_settings.release_loss_weight))
+    initial_loss_profile = (
+        "ranged"
+        if args.sqp_loss == "ranged"
+        else "delta_q_squared_sigma_min"
+    )
+    legacy_objective_settings = ObjectiveSettings.reference_defaults()
+    legacy_weights = np.array((
+        legacy_objective_settings.position_weight,
+        legacy_objective_settings.rotation_weight,
+        legacy_objective_settings.velocity_weight,
+        legacy_objective_settings.acceleration_weight,
+        legacy_objective_settings.jerk_weight,
+        legacy_objective_settings.joint_limit_weight,
+        legacy_objective_settings.manipulability_weight,
+        legacy_objective_settings.self_collision_weight,
+        legacy_objective_settings.release_loss_weight,
+    ))
+    initial_weights = (
+        legacy_weights
+        if initial_loss_profile != "ranged"
+        else np.array((
+            objective_settings.position_weight,
+            objective_settings.rotation_weight,
+            objective_settings.velocity_weight,
+            objective_settings.acceleration_weight,
+            objective_settings.jerk_weight,
+            objective_settings.joint_limit_weight,
+            objective_settings.manipulability_weight,
+            objective_settings.self_collision_weight,
+            objective_settings.release_loss_weight,
+        ))
+    )
+    initial_sqp_loss_weights = np.array((
+        objective_settings.squared_delta_q_weight,
+        objective_settings.squared_acceleration_weight,
+        objective_settings.sigma_min_weight,
+    ))
     initial_scene_choice = _resolved_initial_scene_choice(
         args.scene_group,
         args.scene,
@@ -284,8 +336,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             home_rotation, home_rotation_vector,
         )),
         initial_target_position=home_position,
+        initial_loss_profile=initial_loss_profile,
+        initial_sqp_loss_weights=initial_sqp_loss_weights,
     )
-    # Side-by-side 4:3 wrist and fixed tabletop-side camera streams.
+    # The main preview uses the same fixed front camera as recorded observations.
+    # Expand this model instance's offscreen buffer before constructing the
+    # three UI renderers; scene XML and offline collection remain unchanged.
+    if not args.no_viewer and panel is not None:
+        model.vis.global_.offwidth = max(model.vis.global_.offwidth, 1200)
+        model.vis.global_.offheight = max(model.vis.global_.offheight, 900)
+    # Wrist and tabletop-side previews keep their existing window and layout.
+    main_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=900, width=1200)
     wrist_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
     side_renderer = None if args.no_viewer or panel is None else mujoco.Renderer(model, height=300, width=400)
     contact_markers = (
@@ -323,6 +384,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     active_scene_choice = initial_scene_choice or active_scene_name
     evaluation_commanded = False
     task_gripper_closed = False
+    scripted_phase = ManipulationPhase.PREGRASP
     active_subtask_index = 0
     previous_front_camera_config: tuple[int, float, float, float] | None = None
     previous_domain_config: tuple[object, ...] | None = None
@@ -390,9 +452,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_recorder.toggle()
 
     def cancel_preset(reason: str) -> None:
-        nonlocal active_subtask_index
+        nonlocal active_subtask_index, scripted_phase
         preset_task.cancel(reason)
         active_subtask_index = 0
+        scripted_phase = ManipulationPhase.PREGRASP
         # A cancelled preset is a new manual-control context. Do not carry
         # its stage-local release state into the next command stream.
         release_state.reset()
@@ -403,6 +466,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, ui_poll_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal active_scene_name, active_scene_choice, task_gripper_closed
+        nonlocal scripted_phase
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
         nonlocal previous_tolerance_context_key
         nonlocal last_rotation_task_error, instantaneous_rotation_target
@@ -415,6 +479,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal active_subtask_index
         nonlocal live_release_loss_multipliers
         nonlocal live_release_mask
+        scripted_phase_override: ManipulationPhase | None = None
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -723,7 +788,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         )
                     previous_tolerance_context_key = tolerance_context_key
             if ui_refreshed:
-                constrained_sqp.set_objective_weights(snapshot.objective_weights)
+                constrained_sqp.set_loss_profile(
+                    snapshot.loss_profile,
+                    snapshot.sqp_loss_weights,
+                )
+                if snapshot.loss_profile == "ranged":
+                    constrained_sqp.set_objective_weights(
+                        snapshot.objective_weights,
+                    )
             if snapshot.toggle_evaluation:
                 if preset_task.active or preset_evaluation_active:
                     cancel_preset("stopped early by key 8")
@@ -764,6 +836,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         current_position, current_rotation,
                     )
                     task_gripper_closed = False
+                    scripted_phase = ManipulationPhase.PREGRASP
                     active_subtask_index = 0
                     home_hold = False
                     trajectory_recorder.playing = False
@@ -947,14 +1020,23 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         previous_release_key is not None
                         and previous_release_key[:-1] != release_key[:-1]
                     )
-                    release_state.begin_stage(
-                        release_key,
-                        optimized_rotation=release_state.rotation_for_joint(
-                            joint_command,
-                        ),
-                        nominal_rotation=target.rotation,
-                        clear_entry_offset=new_subtask,
+                    accepted_rotation = release_state.rotation_for_joint(
+                        joint_command,
                     )
+                    if new_subtask:
+                        rebase_rotation_subtask(
+                            target,
+                            rotational_tolerance,
+                            release_state,
+                            stage_key=release_key,
+                            accepted_rotation=accepted_rotation,
+                        )
+                    else:
+                        release_state.begin_stage(
+                            release_key,
+                            optimized_rotation=accepted_rotation,
+                            nominal_rotation=target.rotation,
+                        )
                 replay_step = None if task_action is not None else trajectory_recorder.next_step()
                 if task_action is not None:
                     # Preset plans are compiled offline into base-frame
@@ -970,6 +1052,18 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotation_action = np.asarray(task_action.value[3:6], dtype=float)
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
+                    scripted_phase = scripted_manipulation_phase(
+                        task_action.phase,
+                        task_action.gripper_closed,
+                        scripted_phase,
+                        has_future_grasp=any(
+                            future.gripper_closed
+                            for future in preset_task.actions[
+                                preset_task.index:
+                            ]
+                        ),
+                    )
+                    scripted_phase_override = scripted_phase
                     # Keep the persistent UI command aligned with the last
                     # scripted state. Otherwise the first cycle after a preset
                     # finishes falls back to the stale pre-task UI value and
@@ -1021,12 +1115,21 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotational_tolerance.raw_positive_limits,
                     stage_key=release_key,
                 )
-                rotation_tasks, release_mask = configure_rotation_axis_tasks(
+                (
+                    joint_target,
+                    diagnostics,
+                    rotation_tasks,
+                    release_mask,
+                    release_step,
+                ) = solve_stage_relative_target(
+                    constrained_sqp,
+                    data,
+                    target,
                     rotational_tolerance,
-                    (constrained_sqp,),
+                    release_state,
+                    active_dofs,
                 )
                 live_release_mask = release_mask.copy()
-                active_dofs[3:] = ~release_mask
                 live_release_loss_multipliers = constrained_sqp.release_loss_multipliers(
                     rotation_tasks,
                 )
@@ -1035,20 +1138,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # stage, but still uses the same stage-relative SO(3) path,
                 # so grasp/release cannot fall back to target-relative
                 # correction.
-                release_step = release_state.prepare_cycle(
-                    cycle_rotation_target,
-                    rotational_tolerance.frame,
-                    release_mask,
-                    -rotational_tolerance.negative_limits,
-                    rotational_tolerance.positive_limits,
-                )
-                joint_target, diagnostics = solve_preset_target(
-                    constrained_sqp,
-                    data, target, active_dofs, rotational_tolerance.frame,
-                    rotation_release_step=release_step,
-                )
-                if diagnostics.feasible:
-                    release_state.commit(joint_target, release_step)
                 optimized_pose = constrained_sqp.kinematics.evaluate(
                     joint_target,
                     include_manipulability=False,
@@ -1125,7 +1214,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 preset_evaluator_frame += 1
             phase_observation = gripper_phase_classifier.update_from_data(
-                data, gripper_closed,
+                data,
+                gripper_closed,
+                phase_override=scripted_phase_override,
             )
             active_subtask_index = phase_observation.subtask_index
             if panel is not None:
@@ -1191,14 +1282,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             )
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             panel.preset_task_status(displayed_preset_status())
-            if wrist_renderer is not None:
+            if main_renderer is not None:
+                main_renderer.update_scene(data, camera="front_view")
+                panel.main_camera_frame(main_renderer.render())
+                assert wrist_renderer is not None
                 wrist_renderer.update_scene(data, camera="wrist_camera")
                 assert side_renderer is not None
                 side_renderer.update_scene(data, camera=side_camera_name)
                 # The fixed side camera is mounted from the opposite side of
                 # the workcell; mirror only its horizontal image axis so the
                 # UI retains the requested left/right convention.
-                panel.camera_frames(wrist_renderer.render(), np.flip(side_renderer.render(), axis=1))
+                panel.camera_frames(
+                    wrist_renderer.render(), np.flip(side_renderer.render(), axis=1),
+                )
         return True
 
     if args.no_viewer:
@@ -1207,6 +1303,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 break
         if panel is not None:
             panel.close()
+        if main_renderer is not None:
+            main_renderer.close()
         if wrist_renderer is not None:
             wrist_renderer.close()
         if side_renderer is not None:
@@ -1222,6 +1320,37 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 
     steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
     simulated_frame_dt = steps_per_frame * physics_dt
+    if panel is not None:
+        stop_requested = False
+        while panel.running:
+            if args.duration is not None and time.monotonic() - started >= args.duration:
+                break
+            frame_started = time.monotonic()
+            for _ in range(steps_per_frame):
+                if not step():
+                    stop_requested = True
+                    break
+            if stop_requested:
+                break
+            remaining = simulated_frame_dt - (time.monotonic() - frame_started)
+            if remaining > 0.0:
+                time.sleep(remaining)
+        panel.close()
+        if main_renderer is not None:
+            main_renderer.close()
+        if wrist_renderer is not None:
+            wrist_renderer.close()
+        if side_renderer is not None:
+            side_renderer.close()
+        if requested_scene is not None or requested_robot is not None:
+            return {
+                "scene": requested_scene or active_scene_name,
+                "scene_group": requested_scene_group or args.scene_group,
+                "scene_choice": requested_scene_choice or args.scene_choice,
+                "robot": requested_robot or robot_spec.uid,
+            }
+        return None
+
     with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as viewer:
         schedule_mujoco_viewer_placement()
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
@@ -1334,6 +1463,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 time.sleep(remaining)
     if panel is not None:
         panel.close()
+    if main_renderer is not None:
+        main_renderer.close()
     if wrist_renderer is not None:
         wrist_renderer.close()
     if side_renderer is not None:
@@ -1375,4 +1506,14 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
     parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
+    parser.add_argument(
+        "--sqp-loss",
+        choices=("ranged", "delta-q-squared-sigma-min"),
+        default="ranged",
+        help="SQP secondary objective; Cartesian tasks and joint limits remain hard constraints.",
+    )
+    parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
+    parser.add_argument("--sqp-acceleration-weight", type=float, default=0.0)
+    parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
+    parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0)
     return parser.parse_args()

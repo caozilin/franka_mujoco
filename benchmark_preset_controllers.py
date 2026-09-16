@@ -48,12 +48,15 @@ from tasktol.simulation.robot import (
 )
 from tasktol.simulation.scenes import SceneManager
 from tasktol.tasks import ManipulationPhase, PhaseClassifier, create_task_evaluator
+from tasktol.tasks.phases import scripted_manipulation_phase
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
 from tasktol.tolerance.specification import symmetric_rotation_tolerance_bounds
 from tasktol.tolerance.runtime import (
     advance_reference_pose,
     configure_rotation_axis_tasks,
+    rebase_rotation_subtask,
+    solve_stage_relative_target,
 )
 from tasktol.tolerance.state import (
     ORIENTATION_REFERENCE_MODES,
@@ -213,6 +216,7 @@ def _run(case: Case) -> dict[str, Any]:
     solver_times: list[float] = []
     solver_iterations: list[int] = []
     previous_phase = ManipulationPhase.PREGRASP
+    previous_subtask_index = 0
     executed = 0
 
     total_ticks = min(case.max_frames, len(actions) + _FINAL_HOLD_TICKS)
@@ -222,7 +226,17 @@ def _run(case: Case) -> dict[str, Any]:
         action = actions[tick] if tick < len(actions) else actions[-1]
         commanded_closed = action.gripper_closed if tick < len(actions) else actions[-1].gripper_closed
         phase_observation = phase_classifier.update_from_data(
-            data, commanded_closed,
+            data,
+            commanded_closed,
+            phase_override=scripted_manipulation_phase(
+                action.phase,
+                commanded_closed,
+                previous_phase,
+                has_future_grasp=any(
+                    future.gripper_closed
+                    for future in actions[tick + 1:]
+                ),
+            ),
         )
         phase = phase_observation.phase
 
@@ -251,12 +265,23 @@ def _run(case: Case) -> dict[str, Any]:
             int(phase_observation.subtask_index),
         )
         if release_state.stage_key != semantic_key:
-            release_state.begin_stage(
-                semantic_key,
-                optimized_rotation=release_state.rotation_for_joint(joint_target),
-                nominal_rotation=target.rotation,
-            )
+            accepted_rotation = release_state.rotation_for_joint(joint_target)
+            if phase_observation.subtask_index != previous_subtask_index:
+                rebase_rotation_subtask(
+                    target,
+                    tolerance,
+                    release_state,
+                    stage_key=semantic_key,
+                    accepted_rotation=accepted_rotation,
+                )
+            else:
+                release_state.begin_stage(
+                    semantic_key,
+                    optimized_rotation=accepted_rotation,
+                    nominal_rotation=target.rotation,
+                )
         previous_phase = phase
+        previous_subtask_index = phase_observation.subtask_index
 
         if tick < len(actions):
             target.position, target.rotation = advance_reference_pose(
@@ -269,7 +294,7 @@ def _run(case: Case) -> dict[str, Any]:
 
         active_dofs[:] = True
         _, release_mask = configure_rotation_axis_tasks(
-            tolerance, (ranged, sqp, sqp_reduced),
+            tolerance, (ranged,),
         )
         active_dofs[3:] = ~release_mask
 
@@ -291,19 +316,20 @@ def _run(case: Case) -> dict[str, Any]:
         elif case.controller in ("sqp", "sqp_reduced"):
             solve_started = time.perf_counter()
             backend = sqp if case.controller == "sqp" else sqp_reduced
-            release_step = release_state.prepare_cycle(
-                target.rotation,
-                tolerance.frame,
+            (
+                joint_target,
+                diagnostics,
+                _,
                 release_mask,
-                -tolerance.negative_limits,
-                tolerance.positive_limits,
+                _,
+            ) = solve_stage_relative_target(
+                backend,
+                data,
+                target,
+                tolerance,
+                release_state,
+                active_dofs,
             )
-            joint_target, diagnostics = backend.solve(
-                data, target, active_dofs, tolerance.frame,
-                rotation_release_step=release_step,
-            )
-            if diagnostics.feasible:
-                release_state.commit(joint_target, release_step)
             solver_elapsed_ms = (time.perf_counter() - solve_started) * 1000.0
         else:
             solve_started = time.perf_counter()

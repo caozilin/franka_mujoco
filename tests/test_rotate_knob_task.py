@@ -73,7 +73,7 @@ def test_scene_has_three_fixed_upright_hinge_knobs() -> None:
         assert float(paddle.size[2]) > float(paddle.size[1])
 
 
-def test_seed_randomizes_size_color_and_initial_angle() -> None:
+def test_seed_randomizes_size_color_base_pose_and_initial_angle() -> None:
     model = load_scene_model(SCENE, "panda")
     data = mujoco.MjData(model)
     manager = SceneManager(model, loaded_scene=SCENE)
@@ -82,8 +82,10 @@ def test_seed_randomizes_size_color_and_initial_angle() -> None:
     observed_colors: set[tuple[int, int, int]] = set()
     observed_angles: set[float] = set()
     observed_base_yaws: set[float] = set()
+    observed_base_positions: set[tuple[float, float]] = set()
     for seed in range(128):
-        randomizer.apply(data, seed)
+        layout = randomizer.apply(data, seed)
+        assert len(layout.placements) == 1
         root_name = manager.active_body_names[0]
         size = root_name.rsplit("_", 1)[1]
         observed_sizes.add(size)
@@ -97,6 +99,9 @@ def test_seed_randomizes_size_color_and_initial_angle() -> None:
             float(data.qpos[int(joint.qposadr[0])]), 4,
         ))
         root = model.body(root_name)
+        observed_base_positions.add(tuple(
+            round(float(value), 4) for value in root.pos[:2]
+        ))
         observed_base_yaws.add(round(
             2.0 * float(np.arctan2(root.quat[3], root.quat[0])),
             4,
@@ -112,7 +117,10 @@ def test_seed_randomizes_size_color_and_initial_angle() -> None:
     assert max(observed_angles) <= np.deg2rad(15.0) + 1e-4
     assert min(observed_angles) < -np.deg2rad(13.0)
     assert max(observed_angles) > np.deg2rad(13.0)
-    assert observed_base_yaws == {0.0}
+    assert len(observed_base_positions) > 120
+    assert len(observed_base_yaws) > 120
+    assert min(observed_base_yaws) < -2.8
+    assert max(observed_base_yaws) > 2.8
 
 
 def test_scene_registers_one_clockwise_quarter_turn_task() -> None:

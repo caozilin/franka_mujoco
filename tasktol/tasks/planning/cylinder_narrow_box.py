@@ -139,10 +139,9 @@ class PlaceCylinderInNarrowBox:
         )
         radius = float(self.model.geom_size[cylinder_geom, 0])
         desired_center = data.site_xpos[interior_site].copy()
-        # Use the near half of the long-axis clearance.  The 15 mm offset is
-        # shared by all matched sizes (each has 25 mm clearance per end) and
-        # avoids a folded Panda wrist at the far-centre release pose.
-        desired_center -= 0.015 * box_rotation[:, 0]
+        # The interior site is the geometric centre of the matched narrow
+        # box. Release directly above it so both cylinders and blocks are
+        # placed at the requested centre rather than using a biased offset.
         desired_center[2] = (
             float(data.xpos[box_body, 2])
             + _BOX_HEIGHT_M
@@ -227,30 +226,6 @@ class PlaceCylinderInNarrowBox:
             False,
             release_phase,
             20,
-        )
-        retreat = release_position.copy()
-        retreat[2] += 0.100
-        append_blended_motion(
-            frames,
-            release_position,
-            placement_rotation,
-            retreat,
-            placement_rotation,
-            False,
-            release_phase,
-            lift_limits,
-            start_speed_m_s=0.0,
-            end_speed_m_s=lift_limits.linear_speed_m_s,
-        )
-        # Keep the release phase name through settling so the shared training
-        # runtime includes the retreat and the final wait before terminating.
-        append_dwell(
-            frames,
-            retreat,
-            placement_rotation,
-            False,
-            release_phase,
-            15,
         )
         return tuple(frames)
 

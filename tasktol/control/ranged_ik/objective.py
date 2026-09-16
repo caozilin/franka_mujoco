@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
@@ -42,6 +42,9 @@ class ObjectiveSettings:
     velocity_weight: float = 0.7
     acceleration_weight: float = 0.5
     jerk_weight: float = 0.3
+    # Optional exact quadratic one-step motion loss. Unlike ``velocity_weight``,
+    # this does not pass the joint increment through the groove function.
+    squared_delta_q_weight: float = 0.0
     joint_limit_weight: float = 0.1
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
@@ -54,6 +57,52 @@ class ObjectiveSettings:
     release_loss_offset: float = 0.05
     release_loss_gain: float = 0.95
     release_loss_power: float = 2.0
+    # Optional quadratic/SVD extension; legacy presets remain unchanged.
+    squared_acceleration_weight: float = 0.0
+    sigma_min_weight: float = 0.0
+    # J_bar = [J_position / length; J_rotation]. Fixed across task masks.
+    sigma_min_length_scale_m: float = 1.0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "squared_delta_q_weight",
+            "squared_acceleration_weight",
+            "sigma_min_weight",
+        ):
+            value = getattr(self, name)
+            if not np.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be finite and non-negative")
+        if (
+            not np.isfinite(self.sigma_min_length_scale_m)
+            or self.sigma_min_length_scale_m <= 0
+        ):
+            raise ValueError("sigma_min_length_scale_m must be finite and positive")
+
+    @classmethod
+    def delta_q_squared_sigma_min(
+        cls,
+        *,
+        motion_weight: float = 1.0,
+        acceleration_weight: float = 0.0,
+        sigma_min_weight: float = 1.0,
+        length_scale_m: float = 1.0,
+    ) -> "ObjectiveSettings":
+        """Extend delta-q² with second-difference² and negative sigma_min.
+
+        Cost = motion_weight * ||dq||² + acceleration_weight * ||d²q||²
+               - sigma_min_weight * sigma_min([Jp / length_scale_m; Jr]).
+        At fixed dt, the 1/2 and derivative time factors are absorbed into
+        these weights. The defaults are starting weights, not tuned values.
+        """
+        if not np.isfinite(motion_weight) or motion_weight < 0:
+            raise ValueError("motion_weight must be finite and non-negative")
+        return replace(
+            cls.delta_q_squared_only(),
+            squared_delta_q_weight=motion_weight,
+            squared_acceleration_weight=acceleration_weight,
+            sigma_min_weight=sigma_min_weight,
+            sigma_min_length_scale_m=length_scale_m,
+        )
 
     @classmethod
     def reference_defaults(cls) -> "ObjectiveSettings":
@@ -67,6 +116,42 @@ class ObjectiveSettings:
             joint_limit_weight=0.1,
             manipulability_weight=1.0,
             self_collision_weight=0.01,
+        )
+
+    @classmethod
+    def kinematic_only(cls) -> "ObjectiveSettings":
+        """Use only the four trajectory metrics used by the pre-stage guard."""
+        return cls(
+            position_weight=0.0,
+            rotation_weight=0.0,
+            velocity_weight=0.15,
+            acceleration_weight=0.30,
+            jerk_weight=0.30,
+            squared_delta_q_weight=0.0,
+            joint_limit_weight=0.0,
+            manipulability_weight=0.25,
+            self_collision_weight=0.0,
+            release_loss_weight=0.0,
+            release_loss_offset=0.0,
+            release_loss_gain=0.0,
+        )
+
+    @classmethod
+    def delta_q_squared_only(cls) -> "ObjectiveSettings":
+        """Minimize only ``||q_t - q_(t-1)||²`` under hard constraints."""
+        return cls(
+            position_weight=0.0,
+            rotation_weight=0.0,
+            velocity_weight=0.0,
+            acceleration_weight=0.0,
+            jerk_weight=0.0,
+            squared_delta_q_weight=1.0,
+            joint_limit_weight=0.0,
+            manipulability_weight=0.0,
+            self_collision_weight=0.0,
+            release_loss_weight=0.0,
+            release_loss_offset=0.0,
+            release_loss_gain=0.0,
         )
 
 
@@ -405,6 +490,25 @@ class RangedObjective:
                 self.motion.previous_state2,
             )
             parts["jerk"] = self.settings.jerk_weight * (float(groove(jerk, 0.0, self.groove_loss)) + 1.0)
+        if self.settings.squared_delta_q_weight != 0.0:
+            delta_q = q - self.motion.xopt
+            parts["delta_q_squared"] = (
+                self.settings.squared_delta_q_weight
+                * float(delta_q @ delta_q)
+            )
+        if self.settings.squared_acceleration_weight != 0.0:
+            second_difference = (
+                q - 2.0 * self.motion.xopt + self.motion.previous_state
+            )
+            parts["acceleration_squared"] = (
+                self.settings.squared_acceleration_weight
+                * float(second_difference @ second_difference)
+            )
+        if self.settings.sigma_min_weight != 0.0:
+            parts["sigma_min"] = (
+                -self.settings.sigma_min_weight
+                * self.minimum_singular_value(state)
+            )
         if self.settings.joint_limit_weight != 0.0:
             parts["joint_limits"] = self.settings.joint_limit_weight * (float(np.sum(swamp(q, self.kinematics.handles.joint_lower, self.kinematics.handles.joint_upper, self.limit_loss))) + q.size)
         if use_manipulability:
@@ -431,6 +535,16 @@ class RangedObjective:
             )
         total = float(sum(parts.values()))
         return (total, parts) if include_breakdown else total
+
+    def minimum_singular_value(self, state) -> float:
+        """Full 6-D metric, independent of pose task masks and target charts.
+
+        Rotating the angular rows into the tool frame is orthogonal and
+        preserves the singular values under this isotropic row scaling.
+        """
+        jacobian = state.jacobian.copy()
+        jacobian[:3] /= self.settings.sigma_min_length_scale_m
+        return float(np.linalg.svd(jacobian, compute_uv=False)[-1])
 
     def gradient(
         self,
@@ -588,6 +702,38 @@ class RangedObjective:
             + 3.0 * self.motion.previous_state
             - self.motion.previous_state2,
         )
+        if self.settings.squared_delta_q_weight != 0.0:
+            gradient += (
+                2.0
+                * self.settings.squared_delta_q_weight
+                * (q - self.motion.xopt)
+            )
+        if self.settings.squared_acceleration_weight != 0.0:
+            gradient += 2.0 * self.settings.squared_acceleration_weight * (
+                q - 2.0 * self.motion.xopt + self.motion.previous_state
+            )
+        if self.settings.sigma_min_weight != 0.0:
+            # Differentiate the actual SVD scalar at the current iterate.
+            # Do not reuse the legacy expensive-gradient cache across nearby
+            # q: the weakest singular direction can change there.
+            for index in range(q.size):
+                lo = max(lower[index], q[index] - epsilon)
+                hi = min(upper[index], q[index] + epsilon)
+                if hi <= lo:
+                    continue
+                samples = []
+                for coordinate in (lo, hi):
+                    probe = q.copy()
+                    probe[index] = coordinate
+                    probe_state = self.kinematics.evaluate(
+                        probe,
+                        include_manipulability=False,
+                        include_link_points=False,
+                    )
+                    samples.append(self.minimum_singular_value(probe_state))
+                gradient[index] -= self.settings.sigma_min_weight * (
+                    samples[1] - samples[0]
+                ) / (hi - lo)
         if self.settings.joint_limit_weight != 0.0:
             gradient += (
                 self.settings.joint_limit_weight
@@ -762,9 +908,22 @@ class RangedObjective:
             if name.startswith("pose_") and name not in tolerance_names
         )
         tolerance = sum(max(0.0, parts[name]) for name in tolerance_names)
-        smooth = sum(max(0.0, parts.get(name, 0.0)) for name in ("velocity", "acceleration", "jerk"))
+        smooth = sum(
+            max(0.0, parts.get(name, 0.0))
+            for name in (
+                "velocity",
+                "acceleration",
+                "jerk",
+                "delta_q_squared",
+                "acceleration_squared",
+            )
+        )
         joint_limits = max(0.0, parts.get("joint_limits", 0.0))
-        manipulability = max(0.0, parts.get("manipulability", 0.0))
+        # ``-sigma_min`` can make the raw optimizer objective negative. For
+        # the non-negative percentage chart, report its improvement magnitude.
+        manipulability = max(0.0, parts.get("manipulability", 0.0)) + max(
+            0.0, -parts.get("sigma_min", 0.0),
+        )
         self_collision = max(0.0, parts.get("self_collision", 0.0))
         return {
             "Pose tracking": max(0.0, pose),

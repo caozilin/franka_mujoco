@@ -19,6 +19,7 @@ from ..simulation.robots import get_robot_spec
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import TOLERANCE_MODE_DATASET_ORACLE
 from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
+from ..tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
@@ -106,20 +107,34 @@ def _preset_actions(
     environment: MuJoCoVLABenchmarkEnvironment,
     task_id: str,
     scene: str,
-) -> tuple[np.ndarray, ...]:
+) -> tuple[PolicyStep, ...]:
     assert environment.model is not None and environment.data is not None
     position, rotation = ee_pose(environment.data, environment.handles)
     executor = PresetTaskExecutor(environment.model, environment.handles)
     executor.start(task_id, scene, environment.data, position, rotation)
-    return tuple(
-        np.asarray(action.value, dtype=float).copy()
-        for action in executor.actions
-    )
+    result: list[PolicyStep] = []
+    previous = ManipulationPhase.PREGRASP
+    for index, action in enumerate(executor.actions):
+        phase = scripted_manipulation_phase(
+            action.phase,
+            action.gripper_closed,
+            previous,
+            has_future_grasp=any(
+                future.gripper_closed
+                for future in executor.actions[index + 1:]
+            ),
+        )
+        result.append(PolicyStep(
+            np.asarray(action.value, dtype=float),
+            phase_override=phase.key,
+        ))
+        previous = phase
+    return tuple(result)
 
 
-def _first_grasp_frame(actions: tuple[np.ndarray, ...]) -> int:
-    for index, action in enumerate(actions):
-        if float(action[6]) >= 0.0:
+def _first_grasp_frame(actions: tuple[PolicyStep, ...]) -> int:
+    for index, step in enumerate(actions):
+        if float(step.action[6]) >= 0.0:
             return index
     raise ValueError("preset task contains no gripper-close transition")
 
@@ -163,8 +178,7 @@ def _run_episode(
         block = preset_actions[start:min(
             start + case.replan_steps, handoff_frame,
         )]
-        policy_steps = tuple(PolicyStep(action) for action in block)
-        for policy_step in policy_steps:
+        for policy_step in block:
             observation, terminated = environment.step(policy_step)
             if terminated:
                 break

@@ -163,13 +163,28 @@ def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
         assert "future_action.rotation_in_base" not in source, relative_path
         assert "action.rotation_in_base" not in source, relative_path
 
-    # Stage handoff observes the accepted pose for reference transport but must not
-    # replace the independent action-integrated nominal branch.
+    # All tolerance-aware simulation paths share the same atomic subtask
+    # rebase instead of spelling their own nominal/release reset sequence.
     teleop_source = (PROJECT_ROOT / "tasktol/teleop/app.py").read_text(
         encoding="utf-8",
     )
     benchmark_source = (
         PROJECT_ROOT / "tasktol/benchmark/environment.py"
     ).read_text(encoding="utf-8")
-    assert "target.rotation = handoff_rotation.copy()" not in teleop_source
-    assert "self.target.rotation = handoff_rotation.copy()" not in benchmark_source
+    counterfactual_source = (
+        PROJECT_ROOT / "tasktol/counterfactual/runner.py"
+    ).read_text(encoding="utf-8")
+    for source in (
+        teleop_source,
+        benchmark_source,
+        counterfactual_source,
+    ):
+        assert "rebase_rotation_subtask(" in source
+        assert "solve_stage_relative_target(" in source
+        assert "clear_entry_offset" not in source
+
+    shared_backend_source = (
+        PROJECT_ROOT / "tasktol/tolerance/runtime.py"
+    ).read_text(encoding="utf-8")
+    assert "release_state.prepare_cycle(" in shared_backend_source
+    assert "release_state.commit(" in shared_backend_source

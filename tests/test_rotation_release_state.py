@@ -1,12 +1,15 @@
 import numpy as np
 import pytest
 
+from tasktol.control.dls import TargetPose
 from tasktol.geometry import (
     rotation_from_tolerance_coordinates,
     rotation_matrix,
     rotation_tolerance_coordinates,
 )
 from tasktol.tolerance.release_state import RotationReleaseState
+from tasktol.tolerance.runtime import rebase_rotation_subtask
+from tasktol.tolerance.state import RotationalToleranceState
 
 
 def _state(accepted: np.ndarray, nominal: np.ndarray) -> RotationReleaseState:
@@ -42,7 +45,7 @@ def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
     np.testing.assert_allclose(step.stage_reference_rotation(), accepted, atol=1e-12)
 
 
-def test_new_subtask_clears_previous_pre_post_handoff_offset() -> None:
+def test_new_subtask_rebases_nominal_and_release_origins_atomically() -> None:
     first_nominal = rotation_matrix(np.array((0.0, 0.35, 0.0)))
     pre_release = rotation_matrix(np.array((0.25, 0.0, 0.0)))
     first_actual = pre_release @ first_nominal
@@ -66,28 +69,35 @@ def test_new_subtask_clears_previous_pre_post_handoff_offset() -> None:
         atol=1e-12,
     )
 
-    # Starting subtask 1 removes subtask 0's handoff offset.  Keep the real
-    # accepted pose as physical history, but do not use it as the new zero.
+    # Starting subtask 1 makes the last accepted optimized command the new
+    # nominal zero rather than restoring the old planner orientation.
     previous_physical = post_step.stage_reference_rotation()
     second_nominal = rotation_matrix(np.array((-0.1, 0.2, 0.4)))
-    state.begin_stage(
-        ("pregrasp", 1),
-        optimized_rotation=previous_physical,
-        nominal_rotation=second_nominal,
-        clear_entry_offset=True,
+    target = TargetPose(np.zeros(3), second_nominal.copy())
+    tolerance = RotationalToleranceState()
+    tolerance.update_intent(np.array((0.1, 0.0, 0.0)), 0.1)
+    assert np.any(tolerance.intent_preference > 0.0)
+    rebase_rotation_subtask(
+        target,
+        tolerance,
+        state,
+        stage_key=("pregrasp", 1),
+        accepted_rotation=previous_physical,
     )
     second_step = state.prepare_cycle(
-        second_nominal, np.eye(3), np.zeros(3, dtype=bool),
+        target.rotation, np.eye(3), np.zeros(3, dtype=bool),
         np.zeros(3), np.zeros(3),
     )
 
+    np.testing.assert_allclose(target.rotation, previous_physical)
     np.testing.assert_allclose(
-        second_step.stage_reference_rotation(), second_nominal, atol=1e-12,
+        second_step.stage_reference_rotation(), previous_physical, atol=1e-12,
     )
     np.testing.assert_allclose(state.accepted_rotation, previous_physical)
-    assert not np.allclose(
-        second_step.stage_reference_rotation(), previous_physical,
+    np.testing.assert_allclose(
+        second_step.effective_box_baseline_error, 0.0, atol=1e-12,
     )
+    np.testing.assert_allclose(tolerance.intent_preference, 0.0)
 
 
 @pytest.mark.parametrize(

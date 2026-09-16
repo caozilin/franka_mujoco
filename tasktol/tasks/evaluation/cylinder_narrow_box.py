@@ -251,7 +251,6 @@ class CylinderNarrowBoxEvaluator:
             and self._ever_lifted
             and inside_xy
             and on_floor
-            and center_below_rim
             and support_contact
             and released
             and stable
@@ -263,6 +262,9 @@ class CylinderNarrowBoxEvaluator:
         self._last_conditions = {
             "inside_box": inside_xy,
             "on_box_floor": on_floor,
+            # Retain this as a diagnostic for dataset analysis, but do not use
+            # it as a success requirement: a tilted or upright object is valid
+            # once its footprint is inside the box and it is stably supported.
             "center_below_rim": bool(center_below_rim),
             "support_contact": support_contact,
             "released": released,

@@ -37,7 +37,14 @@ from ..data.task_sets import (
     tasks_for_scene_choice,
 )
 from ..simulation.robots import ROBOT_LABELS, ROBOT_UID_BY_LABEL, get_robot_spec
-from .window_layout import CAMERAS_WINDOW_TITLE, MAIN_WINDOW_TITLE, apply_saved_layout, load_layout, place_window_right_of
+from .window_layout import (
+    CAMERAS_WINDOW_TITLE,
+    MAIN_WINDOW_TITLE,
+    VIEWER_WINDOW_TITLE,
+    apply_saved_layout,
+    load_layout,
+    place_window_right_of,
+)
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,8 @@ class InputSnapshot:
     toggle_trajectory: bool
     play_trajectory: bool
     objective_weights: np.ndarray
+    loss_profile: str
+    sqp_loss_weights: np.ndarray
     controller_mode: str
     robot_uid: str
     scene_name: str
@@ -123,6 +132,10 @@ class KeyboardPanel:
     CONTROLLER_CHOICES = {
         "Single-step SQP": "sqp",
     }
+    LOSS_CHOICES = {
+        "Legacy RangedIK": "ranged",
+        "Δq² − σmin": "delta_q_squared_sigma_min",
+    }
     # Backwards-compatible name used by UI smoke tests and external launchers.
     CONTROLLER_LABEL = "Stage-relative SQP"
     DEFAULT_CONTROLLER_LABEL = "Single-step SQP"
@@ -137,6 +150,8 @@ class KeyboardPanel:
         initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
         initial_target_rotvec_deg: np.ndarray | None = None,
         initial_target_position: np.ndarray | None = None,
+        initial_loss_profile: str = "ranged",
+        initial_sqp_loss_weights: np.ndarray | None = None,
     ) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
@@ -148,6 +163,17 @@ class KeyboardPanel:
             self._objective_weights = np.append(self._objective_weights, 1.0)
         if self._objective_weights.shape != (9,):
             raise ValueError("Expected eight legacy or nine objective weights.")
+        if initial_loss_profile not in self.LOSS_CHOICES.values():
+            raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
+        self._initial_loss_profile = initial_loss_profile
+        new_weights = (
+            np.array((1.0, 0.0, 1.0), dtype=float)
+            if initial_sqp_loss_weights is None
+            else np.asarray(initial_sqp_loss_weights, dtype=float)
+        )
+        if new_weights.shape != (3,) or not np.all(np.isfinite(new_weights)):
+            raise ValueError("Expected three finite new SQP loss weights.")
+        self._sqp_loss_weights = np.clip(new_weights, 0.0, 1000.0)
         self.active_dofs = np.ones(6, dtype=bool)
         self.active_stage = 0
         self._transition_source_stage = 0
@@ -191,10 +217,21 @@ class KeyboardPanel:
         if camera_adjust_mode not in {"none", "main", "wrist"}:
             raise ValueError(f"Unknown camera adjustment mode: {camera_adjust_mode}")
         self.camera_adjust_mode = camera_adjust_mode
+        self._main_photo: ImageTk.PhotoImage | None = None
         self._wrist_photo: ImageTk.PhotoImage | None = None
         self._side_photo: ImageTk.PhotoImage | None = None
 
         self.root = tk.Tk()
+        self._loss_profile = tk.StringVar(
+            master=self.root, value=self._initial_loss_profile,
+        )
+        self._loss_profile_label = tk.StringVar(
+            master=self.root,
+            value=next(
+                label for label, value in self.LOSS_CHOICES.items()
+                if value == self._initial_loss_profile
+            ),
+        )
         self._tolerance_enabled = tk.BooleanVar(
             master=self.root, value=True,
         )
@@ -361,6 +398,18 @@ class KeyboardPanel:
         self._controller_selector.pack(side="left")
         self._controller_selector.bind(
             "<<ComboboxSelected>>", lambda _event: self.root.focus_force(),
+        )
+        tk.Label(controller_row, text="Loss:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
+        self._loss_selector = ttk.Combobox(
+            controller_row,
+            textvariable=self._loss_profile_label,
+            values=tuple(self.LOSS_CHOICES),
+            state="readonly",
+            width=19,
+        )
+        self._loss_selector.pack(side="left")
+        self._loss_selector.bind(
+            "<<ComboboxSelected>>", self._on_loss_profile_selected,
         )
         tk.Label(controller_row, text="Robot:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
         self._robot_selector = ttk.Combobox(
@@ -543,6 +592,37 @@ class KeyboardPanel:
         for entry in self._weight_entries:
             entry.bind("<KeyPress>", self._weight_entry_keypress)
             entry.bind("<Return>", lambda _event: self.root.focus_force())
+        loss_weights_row = tk.Frame(optimisation, bg="#18202a")
+        loss_weights_row.pack(anchor="w", pady=(3, 0))
+        tk.Label(
+            loss_weights_row,
+            text="New loss weights:",
+            font=("Segoe UI", 8, "bold"),
+            fg="#f5b041",
+            bg="#18202a",
+        ).pack(side="left", padx=(7, 5))
+        self._sqp_loss_weight_vars = [
+            tk.StringVar(value=f"{value:g}") for value in self._sqp_loss_weights
+        ]
+        self._sqp_loss_weight_entries = []
+        for label, variable in zip(
+            ("Δq²", "Δ²q²", "σmin"),
+            self._sqp_loss_weight_vars,
+            strict=True,
+        ):
+            tk.Label(
+                loss_weights_row, text=label, font=("Consolas", 8),
+                fg="#aab7c4", bg="#18202a",
+            ).pack(side="left", padx=(5, 2))
+            entry = tk.Entry(
+                loss_weights_row, textvariable=variable, width=6,
+                justify="right", font=("Consolas", 8),
+            )
+            entry.pack(side="left", padx=(0, 4))
+            entry.bind("<KeyPress>", self._weight_entry_keypress)
+            entry.bind("<Return>", lambda _event: self.root.focus_force())
+            self._sqp_loss_weight_entries.append(entry)
+        self._update_loss_profile_widget_state()
         # Read-only live value of 0.05 + 0.95*a^2.  It is redrawn with the
         # penalty chart every telemetry cycle, but is deliberately not an
         # Entry because it is optimizer output rather than a user setting.
@@ -629,6 +709,13 @@ class KeyboardPanel:
         ).grid(row=1, column=1, pady=(0, 3))
         self.wrist_image = tk.Label(camera_grid, bg="#101820"); self.wrist_image.grid(row=2, column=0, padx=(0, 8))
         self.side_image = tk.Label(camera_grid, bg="#101820"); self.side_image.grid(row=2, column=1)
+        self.viewer = tk.Toplevel(self.root)
+        self.viewer.title(VIEWER_WINDOW_TITLE)
+        self.viewer.geometry(f"1200x900+{camera_x}+430")
+        self.viewer.configure(bg="#101820")
+        self.viewer.protocol("WM_DELETE_WINDOW", self.close)
+        self.main_image = tk.Label(self.viewer, bg="#101820")
+        self.main_image.pack(fill="both", expand=True)
         self._refresh_camera_state()
         self.root.update_idletasks()
         self.root.after_idle(self._place_initial_windows)
@@ -636,7 +723,7 @@ class KeyboardPanel:
     def _place_initial_windows(self) -> None:
         """Restore a captured layout, or make the camera panel flush to the right."""
         saved_layout = load_layout()
-        if "main" in saved_layout or "cameras" in saved_layout:
+        if "main" in saved_layout or "cameras" in saved_layout or "viewer" in saved_layout:
             apply_saved_layout(
                 self.root.winfo_id(),
                 "main",
@@ -644,8 +731,15 @@ class KeyboardPanel:
                 minimum_height=self.MINIMUM_PANEL_HEIGHT,
             )
             apply_saved_layout(self.wrist.winfo_id(), "cameras")
+            apply_saved_layout(self.viewer.winfo_id(), "viewer")
         else:
             place_window_right_of(self.root.winfo_id(), self.wrist.winfo_id())
+
+    def main_camera_frame(self, main_rgb: np.ndarray) -> None:
+        """Update the fixed front-camera preview."""
+        self._main_photo = ImageTk.PhotoImage(Image.fromarray(main_rgb))
+
+        self.main_image.configure(image=self._main_photo)
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
@@ -680,6 +774,21 @@ class KeyboardPanel:
                 )
             self.chart.create_rectangle(bar_left, y, bar_right, y + 14, fill="#263746", outline="")
             self.chart.create_rectangle(bar_left, y, bar_left + bar_width * percent / 100.0, y + 14, fill=color, outline=""); self.chart.create_text(bar_right + 20, y + 7, text=f"{percent:5.1f}%  {value:8.2f}", anchor="w", fill="#e8edf2", font=("Consolas", 8))
+
+    def _on_loss_profile_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self._update_loss_profile_widget_state()
+        self.root.focus_force()
+
+    def _update_loss_profile_widget_state(self) -> None:
+        profile = self.LOSS_CHOICES.get(
+            self._loss_profile_label.get(), self._loss_profile.get(),
+        )
+        self._loss_profile.set(profile)
+        legacy = profile == "ranged"
+        for entry in self._weight_entries:
+            entry.configure(state="normal" if legacy else "disabled")
+        for entry in self._sqp_loss_weight_entries:
+            entry.configure(state="normal")
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         """Draw position and axis-angle errors as two compact 3-row columns."""
@@ -1162,6 +1271,13 @@ class KeyboardPanel:
                 if np.isfinite(value): self._objective_weights[index] = np.clip(value, 0.0, 1000.0)
             except ValueError:
                 pass
+        for index, variable in enumerate(self._sqp_loss_weight_vars):
+            try:
+                value = float(variable.get())
+                if np.isfinite(value):
+                    self._sqp_loss_weights[index] = np.clip(value, 0.0, 1000.0)
+            except ValueError:
+                pass
         try:
             seed = int(self._domain_seed.get().strip())
             if not -1 <= seed < (1 << 63):
@@ -1206,8 +1322,9 @@ class KeyboardPanel:
         ].copy()
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
         controller_mode = self.CONTROLLER_CHOICES[self._controller_mode.get()]
+        loss_profile = self._loss_profile.get()
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), controller_mode, robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -1300,5 +1417,5 @@ class KeyboardPanel:
             self._draw_penalty_chart(diagnostics.task_penalties)
     def close(self) -> None:
         self.running = False
-        try: self.root.destroy(); self.wrist.destroy()
+        try: self.root.destroy(); self.wrist.destroy(); self.viewer.destroy()
         except tk.TclError: pass

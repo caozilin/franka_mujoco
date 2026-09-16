@@ -4,10 +4,13 @@ import inspect
 import sys
 from types import SimpleNamespace
 
+import numpy as np
+
 from main import _DEFAULT_SCENE, _DEFAULT_SCENE_GROUP, _remove_option
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
 from tasktol.teleop.app import _resolved_initial_scene_choice, parse_args
+from tasktol.teleop import ui as teleop_ui
 from tasktol.teleop.ui import KeyboardPanel
 
 
@@ -16,6 +19,11 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     args = parse_args()
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
+    assert args.sqp_loss == "ranged"
+    assert KeyboardPanel.LOSS_CHOICES == {
+        "Legacy RangedIK": "ranged",
+        "Δq² − σmin": "delta_q_squared_sigma_min",
+    }
 
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
@@ -49,3 +57,38 @@ def test_numeric_entries_preserve_clipboard_shortcuts() -> None:
     for keysym, state in (("c", 0x0004), ("v", 0x0004), ("Insert", 0x0001)):
         event = SimpleNamespace(keysym=keysym, state=state)
         assert panel._weight_entry_keypress(event) is None
+
+
+def test_camera_frames_update_independent_main_and_existing_previews(monkeypatch) -> None:
+    photos: list[object] = []
+    monkeypatch.setattr(
+        teleop_ui.ImageTk,
+        "PhotoImage",
+        lambda image: photos.append(image) or image,
+    )
+    configured: dict[str, object] = {}
+    panel = KeyboardPanel.__new__(KeyboardPanel)
+    for name in ("main", "wrist", "side"):
+        setattr(
+            panel,
+            f"{name}_image",
+            SimpleNamespace(
+                configure=lambda *, image, name=name: configured.__setitem__(
+                    name, image,
+                ),
+            ),
+        )
+
+    frames = tuple(
+        np.full((3, 4, 3), value, dtype=np.uint8)
+        for value in (10, 20, 30)
+    )
+    panel.main_camera_frame(frames[0])
+    panel.camera_frames(*frames[1:])
+
+    assert len(photos) == 3
+    assert configured == {
+        "main": panel._main_photo,
+        "wrist": panel._wrist_photo,
+        "side": panel._side_photo,
+    }

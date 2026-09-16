@@ -136,30 +136,42 @@ class RotationReleaseState:
         *,
         optimized_rotation: np.ndarray,
         nominal_rotation: np.ndarray,
-        clear_entry_offset: bool = False,
         rotation_for_joint: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
-        """Capture one stage handoff, optionally starting a clean subtask.
+        """Capture one physical/nominal handoff within a subtask.
 
         Within a subtask, the physical handoff anchors the next stage so a
-        Pre-grasp realization is transported through Post-grasp.  At the next
-        subtask boundary, ``clear_entry_offset`` anchors the new reference to
-        its own nominal pose instead.  The accepted physical pose is retained
-        independently and is never fabricated as nominal.
+        Pre-grasp realization is transported through Post-grasp. Subtask
+        boundaries must use :meth:`rebase_subtask` so the physical and nominal
+        origins are changed atomically instead of restoring an old nominal
+        orientation.
         """
         optimized = np.asarray(optimized_rotation, dtype=float)
         nominal = np.asarray(nominal_rotation, dtype=float)
         if optimized.shape != (3, 3) or nominal.shape != (3, 3):
             raise ValueError("Handoff rotations must have shape (3, 3)")
         self.stage_key = stage_key
-        self.stage_handoff_rotation = (
-            nominal.copy() if clear_entry_offset else optimized.copy()
-        )
+        self.stage_handoff_rotation = optimized.copy()
         self.stage_handoff_nominal_rotation = nominal.copy()
         self.accepted_rotation = optimized.copy()
         self.accepted_nominal_rotation = nominal.copy()
         if rotation_for_joint is not None:
             self.rotation_for_joint = rotation_for_joint
+
+    def rebase_subtask(
+        self,
+        stage_key: Hashable,
+        rotation: np.ndarray,
+    ) -> None:
+        """Start a subtask with zero accumulated rotational release."""
+        anchor = np.asarray(rotation, dtype=float)
+        if anchor.shape != (3, 3) or not np.all(np.isfinite(anchor)):
+            raise ValueError("Subtask rotation must be a finite 3x3 matrix")
+        self.stage_key = stage_key
+        self.stage_handoff_rotation = anchor.copy()
+        self.stage_handoff_nominal_rotation = anchor.copy()
+        self.accepted_rotation = anchor.copy()
+        self.accepted_nominal_rotation = anchor.copy()
 
     def prepare_cycle(
         self,

@@ -38,6 +38,33 @@ class ManipulationPhase(IntEnum):
             raise ValueError(f"Unknown manipulation phase: {value!r}") from error
 
 
+def scripted_manipulation_phase(
+    label: str,
+    gripper_closed: bool,
+    previous: ManipulationPhase,
+    *,
+    has_future_grasp: bool,
+) -> ManipulationPhase:
+    """Map a planned action plus lookahead onto the canonical four stages.
+
+    The lookahead is what separates a terminal open hold from the open
+    approach of another subtask. Finger aperture alone cannot make that
+    semantic distinction.
+    """
+    normalized = str(label).casefold()
+    if gripper_closed:
+        if "close gripper" in normalized:
+            return ManipulationPhase.GRASP
+        return ManipulationPhase.POSTGRASP
+    if previous in (ManipulationPhase.GRASP, ManipulationPhase.POSTGRASP):
+        return ManipulationPhase.RELEASE
+    if previous is ManipulationPhase.RELEASE:
+        if "release" in normalized or not has_future_grasp:
+            return ManipulationPhase.RELEASE
+        return ManipulationPhase.PREGRASP
+    return ManipulationPhase.PREGRASP
+
+
 @dataclass(frozen=True)
 class PhaseObservation:
     phase: ManipulationPhase
@@ -125,6 +152,8 @@ class PhaseClassifier:
         self,
         finger_positions: np.ndarray,
         commanded_closed: bool,
+        *,
+        phase_override: ManipulationPhase | None = None,
     ) -> PhaseObservation:
         positions = np.asarray(finger_positions, dtype=float)
         if positions.shape != (2,) or not np.all(np.isfinite(positions)):
@@ -149,7 +178,13 @@ class PhaseClassifier:
         else:
             self._stable_width_frames += 1
 
-        if self._previous_positions is None and not commanded_closed:
+        if phase_override is not None:
+            phase = ManipulationPhase(phase_override)
+            if phase in (ManipulationPhase.GRASP, ManipulationPhase.POSTGRASP) and not commanded_closed:
+                raise ValueError("closed manipulation phases require a closed command")
+            if phase in (ManipulationPhase.PREGRASP, ManipulationPhase.RELEASE) and commanded_closed:
+                raise ValueError("open manipulation phases require an open command")
+        elif self._previous_positions is None and not commanded_closed:
             # A rollout starts with an already-open gripper in Pre-grasp.
             phase = ManipulationPhase.PREGRASP
         elif commanded_closed:
@@ -197,8 +232,13 @@ class PhaseClassifier:
         self,
         data: mujoco.MjData,
         commanded_closed: bool,
+        *,
+        phase_override: ManipulationPhase | None = None,
     ) -> PhaseObservation:
-        return self.update(self.finger_positions(data), commanded_closed)
+        return self.update(
+            self.finger_positions(data), commanded_closed,
+            phase_override=phase_override,
+        )
 
     def finger_positions(self, data: mujoco.MjData) -> np.ndarray:
         """Return two normalized physical finger openings in metres."""

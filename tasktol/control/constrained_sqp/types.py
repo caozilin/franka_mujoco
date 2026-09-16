@@ -25,3 +25,7 @@ class SQPSettings:
     # iterate stays in this small joint-space neighbourhood.
     expensive_gradient_refresh_rad: float = 0.015
     use_nullspace_reduction: bool = False
+    # Permit an internal constraint-only restoration phase when the current
+    # warm start is infeasible (for example after a trajectory phase changes
+    # from ranged to strict orientation constraints).
+    elastic_phase_one: bool = False

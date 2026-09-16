@@ -165,12 +165,70 @@ class FullSpaceSQPSolver:
     def _solve_reduced_qp(
         self, hessian, gradient, equality_matrix, equality_rhs,
         inequality_matrix, inequality_rhs, tolerance,
+        equality_block_size: int | None = None,
     ):
         """Eliminate linearized equalities and solve the reduced QP."""
-        particular, *_ = np.linalg.lstsq(equality_matrix, equality_rhs, rcond=1e-10)
-        _, singular, vt = np.linalg.svd(equality_matrix, full_matrices=True)
-        rank = int(np.sum(singular > 1e-10 * max(float(singular[0]), 1.0))) if singular.size else 0
-        null = vt[rank:].T
+        particular: np.ndarray
+        null: np.ndarray
+        structured = bool(
+            equality_block_size is not None
+            and equality_block_size > 0
+            and equality_matrix.shape[1] % equality_block_size == 0
+        )
+        if structured:
+            block_size = int(equality_block_size)
+            particular = np.zeros(equality_matrix.shape[1])
+            local_nulls: list[tuple[slice, np.ndarray]] = []
+            covered_rows = np.zeros(equality_matrix.shape[0], dtype=bool)
+            for start in range(0, equality_matrix.shape[1], block_size):
+                columns = slice(start, start + block_size)
+                rows = np.flatnonzero(np.any(
+                    np.abs(equality_matrix[:, columns]) > 1e-14,
+                    axis=1,
+                ))
+                if np.any(covered_rows[rows]):
+                    structured = False
+                    break
+                covered_rows[rows] = True
+                local = equality_matrix[rows, columns]
+                local_rhs = equality_rhs[rows]
+                local_particular, *_ = np.linalg.lstsq(
+                    local, local_rhs, rcond=1e-10,
+                )
+                particular[columns] = local_particular
+                _, singular, vt = np.linalg.svd(local, full_matrices=True)
+                rank = (
+                    int(np.sum(
+                        singular
+                        > 1e-10 * max(float(singular[0]), 1.0)
+                    ))
+                    if singular.size else 0
+                )
+                local_nulls.append((columns, vt[rank:].T))
+            if structured and not np.all(covered_rows):
+                structured = False
+            if structured:
+                reduced_size = sum(value.shape[1] for _, value in local_nulls)
+                null = np.zeros((equality_matrix.shape[1], reduced_size))
+                offset = 0
+                for columns, value in local_nulls:
+                    width = value.shape[1]
+                    null[columns, offset:offset + width] = value
+                    offset += width
+        if not structured:
+            particular, *_ = np.linalg.lstsq(
+                equality_matrix, equality_rhs, rcond=1e-10,
+            )
+            _, singular, vt = np.linalg.svd(
+                equality_matrix, full_matrices=True,
+            )
+            rank = (
+                int(np.sum(
+                    singular > 1e-10 * max(float(singular[0]), 1.0)
+                ))
+                if singular.size else 0
+            )
+            null = vt[rank:].T
         if null.shape[1] == 0:
             from .qp import QPResult
             residual = float(np.linalg.norm(equality_matrix @ particular - equality_rhs, ord=np.inf))
@@ -207,6 +265,7 @@ class FullSpaceSQPSolver:
         objective_gradient: Callable[[np.ndarray], np.ndarray] | None = None,
         *,
         elastic_phase_one: bool = False,
+        equality_block_size: int | None = None,
     ) -> SQPSolverResult:
         started = time.perf_counter()
         q = np.clip(np.asarray(seed, dtype=float).copy(), lower, upper)
@@ -295,16 +354,16 @@ class FullSpaceSQPSolver:
                 # lets an infeasible iterate reduce a distant hard-pose error
                 # over several bounded SQP steps. Once feasible, the ordinary
                 # exact-equality QP below is restored, so final constraints
-                # remain hard.
+                # remain hard.  Phase-I deliberately excludes the user's soft
+                # objective: feasibility restoration must not depend on which
+                # Block loss will be optimized after entering the feasible
+                # manifold.
                 penalty = self.settings.merit_penalty
                 qp_hessian = (
-                    hessian
+                    np.eye(q.size)
                     + penalty * equality_jacobian.T @ equality_jacobian
                 )
-                qp_gradient = (
-                    gradient
-                    + penalty * equality_jacobian.T @ values.equality
-                )
+                qp_gradient = penalty * equality_jacobian.T @ values.equality
                 qp_equality_jacobian = np.empty((0, q.size))
                 qp_equality_rhs = np.empty(0)
             else:
@@ -346,6 +405,7 @@ class FullSpaceSQPSolver:
                     qp_hessian, qp_gradient, qp_equality_jacobian,
                     qp_equality_rhs, inequality_matrix, inequality_rhs,
                     self.settings.inequality_tolerance,
+                    equality_block_size,
                 )
             qp_iterations += qp_result.iterations
             if box_only and not qp_result.success:
@@ -408,11 +468,15 @@ class FullSpaceSQPSolver:
                 status = "converged"
                 break
 
-            merit = cost + self.settings.merit_penalty * values.violation_l1
-            merit_direction = (
-                float(gradient @ step)
-                - self.settings.merit_penalty * values.violation_l1
-            )
+            if phase_one:
+                merit = self.settings.merit_penalty * values.violation_l1
+                merit_direction = -merit
+            else:
+                merit = cost + self.settings.merit_penalty * values.violation_l1
+                merit_direction = (
+                    float(gradient @ step)
+                    - self.settings.merit_penalty * values.violation_l1
+                )
             accepted = False
             best: tuple[float, np.ndarray, float, ConstraintValues] | None = None
             alpha = 1.0
@@ -421,7 +485,10 @@ class FullSpaceSQPSolver:
                 candidate_cost = objective(candidate)
                 candidate_values = constraints(candidate)
                 candidate_merit = (
-                    candidate_cost
+                    self.settings.merit_penalty
+                    * candidate_values.violation_l1
+                    if phase_one
+                    else candidate_cost
                     + self.settings.merit_penalty
                     * candidate_values.violation_l1
                 )

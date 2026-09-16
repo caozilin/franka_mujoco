@@ -8,8 +8,6 @@ import mujoco
 from ..config import TELEOP_DT
 from ..simulation.robot import RobotHandles
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.constrained_sqp import ConstrainedSQPIK
-from ..control.dls import TargetPose
 from ..tasks.evaluation.types import TaskEvaluator
 
 
@@ -53,21 +51,6 @@ def advance_preset_physics_step(
     data.ctrl[handles.gripper_id] = gripper_ctrl
     mujoco.mj_step(model, data)
     return joint_command, gripper_ctrl, interpolation_elapsed
-
-
-def solve_preset_target(
-    controller: ConstrainedSQPIK,
-    data: mujoco.MjData,
-    target: TargetPose,
-    active_dofs: np.ndarray,
-    tolerance_frame: np.ndarray | None = None,
-    rotation_release_step=None,
-):
-    """Single target solve entry shared by UI and offline preset execution."""
-    return controller.solve(
-        data, target, active_dofs, tolerance_frame,
-        rotation_release_step=rotation_release_step,
-    )
 
 
 def observe_preset_physics(

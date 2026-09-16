@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Hashable
 import numpy as np
 
+from ..control.constrained_sqp import ConstrainedSQPIK
+from ..control.dls import TargetPose
 from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
+from .release_state import RotationReleaseState
 from .state import RotationalToleranceState
 
 
@@ -70,7 +74,77 @@ def configure_rotation_axis_tasks(
     return tasks, release_mask
 
 
+def rebase_rotation_subtask(
+    target: TargetPose,
+    tolerance: RotationalToleranceState,
+    release_state: RotationReleaseState,
+    *,
+    stage_key: Hashable,
+    accepted_rotation: np.ndarray,
+) -> np.ndarray:
+    """Atomically make an accepted optimized rotation the new nominal zero.
+
+    Every simulation entry point must use this operation at a real subtask
+    boundary. It resets the action-integrated nominal branch, the persistent
+    release coordinates, and all stage-local tolerance filter/intent history
+    as one state transition.
+    """
+    anchor = np.asarray(accepted_rotation, dtype=float)
+    if anchor.shape != (3, 3) or not np.all(np.isfinite(anchor)):
+        raise ValueError("Accepted rotation must be a finite 3x3 matrix")
+    target.rotation = anchor.copy()
+    tolerance.reset_subtask_history()
+    release_state.rebase_subtask(stage_key, anchor)
+    return anchor.copy()
+
+
+def solve_stage_relative_target(
+    controller: ConstrainedSQPIK,
+    data: object,
+    target: TargetPose,
+    tolerance: RotationalToleranceState,
+    release_state: RotationReleaseState,
+    active_dofs: np.ndarray,
+):
+    """Execute one canonical stage-relative rotational SQP cycle.
+
+    This is the single backend used by interactive, benchmark, and
+    counterfactual simulation. It owns task installation, the frozen release
+    snapshot, the solve, and the feasible-state commit.
+    """
+    rotation_tasks, release_mask = configure_rotation_axis_tasks(
+        tolerance, (controller,),
+    )
+    active_dofs[:3] = True
+    active_dofs[3:] = ~release_mask
+    release_step = release_state.prepare_cycle(
+        target.rotation,
+        tolerance.frame,
+        release_mask,
+        -tolerance.negative_limits,
+        tolerance.positive_limits,
+    )
+    joint_target, diagnostics = controller.solve(
+        data,
+        target,
+        active_dofs,
+        tolerance.frame,
+        rotation_release_step=release_step,
+    )
+    if diagnostics.feasible:
+        release_state.commit(joint_target, release_step)
+    return (
+        joint_target,
+        diagnostics,
+        rotation_tasks,
+        release_mask,
+        release_step,
+    )
+
+
 __all__ = (
     "advance_reference_pose",
     "configure_rotation_axis_tasks",
+    "rebase_rotation_subtask",
+    "solve_stage_relative_target",
 )

@@ -26,6 +26,7 @@ from ..policies.openpi.client import (
 from ..policies.base import PolicyStep
 from ..simulation.robot import ee_pose
 from ..simulation.robots import get_robot_spec
+from ..tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
@@ -196,14 +197,31 @@ def _preset_actions(
     environment: MuJoCoVLABenchmarkEnvironment,
     task_id: str,
     scene: str,
-) -> tuple[np.ndarray, ...]:
+) -> tuple[PolicyStep, ...]:
     assert environment.model is not None and environment.data is not None
     position, rotation = ee_pose(environment.data, environment.handles)
     executor = PresetTaskExecutor(environment.model, environment.handles)
     executor.start(
         task_id, scene, environment.data, position, rotation,
     )
-    return tuple(np.asarray(action.value, dtype=float) for action in executor.actions)
+    result: list[PolicyStep] = []
+    previous = ManipulationPhase.PREGRASP
+    for index, action in enumerate(executor.actions):
+        phase = scripted_manipulation_phase(
+            action.phase,
+            action.gripper_closed,
+            previous,
+            has_future_grasp=any(
+                future.gripper_closed
+                for future in executor.actions[index + 1:]
+            ),
+        )
+        result.append(PolicyStep(
+            np.asarray(action.value, dtype=float),
+            phase_override=phase.key,
+        ))
+        previous = phase
+    return tuple(result)
 
 
 def _generate_episode(
@@ -241,13 +259,15 @@ def _generate_episode(
         actions = actions[:maximum_steps]
         for start in range(0, len(actions), config.replan_steps):
             block = actions[start:start + config.replan_steps]
-            policy_steps = tuple(PolicyStep(action) for action in block)
-            for policy_step in policy_steps:
+            for policy_step in block:
                 environment.step(policy_step)
         environment.result()
     finally:
         environment.close()
-    return episode_dir / "rollout.json", actions
+    return (
+        episode_dir / "rollout.json",
+        tuple(step.action.copy() for step in actions),
+    )
 
 
 def _action_response(record: dict[str, Any]) -> np.ndarray:

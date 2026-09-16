@@ -16,7 +16,12 @@ from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import get_robot_spec
 from tasktol.simulation.scenes import (
     GEOMETRY_PLATE_CUBE_SCENE,
+    GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+    GEOMETRY_REGION_CUBE_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    UNSEEN_BOX_REGION_SCENE,
     SceneManager,
 )
 from tasktol.tasks.catalog import CUBE_TO_PLATE_TASK, PLACE_OBJECT_ON_PAPER_TASK
@@ -106,6 +111,75 @@ def test_each_seed_has_one_matching_object_and_decal_with_random_yaws() -> None:
     }
     assert len(yaw_pairs) > 200
     assert any(abs(object_yaw - decal_yaw) > 0.5 for object_yaw, decal_yaw in yaw_pairs)
+
+
+@pytest.mark.parametrize(
+    "scene_name",
+    (
+        SCENE,
+        GEOMETRY_REGION_BOX_LYING_SCENE,
+        GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
+        GEOMETRY_REGION_CUBE_SCENE,
+        GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+        UNSEEN_BOX_REGION_SCENE,
+    ),
+)
+def test_all_white_region_scenes_randomize_source_and_target_xy(
+    scene_name: str,
+) -> None:
+    model = load_scene_model(scene_name, "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=scene_name)
+    manager.activate(data, scene_name)
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    source_positions: set[tuple[float, float]] = set()
+    target_positions: set[tuple[float, float]] = set()
+    for seed in range(16):
+        layout = randomizer.apply(data, seed, variant_index=0)
+        source = next(
+            item for item in manager.layout_objects(data)
+            if item.body_name.startswith("paper_object_")
+            or item.body_name == "ycb_sugar_box"
+        )
+        target = next(
+            item for item in manager.layout_objects(data)
+            if item.body_name.startswith("paper_decal_")
+            or item.body_name == "unseen_box_white_region"
+        )
+        source_positions.add(tuple(np.round(source.position[:2], 8)))
+        target_positions.add(tuple(np.round(target.position[:2], 8)))
+        assert layout.minimum_clearance_m >= randomizer.limits.minimum_clearance_m
+    assert len(source_positions) == 16
+    assert len(target_positions) == 16
+
+
+@pytest.mark.parametrize(
+    "scene_name",
+    (GEOMETRY_REGION_BOX_UPRIGHT_SCENE, UNSEEN_BOX_REGION_SCENE),
+)
+def test_upright_boxes_do_not_stay_aligned_with_white_region(
+    scene_name: str,
+) -> None:
+    model = load_scene_model(scene_name, "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=scene_name)
+    manager.activate(data, scene_name)
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    relative_yaws: set[float] = set()
+    for seed in range(32):
+        layout = randomizer.apply(data, seed, variant_index=0)
+        assert len(layout.placements) == 2
+        object_yaw, region_yaw = (
+            placement.yaw_rad for placement in layout.placements
+        )
+        relative_yaw = float(np.arctan2(
+            np.sin(object_yaw - region_yaw),
+            np.cos(object_yaw - region_yaw),
+        ))
+        assert not np.isclose(relative_yaw, 0.0, atol=1e-8)
+        relative_yaws.add(round(relative_yaw, 6))
+    assert len(relative_yaws) == 32
 
 
 def test_every_decal_is_one_centimetre_larger_in_each_dimension() -> None:

@@ -159,6 +159,8 @@ class EvaluationRecorder:
         self._previous_acceleration: np.ndarray | None = None
         self._sums = np.zeros(6)
         self._exceeded = 0
+        self.last_acceleration_norm = 0.0
+        self.last_jerk_norm = 0.0
 
     def toggle(self) -> bool:
         if self.recording:
@@ -174,6 +176,8 @@ class EvaluationRecorder:
         self._previous_q = self._previous_velocity = self._previous_acceleration = None
         self._sums.fill(0.0)
         self._exceeded = 0
+        self.last_acceleration_norm = 0.0
+        self.last_jerk_norm = 0.0
 
     def stop(self) -> None:
         """Freeze the current summary without clearing it."""
@@ -201,6 +205,8 @@ class EvaluationRecorder:
         velocity = np.zeros_like(q) if self._previous_q is None else (q - self._previous_q) / dt
         acceleration = np.zeros_like(q) if self._previous_velocity is None else (velocity - self._previous_velocity) / dt
         jerk = np.zeros_like(q) if self._previous_acceleration is None else (acceleration - self._previous_acceleration) / dt
+        self.last_acceleration_norm = float(np.linalg.norm(acceleration))
+        self.last_jerk_norm = float(np.linalg.norm(jerk))
         movement = 0.0 if self._previous_q is None else float(np.linalg.norm(q - self._previous_q))
         normalized_movement = (
             movement
@@ -345,6 +351,12 @@ class MultiRateEvaluationRecorder:
         self._reference_goal_rotation = np.eye(3)
         self._optimized_q: np.ndarray | None = None
         self._pending_endpoint = False
+        self._control_interval_index = -1
+        self._derivative_traces: dict[str, list[tuple[int, float, float]]] = {
+            "optimized_10hz": [],
+            "filtered_100hz": [],
+            "actual_1khz": [],
+        }
 
     @property
     def recording(self) -> bool:
@@ -369,6 +381,9 @@ class MultiRateEvaluationRecorder:
         self._pending_endpoint = False
         self._downsample_count = 0
         self._filter.reset()
+        self._control_interval_index = -1
+        for trace in self._derivative_traces.values():
+            trace.clear()
 
     def stop(self) -> None:
         self._optimized.stop()
@@ -392,6 +407,8 @@ class MultiRateEvaluationRecorder:
         reference_goal_position: np.ndarray,
         reference_goal_rotation: np.ndarray,
         optimized_q: np.ndarray | None,
+        *,
+        interval_index: int | None = None,
     ) -> None:
         """Register one controller interval without depending on its solver."""
         self._reference_start_position = reference_start_position.copy()
@@ -401,7 +418,45 @@ class MultiRateEvaluationRecorder:
         self._optimized_q = (
             None if optimized_q is None else np.asarray(optimized_q, dtype=float).copy()
         )
+        self._control_interval_index = (
+            self._control_interval_index + 1
+            if interval_index is None else int(interval_index)
+        )
         self._pending_endpoint = self.recording
+
+    def derivative_trace(self, domain: str) -> np.ndarray:
+        """Return ``[control_interval, ||a||, ||j||]`` diagnostic samples."""
+        if domain not in self._derivative_traces:
+            raise ValueError(f"Unsupported derivative trace domain: {domain!r}")
+        return np.asarray(self._derivative_traces[domain], dtype=float).reshape(-1, 3)
+
+    def boundary_extrema(
+        self,
+        interval_index: int,
+        *,
+        radius_control_intervals: int = 3,
+    ) -> dict[str, dict[str, float | int]]:
+        """Return local derivative peaks around one semantic phase boundary."""
+        if radius_control_intervals < 0:
+            raise ValueError("Boundary radius must be non-negative")
+        lower = int(interval_index) - radius_control_intervals
+        upper = int(interval_index) + radius_control_intervals
+        result: dict[str, dict[str, float | int]] = {}
+        for domain in self._derivative_traces:
+            values = self.derivative_trace(domain)
+            selected = values[
+                (values[:, 0] >= lower) & (values[:, 0] <= upper)
+            ] if values.size else values
+            result[domain] = {
+                "samples": int(len(selected)),
+                "max_joint_acceleration_norm_rad_s2": (
+                    float(np.max(selected[:, 1])) if len(selected) else 0.0
+                ),
+                "max_joint_jerk_norm_rad_s3": (
+                    float(np.max(selected[:, 2])) if len(selected) else 0.0
+                ),
+            }
+        return result
 
     def _state_metrics(
         self,
@@ -470,6 +525,11 @@ class MultiRateEvaluationRecorder:
             self.physics_dt,
             commanded=commanded,
         )
+        self._derivative_traces["actual_1khz"].append((
+            self._control_interval_index,
+            self._actual_1khz.last_acceleration_norm,
+            self._actual_1khz.last_jerk_norm,
+        ))
         filtered_q = self._filter.sample(actual_q)
         self._downsample_count += 1
         if self._downsample_count % self._downsample_factor == 0:
@@ -496,6 +556,11 @@ class MultiRateEvaluationRecorder:
                 self._downsample_dt,
                 commanded=commanded,
             )
+            self._derivative_traces["filtered_100hz"].append((
+                self._control_interval_index,
+                self._filtered_100hz.last_acceleration_norm,
+                self._filtered_100hz.last_jerk_norm,
+            ))
         if self._pending_endpoint and alpha >= 1.0 - 1e-12:
             self._actual_10hz.sample(
                 self._reference_goal_position,
@@ -521,5 +586,10 @@ class MultiRateEvaluationRecorder:
                     self.control_dt,
                     commanded=True,
                 )
+                self._derivative_traces["optimized_10hz"].append((
+                    self._control_interval_index,
+                    self._optimized.last_acceleration_norm,
+                    self._optimized.last_jerk_norm,
+                ))
             self._pending_endpoint = False
         return self.summary

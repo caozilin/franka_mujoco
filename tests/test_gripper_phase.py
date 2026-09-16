@@ -9,7 +9,11 @@ from tasktol.config import SCENE_PATH
 from tasktol.config import GRIPPER_OPEN_CTRL
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import find_handles, set_gripper_fully_open, set_home
-from tasktol.tasks.phases import ManipulationPhase, PhaseClassifier
+from tasktol.tasks.phases import (
+    ManipulationPhase,
+    PhaseClassifier,
+    scripted_manipulation_phase,
+)
 
 
 def test_release_to_pregrasp_advances_subtask() -> None:
@@ -26,6 +30,79 @@ def test_release_to_pregrasp_advances_subtask() -> None:
     observation = classifier.update(np.array((0.040, 0.040)), False)
     assert observation.phase is ManipulationPhase.PREGRASP
     assert observation.subtask_changed is True
+    assert observation.subtask_index == 1
+
+
+def test_terminal_release_override_does_not_start_a_false_subtask() -> None:
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    classifier.update(np.array((0.040, 0.040)), False)
+    classifier.update(np.array((0.040, 0.040)), True)
+    for _ in range(3):
+        classifier.update(np.array((0.030, 0.030)), True)
+    classifier.update(np.array((0.030, 0.030)), False)
+    for _ in range(5):
+        observation = classifier.update(
+            np.array((0.040, 0.040)),
+            False,
+            phase_override=ManipulationPhase.RELEASE,
+        )
+        assert observation.phase is ManipulationPhase.RELEASE
+        assert observation.subtask_changed is False
+        assert observation.subtask_index == 0
+
+
+def test_scripted_phase_lookahead_separates_terminal_release_from_next_subtask() -> None:
+    terminal = scripted_manipulation_phase(
+        "Retract after placing object",
+        False,
+        ManipulationPhase.RELEASE,
+        has_future_grasp=False,
+    )
+    next_subtask = scripted_manipulation_phase(
+        "Approach second object",
+        False,
+        ManipulationPhase.RELEASE,
+        has_future_grasp=True,
+    )
+    assert terminal is ManipulationPhase.RELEASE
+    assert next_subtask is ManipulationPhase.PREGRASP
+
+
+def test_scripted_multisubtask_sequence_has_one_real_boundary_and_no_terminal_one() -> None:
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    actions = (
+        ("Approach first object", False),
+        ("Close gripper", True),
+        ("Lift first object", True),
+        ("Release first object", False),
+        ("Approach second object", False),
+        ("Close gripper", True),
+        ("Lift second object", True),
+        ("Release second object", False),
+        ("Retract after placing second object", False),
+    )
+    previous = ManipulationPhase.PREGRASP
+    changes = 0
+    for index, (label, closed) in enumerate(actions):
+        phase = scripted_manipulation_phase(
+            label,
+            closed,
+            previous,
+            has_future_grasp=any(
+                future_closed
+                for _, future_closed in actions[index + 1:]
+            ),
+        )
+        observation = classifier.update(
+            np.array((0.030, 0.030)) if closed else np.array((0.040, 0.040)),
+            closed,
+            phase_override=phase,
+        )
+        changes += int(observation.subtask_changed)
+        previous = phase
+
+    assert changes == 1
+    assert observation.phase is ManipulationPhase.RELEASE
     assert observation.subtask_index == 1
 
 

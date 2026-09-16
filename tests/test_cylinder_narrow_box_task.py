@@ -168,6 +168,15 @@ def test_planner_reads_live_geometry_and_aligns_with_matching_box() -> None:
         assert any(frame.gripper_closed for frame in executor.frames)
         assert executor.frames[-1].phase == "Release cylinder into narrow box"
         assert not executor.frames[-1].gripper_closed
+        release_frames = [
+            frame for frame in executor.frames
+            if frame.phase == "Release cylinder into narrow box"
+        ]
+        assert len(release_frames) == 20
+        assert all(
+            np.allclose(frame.position, release_frames[0].position)
+            for frame in release_frames
+        )
         assert all(np.all(np.isfinite(frame.position)) for frame in executor.frames)
         assert all(
             np.allclose(frame.rotation.T @ frame.rotation, np.eye(3), atol=1e-10)
@@ -201,7 +210,7 @@ def test_planner_reads_live_geometry_and_aligns_with_matching_box() -> None:
         box_axis = data.xmat[box_body].reshape(3, 3)[:, 0]
         np.testing.assert_allclose(
             release.position[:2],
-            data.site_xpos[interior, :2] - 0.015 * box_axis[:2],
+            data.site_xpos[interior, :2],
             atol=1e-9,
         )
         grasp = next(
@@ -266,6 +275,50 @@ def test_evaluator_requires_manipulation_history_and_stable_box_support() -> Non
     result = evaluator.result(True)
     assert result["success"] is True
     assert result["final_conditions"]["inside_box"] is True
+
+
+def test_evaluator_does_not_require_the_object_center_below_the_rim() -> None:
+    model, data, _, manager = _activated(2)
+    cylinder = next(
+        name for name in manager.active_body_names
+        if name.startswith("narrow_box_cylinder_")
+    )
+    box = "narrow_box_large"
+    cylinder_body = model.body(cylinder).id
+    box_body = model.body(box).id
+    joint_id = int(model.body_jntadr[cylinder_body])
+    qpos_id = int(model.jnt_qposadr[joint_id])
+    dof_id = int(model.jnt_dofadr[joint_id])
+    box_position = data.xpos[box_body].copy()
+
+    # Stand the cylinder upright at the box centre. Its centre is above the
+    # rim, but its complete XY footprint is inside and its bottom is on the
+    # box floor, so orientation-independent placement must succeed.
+    half_length = float(model.geom(f"{cylinder}_geom").size[1])
+    data.qpos[qpos_id:qpos_id + 7] = (
+        box_position[0],
+        box_position[1],
+        box_position[2] + 0.007 + half_length - 0.0005,
+        1.0, 0.0, 0.0, 0.0,
+    )
+    data.qvel[dof_id:dof_id + 6] = 0.0
+    mujoco.mj_forward(model, data)
+
+    evaluator = create_task_evaluator(SCENE, TASK, model, data)
+    evaluator._ever_grasped = True
+    evaluator._ever_lifted = True
+    evaluator._subgoals["grasped"] = True
+    evaluator._subgoals["lifted"] = True
+    for _ in range(5):
+        mujoco.mj_forward(model, data)
+        evaluator.observe_contacts(data, 0, 0.0)
+        evaluator.observe_frame(data, False)
+
+    result = evaluator.result(True)
+    assert result["success"] is True, result
+    assert result["final_conditions"]["inside_box"] is True
+    assert result["final_conditions"]["on_box_floor"] is True
+    assert result["final_conditions"]["center_below_rim"] is False
 
 
 @pytest.mark.parametrize("variant_index", range(3))
