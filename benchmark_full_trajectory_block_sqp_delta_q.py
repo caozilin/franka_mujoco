@@ -1,0 +1,571 @@
+"""Compare single SQP and single-initialized Block SQP on full task paths."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict
+import json
+import os
+from pathlib import Path
+import time
+
+import mujoco
+import numpy as np
+
+from benchmark_pre_block_sqp import (
+    TASKS,
+    ExperimentTask,
+    _is_best_candidate,
+    _trajectory_metrics,
+    _write_json,
+)
+from benchmark_single_sqp_delta_q import _masked_symmetric_bounds
+from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
+from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.dls import TargetPose
+from tasktol.control.ranged_ik import AxisTask, TaskKind
+from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.counterfactual.kinematic import (
+    KINEMATIC_METRIC_NAMES,
+    TrajectoryKinematicMetrics,
+    compare_trajectory_kinematics,
+)
+from tasktol.geometry import rotation_matrix
+from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.randomization.objects import (
+    ObjectLayoutLimits,
+    ObjectLayoutRandomizer,
+)
+from tasktol.simulation.robot import (
+    configure_contact_solver,
+    ee_pose,
+    find_handles,
+    set_home,
+)
+from tasktol.simulation.scenes import SceneManager
+from tasktol.tasks.phases import ManipulationPhase
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.planning.types import TaskAction
+from tasktol.tolerance.oracle import precompute_dataset_oracle_tolerance
+from tasktol.tolerance.prediction import ground_truth_tolerance_bounds_rad
+
+
+_STABLE_PHASES = {
+    ManipulationPhase.PREGRASP,
+    ManipulationPhase.POSTGRASP,
+}
+
+
+def _full_targets_and_phases(
+    actions: list[TaskAction],
+    position: np.ndarray,
+    rotation: np.ndarray,
+) -> tuple[tuple[TargetPose, ...], tuple[ManipulationPhase, ...]]:
+    """Keep every 10 Hz arm/gripper frame and assign its semantic stage."""
+    targets: list[TargetPose] = []
+    phases: list[ManipulationPhase] = []
+    current_position = np.asarray(position, dtype=float).copy()
+    current_rotation = np.asarray(rotation, dtype=float).copy()
+    closed_seen = False
+    postgrasp_started = False
+    for action in actions:
+        current_position += action.value[:3]
+        current_rotation = rotation_matrix(action.value[3:6]) @ current_rotation
+        moving = bool(np.linalg.norm(action.value[:6]) > 1e-12)
+        if not closed_seen and not action.gripper_closed:
+            phase = ManipulationPhase.PREGRASP
+        elif action.gripper_closed:
+            closed_seen = True
+            if moving or postgrasp_started:
+                postgrasp_started = True
+                phase = ManipulationPhase.POSTGRASP
+            else:
+                phase = ManipulationPhase.GRASP
+        else:
+            phase = ManipulationPhase.RELEASE
+        targets.append(TargetPose(
+            current_position.copy(), current_rotation.copy(),
+        ))
+        phases.append(phase)
+    if not targets:
+        raise RuntimeError("Preset contains no full-trajectory frames")
+    return tuple(targets), tuple(phases)
+
+
+def _diagnostics(index: int, phase: ManipulationPhase, value) -> dict[str, object]:
+    return {
+        "index": index,
+        "phase": phase.key,
+        "feasible": value.feasible,
+        "status": value.status,
+        "iterations": value.iterations,
+        "qp_iterations": value.qp_iterations,
+        "optimality": value.optimality,
+        "elapsed_ms": value.elapsed_ms,
+        "cost": value.cost,
+        "position_residual": value.position_residual,
+        "strict_rotation_residual": value.strict_rotation_residual,
+        "tolerance_violation": value.effective_constraint_violation,
+    }
+
+
+def _run_episode(
+    task: ExperimentTask,
+    seed: int,
+    tolerance_deg: float,
+    max_epochs: int,
+    output_dir: Path,
+) -> dict[str, object]:
+    started = time.perf_counter()
+    model = load_scene_model(task.scene, "panda")
+    configure_contact_solver(model, 0.001)
+    handles = find_handles(model)
+    data = mujoco.MjData(model)
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=task.scene)
+    manager.activate(data, task.scene)
+    ObjectLayoutRandomizer(
+        model,
+        manager,
+        limits=ObjectLayoutLimits(minimum_clearance_m=0.05),
+    ).apply(data, seed)
+    mujoco.mj_forward(model, data)
+    entry_q = data.qpos[handles.qpos_ids].copy()
+    position, rotation = ee_pose(data, handles)
+
+    ground_truth = {
+        phase: ground_truth_tolerance_bounds_rad(
+            "panda", task.dataset_task_id, phase,
+        )
+        for phase in _STABLE_PHASES
+    }
+    oracle = precompute_dataset_oracle_tolerance(
+        model,
+        data,
+        handles,
+        scene=task.scene,
+        task=task.task,
+        profiles_rad={
+            phase.key: ground_truth[phase] for phase in _STABLE_PHASES
+        },
+    )
+    masks = {
+        phase: (
+            (ground_truth[phase][0::2] > 0.0)
+            | (ground_truth[phase][1::2] > 0.0)
+        )
+        for phase in _STABLE_PHASES
+    }
+    bounds = {
+        phase: _masked_symmetric_bounds(masks[phase], tolerance_deg)
+        for phase in _STABLE_PHASES
+    }
+    frames = {
+        phase: rotation_matrix(
+            oracle.stable_stage(
+                phase,
+            ).rotation.tolerance_frame_rotation_vector_base_rad,
+        )
+        for phase in _STABLE_PHASES
+    }
+
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(task.task, task.scene, data, position, rotation)
+    targets, phases = _full_targets_and_phases(
+        executor.actions, position, rotation,
+    )
+    active_sequence: list[np.ndarray] = []
+    frame_sequence: list[np.ndarray] = []
+    task_sequence: list[tuple[AxisTask, ...]] = []
+    for phase in phases:
+        stable_phase = (
+            phase if phase in _STABLE_PHASES
+            else ManipulationPhase.PREGRASP
+            if phase is ManipulationPhase.GRASP
+            else ManipulationPhase.POSTGRASP
+        )
+        mask = (
+            masks[phase]
+            if phase in _STABLE_PHASES
+            else np.zeros(3, dtype=bool)
+        )
+        active_sequence.append(np.concatenate((np.ones(3, dtype=bool), ~mask)))
+        frame_sequence.append(frames[stable_phase].copy())
+        rotation_tasks = tuple(
+            AxisTask(
+                TaskKind.FLAT_RANGE,
+                lower=-float(bounds[phase][2 * axis]),
+                upper=float(bounds[phase][2 * axis + 1]),
+            )
+            if phase in _STABLE_PHASES and mask[axis]
+            else AxisTask(TaskKind.SPECIFIC)
+            for axis in range(3)
+        )
+        task_sequence.append((
+            AxisTask(TaskKind.SPECIFIC),
+            AxisTask(TaskKind.SPECIFIC),
+            AxisTask(TaskKind.SPECIFIC),
+            *rotation_tasks,
+        ))
+
+    objective = ObjectiveSettings.delta_q_squared_only()
+    single = ConstrainedSQPIK(
+        model,
+        handles,
+        SQPSettings(
+            max_iterations=50,
+            max_time_s=float("inf"),
+            max_line_search_iterations=24,
+            max_qp_iterations=96,
+            use_nullspace_reduction=False,
+            elastic_phase_one=True,
+        ),
+        objective,
+    )
+    single_plan: list[np.ndarray] = []
+    single_steps: list[dict[str, object]] = []
+    failed_knot: int | None = None
+    for index, (target, phase, active, knot_tasks, frame) in enumerate(zip(
+        targets,
+        phases,
+        active_sequence,
+        task_sequence,
+        frame_sequence,
+        strict=True,
+    )):
+        for axis, axis_task in enumerate(knot_tasks[3:], start=3):
+            single.set_axis_task(axis, axis_task)
+        q, diagnostics = single.solve(data, target, active, frame)
+        single_steps.append(_diagnostics(index, phase, diagnostics))
+        if not diagnostics.feasible:
+            failed_knot = index
+            break
+        single_plan.append(q.copy())
+        data.qpos[handles.qpos_ids] = q
+        mujoco.mj_forward(model, data)
+
+    single_array = np.asarray(single_plan, dtype=float).reshape(
+        -1, handles.spec.arm_dof,
+    )
+    single_success = failed_knot is None and len(single_array) == len(targets)
+    single_metrics = (
+        _trajectory_metrics(single.kinematics, single_array)
+        if single_success else None
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if not single_success:
+        record = {
+            "dataset_task_id": task.dataset_task_id,
+            "scene": task.scene,
+            "task": task.task,
+            "seed": seed,
+            "phase": "full preset trajectory",
+            "horizon": len(targets),
+            "phase_counts": {
+                phase.key: phases.count(phase) for phase in ManipulationPhase
+            },
+            "single_sqp_success": False,
+            "single_sqp_failed_knot": failed_knot,
+            "single_sqp_failure_status": single_steps[-1]["status"],
+            "single_sqp_steps": single_steps,
+            "block_attempted": False,
+            "block_success": False,
+        }
+        _write_json(output_dir / "result.json", record)
+        np.savez_compressed(output_dir / "plans.npz", single=single_array)
+        return record
+
+    data.qpos[handles.qpos_ids] = entry_q
+    mujoco.mj_forward(model, data)
+    block = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(
+            horizon=len(targets),
+            sqp=SQPSettings(
+                max_iterations=1,
+                max_time_s=float("inf"),
+                max_line_search_iterations=24,
+                max_qp_iterations=512,
+                use_nullspace_reduction=True,
+            ),
+        ),
+        objective,
+    )
+    current_plan = single_array.copy()
+    previous_metrics = single_metrics
+    best_plan = single_array.copy()
+    best_metrics = single_metrics
+    best_score = 1.0
+    best_epoch = 0
+    best_updates = 0
+    worsening_epochs = 0
+    first_worse_epoch: int | None = None
+    stop_reason = "maximum_epochs"
+    epochs: list[dict[str, object]] = [{
+        "epoch": 0,
+        "source": "full_trajectory_single_sqp",
+        "best_updated": True,
+        "metrics": single_metrics.as_dict(),
+        "ratio_to_single_sqp": compare_trajectory_kinematics(
+            single_metrics, single_metrics,
+        ).as_dict(),
+    }]
+    plans: dict[str, np.ndarray] = {"single_sqp": single_array.copy()}
+
+    for epoch in range(1, max_epochs + 1):
+        candidate, diagnostics = block.solve_epoch(
+            data,
+            targets,
+            tuple(active_sequence),
+            tuple(frame_sequence),
+            current_plan,
+            axis_tasks=tuple(task_sequence),
+        )
+        candidate_metrics = _trajectory_metrics(block.kinematics, candidate)
+        ratio_to_single = compare_trajectory_kinematics(
+            single_metrics, candidate_metrics,
+        ).as_dict()
+        ratio_to_previous = compare_trajectory_kinematics(
+            previous_metrics, candidate_metrics,
+        ).as_dict()
+        candidate_score = float(ratio_to_single["weighted_loss_ratio"])
+        worse = float(ratio_to_previous["weighted_loss_ratio"]) > 1.0 + 1e-12
+        best_updated = _is_best_candidate(
+            best_score, candidate_score, diagnostics.step_succeeded,
+        )
+        if worse:
+            worsening_epochs += 1
+            if first_worse_epoch is None:
+                first_worse_epoch = epoch
+        if best_updated:
+            best_plan = candidate.copy()
+            best_metrics = candidate_metrics
+            best_score = candidate_score
+            best_epoch = epoch
+            best_updates += 1
+            plans[f"epoch_{epoch:03d}_best"] = candidate.copy()
+        plans[f"epoch_{epoch:03d}_candidate"] = candidate.copy()
+        epochs.append({
+            "epoch": epoch,
+            "best_updated": best_updated,
+            "candidate_worse_than_previous": worse,
+            "metrics": candidate_metrics.as_dict(),
+            "ratio_to_single_sqp": ratio_to_single,
+            "ratio_to_previous_candidate": ratio_to_previous,
+            "block": asdict(diagnostics),
+        })
+        np.savez_compressed(output_dir / "plans.npz", **plans)
+        _write_json(output_dir / "epochs.json", epochs)
+        if not diagnostics.iteration_succeeded:
+            stop_reason = "block_solver_failed"
+            break
+        current_plan = candidate
+        previous_metrics = candidate_metrics
+        if diagnostics.converged:
+            stop_reason = "block_converged"
+            break
+
+    plans["best_block"] = best_plan.copy()
+    np.savez_compressed(output_dir / "plans.npz", **plans)
+    result = {
+        "dataset_task_id": task.dataset_task_id,
+        "scene": task.scene,
+        "task": task.task,
+        "seed": seed,
+        "phase": "full preset trajectory",
+        "horizon": len(targets),
+        "phase_counts": {
+            phase.key: phases.count(phase) for phase in ManipulationPhase
+        },
+        "rotation_tolerance_deg": tolerance_deg,
+        "rotation_tolerance_masks": {
+            phase.key: masks[phase].astype(int).tolist()
+            for phase in _STABLE_PHASES
+        },
+        "objective_weights": asdict(objective),
+        "single_sqp_success": True,
+        "single_sqp_failed_knot": None,
+        "single_sqp_failure_status": None,
+        "single_sqp_steps": single_steps,
+        "single_sqp_metrics": single_metrics.as_dict(),
+        "block_attempted": True,
+        "block_success": bool(
+            len(epochs) > 1 and epochs[1]["block"]["step_succeeded"]
+        ),
+        "block_stop_reason": stop_reason,
+        "block_epochs": epochs,
+        "block_best_epoch": best_epoch,
+        "block_best_updates": best_updates,
+        "block_first_worse_epoch": first_worse_epoch,
+        "block_worsening_epochs": worsening_epochs,
+        "block_best_metrics": best_metrics.as_dict(),
+        "block_best_ratio_to_single_sqp": compare_trajectory_kinematics(
+            single_metrics, best_metrics,
+        ).as_dict(),
+        "elapsed_s": time.perf_counter() - started,
+        "plan_artifact": str(output_dir / "plans.npz"),
+    }
+    _write_json(output_dir / "result.json", result)
+    return result
+
+
+def _run_case(task, seed, tolerance_deg, max_epochs, output_dir):
+    try:
+        return _run_episode(task, seed, tolerance_deg, max_epochs, output_dir)
+    except Exception as error:
+        record = {
+            "dataset_task_id": task.dataset_task_id,
+            "scene": task.scene,
+            "task": task.task,
+            "seed": seed,
+            "error": f"{type(error).__name__}: {error}",
+        }
+        output_dir.mkdir(parents=True, exist_ok=True)
+        _write_json(output_dir / "result.json", record)
+        return record
+
+
+def _aggregate(episodes: list[dict[str, object]]) -> list[dict[str, object]]:
+    output = []
+    for task in TASKS:
+        records = [
+            episode for episode in episodes
+            if episode.get("dataset_task_id") == task.dataset_task_id
+            and "error" not in episode
+        ]
+        single = [record for record in records if record["single_sqp_success"]]
+        block = [record for record in single if record["block_success"]]
+        ratios = [
+            record["block_best_ratio_to_single_sqp"]["weighted_loss_ratio"]
+            for record in block
+        ]
+        output.append({
+            "dataset_task_id": task.dataset_task_id,
+            "task": task.task,
+            "episodes": len(records),
+            "single_sqp_successes": len(single),
+            "single_sqp_success_rate": len(single) / len(records) if records else 0.0,
+            "block_successes": len(block),
+            "block_success_rate": len(block) / len(records) if records else 0.0,
+            "block_success_rate_given_single": len(block) / len(single) if single else 0.0,
+            "block_better_than_single": sum(ratio < 1.0 for ratio in ratios),
+            "mean_block_weighted_ratio_to_single": (
+                float(np.mean(ratios)) if ratios else None
+            ),
+            "median_block_weighted_ratio_to_single": (
+                float(np.median(ratios)) if ratios else None
+            ),
+            "mean_block_metric_ratios_to_single": ({
+                name: float(np.mean([
+                    record["block_best_ratio_to_single_sqp"]["metric_ratios"][name]
+                    for record in block
+                ]))
+                for name in KINEMATIC_METRIC_NAMES
+            } if block else None),
+            "mean_best_epoch": (
+                float(np.mean([record["block_best_epoch"] for record in block]))
+                if block else None
+            ),
+            "total_worsening_epochs": sum(
+                int(record["block_worsening_epochs"]) for record in block
+            ),
+            "stop_reasons": {
+                reason: sum(record["block_stop_reason"] == reason for record in block)
+                for reason in sorted({record["block_stop_reason"] for record in block})
+            },
+            "single_failure_statuses": {
+                status: sum(record.get("single_sqp_failure_status") == status for record in records)
+                for status in sorted({
+                    str(record.get("single_sqp_failure_status"))
+                    for record in records if not record["single_sqp_success"]
+                })
+            },
+        })
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seeds", type=int, default=20)
+    parser.add_argument("--max-epochs", type=int, default=20)
+    parser.add_argument("--tolerance-deg", type=float, default=45.0)
+    parser.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("analysis_results/full_trajectory_block_delta_q_45deg_20x3"),
+    )
+    args = parser.parse_args()
+    if min(args.seeds, args.max_epochs, args.workers) <= 0:
+        raise ValueError("seeds, max-epochs and workers must be positive")
+    if not 0.0 < args.tolerance_deg <= 90.0:
+        raise ValueError("--tolerance-deg must be in (0, 90]")
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    cases = [
+        (task, seed, args.output_dir / task.dataset_task_id / f"seed_{seed:02d}")
+        for task in TASKS for seed in range(args.seeds)
+    ]
+    episodes: list[dict[str, object]] = []
+    with ProcessPoolExecutor(max_workers=args.workers) as executor:
+        futures = {
+            executor.submit(
+                _run_case, task, seed, args.tolerance_deg, args.max_epochs, directory,
+            ): (task, seed)
+            for task, seed, directory in cases
+        }
+        for future in as_completed(futures):
+            task, seed = futures[future]
+            episode = future.result()
+            episodes.append(episode)
+            episodes.sort(key=lambda value: (
+                next(i for i, item in enumerate(TASKS)
+                     if item.dataset_task_id == value["dataset_task_id"]),
+                int(value["seed"]),
+            ))
+            valid = [value for value in episodes if "error" not in value]
+            _write_json(args.output_dir / "results.json", {
+                "experiment": "full_trajectory_single_vs_initialized_block_delta_q",
+                "configuration": {
+                    "seeds_per_task": args.seeds,
+                    "maximum_block_epochs": args.max_epochs,
+                    "workers": args.workers,
+                    "trajectory": "every preset 10 Hz frame through final release",
+                    "rotation_tolerance_deg_on_masked_stable_axes": args.tolerance_deg,
+                    "objective_weights": asdict(
+                        ObjectiveSettings.delta_q_squared_only(),
+                    ),
+            "single_sqp_fallback_or_retry": (
+                "no external fallback or alternate-QP retry; internal elastic "
+                "Phase-I feasibility restoration enabled"
+            ),
+                    "block_initialization": "complete single-SQP trajectory",
+                    "block_horizon": "all preset trajectory frames",
+                    "block_nullspace_reduction": True,
+                    "block_result_selection": (
+                        "continue through metric regressions and publish the "
+                        "best feasible full-trajectory score"
+                    ),
+                },
+                "tasks": [asdict(task) for task in TASKS],
+                "episodes": episodes,
+                "aggregate": _aggregate(valid),
+            })
+            status = episode.get("error") or (
+                f"single={'ok' if episode['single_sqp_success'] else 'failed'}, "
+                f"block={'ok' if episode['block_success'] else 'not-run/failed'}"
+            )
+            print(
+                f"[{len(episodes):02d}/{len(cases)}] {task.dataset_task_id} "
+                f"seed={seed}: {status}",
+                flush=True,
+            )
+    valid = [value for value in episodes if "error" not in value]
+    print(json.dumps(_aggregate(valid), ensure_ascii=False, indent=2))
+    print(f"Saved: {args.output_dir / 'results.json'}")
+
+
+if __name__ == "__main__":
+    main()

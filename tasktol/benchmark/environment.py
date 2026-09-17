@@ -1026,6 +1026,34 @@ class MuJoCoVLABenchmarkEnvironment:
                 "effective_constraint_violation": float(
                     diagnostics.effective_constraint_violation,
                 ),
+                "task_costs": {
+                    name: float(value)
+                    for name, value in diagnostics.task_costs.items()
+                },
+                "conditioning": {
+                    "inverse_condition_index": float(
+                        diagnostics.inverse_condition_index,
+                    ),
+                    "activation": float(diagnostics.conditioning_activation),
+                    "penalty": float(diagnostics.conditioning_penalty),
+                    "region": str(diagnostics.conditioning_region),
+                },
+                "objective_gradient_norms": {
+                    name: float(value)
+                    for name, value in diagnostics.objective_gradient_norms.items()
+                },
+                "objective_tangent_gradient_norms": {
+                    name: float(value)
+                    for name, value in (
+                        diagnostics.objective_tangent_gradient_norms.items()
+                    )
+                },
+                "objective_gradient_cancellation_ratio": float(
+                    diagnostics.objective_gradient_cancellation_ratio,
+                ),
+                "objective_tangent_gradient_cancellation_ratio": float(
+                    diagnostics.objective_tangent_gradient_cancellation_ratio,
+                ),
                 "predicted_tolerance_violation_rad": (
                     None
                     if diagnostics.predicted_tolerance_violation_rad is None

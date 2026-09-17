@@ -70,6 +70,10 @@ class ConstrainedSQPDiagnostics:
     elapsed_ms: float
     task_costs: dict[str, float]
     task_penalties: dict[str, float]
+    objective_gradient_norms: dict[str, float]
+    objective_tangent_gradient_norms: dict[str, float]
+    objective_gradient_cancellation_ratio: float
+    objective_tangent_gradient_cancellation_ratio: float
     feasible: bool
     converged: bool
     position_residual: float
@@ -390,6 +394,50 @@ class ConstrainedSQPIK:
         return resolve_axis_tasks(self._axis_tasks, active_dofs)
 
     @staticmethod
+    def _project_to_constraint_tangent(
+        vector: np.ndarray,
+        rows: np.ndarray,
+    ) -> np.ndarray:
+        """Project a joint-space vector into the local hard-constraint tangent."""
+        if rows.size == 0:
+            return vector.copy()
+        _, singular_values, vh = np.linalg.svd(rows, full_matrices=True)
+        tolerance = (
+            max(rows.shape) * np.finfo(float).eps * singular_values[0]
+            if singular_values.size else 0.0
+        )
+        rank = int(np.count_nonzero(singular_values > tolerance))
+        nullspace = vh[rank:].T
+        if nullspace.size == 0:
+            return np.zeros_like(vector)
+        return nullspace @ (nullspace.T @ vector)
+
+    @staticmethod
+    def _component_norm_diagnostics(
+        components: dict[str, np.ndarray],
+        tangent_rows: np.ndarray,
+    ) -> tuple[dict[str, float], dict[str, float], float, float]:
+        raw = {name: float(np.linalg.norm(value)) for name, value in components.items()}
+        projected_vectors = {
+            name: ConstrainedSQPIK._project_to_constraint_tangent(
+                value, tangent_rows,
+            )
+            for name, value in components.items()
+        }
+        tangent = {
+            name: float(np.linalg.norm(value))
+            for name, value in projected_vectors.items()
+        }
+
+        def cancellation(vectors: dict[str, np.ndarray]) -> float:
+            denominator = sum(float(np.linalg.norm(value)) for value in vectors.values())
+            if denominator <= 1.0e-15:
+                return 1.0
+            return float(np.linalg.norm(sum(vectors.values()))) / denominator
+
+        return raw, tangent, cancellation(components), cancellation(projected_vectors)
+
+    @staticmethod
     def _objective_tasks(
         tasks: tuple[AxisTask, ...],
     ) -> tuple[AxisTask, ...]:
@@ -659,6 +707,44 @@ class ConstrainedSQPIK:
             command_state,
         )
         condition_region = objective.conditioning_region(command_state)
+        component_gradients = {
+            "delta_q_squared": (
+                2.0 * objective.settings.squared_delta_q_weight
+                * (command - last_command)
+            ),
+            "acceleration_squared": (
+                2.0 * objective.settings.squared_acceleration_weight
+                * (command - 2.0 * last_command + previous)
+            ),
+            "conditioning": objective.conditioning_gradient(
+                command,
+                self.handles.joint_lower,
+                self.handles.joint_upper,
+                current_metrics=condition,
+            ),
+        }
+        _, command_jacobians = constraint_evaluation(command)
+        equality_rows, inequality_rows = command_jacobians
+        active_tolerance = max(
+            10.0 * self.solver.settings.inequality_tolerance,
+            1.0e-6,
+        )
+        active = command_constraints.inequality <= active_tolerance
+        tangent_rows = equality_rows
+        if np.any(active):
+            tangent_rows = np.vstack((
+                equality_rows,
+                inequality_rows[active],
+            ))
+        (
+            gradient_norms,
+            tangent_gradient_norms,
+            gradient_cancellation,
+            tangent_gradient_cancellation,
+        ) = self._component_norm_diagnostics(
+            component_gradients,
+            tangent_rows,
+        )
         gradient_consistency = None
         diagnostic_condition = None
         if (
@@ -710,6 +796,12 @@ class ConstrainedSQPIK:
             elapsed_ms=result.elapsed_ms,
             task_costs=command_parts,
             task_penalties=objective.penalty_breakdown(command_parts),
+            objective_gradient_norms=gradient_norms,
+            objective_tangent_gradient_norms=tangent_gradient_norms,
+            objective_gradient_cancellation_ratio=gradient_cancellation,
+            objective_tangent_gradient_cancellation_ratio=(
+                tangent_gradient_cancellation
+            ),
             feasible=publishable,
             converged=result.converged,
             position_residual=command_constraints.position_residual,

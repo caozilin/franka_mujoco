@@ -1,0 +1,935 @@
+"""Diagnose jerk and Jacobian metrics on all 15 geometric basis tasks.
+
+Each seed replays the same registered preset trajectory through the maintained
+benchmark backend twice: strict orientation and dataset-oracle release.  The
+release mask comes from the task annotation and every nonzero bound is replaced
+by a symmetric 30 degree limit.  Both runs use the legacy single-step SQP
+objective with only the tolerance-release loss disabled.
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict, replace
+import json
+import math
+import os
+from pathlib import Path
+from typing import Any
+
+import mujoco
+import numpy as np
+
+from tasktol.benchmark.environment import (
+    BenchmarkEnvironmentConfig,
+    MuJoCoVLABenchmarkEnvironment,
+)
+from tasktol.benchmark.runner import BenchmarkCase
+from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.data.task_sets import (
+    GEOMETRIC_BASIS_SUBCATEGORY,
+    training_tasks_for_subcategory,
+)
+from tasktol.policies.base import PolicyStep
+from tasktol.simulation.robot import ee_pose
+from tasktol.simulation.robots import ROBOT_CHOICES
+from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tolerance.oracle import (
+    TOLERANCE_MODE_DATASET_ORACLE,
+    TOLERANCE_MODE_OFF,
+)
+
+
+DOMAINS = ("optimized_10hz", "filtered_100hz", "actual_1khz")
+CONDITIONS = ("strict", "release_30deg")
+_THREAD_ENV = {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+}
+
+
+def _objective_settings(
+    profile: str,
+    motion_weight: float,
+    acceleration_weight: float,
+    secondary_weight: float,
+    sigma_min_length_scale_m: float,
+) -> ObjectiveSettings:
+    if profile == "legacy":
+        return replace(
+            ObjectiveSettings.reference_defaults(),
+            release_loss_weight=0.0,
+            release_loss_offset=0.0,
+            release_loss_gain=0.0,
+        )
+    if profile == "delta_q_sigma_min":
+        return ObjectiveSettings.delta_q_squared_sigma_min_legacy(
+            motion_weight=motion_weight,
+            acceleration_weight=acceleration_weight,
+            sigma_min_weight=secondary_weight,
+            length_scale_m=sigma_min_length_scale_m,
+        )
+    if profile == "delta_q_conditioning":
+        return ObjectiveSettings.delta_q_squared_conditioning_safeguard(
+            motion_weight=motion_weight,
+            acceleration_weight=acceleration_weight,
+            conditioning_weight=secondary_weight,
+        )
+    raise ValueError(f"Unknown objective profile: {profile!r}")
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def _rankdata(values: np.ndarray) -> np.ndarray:
+    values = np.asarray(values, dtype=float)
+    order = np.argsort(values, kind="mergesort")
+    ranks = np.empty(len(values), dtype=float)
+    start = 0
+    while start < len(values):
+        end = start + 1
+        while end < len(values) and values[order[end]] == values[order[start]]:
+            end += 1
+        ranks[order[start:end]] = 0.5 * (start + end - 1) + 1.0
+        start = end
+    return ranks
+
+
+def _spearman(left: np.ndarray, right: np.ndarray) -> float | None:
+    left = np.asarray(left, dtype=float)
+    right = np.asarray(right, dtype=float)
+    valid = np.isfinite(left) & np.isfinite(right)
+    if np.count_nonzero(valid) < 2:
+        return None
+    a = _rankdata(left[valid])
+    b = _rankdata(right[valid])
+    if np.std(a) <= 1e-15 or np.std(b) <= 1e-15:
+        return None
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def _rms_derivatives(trace: np.ndarray) -> dict[str, float | int]:
+    values = np.asarray(trace, dtype=float).reshape(-1, 3)
+    return {
+        "samples": int(len(values)),
+        "joint_acceleration_rms_rad_s2": (
+            float(np.sqrt(np.mean(values[:, 1] ** 2))) if len(values) else 0.0
+        ),
+        "joint_jerk_rms_rad_s3": (
+            float(np.sqrt(np.mean(values[:, 2] ** 2))) if len(values) else 0.0
+        ),
+    }
+
+
+def _phase_boundaries(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    boundaries = []
+    for index in range(1, len(frames)):
+        previous = str(frames[index - 1]["phase"])
+        current = str(frames[index]["phase"])
+        if (previous, current) in {
+            ("pregrasp", "grasp"),
+            ("grasp", "postgrasp"),
+        }:
+            boundaries.append({
+                "transition": f"{previous}->{current}",
+                "interval_index": index,
+            })
+    return boundaries
+
+
+def _release_statistics(
+    frames: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Summarize stage-relative release without signed cancellation."""
+    result = {}
+    for phase in ("pregrasp", "postgrasp"):
+        values = np.asarray([
+            frame["tolerance"].get(
+                "optimizer_release_error_rad", (0.0, 0.0, 0.0),
+            )
+            for frame in frames if frame["phase"] == phase
+        ], dtype=float).reshape(-1, 3)
+        degrees = np.degrees(values)
+        absolute = np.abs(degrees)
+        result[phase] = {
+            "samples": int(len(values)),
+            "cumulative_absolute_deg_xyz": (
+                np.sum(absolute, axis=0).tolist()
+                if len(values) else [0.0, 0.0, 0.0]
+            ),
+            "mean_absolute_deg_xyz": (
+                np.mean(absolute, axis=0).tolist()
+                if len(values) else [0.0, 0.0, 0.0]
+            ),
+            "peak_absolute_deg_xyz": (
+                np.max(absolute, axis=0).tolist()
+                if len(values) else [0.0, 0.0, 0.0]
+            ),
+            "final_signed_deg_xyz": (
+                degrees[-1].tolist() if len(values) else [0.0, 0.0, 0.0]
+            ),
+            "final_absolute_deg_xyz": (
+                absolute[-1].tolist() if len(values) else [0.0, 0.0, 0.0]
+            ),
+        }
+    return result
+
+
+def _objective_influence_diagnostics(
+    frames: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Summarize safeguard occupancy and the three objective contributions."""
+    terms = ("delta_q_squared", "acceleration_squared", "conditioning")
+
+    def summarize(selected: list[dict[str, Any]]) -> dict[str, Any]:
+        if not selected:
+            return {"samples": 0}
+        regions = np.asarray([
+            frame["optimizer"]["conditioning"]["region"]
+            for frame in selected
+        ], dtype=object)
+        activations = np.asarray([
+            frame["optimizer"]["conditioning"]["activation"]
+            for frame in selected
+        ], dtype=float)
+
+        def contribution(field: str) -> dict[str, Any]:
+            matrix = np.asarray([
+                [frame["optimizer"][field].get(term, 0.0) for term in terms]
+                for frame in selected
+            ], dtype=float)
+            row_totals = np.sum(matrix, axis=1)
+            frame_shares = np.divide(
+                matrix,
+                row_totals[:, None],
+                out=np.zeros_like(matrix),
+                where=row_totals[:, None] > 1.0e-15,
+            )
+            aggregate_total = float(np.sum(matrix))
+            return {
+                "mean_norm": {
+                    term: float(np.mean(matrix[:, index]))
+                    for index, term in enumerate(terms)
+                },
+                "aggregate_norm_share": {
+                    term: (
+                        float(np.sum(matrix[:, index]) / aggregate_total)
+                        if aggregate_total > 1.0e-15 else 0.0
+                    )
+                    for index, term in enumerate(terms)
+                },
+                "mean_per_frame_norm_share": {
+                    term: float(np.mean(frame_shares[:, index]))
+                    for index, term in enumerate(terms)
+                },
+                "nonzero_frame_fraction": {
+                    term: float(np.mean(matrix[:, index] > 1.0e-15))
+                    for index, term in enumerate(terms)
+                },
+            }
+
+        costs = np.asarray([
+            [frame["optimizer"]["task_costs"].get(term, 0.0) for term in terms]
+            for frame in selected
+        ], dtype=float)
+        cost_total = float(np.sum(costs))
+        return {
+            "samples": len(selected),
+            "region_fraction": {
+                region: float(np.mean(regions == region))
+                for region in ("healthy", "transition", "critical")
+            },
+            "mean_activation": float(np.mean(activations)),
+            "active_fraction": float(np.mean(activations > 0.0)),
+            "cost": {
+                "mean": {
+                    term: float(np.mean(costs[:, index]))
+                    for index, term in enumerate(terms)
+                },
+                "aggregate_share": {
+                    term: (
+                        float(np.sum(costs[:, index]) / cost_total)
+                        if cost_total > 1.0e-15 else 0.0
+                    )
+                    for index, term in enumerate(terms)
+                },
+            },
+            "gradient": contribution("objective_gradient_norms"),
+            "hard_constraint_tangent_gradient": contribution(
+                "objective_tangent_gradient_norms",
+            ),
+            "mean_gradient_cancellation_ratio": float(np.mean([
+                frame["optimizer"]["objective_gradient_cancellation_ratio"]
+                for frame in selected
+            ])),
+            "mean_tangent_gradient_cancellation_ratio": float(np.mean([
+                frame["optimizer"][
+                    "objective_tangent_gradient_cancellation_ratio"
+                ]
+                for frame in selected
+            ])),
+        }
+
+    return {
+        "overall": summarize(frames),
+        "by_phase": {
+            phase: summarize([frame for frame in frames if frame["phase"] == phase])
+            for phase in ("pregrasp", "grasp", "postgrasp", "release")
+        },
+    }
+
+
+def _jacobian_diagnostics(
+    environment: MuJoCoVLABenchmarkEnvironment,
+    frames: list[dict[str, Any]],
+) -> dict[str, Any]:
+    assert environment.model is not None and environment.data is not None
+    model = environment.model
+    handles = environment.handles
+    scratch = mujoco.MjData(model)
+    scratch.qpos[:] = environment.data.qpos
+    jac_pos = np.zeros((3, model.nv))
+    jac_rot = np.zeros((3, model.nv))
+    yoshikawa_raw = []
+    yoshikawa_clipped = []
+    sigma_min_full = []
+    sigma_min_strict = []
+    for frame in frames:
+        q = np.asarray(frame["optimizer"]["joint_target_rad"], dtype=float)
+        scratch.qpos[handles.qpos_ids] = q
+        mujoco.mj_forward(model, scratch)
+        mujoco.mj_jacSite(
+            model, scratch, jac_pos, jac_rot, handles.ee_site_id,
+        )
+        base = np.vstack((
+            jac_pos[:, handles.dof_ids],
+            jac_rot[:, handles.dof_ids],
+        ))
+        determinant = float(np.linalg.det(base @ base.T))
+        raw = math.sqrt(max(0.0, determinant))
+        yoshikawa_raw.append(raw)
+        yoshikawa_clipped.append(min(raw, 1.0))
+        sigma_min_full.append(float(np.linalg.svd(base, compute_uv=False)[-1]))
+
+        tolerance = frame["tolerance"]
+        released = np.asarray(
+            tolerance.get("ranged_axes", (False, False, False)), dtype=bool,
+        )
+        tolerance_frame = np.asarray(
+            tolerance.get("tolerance_frame_rotation_matrix", np.eye(3)),
+            dtype=float,
+        )
+        angular = tolerance_frame.T @ jac_rot[:, handles.dof_ids]
+        conditioned = np.vstack((
+            jac_pos[:, handles.dof_ids], angular[~released],
+        ))
+        sigma_min_strict.append(float(
+            np.linalg.svd(conditioned, compute_uv=False)[-1]
+        ))
+
+    y_raw = np.asarray(yoshikawa_raw)
+    y_clip = np.asarray(yoshikawa_clipped)
+    sigma_full = np.asarray(sigma_min_full)
+    sigma_strict = np.asarray(sigma_min_strict)
+    return {
+        "samples": len(frames),
+        "frame_values": {
+            "yoshikawa_raw": y_raw.tolist(),
+            "yoshikawa_clipped": y_clip.tolist(),
+            "sigma_min_full": sigma_full.tolist(),
+            "sigma_min_task_conditioned": sigma_strict.tolist(),
+        },
+        "mean_yoshikawa": float(np.mean(y_clip)) if len(y_clip) else 0.0,
+        "mean_sigma_min_full": float(np.mean(sigma_full)) if len(sigma_full) else 0.0,
+        "minimum_sigma_min_full": float(np.min(sigma_full)) if len(sigma_full) else 0.0,
+        "mean_sigma_min_task_conditioned": (
+            float(np.mean(sigma_strict)) if len(sigma_strict) else 0.0
+        ),
+        "minimum_sigma_min_task_conditioned": (
+            float(np.min(sigma_strict)) if len(sigma_strict) else 0.0
+        ),
+        "clip_hit_rate": float(np.mean(y_raw > 1.0)) if len(y_raw) else 0.0,
+        "frame_spearman_yoshikawa_sigma_min_full": _spearman(y_clip, sigma_full),
+        "frame_spearman_yoshikawa_sigma_min_task_conditioned": _spearman(
+            y_clip, sigma_strict,
+        ),
+    }
+
+
+def _run_condition(
+    scene_id: str,
+    runtime_scene: str,
+    task_id: str,
+    runtime_task: str,
+    instruction: str,
+    seed: int,
+    condition: str,
+    output_dir: Path,
+    *,
+    robot_uid: str = "panda",
+    oracle_stage_tolerance_limits_rad: tuple[float, float] | None = None,
+    workspace_boundary_factor: float | None = None,
+    objective_profile: str = "legacy",
+    objective_motion_weight: float = 1.0,
+    objective_acceleration_weight: float = 0.0,
+    objective_sigma_min_weight: float = 1.0,
+    objective_sigma_min_length_scale_m: float = 1.0,
+    record_media: bool = False,
+    media_width: int = 64,
+    media_height: int = 48,
+) -> dict[str, Any]:
+    tolerance = condition != "strict"
+    objective_settings = _objective_settings(
+        objective_profile,
+        objective_motion_weight,
+        objective_acceleration_weight,
+        objective_sigma_min_weight,
+        objective_sigma_min_length_scale_m,
+    )
+    environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
+        output_dir=output_dir,
+        robot_uid=robot_uid,
+        width=media_width,
+        height=media_height,
+        tolerance_mode=(
+            TOLERANCE_MODE_DATASET_ORACLE if tolerance else TOLERANCE_MODE_OFF
+        ),
+        dataset_task_id=task_id,
+        environment_randomization=False,
+        terminate_on_evaluation=False,
+        record_media=record_media,
+        write_rollout=record_media,
+        objective_settings=objective_settings,
+        workspace_boundary_mode=(
+            "pre_boundary" if workspace_boundary_factor is not None else None
+        ),
+        workspace_boundary_distance_min=(
+            workspace_boundary_factor
+            if workspace_boundary_factor is not None else 1.0
+        ),
+        workspace_boundary_distance_max=(
+            workspace_boundary_factor
+            if workspace_boundary_factor is not None else 1.0
+        ),
+        oracle_tolerance_limit_rad=(
+            math.radians(30.0)
+            if tolerance and oracle_stage_tolerance_limits_rad is None
+            else None
+        ),
+        oracle_stage_tolerance_limits_rad=(
+            oracle_stage_tolerance_limits_rad if tolerance else None
+        ),
+    ))
+    case = BenchmarkCase(
+        scene=runtime_scene,
+        task=runtime_task,
+        seed=seed,
+        instruction=instruction,
+        maximum_steps=1,
+        replan_steps=1,
+    )
+    try:
+        environment.reset(case)
+        assert environment.model is not None and environment.data is not None
+        position, rotation = ee_pose(environment.data, environment.handles)
+        executor = PresetTaskExecutor(environment.model, environment.handles)
+        executor.start(
+            runtime_task, runtime_scene, environment.data, position, rotation,
+        )
+        actions = tuple(executor.actions)
+        release_starts = [
+            index for index in range(1, len(actions))
+            if actions[index - 1].gripper_closed and not actions[index].gripper_closed
+        ]
+        final_release_start = release_starts[-1] if release_starts else len(actions)
+        for index, action in enumerate(actions):
+            environment.step(PolicyStep(
+                action.value,
+                phase_override=("release" if index >= final_release_start else None),
+            ))
+        result = environment.result()
+        frames = environment._frames
+        boundaries = _phase_boundaries(frames)
+        boundary_metrics = []
+        for boundary in boundaries:
+            boundary_metrics.append({
+                **boundary,
+                "radius_control_intervals": 3,
+                "domains": environment.metrics.boundary_extrema(
+                    int(boundary["interval_index"]),
+                    radius_control_intervals=3,
+                ),
+            })
+        derivative_metrics = {
+            domain: _rms_derivatives(environment.metrics.derivative_trace(domain))
+            for domain in DOMAINS
+        }
+        optimizer_statuses = [
+            str(frame["optimizer"]["status"]) for frame in frames
+        ]
+        return {
+            "condition": condition,
+            "frames": len(frames),
+            "task_success": bool(result.success),
+            "termination_reason": result.termination_reason,
+            "optimizer_status_counts": {
+                status: optimizer_statuses.count(status)
+                for status in sorted(set(optimizer_statuses))
+            },
+            "trajectory_metric_domains": environment.metrics.summary.as_dict(),
+            "derivative_rms": derivative_metrics,
+            "phase_boundaries": boundary_metrics,
+            "release_statistics": _release_statistics(frames),
+            "objective_influence": _objective_influence_diagnostics(frames),
+            "jacobian": _jacobian_diagnostics(environment, frames),
+            "workspace_boundary": environment._domain_randomization.get(
+                "reachability_guided_layout"
+            ),
+        }
+    finally:
+        environment.close()
+
+
+def _run_episode(
+    task_index: int,
+    seed: int,
+    output_root: str,
+    workspace_boundary_factor: float | None,
+    objective_profile: str,
+    objective_motion_weight: float,
+    objective_acceleration_weight: float,
+    objective_sigma_min_weight: float,
+    objective_sigma_min_length_scale_m: float,
+    release_only: bool,
+    robot_uid: str,
+) -> dict[str, Any]:
+    os.environ.update(_THREAD_ENV)
+    scene, task = training_tasks_for_subcategory(
+        GEOMETRIC_BASIS_SUBCATEGORY,
+    )[task_index]
+    root = Path(output_root) / task.task_id / f"seed_{seed:02d}"
+    conditions = {}
+    condition_names = ("release_30deg",) if release_only else CONDITIONS
+    for condition in condition_names:
+        conditions[condition] = _run_condition(
+            scene.scene_id,
+            scene.runtime_scene,
+            task.task_id,
+            task.runtime_task,
+            task.instructions[0],
+            seed,
+            condition,
+            root / condition,
+            robot_uid=robot_uid,
+            workspace_boundary_factor=workspace_boundary_factor,
+            objective_profile=objective_profile,
+            objective_motion_weight=objective_motion_weight,
+            objective_acceleration_weight=objective_acceleration_weight,
+            objective_sigma_min_weight=objective_sigma_min_weight,
+            objective_sigma_min_length_scale_m=(
+                objective_sigma_min_length_scale_m
+            ),
+        )
+    episode = {
+        "dataset_scene_id": scene.scene_id,
+        "runtime_scene": scene.runtime_scene,
+        "dataset_task_id": task.task_id,
+        "runtime_task": task.runtime_task,
+        "robot_uid": robot_uid,
+        "seed": seed,
+        "conditions": conditions,
+    }
+    _write_json(root / "result.json", episode)
+    return episode
+
+
+def _sign(value: float, epsilon: float = 1e-12) -> int:
+    return int(value > epsilon) - int(value < -epsilon)
+
+
+def _median(values: list[float | None]) -> float | None:
+    valid = [float(value) for value in values if value is not None and np.isfinite(value)]
+    return float(np.median(valid)) if valid else None
+
+
+def _boundary_peak(condition: dict[str, Any], transition: str, domain: str, key: str) -> float | None:
+    matches = [
+        item["domains"][domain][key]
+        for item in condition["phase_boundaries"]
+        if item["transition"] == transition
+    ]
+    return max(matches) if matches else None
+
+
+def _aggregate_boundaries(
+    episodes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    condition_names = tuple(episodes[0]["conditions"]) if episodes else CONDITIONS
+    result: dict[str, Any] = {}
+    for transition in ("pregrasp->grasp", "grasp->postgrasp"):
+        result[transition] = {}
+        for domain in DOMAINS:
+            result[transition][domain] = {}
+            for key in (
+                "max_joint_acceleration_norm_rad_s2",
+                "max_joint_jerk_norm_rad_s3",
+            ):
+                condition_values: dict[str, list[float]] = {}
+                for condition_name in condition_names:
+                    values = []
+                    for episode in episodes:
+                        value = _boundary_peak(
+                            episode["conditions"][condition_name],
+                            transition,
+                            domain,
+                            key,
+                        )
+                        if value is not None:
+                            values.append(value)
+                    condition_values[condition_name] = values
+                result[transition][domain][key] = {
+                    f"{condition_name}_mean": (
+                        float(np.mean(values)) if values else None
+                    )
+                    for condition_name, values in condition_values.items()
+                }
+    return result
+
+
+def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows = []
+    task_ids = sorted({episode["dataset_task_id"] for episode in episodes})
+    for task_id in task_ids:
+        selected = [e for e in episodes if e["dataset_task_id"] == task_id]
+        if selected and "strict" not in selected[0]["conditions"]:
+            rows.append({
+                "dataset_task_id": task_id,
+                "seeds": len(selected),
+                "release_task_success_rate": float(np.mean([
+                    e["conditions"]["release_30deg"]["task_success"]
+                    for e in selected
+                ])),
+                "boundary": _aggregate_boundaries(selected),
+            })
+            continue
+        pairs = []
+        for episode in selected:
+            strict = episode["conditions"]["strict"]
+            release = episode["conditions"]["release_30deg"]
+            sa = strict["derivative_rms"]["optimized_10hz"]["joint_acceleration_rms_rad_s2"]
+            sj = strict["derivative_rms"]["optimized_10hz"]["joint_jerk_rms_rad_s3"]
+            ra = release["derivative_rms"]["optimized_10hz"]["joint_acceleration_rms_rad_s2"]
+            rj = release["derivative_rms"]["optimized_10hz"]["joint_jerk_rms_rad_s3"]
+            da, dj = ra - sa, rj - sj
+            rank_rho = None if _sign(da) == 0 or _sign(dj) == 0 else float(_sign(da) * _sign(dj))
+            pairs.append({
+                "seed": episode["seed"],
+                "delta_acceleration_rms": da,
+                "delta_jerk_rms": dj,
+                "seed_rank_spearman": rank_rho,
+                "direction_agrees": _sign(da) == _sign(dj),
+                "argmin_agrees": _sign(da) == _sign(dj),
+                "a_down_j_up": da < 0.0 and dj > 0.0,
+            })
+        delta_a = np.asarray([pair["delta_acceleration_rms"] for pair in pairs])
+        delta_j = np.asarray([pair["delta_jerk_rms"] for pair in pairs])
+        method_rank = {}
+        for metric in (
+            "mean_yoshikawa",
+            "mean_sigma_min_full",
+            "mean_sigma_min_task_conditioned",
+            "minimum_sigma_min_task_conditioned",
+        ):
+            method_rank[metric] = [
+                _sign(
+                    episode["conditions"]["release_30deg"]["jacobian"][metric]
+                    - episode["conditions"]["strict"]["jacobian"][metric]
+                )
+                for episode in selected
+            ]
+        y_rank = method_rank["mean_yoshikawa"]
+        sigma_rank = method_rank["mean_sigma_min_full"]
+        conditioned_rank = method_rank["mean_sigma_min_task_conditioned"]
+        rows.append({
+            "dataset_task_id": task_id,
+            "seeds": len(selected),
+            "strict_task_success_rate": float(np.mean([
+                e["conditions"]["strict"]["task_success"] for e in selected
+            ])),
+            "release_task_success_rate": float(np.mean([
+                e["conditions"]["release_30deg"]["task_success"] for e in selected
+            ])),
+            "jerk": {
+                "median_seed_rank_spearman_a_j": _median([
+                    pair["seed_rank_spearman"] for pair in pairs
+                ]),
+                "spearman_seed_deltas_a_j": _spearman(delta_a, delta_j),
+                "direction_agreement_rate": float(np.mean([
+                    pair["direction_agrees"] for pair in pairs
+                ])),
+                "argmin_tolerance_agreement_rate": float(np.mean([
+                    pair["argmin_agrees"] for pair in pairs
+                ])),
+                "a_down_j_up_count": sum(pair["a_down_j_up"] for pair in pairs),
+                "paired_seed_details": pairs,
+                "median_absolute_method_gap_by_domain": {
+                    domain: {
+                        metric: float(np.median([
+                            abs(
+                                e["conditions"]["release_30deg"]["derivative_rms"][domain][metric]
+                                - e["conditions"]["strict"]["derivative_rms"][domain][metric]
+                            ) / max(
+                                abs(e["conditions"]["strict"]["derivative_rms"][domain][metric]),
+                                1e-12,
+                            )
+                            for e in selected
+                        ]))
+                        for metric in (
+                            "joint_acceleration_rms_rad_s2",
+                            "joint_jerk_rms_rad_s3",
+                        )
+                    }
+                    for domain in DOMAINS
+                },
+            },
+            "jacobian": {
+                "median_frame_spearman_yoshikawa_sigma_min_full": _median([
+                    condition["jacobian"]["frame_spearman_yoshikawa_sigma_min_full"]
+                    for e in selected for condition in e["conditions"].values()
+                ]),
+                "median_frame_spearman_yoshikawa_sigma_min_task_conditioned": _median([
+                    condition["jacobian"]["frame_spearman_yoshikawa_sigma_min_task_conditioned"]
+                    for e in selected for condition in e["conditions"].values()
+                ]),
+                "mean_clip_hit_rate": float(np.mean([
+                    condition["jacobian"]["clip_hit_rate"]
+                    for e in selected for condition in e["conditions"].values()
+                ])),
+                "method_ranking_agreement_yoshikawa_vs_sigma_min_full": float(np.mean([
+                    left == right for left, right in zip(y_rank, sigma_rank, strict=True)
+                ])),
+                "method_ranking_agreement_yoshikawa_vs_sigma_min_task_conditioned": float(np.mean([
+                    left == right for left, right in zip(y_rank, conditioned_rank, strict=True)
+                ])),
+            },
+            "boundary": _aggregate_boundaries(selected),
+        })
+    return rows
+
+
+def _svg_scatter(path: Path, points: list[tuple[float, float, str]], x_label: str, y_label: str) -> None:
+    width, height, margin = 900, 620, 70
+    xs = np.asarray([point[0] for point in points], dtype=float)
+    ys = np.asarray([point[1] for point in points], dtype=float)
+    xmin, xmax = float(np.min(xs)), float(np.max(xs))
+    ymin, ymax = float(np.min(ys)), float(np.max(ys))
+    xspan = max(xmax - xmin, 1e-12)
+    yspan = max(ymax - ymin, 1e-12)
+    colors = {"strict": "#2563eb", "release_30deg": "#dc2626"}
+    circles = []
+    for x, y, label in points:
+        px = margin + (x - xmin) / xspan * (width - 2 * margin)
+        py = height - margin - (y - ymin) / yspan * (height - 2 * margin)
+        circles.append(
+            f'<circle cx="{px:.2f}" cy="{py:.2f}" r="3" fill="{colors[label]}" fill-opacity="0.42"/>'
+        )
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+<rect width="100%" height="100%" fill="white"/>
+<line x1="{margin}" y1="{height-margin}" x2="{width-margin}" y2="{height-margin}" stroke="#111"/>
+<line x1="{margin}" y1="{margin}" x2="{margin}" y2="{height-margin}" stroke="#111"/>
+{''.join(circles)}
+<text x="{width/2}" y="{height-15}" text-anchor="middle" font-family="sans-serif" font-size="16">{x_label}</text>
+<text x="18" y="{height/2}" text-anchor="middle" transform="rotate(-90 18 {height/2})" font-family="sans-serif" font-size="16">{y_label}</text>
+<circle cx="{width-220}" cy="28" r="5" fill="#2563eb"/><text x="{width-208}" y="33" font-family="sans-serif">strict</text>
+<circle cx="{width-120}" cy="28" r="5" fill="#dc2626"/><text x="{width-108}" y="33" font-family="sans-serif">30° release</text>
+</svg>'''
+    path.write_text(svg, encoding="utf-8")
+
+
+def _write_plots(output_dir: Path, episodes: list[dict[str, Any]]) -> None:
+    jerk_points = []
+    jacobian_points = []
+    for episode in episodes:
+        for name, condition in episode["conditions"].items():
+            derivative = condition["derivative_rms"]["optimized_10hz"]
+            jerk_points.append((
+                derivative["joint_acceleration_rms_rad_s2"],
+                derivative["joint_jerk_rms_rad_s3"],
+                name,
+            ))
+            frame = condition["jacobian"]["frame_values"]
+            jacobian_points.extend(zip(
+                frame["yoshikawa_clipped"],
+                frame["sigma_min_full"],
+                [name] * len(frame["yoshikawa_clipped"]),
+            ))
+    _svg_scatter(
+        output_dir / "acceleration_rms_vs_jerk_rms.svg",
+        jerk_points,
+        "Acceleration RMS (rad/s²)",
+        "Jerk RMS (rad/s³)",
+    )
+    _svg_scatter(
+        output_dir / "yoshikawa_vs_sigma_min.svg",
+        jacobian_points,
+        "Yoshikawa manipulability",
+        "Full-Jacobian σmin",
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seeds", type=int, default=20)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--robot", choices=ROBOT_CHOICES, default="panda",
+        help="Robot model used by the shared benchmark backend.",
+    )
+    parser.add_argument(
+        "--workspace-boundary-factor",
+        type=float,
+        default=None,
+        help=(
+            "Place each task's pregrasp object at this fixed signed workspace-"
+            "boundary distance factor; omit to retain the ordinary layout."
+        ),
+    )
+    parser.add_argument(
+        "--objective-profile",
+        choices=("legacy", "delta_q_sigma_min", "delta_q_conditioning"),
+        default="legacy",
+    )
+    parser.add_argument("--objective-motion-weight", type=float, default=1.0)
+    parser.add_argument(
+        "--objective-acceleration-weight", type=float, default=0.0,
+    )
+    parser.add_argument("--objective-sigma-min-weight", type=float, default=1.0)
+    parser.add_argument(
+        "--objective-sigma-min-length-scale-m", type=float, default=1.0,
+    )
+    parser.add_argument(
+        "--output-dir", type=Path,
+        default=Path("analysis_results/geometry_metric_diagnostics_30deg_20seed"),
+    )
+    parser.add_argument(
+        "--release-only", action="store_true",
+        help="Run only the 30 degree release condition; skip strict replay.",
+    )
+    parser.add_argument(
+        "--task-id", dest="task_ids", action="append", default=None,
+        help="Restrict the run to this dataset task id; may be repeated.",
+    )
+    args = parser.parse_args()
+    if args.seeds <= 0 or args.workers <= 0:
+        raise ValueError("--seeds and --workers must be positive")
+    if (
+        args.workspace_boundary_factor is not None
+        and not 0.0 <= args.workspace_boundary_factor <= 2.0
+    ):
+        raise ValueError("--workspace-boundary-factor must be in [0, 2]")
+    tasks = training_tasks_for_subcategory(GEOMETRIC_BASIS_SUBCATEGORY)
+    selected_indices = [
+        index for index, (_, task) in enumerate(tasks)
+        if args.task_ids is None or task.task_id in set(args.task_ids)
+    ]
+    if not selected_indices:
+        raise ValueError("No requested --task-id matches the geometric task set")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    work = [
+        (index, seed) for index in selected_indices for seed in range(args.seeds)
+    ]
+    episodes: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        futures = {
+            pool.submit(
+                _run_episode,
+                index,
+                seed,
+                str(args.output_dir),
+                args.workspace_boundary_factor,
+                args.objective_profile,
+                args.objective_motion_weight,
+                args.objective_acceleration_weight,
+                args.objective_sigma_min_weight,
+                args.objective_sigma_min_length_scale_m,
+                args.release_only,
+                args.robot,
+            ): (index, seed)
+            for index, seed in work
+        }
+        for completed, future in enumerate(as_completed(futures), start=1):
+            index, seed = futures[future]
+            task_id = tasks[index][1].task_id
+            try:
+                episode = future.result()
+                episodes.append(episode)
+                status = "/".join(
+                    f"{name}:{int(value['task_success'])}"
+                    for name, value in episode["conditions"].items()
+                )
+            except Exception as error:
+                errors.append({
+                    "dataset_task_id": task_id,
+                    "seed": seed,
+                    "error": f"{type(error).__name__}: {error}",
+                })
+                status = errors[-1]["error"]
+            print(f"[{completed}/{len(work)}] {task_id} seed={seed} {status}", flush=True)
+            payload = {
+                "experiment": "all_geometry_legacy_single_sqp_metric_diagnostics",
+                "configuration": {
+                    "tasks": len(selected_indices),
+                    "robot_uid": args.robot,
+                    "seeds_per_task": args.seeds,
+                    "conditions": (
+                        ["release_30deg"] if args.release_only
+                        else list(CONDITIONS)
+                    ),
+                    "tolerance_limit_deg_on_annotated_mask": 30.0,
+                    "tolerance_release_loss_weight": 0.0,
+                    "objective_profile": args.objective_profile,
+                    "objective": asdict(_objective_settings(
+                        args.objective_profile,
+                        args.objective_motion_weight,
+                        args.objective_acceleration_weight,
+                        args.objective_sigma_min_weight,
+                        args.objective_sigma_min_length_scale_m,
+                    )),
+                    "controller": "legacy single-step constrained SQP",
+                    "control_hz": 10.0,
+                    "filtered_feedback_hz": 100.0,
+                    "actual_feedback_hz": 1000.0,
+                    "boundary_radius_control_intervals": 3,
+                    "workspace_boundary_strategy": (
+                        "pre_boundary"
+                        if args.workspace_boundary_factor is not None else None
+                    ),
+                    "workspace_boundary_distance_factor": (
+                        args.workspace_boundary_factor
+                    ),
+                    "statistical_unit": "seed",
+                },
+                "completed_episodes": len(episodes),
+                "errors": errors,
+                "episodes": sorted(episodes, key=lambda e: (e["dataset_task_id"], e["seed"])),
+                "task_diagnostics": _aggregate(episodes),
+            }
+            _write_json(args.output_dir / "results.json", payload)
+    ordered = sorted(episodes, key=lambda e: (e["dataset_task_id"], e["seed"]))
+    _write_plots(args.output_dir, ordered)
+    print(f"Saved: {args.output_dir / 'results.json'}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
