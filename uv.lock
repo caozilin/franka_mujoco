@@ -36,6 +36,16 @@ wheels = [
 ]
 
 [[package]]
+name = "cyipopt"
+version = "1.7.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4c/7b/263178f3eb8a893e2697d7e20658c8a475520382a4288d107d49265e1ee2/cyipopt-1.7.0.tar.gz", hash = "sha256:527eab917415af8808df05ab1899df12bde6e95e5c5d32644b59a69e18561471", size = 70296, upload-time = "2026-04-20T03:55:42.951Z" }
+
+[[package]]
 name = "dm-tree"
 version = "0.1.10"
 source = { registry = "https://pypi.org/simple" }
@@ -105,6 +115,11 @@ dependencies = [
     { name = "websockets" },
 ]
 
+[package.optional-dependencies]
+ipopt = [
+    { name = "cyipopt" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
@@ -112,6 +127,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cyipopt", marker = "extra == 'ipopt'", specifier = ">=1.7.0" },
     { name = "dm-tree", specifier = ">=0.1.8" },
     { name = "imageio-ffmpeg", specifier = ">=0.6.0" },
     { name = "msgpack", specifier = ">=1.0.5" },
@@ -122,6 +138,7 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.12.0" },
     { name = "websockets", specifier = ">=11.0" },
 ]
+provides-extras = ["ipopt"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.1.1" }]

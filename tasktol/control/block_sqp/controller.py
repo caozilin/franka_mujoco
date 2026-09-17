@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+# TEMPORARILY DEPRECATED: historical experiment implementation only.  The
+# constructor intentionally raises before creating a usable controller.
+
 import time
 from typing import Sequence
 
@@ -17,10 +20,10 @@ from .types import BlockSQPDiagnostics, BlockSQPSettings
 
 
 class BlockSQPIK:
-    """Unavailable whole-stage SQP prototype.
+    """TEMPORARILY DEPRECATED and unavailable whole-stage SQP prototype.
 
-    Block SQP is intentionally closed and unmaintained. The source remains in
-    the repository only to preserve old experiment provenance.
+    Block SQP is intentionally disabled and unmaintained. The source remains
+    only to preserve old experiment provenance; do not use it in new code.
     """
 
     MAINTAINED = False
@@ -39,7 +42,8 @@ class BlockSQPIK:
         objective_settings: ObjectiveSettings | None = None,
     ) -> None:
         raise RuntimeError(
-            "Block SQP is temporarily unavailable and is not maintained. "
+            "Block SQP is temporarily unavailable; it is TEMPORARILY "
+            "DEPRECATED and not maintained. "
             "Use ConstrainedSQPIK for supported single-step SQP."
         )
         self.handles = handles

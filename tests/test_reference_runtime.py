@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
+from tasktol.control.dls import TargetPose
 from tasktol.geometry import rotation_matrix
 from tasktol.tasks.planning.presets import compile_task_actions, PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction, TaskFrame
-from tasktol.tolerance.runtime import advance_reference_pose
+from tasktol.tolerance.runtime import (
+    advance_reference_pose,
+    solve_stage_relative_target,
+)
 from tasktol.tolerance.release_state import RotationReleaseState
+from tasktol.tolerance.state import RotationalToleranceState
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -188,3 +194,41 @@ def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
     ).read_text(encoding="utf-8")
     assert "release_state.prepare_cycle(" in shared_backend_source
     assert "release_state.commit(" in shared_backend_source
+
+
+def test_candidate_and_published_solver_share_one_frozen_release_step() -> None:
+    events: list[tuple[str, object]] = []
+
+    class Controller:
+        def set_axis_task(self, _axis: int, _task: object) -> None:
+            return None
+
+        def solve(self, *_args: object, rotation_release_step=None, **_kwargs):
+            events.append(("published", rotation_release_step))
+            return np.zeros(7), SimpleNamespace(feasible=False)
+
+    tolerance = RotationalToleranceState(
+        ranged=np.array((True, False, True)),
+    )
+    release_state = RotationReleaseState()
+    active_dofs = np.ones(6, dtype=bool)
+
+    def evaluate_candidate(step) -> None:
+        events.append(("candidate", step))
+
+    result = solve_stage_relative_target(
+        Controller(),
+        object(),
+        TargetPose(np.zeros(3), np.eye(3)),
+        tolerance,
+        release_state,
+        active_dofs,
+        candidate_evaluator=evaluate_candidate,
+    )
+
+    assert [name for name, _ in events] == ["candidate", "published"]
+    assert events[0][1] is events[1][1] is result[-1]
+    np.testing.assert_array_equal(
+        active_dofs,
+        np.array((True, True, True, False, True, False)),
+    )

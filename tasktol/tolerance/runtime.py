@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Hashable
+from typing import TYPE_CHECKING, Callable, Hashable
 import numpy as np
 
 from ..control.constrained_sqp import ConstrainedSQPIK
 from ..control.dls import TargetPose
 from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
-from .release_state import RotationReleaseState
+from .release_state import RotationReleaseState, RotationReleaseStep
 from .state import RotationalToleranceState
+
+if TYPE_CHECKING:
+    from ..control.ipopt import IpoptSettings
 
 
 def advance_reference_pose(
@@ -105,6 +108,10 @@ def solve_stage_relative_target(
     tolerance: RotationalToleranceState,
     release_state: RotationReleaseState,
     active_dofs: np.ndarray,
+    *,
+    candidate_evaluator: Callable[[RotationReleaseStep], None] | None = None,
+    solver_backend: str = "constrained_sqp",
+    ipopt_settings: IpoptSettings | None = None,
 ):
     """Execute one canonical stage-relative rotational SQP cycle.
 
@@ -124,12 +131,16 @@ def solve_stage_relative_target(
         -tolerance.negative_limits,
         tolerance.positive_limits,
     )
+    if candidate_evaluator is not None:
+        candidate_evaluator(release_step)
     joint_target, diagnostics = controller.solve(
         data,
         target,
         active_dofs,
         tolerance.frame,
         rotation_release_step=release_step,
+        backend=solver_backend,
+        ipopt_settings=ipopt_settings,
     )
     if diagnostics.feasible:
         release_state.commit(joint_target, release_step)

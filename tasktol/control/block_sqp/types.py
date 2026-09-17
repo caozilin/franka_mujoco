@@ -1,3 +1,5 @@
+"""TEMPORARILY DEPRECATED settings/results for archived Block-SQP code."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,11 +9,12 @@ from ..constrained_sqp.types import SQPSettings
 
 @dataclass(frozen=True)
 class BlockSQPSettings:
-    """Offline whole-stage Block-SQP settings.
+    """Deprecated offline whole-stage Block-SQP settings.
 
     One call performs ``sqp.max_iterations`` major iterations.  The pre-stage
     experiment deliberately sets that value to one and applies its own
-    trajectory-metric monotonicity guard between calls.
+    trajectory-metric monotonicity guard between calls. Retained only for old
+    result reproduction; do not use in new experiments.
     """
 
     horizon: int

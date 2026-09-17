@@ -1,4 +1,7 @@
-"""Run whole-PRE Block SQP directly, without a per-knot SQP initializer."""
+"""TEMPORARILY DEPRECATED historical direct Block-SQP benchmark.
+
+Block SQP is disabled and this script must not be used for new measurements.
+"""
 
 from __future__ import annotations
 

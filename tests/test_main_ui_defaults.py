@@ -6,7 +6,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from main import _DEFAULT_SCENE, _DEFAULT_SCENE_GROUP, _remove_option
+from main import (
+    _DEFAULT_SCENE,
+    _DEFAULT_SCENE_GROUP,
+    _remove_option,
+    _worker_environment,
+)
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
@@ -26,6 +31,7 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "ranged"
     assert args.sqp_hessian_mode == "profile"
+    assert args.optimizer_backend == "constrained_sqp"
     assert KeyboardPanel.LOSS_CHOICES == {
         "Legacy RangedIK": "ranged",
         "A: Δq² only": "delta_q_squared_only",
@@ -38,11 +44,13 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
     assert defaults["initial_scene"].default == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert KeyboardPanel.CONTROLLER_LABEL == "Stage-relative SQP"
+    assert KeyboardPanel.CONTROLLER_LABEL == "Optimizer backend"
     assert KeyboardPanel.CONTROLLER_CHOICES == {
-        "Single-step SQP": "sqp",
+        "Original SQP": "constrained_sqp",
+        "IPOPT": "ipopt",
     }
-    assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == "Single-step SQP"
+    assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == "Original SQP"
+    assert defaults["initial_optimizer_backend"].default == "constrained_sqp"
 
 
 def test_ranged_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:
@@ -65,6 +73,23 @@ def test_supervisor_defaults_do_not_override_training_task_selection() -> None:
         ["--scene-choice", "legacy", "--robot", "panda"],
         "--scene-choice",
     ) == ["--robot", "panda"]
+
+
+def test_supervisor_exposes_project_local_ipopt_runtime(
+    tmp_path, monkeypatch,
+) -> None:
+    runtime = tmp_path / ".runtime" / "ipopt" / "usr" / "lib"
+    runtime.mkdir(parents=True)
+    (runtime / "libipopt.so.1").touch()
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/existing/native")
+
+    environment = _worker_environment(tmp_path)
+
+    assert environment["LD_LIBRARY_PATH"].split(":") == [
+        str(runtime),
+        str(runtime / "x86_64-linux-gnu"),
+        "/existing/native",
+    ]
 
 
 def test_initial_training_choice_is_resolved_before_first_ui_poll() -> None:

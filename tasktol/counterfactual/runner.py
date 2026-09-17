@@ -25,6 +25,7 @@ from ..control.constrained_sqp import (
     ConstrainedSQPIK,
     SQPSettings,
 )
+from ..control.ipopt import IpoptSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -154,6 +155,10 @@ class CounterfactualTrialSpec:
     pregrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     postgrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     controller_mode: str = "ranged"
+    # Numerical backend for the SQP-specific/release controller family.
+    # Kept separate from controller_mode so historical experiment semantics
+    # and serialized trial specs remain stable.
+    sqp_backend: str = "constrained_sqp"
     # ``simulation`` is the historical closed-loop task rollout.  ``kinematic``
     # runs the same stage-local counterfactual over FK/IK only: no physics
     # stepping and no object/environment task evaluator.
@@ -193,6 +198,7 @@ class CounterfactualTrialSpec:
     # Zero disables the wall-clock deadline, matching offline dataset runs.
     # A positive value reproduces the real-time UI budget.
     sqp_max_time_s: float = 0.0
+    ipopt_max_iterations: int = 20
     sqp_trust_region: float = 1.0
     sqp_hessian_mode: str = "profile"
     sqp_fixed_hessian_scale: float = 2.0
@@ -820,6 +826,8 @@ def run_counterfactual_trial(
         raise ValueError(
             "unsupported counterfactual controller_mode",
         )
+    if spec.sqp_backend not in ("constrained_sqp", "ipopt"):
+        raise ValueError("sqp_backend must be constrained_sqp or ipopt")
     sqp_limits_deg = np.asarray(spec.sqp_symmetric_limits_deg, dtype=float)
     sqp_masks = np.asarray(spec.sqp_stage_rotation_masks, dtype=int)
     sqp_negative_deg = np.asarray(
@@ -879,6 +887,7 @@ def run_counterfactual_trial(
         or spec.sqp_conditioning_fd_relative_step <= 0.0
         or not np.isfinite(spec.sqp_max_time_s)
         or spec.sqp_max_time_s < 0.0
+        or spec.ipopt_max_iterations <= 0
         or not np.isfinite(spec.sqp_trust_region)
         or spec.sqp_trust_region <= 0.0
         or spec.sqp_hessian_mode not in ("profile", "bfgs", "fixed")
@@ -1440,6 +1449,15 @@ def run_counterfactual_trial(
                         rotational_tolerance,
                         release_state,
                         active_dofs,
+                        solver_backend=spec.sqp_backend,
+                        ipopt_settings=IpoptSettings(
+                            max_iterations=spec.ipopt_max_iterations,
+                            max_cpu_time_s=(
+                                1.0e6
+                                if spec.sqp_max_time_s <= 0.0
+                                else float(spec.sqp_max_time_s)
+                            ),
+                        ),
                     )
                     optimized_state = controller.kinematics.evaluate(
                         joint_target,
@@ -2082,6 +2100,11 @@ def run_counterfactual_trial(
                 release_signs[stage] = signs.tolist()
                 fallback_axes[stage] = fallback.tolist()
             evaluation["controller_mode"] = spec.controller_mode
+            evaluation["optimizer_backend"] = (
+                spec.sqp_backend
+                if spec.controller_mode != "ranged"
+                else "ranged"
+            )
             evaluation["sqp_unbounded_rotation"] = bool(
                 spec.sqp_unbounded_rotation,
             )

@@ -18,6 +18,7 @@ import numpy as np
 import imageio_ffmpeg
 
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.ipopt import IpoptSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -188,6 +189,7 @@ class CollectionConfig:
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
     variant_indices: tuple[int, ...] | None = None
+    optimizer_backend: str = "constrained_sqp"
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -231,6 +233,10 @@ class CollectionConfig:
             raise ValueError("maximum_attempts must be at least batch_size")
         if self.workers <= 0:
             raise ValueError("workers must be positive")
+        if self.optimizer_backend not in ("constrained_sqp", "ipopt"):
+            raise ValueError(
+                "optimizer_backend must be constrained_sqp or ipopt",
+            )
         if not 0.0 <= self.environment_randomization_probability <= 1.0:
             raise ValueError("environment_randomization_probability must be in [0, 1]")
         if not 0.0 <= self.placement_difficulty <= 1.0:
@@ -486,8 +492,17 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "camera_calibration": _camera_calibration(config),
         "controller": {
+            "optimizer_backend": (
+                config.optimizer_backend
+                if _uses_sqp_dataset_controller(config.task)
+                else "ranged"
+            ),
             "method": (
-                "ConstrainedSQPIK with all six Cartesian axes Specific"
+                (
+                    "IPOPT constrained NLP with all six Cartesian axes Specific"
+                    if config.optimizer_backend == "ipopt"
+                    else "ConstrainedSQPIK with all six Cartesian axes Specific"
+                )
                 if _uses_sqp_dataset_controller(config.task)
                 else "RangedIK with all six Cartesian axes Specific"
             ),
@@ -929,7 +944,21 @@ def _collect_episode(
             if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
-            joint_target, diagnostics = ik.solve(data, target, active_dofs)
+            if isinstance(ik, ConstrainedSQPIK):
+                joint_target, diagnostics = ik.solve(
+                    data,
+                    target,
+                    active_dofs,
+                    backend=config.optimizer_backend,
+                    ipopt_settings=IpoptSettings(
+                        max_iterations=20,
+                        max_cpu_time_s=1.0e6,
+                    ),
+                )
+            else:
+                joint_target, diagnostics = ik.solve(
+                    data, target, active_dofs,
+                )
             scripted_phase = scripted_manipulation_phase(
                 "" if planned_action is None else planned_action.phase,
                 gripper_closed,

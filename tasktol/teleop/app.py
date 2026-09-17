@@ -28,6 +28,7 @@ from ..control.constrained_sqp import (
     SQPSettings,
 )
 from ..control.dls import TargetPose
+from ..control.ipopt import IpoptSettings
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
@@ -400,6 +401,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_target_position=home_position,
         initial_loss_profile=initial_loss_profile,
         initial_sqp_loss_weights=initial_sqp_loss_weights,
+        initial_optimizer_backend=args.optimizer_backend,
     )
     if panel is not None and args.auto_execute_preset:
         panel.configure_automated_run(
@@ -590,6 +592,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         reset_scene = False
         toggled: tuple[int, ...] = ()
         teleop_speed_scale = 1.0
+        optimizer_backend = args.optimizer_backend
         if panel is not None:
             ui_poll_accumulator += physics_dt
             ui_refreshed = (
@@ -623,6 +626,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             reset = snapshot.home_requested
             reset_scene = snapshot.reset_scene_requested
             toggled = snapshot.toggled_dofs
+            optimizer_backend = snapshot.optimizer_backend
             active_dofs = snapshot.active_dofs
             release_context_prefix = (
                 active_scene_choice,
@@ -1232,11 +1236,21 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotational_tolerance,
                     release_state,
                     active_dofs,
+                    solver_backend=optimizer_backend,
+                    ipopt_settings=IpoptSettings(
+                        max_iterations=args.ipopt_max_iterations,
+                        max_cpu_time_s=(
+                            1.0e6
+                            if args.sqp_max_time <= 0.0
+                            else args.sqp_max_time
+                        ),
+                    ),
                 )
                 if args.diagnostics_output is not None:
                     diagnostic_trace.append({
                         "cycle": len(diagnostic_trace),
                         "loss_profile": constrained_sqp.loss_profile,
+                        "optimizer_backend": optimizer_backend,
                         "loss_weights": active_profile_loss_weights(),
                         "hessian_mode": (
                             constrained_sqp.solver.settings.hessian_mode
@@ -1694,6 +1708,18 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
     parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
+    parser.add_argument(
+        "--optimizer-backend",
+        choices=("constrained_sqp", "ipopt"),
+        default="constrained_sqp",
+        help="single-step constrained optimizer; legacy SQP remains available",
+    )
+    parser.add_argument(
+        "--ipopt-max-iterations",
+        type=int,
+        default=20,
+        help="IPOPT iteration ceiling, independent of legacy SQP",
+    )
     parser.add_argument(
         "--sqp-hessian-mode",
         choices=("profile", "bfgs", "fixed"),

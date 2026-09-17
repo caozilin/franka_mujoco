@@ -19,7 +19,11 @@ from .catalog import (
     dataset_tasks_for_robot,
     resolve_dataset_task,
 )
-from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
+from .environment import (
+    CONTROLLER_MODES,
+    BenchmarkEnvironmentConfig,
+    MuJoCoVLABenchmarkEnvironment,
+)
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
 from .runner import BenchmarkCase, BenchmarkRunner
 from ..tolerance.oracle import (
@@ -113,8 +117,10 @@ class OpenPIBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
-        if self.controller_mode != "constrained_sqp":
-            raise ValueError("Constrained SQP is the sole maintained controller")
+        if self.controller_mode not in CONTROLLER_MODES:
+            raise ValueError(
+                "controller_mode must be constrained_sqp or ipopt",
+            )
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
                 "Stage-relative release is the sole maintained reference mode",
@@ -332,6 +338,7 @@ def _write_summary(
             ),
             "replan_steps": config.replan_steps,
             "controller": "TaskTol stage-relative constrained SQP",
+            "optimizer_backend": config.controller_mode,
             "tolerance_mode": config.tolerance_mode,
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
             "orientation_reference_mode": config.orientation_reference_mode,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,24 @@ _WORKER_FLAG = "--_scene-worker"
 _HANDOFF_FLAG = "--_scene-handoff"
 _DEFAULT_SCENE = "Geometry Plate - Upright Box"
 _DEFAULT_SCENE_GROUP = "training_tasks"
+
+
+def _worker_environment(project_root: Path | None = None) -> dict[str, str]:
+    """Expose an optional user-local IPOPT runtime to disposable workers."""
+    root = Path(__file__).resolve().parent if project_root is None else project_root
+    runtime_root = root / ".runtime" / "ipopt" / "usr" / "lib"
+    native_paths = (
+        runtime_root,
+        runtime_root / "x86_64-linux-gnu",
+    )
+    environment = os.environ.copy()
+    if (runtime_root / "libipopt.so.1").is_file():
+        inherited = environment.get("LD_LIBRARY_PATH", "")
+        entries = [str(path) for path in native_paths]
+        if inherited:
+            entries.append(inherited)
+        environment["LD_LIBRARY_PATH"] = os.pathsep.join(entries)
+    return environment
 
 
 def _extract_option(arguments: list[str], option: str, default: str) -> str:
@@ -106,7 +125,7 @@ def supervise(arguments: list[str]) -> int:
             _WORKER_FLAG, _HANDOFF_FLAG, str(handoff_path),
             *worker_arguments,
         ]
-        worker = subprocess.Popen(command)
+        worker = subprocess.Popen(command, env=_worker_environment())
         try:
             exit_code = worker.wait()
         except KeyboardInterrupt:

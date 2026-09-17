@@ -22,6 +22,7 @@ from ..config import (
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from ..control.ipopt import IpoptResult, IpoptSettings
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..geometry import (
     canonical_rotation_vector,
@@ -84,7 +85,7 @@ from ..tolerance.state import (
     ORIENTATION_REFERENCE_STAGE_RELATIVE,
     RotationalToleranceState,
 )
-from ..tolerance.release_state import RotationReleaseState
+from ..tolerance.release_state import RotationReleaseState, RotationReleaseStep
 from .metrics import (
     BenchmarkEpisodeResult,
     MultiRateEvaluationRecorder,
@@ -94,10 +95,45 @@ from .runner import BenchmarkCase
 
 _SETTLE_TIME_S = 1.0
 _RANDOMIZED_ENVIRONMENT_SEED_FOR_NOMINAL_EPISODE = 0x42584D4B5
+CONTROLLER_MODES = frozenset(("constrained_sqp", "ipopt"))
 
 
 def _array(value: Any) -> list[Any]:
     return np.asarray(value).tolist()
+
+
+def _ipopt_candidate_record(
+    result: IpoptResult,
+    published_joint_target: np.ndarray,
+    published_cost: float,
+) -> dict[str, Any]:
+    validation = result.validation
+    return {
+        "joint_target_rad": _array(result.q),
+        "joint_distance_to_published_rad": float(
+            np.linalg.norm(result.q - published_joint_target),
+        ),
+        "iterations": int(result.iterations),
+        "optimality": float(result.optimality),
+        "cost": float(result.cost),
+        "cost_delta_to_published": float(result.cost - published_cost),
+        "elapsed_ms": float(result.elapsed_ms),
+        "status_code": int(result.status_code),
+        "status": str(result.status),
+        "solver_succeeded": bool(result.solver_succeeded),
+        "validation": {
+            "finite": bool(validation.finite),
+            "within_joint_bounds": bool(validation.within_joint_bounds),
+            "feasible": bool(validation.feasible),
+            "position_residual": float(validation.position_residual),
+            "strict_rotation_residual": float(
+                validation.strict_rotation_residual,
+            ),
+            "inequality_violation": float(
+                validation.inequality_violation,
+            ),
+        },
+    }
 
 
 def _orientation_semantic_key(
@@ -154,6 +190,8 @@ class BenchmarkEnvironmentConfig:
     objective_settings: ObjectiveSettings | None = None
     oracle_tolerance_limit_rad: float | None = None
     oracle_stage_tolerance_limits_rad: tuple[float, float] | None = None
+    evaluate_ipopt_candidates: bool = False
+    ipopt_settings: IpoptSettings = IpoptSettings()
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -165,10 +203,15 @@ class BenchmarkEnvironmentConfig:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.scene_variant_index is not None and self.scene_variant_index < 0:
             raise ValueError("scene_variant_index must be non-negative")
-        if self.controller_mode != "constrained_sqp":
+        if self.controller_mode not in CONTROLLER_MODES:
             raise ValueError(
-                "Constrained SQP is the sole maintained benchmark controller; "
+                "Unknown benchmark controller; expected constrained_sqp or ipopt, "
                 f"got {self.controller_mode!r}",
+            )
+        if self.controller_mode == "ipopt" and self.evaluate_ipopt_candidates:
+            raise ValueError(
+                "IPOPT candidate evaluation is only meaningful while "
+                "constrained_sqp publishes commands",
             )
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
@@ -881,11 +924,45 @@ class MuJoCoVLABenchmarkEnvironment:
         nominal_target_position = self.target.position.copy()
         nominal_target_rotation = self.target.rotation.copy()
         release_step = None
+        ipopt_result: IpoptResult | None = None
+        ipopt_error: dict[str, str] | None = None
+
+        def evaluate_ipopt_candidate(
+            candidate_release_step: RotationReleaseStep | None = None,
+        ) -> None:
+            nonlocal ipopt_result, ipopt_error
+            try:
+                ipopt_result = self.ik.evaluate_ipopt_candidate(
+                    self.data,
+                    self.target,
+                    self.active_dofs,
+                    (
+                        None
+                        if self._rotational_tolerance is None
+                        else self._rotational_tolerance.frame
+                    ),
+                    rotation_release_step=candidate_release_step,
+                    settings=self.config.ipopt_settings,
+                )
+            except Exception as error:
+                # Candidate evaluation is diagnostic-only and must never alter
+                # the maintained controller's command path. Preserve failures
+                # as rollout evidence instead of silently substituting a
+                # different optimizer result.
+                ipopt_error = {
+                    "type": type(error).__name__,
+                    "message": str(error),
+                }
+
         if self._rotational_tolerance is None:
+            if self.config.evaluate_ipopt_candidates:
+                evaluate_ipopt_candidate()
             joint_target, diagnostics = self.ik.solve(
                 self.data,
                 self.target,
                 self.active_dofs,
+                backend=self.config.controller_mode,
+                ipopt_settings=self.config.ipopt_settings,
             )
         else:
             assert self._rotation_release_state is not None
@@ -902,6 +979,13 @@ class MuJoCoVLABenchmarkEnvironment:
                 self._rotational_tolerance,
                 self._rotation_release_state,
                 self.active_dofs,
+                candidate_evaluator=(
+                    evaluate_ipopt_candidate
+                    if self.config.evaluate_ipopt_candidates
+                    else None
+                ),
+                solver_backend=self.config.controller_mode,
+                ipopt_settings=self.config.ipopt_settings,
             )
         optimized_pose = self.ik.kinematics.evaluate(
             joint_target,
@@ -1017,11 +1101,25 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
             },
             "optimizer": {
+                "backend": self.config.controller_mode,
                 "joint_target_rad": _array(joint_target),
                 "iterations": int(diagnostics.iterations),
                 "cost": float(diagnostics.cost),
                 "elapsed_ms": float(diagnostics.elapsed_ms),
+                "publishable": bool(diagnostics.feasible),
+                "controller_mode": diagnostics.controller_mode,
+                "position_residual": float(diagnostics.position_residual),
+                "strict_rotation_residual": float(
+                    diagnostics.strict_rotation_residual,
+                ),
                 "manipulability": float(diagnostics.manipulability or 0.0),
+                "sigma_min_raw": float(diagnostics.sigma_min_raw),
+                "sigma_min_normalized": float(
+                    diagnostics.sigma_min_normalized,
+                ),
+                "inverse_condition_index": float(
+                    diagnostics.inverse_condition_index,
+                ),
                 "status": str(getattr(diagnostics, "status", "")),
                 "effective_constraint_violation": float(
                     diagnostics.effective_constraint_violation,
@@ -1059,6 +1157,19 @@ class MuJoCoVLABenchmarkEnvironment:
                     if diagnostics.predicted_tolerance_violation_rad is None
                     else _array(
                         diagnostics.predicted_tolerance_violation_rad,
+                    )
+                ),
+                "ipopt_candidate": (
+                    _ipopt_candidate_record(
+                        ipopt_result,
+                        joint_target,
+                        diagnostics.cost,
+                    )
+                    if ipopt_result is not None
+                    else (
+                        None
+                        if ipopt_error is None
+                        else {"error": ipopt_error}
                     )
                 ),
             },
@@ -1186,6 +1297,7 @@ class MuJoCoVLABenchmarkEnvironment:
                     "gripper": "negative open, non-negative close",
                 },
                 "controller": "TaskTol stage-relative constrained SQP",
+                "optimizer_backend": self.config.controller_mode,
                 "tolerance_mode": self.config.tolerance_mode,
                 "rotation_tolerance_coordinate_convention": (
                     "fixed_axis_xyz_rpy"

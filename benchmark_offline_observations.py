@@ -38,6 +38,12 @@ def parse_args() -> argparse.Namespace:
         "--replan-steps", type=int, default=10,
         help="infer once per action chunk (default: every 10 frames)",
     )
+    parser.add_argument(
+        "--controller",
+        choices=("constrained_sqp", "ipopt"),
+        default="constrained_sqp",
+        help="single-step constrained optimizer backend",
+    )
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--run-name", default="preset_observation_pair")
     return parser.parse_args()
@@ -57,6 +63,7 @@ def main() -> None:
             port=args.port,
             api_key=args.api_key,
             replan_steps=args.replan_steps,
+            controller_mode=args.controller,
             maximum_steps=args.max_steps,
             run_name=args.run_name,
         )

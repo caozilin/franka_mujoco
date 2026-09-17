@@ -1,4 +1,8 @@
-"""Pre-stage single-SQP warm start followed by guarded whole-stage Block-SQP."""
+"""TEMPORARILY DEPRECATED historical Block-SQP benchmark.
+
+This script is retained only to document and reproduce old experiments. Block
+SQP is disabled and must not be used for new measurements.
+"""
 
 from __future__ import annotations
 

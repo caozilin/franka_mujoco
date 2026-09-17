@@ -33,7 +33,11 @@ from ..tolerance.oracle import (
     TOLERANCE_MODE_OFF,
 )
 from .catalog import benchmark_seed_plan, resolve_dataset_task
-from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
+from .environment import (
+    CONTROLLER_MODES,
+    BenchmarkEnvironmentConfig,
+    MuJoCoVLABenchmarkEnvironment,
+)
 from .runner import BenchmarkCase
 
 
@@ -68,8 +72,10 @@ class OfflineObservationBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.maximum_steps is not None and self.maximum_steps <= 0:
             raise ValueError("maximum_steps must be positive")
-        if self.controller_mode != "constrained_sqp":
-            raise ValueError("Constrained SQP is the sole maintained controller")
+        if self.controller_mode not in CONTROLLER_MODES:
+            raise ValueError(
+                "controller_mode must be constrained_sqp or ipopt",
+            )
         get_robot_spec(self.robot_uid)
 
 

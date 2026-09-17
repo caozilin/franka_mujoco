@@ -287,6 +287,12 @@ def parse_args() -> argparse.Namespace:
         "--bs", type=int, default=10,
         help="parallel episode processes (Windows spawn; benchmarked default: 10)",
     )
+    parser.add_argument(
+        "--optimizer-backend",
+        choices=("constrained_sqp", "ipopt"),
+        default="constrained_sqp",
+        help="single-step constrained optimizer; legacy SQP remains available",
+    )
     environment = parser.add_mutually_exclusive_group()
     environment.add_argument(
         "--environment-randomization",
@@ -339,6 +345,7 @@ def _config(
         placement_difficulty=args.placement_difficulty,
         reachability_map_dir=args.reachability_map_dir,
         variant_indices=variant_indices,
+        optimizer_backend=args.optimizer_backend,
     )
 
 

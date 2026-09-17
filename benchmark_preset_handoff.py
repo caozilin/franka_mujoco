@@ -32,6 +32,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--api-key")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
+    parser.add_argument(
+        "--controller",
+        choices=("constrained_sqp", "ipopt"),
+        default="constrained_sqp",
+    )
     parser.add_argument("--run-name", default="preset_handoff")
     parser.add_argument("--model-name")
     return parser.parse_args()
@@ -52,6 +57,7 @@ def main() -> None:
         api_key=args.api_key,
         maximum_steps=args.max_steps,
         replan_steps=args.replan_steps,
+        controller_mode=args.controller,
         run_name=args.run_name,
         model_name=args.model_name,
     ))

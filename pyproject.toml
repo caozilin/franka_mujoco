@@ -16,6 +16,11 @@ dependencies = [
     "websockets>=11.0",
 ]
 
+[project.optional-dependencies]
+ipopt = [
+    "cyipopt>=1.7.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",

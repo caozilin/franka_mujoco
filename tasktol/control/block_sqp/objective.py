@@ -1,3 +1,9 @@
+"""TEMPORARILY DEPRECATED objective for archived Block-SQP experiments.
+
+Kept only so historical experiment code remains inspectable. New optimization
+work must use the maintained single-step problem definition.
+"""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,7 +18,7 @@ from ..ranged_ik.types import AxisTask
 
 
 class BlockObjective:
-    """Shared spatial losses plus motion differences across every stage knot."""
+    """Deprecated whole-stage objective retained for experiment provenance."""
 
     def __init__(
         self,

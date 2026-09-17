@@ -1,4 +1,7 @@
-"""Compare two losses with whole-PRE null-space Block SQP.
+"""TEMPORARILY DEPRECATED historical Block-SQP loss benchmark.
+
+Block SQP is disabled and this script must not be used for new measurements.
+It remains in the repository only for old experiment provenance.
 
 For every paired task/seed, each condition first builds its own PRE trajectory
 with the corresponding single-step SQP objective.  The complete trajectory is
