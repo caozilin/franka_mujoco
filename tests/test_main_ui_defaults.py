@@ -31,9 +31,7 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "delta-q-squared-conditioning-safeguard"
     assert KeyboardPanel.LOSS_CHOICES == {
-        "A: Δq² only": "delta_q_squared_only",
-        "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
-        "C: Δq² + conditioning": (
+        "Δq² + conditioning + EMA release": (
             "delta_q_squared_conditioning_safeguard"
         ),
     }
@@ -50,7 +48,7 @@ def test_main_camera_defaults() -> None:
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG == -4.0
 
 
-def test_conditioning_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:
+def test_conditioning_start_exposes_motion_secondary_and_ema_weights(monkeypatch) -> None:
     monkeypatch.setattr(sys, "argv", ["main.py"])
     args = parse_args()
 
@@ -59,7 +57,7 @@ def test_conditioning_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> Non
             args,
             ObjectiveSettings.reference_defaults(),
         ),
-        (1.0, 0.0, 0.1),
+        (1.0, 1.0, 0.1),
     )
 
 

@@ -5,10 +5,10 @@ from functools import lru_cache
 
 import numpy as np
 
-from ...config import TELEOP_DT
 from ..dls import TargetPose
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
+    rotation_tolerance_coordinates,
 )
 
 from .kinematics import PandaKinematics
@@ -52,7 +52,6 @@ class ObjectiveSettings:
     position_weight: float = 50.0
     rotation_weight: float = 10.0
     velocity_weight: float = 0.7
-    acceleration_weight: float = 0.5
     jerk_weight: float = 0.3
     # Optional exact quadratic one-step motion loss. Unlike ``velocity_weight``,
     # this does not pass the joint increment through the groove function.
@@ -69,11 +68,10 @@ class ObjectiveSettings:
     release_loss_offset: float = 0.05
     release_loss_gain: float = 0.95
     release_loss_power: float = 2.0
-    # Optional quadratic/SVD extension; legacy presets remain unchanged.
-    squared_acceleration_weight: float = 0.0
-    # Control interval used to convert a second joint difference into a
-    # physical acceleration. The squared term carries a 1 / dt**4 factor.
-    control_dt_s: float = TELEOP_DT
+    # Optional independent cost for releasing a tolerance axis in the same
+    # direction as the recent nominal action EMA.  Zero disables this term.
+    ema_release_loss_weight: float = 0.0
+    # Optional SVD extension; legacy presets remain unchanged.
     sigma_min_weight: float = 0.0
     # J_bar = [J_position / length; J_rotation]. Fixed across task masks.
     sigma_min_length_scale_m: float = 1.0
@@ -84,14 +82,12 @@ class ObjectiveSettings:
     def __post_init__(self) -> None:
         for name in (
             "squared_delta_q_weight",
-            "squared_acceleration_weight",
             "sigma_min_weight",
+            "ema_release_loss_weight",
         ):
             value = getattr(self, name)
             if not np.isfinite(value) or value < 0.0:
                 raise ValueError(f"{name} must be finite and non-negative")
-        if not np.isfinite(self.control_dt_s) or self.control_dt_s <= 0.0:
-            raise ValueError("control_dt_s must be finite and positive")
         if (
             not np.isfinite(self.sigma_min_length_scale_m)
             or self.sigma_min_length_scale_m <= 0
@@ -103,14 +99,13 @@ class ObjectiveSettings:
         cls,
         *,
         motion_weight: float = 1.0,
-        acceleration_weight: float = 0.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
+        ema_release_loss_weight: float = 0.1,
     ) -> "ObjectiveSettings":
-        """Extend delta-q² with second-difference² and negative sigma_min.
+        """Extend delta-q² with negative sigma_min.
 
         Cost = motion_weight * ||dq||²
-               + acceleration_weight * ||d²q / dt²||²
                - sigma_min_weight * sigma_min([Jp / length_scale_m; Jr]).
         The defaults are starting weights, not tuned values.
         """
@@ -119,9 +114,9 @@ class ObjectiveSettings:
         return replace(
             cls.delta_q_squared_only(),
             squared_delta_q_weight=motion_weight,
-            squared_acceleration_weight=acceleration_weight,
             sigma_min_weight=sigma_min_weight,
             sigma_min_length_scale_m=length_scale_m,
+            ema_release_loss_weight=ema_release_loss_weight,
         )
 
     @classmethod
@@ -129,16 +124,16 @@ class ObjectiveSettings:
         cls,
         *,
         motion_weight: float = 1.0,
-        acceleration_weight: float = 0.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
+        ema_release_loss_weight: float = 0.1,
     ) -> "ObjectiveSettings":
         """Compatibility alias for the explicit legacy sigma-min profile."""
         return cls.delta_q_squared_sigma_min_legacy(
             motion_weight=motion_weight,
-            acceleration_weight=acceleration_weight,
             sigma_min_weight=sigma_min_weight,
             length_scale_m=length_scale_m,
+            ema_release_loss_weight=ema_release_loss_weight,
         )
 
     @classmethod
@@ -146,24 +141,20 @@ class ObjectiveSettings:
         cls,
         *,
         motion_weight: float = 1.0,
-        acceleration_weight: float = 0.0,
-        conditioning_weight: float = 0.10,
+        conditioning_weight: float = 1.0,
         eta_low: float = 0.05,
         eta_high: float = 0.10,
         sigma_epsilon: float = 1.0e-12,
         finite_difference_relative_step: float = 1.0e-5,
+        ema_release_loss_weight: float = 0.1,
     ) -> "ObjectiveSettings":
-        """Minimize motion/acceleration plus a conditioning safeguard."""
+        """Minimize motion plus a conditioning safeguard."""
         if not np.isfinite(motion_weight) or motion_weight < 0.0:
             raise ValueError("motion_weight must be finite and non-negative")
-        if not np.isfinite(acceleration_weight) or acceleration_weight < 0.0:
-            raise ValueError(
-                "acceleration_weight must be finite and non-negative"
-            )
         return replace(
             cls.delta_q_squared_only(),
             squared_delta_q_weight=motion_weight,
-            squared_acceleration_weight=acceleration_weight,
+            ema_release_loss_weight=ema_release_loss_weight,
             conditioning=ConditioningSafeguardConfig(
                 enabled=True,
                 eta_low=eta_low,
@@ -183,7 +174,6 @@ class ObjectiveSettings:
             position_weight=50.0,
             rotation_weight=10.0,
             velocity_weight=0.7,
-            acceleration_weight=0.5,
             jerk_weight=0.3,
             joint_limit_weight=0.1,
             manipulability_weight=1.0,
@@ -192,12 +182,11 @@ class ObjectiveSettings:
 
     @classmethod
     def kinematic_only(cls) -> "ObjectiveSettings":
-        """Use only the four trajectory metrics used by the pre-stage guard."""
+        """Use only motion, jerk, and manipulability soft losses."""
         return cls(
             position_weight=0.0,
             rotation_weight=0.0,
             velocity_weight=0.15,
-            acceleration_weight=0.30,
             jerk_weight=0.30,
             squared_delta_q_weight=0.0,
             joint_limit_weight=0.0,
@@ -215,7 +204,6 @@ class ObjectiveSettings:
             position_weight=0.0,
             rotation_weight=0.0,
             velocity_weight=0.0,
-            acceleration_weight=0.0,
             jerk_weight=0.0,
             squared_delta_q_weight=1.0,
             joint_limit_weight=0.0,
@@ -224,6 +212,7 @@ class ObjectiveSettings:
             release_loss_weight=0.0,
             release_loss_offset=0.0,
             release_loss_gain=0.0,
+            ema_release_loss_weight=0.1,
         )
 
 
@@ -335,6 +324,17 @@ class TaskObjective:
             groove_derivative(value, 0.0, self.groove_loss)
         )
         return float(loss), float(derivative), float(dynamic_weight)
+
+    def _ema_release_loss(
+        self,
+        value: float,
+        task: AxisTask,
+    ) -> tuple[float, float]:
+        """Return the optional EMA-weighted incremental release loss."""
+        ema = float(np.clip(task.ema_nominal_action, 0.0, 1.0))
+        base = float(groove(value, 0.0, self.groove_loss)) + 1.0
+        derivative = float(groove_derivative(value, 0.0, self.groove_loss))
+        return ema * base, ema * derivative
 
     def _uses_dynamic_tolerance_penalty(
         self,
@@ -470,6 +470,11 @@ class TaskObjective:
             incremental_release = self.rotation_release_step.incremental_release_coordinates(
                 state.rotation,
             )
+            nominal_release = rotation_tolerance_coordinates(
+                state.rotation,
+                self.rotation_release_step.nominal_rotation,
+                self.rotation_release_step.tolerance_frame,
+            )
         parts: dict[str, float] = {}
         for index in range(6):
             task = self.axis_tasks[index]
@@ -484,6 +489,13 @@ class TaskObjective:
                         self.settings.rotation_weight
                         * self.settings.release_loss_weight
                         * release_loss
+                    )
+                    ema_loss, _ = self._ema_release_loss(
+                        float(nominal_release[index - 3]), task,
+                    )
+                    parts[f"pose_{index}_ema_release"] = (
+                        self.settings.ema_release_loss_weight
+                        * ema_loss
                     )
                 continue
             weight = self.settings.position_weight if index < 3 else self.settings.rotation_weight
@@ -551,9 +563,6 @@ class TaskObjective:
 
         if self.settings.velocity_weight != 0.0:
             parts["velocity"] = self.settings.velocity_weight * (float(groove(np.linalg.norm(q - self.motion.xopt), 0.0, self.groove_loss)) + 1.0)
-        if self.settings.acceleration_weight != 0.0:
-            acceleration = np.linalg.norm((q - self.motion.xopt) - (self.motion.xopt - self.motion.previous_state))
-            parts["acceleration"] = self.settings.acceleration_weight * (float(groove(acceleration, 0.0, self.groove_loss)) + 1.0)
         if self.settings.jerk_weight != 0.0:
             jerk = joint_jerk_step(
                 q,
@@ -567,15 +576,6 @@ class TaskObjective:
             parts["delta_q_squared"] = (
                 self.settings.squared_delta_q_weight
                 * float(delta_q @ delta_q)
-            )
-        if self.settings.squared_acceleration_weight != 0.0:
-            second_difference = (
-                q - 2.0 * self.motion.xopt + self.motion.previous_state
-            )
-            acceleration = second_difference / self.settings.control_dt_s**2
-            parts["acceleration_squared"] = (
-                self.settings.squared_acceleration_weight
-                * float(acceleration @ acceleration)
             )
         if self.settings.sigma_min_weight != 0.0:
             parts["sigma_min"] = (
@@ -753,6 +753,7 @@ class TaskObjective:
         gradient = np.zeros_like(q)
         incremental_release = None
         incremental_release_jacobian = None
+        nominal_release_jacobian = None
         if self.rotation_release_step is not None:
             reference = (
                 self.rotation_release_step.release_loss_reference_rotation
@@ -765,6 +766,12 @@ class TaskObjective:
             )
             incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
                 state.rotation, reference, angular_world,
+                self.rotation_release_step.tolerance_frame,
+            )
+            nominal_release_jacobian = nominal_rotation_coordinate_jacobian(
+                state.rotation,
+                self.rotation_release_step.nominal_rotation,
+                angular_world,
                 self.rotation_release_step.tolerance_frame,
             )
         pose_jacobian = (
@@ -788,6 +795,21 @@ class TaskObjective:
                         * self.settings.release_loss_weight
                         * release_derivative
                         * incremental_release_jacobian[index - 3]
+                    )
+                    _, ema_derivative = self._ema_release_loss(
+                        float(
+                            rotation_tolerance_coordinates(
+                                state.rotation,
+                                self.rotation_release_step.nominal_rotation,
+                                self.rotation_release_step.tolerance_frame,
+                            )[index - 3]
+                        ),
+                        task,
+                    )
+                    gradient += (
+                        self.settings.ema_release_loss_weight
+                        * ema_derivative
+                        * nominal_release_jacobian[index - 3]
                     )
                 continue
             weight = (
@@ -867,11 +889,6 @@ class TaskObjective:
             q - self.motion.xopt,
         )
         add_radial(
-            self.settings.acceleration_weight,
-            (q - self.motion.xopt)
-            - (self.motion.xopt - self.motion.previous_state),
-        )
-        add_radial(
             self.settings.jerk_weight,
             q
             - 3.0 * self.motion.xopt
@@ -883,13 +900,6 @@ class TaskObjective:
                 2.0
                 * self.settings.squared_delta_q_weight
                 * (q - self.motion.xopt)
-            )
-        if self.settings.squared_acceleration_weight != 0.0:
-            gradient += (
-                2.0
-                * self.settings.squared_acceleration_weight
-                / self.settings.control_dt_s**4
-                * (q - 2.0 * self.motion.xopt + self.motion.previous_state)
             )
         if self.settings.sigma_min_weight != 0.0:
             # Differentiate the actual SVD scalar at the current iterate.
@@ -1087,7 +1097,11 @@ class TaskObjective:
         """Group the already zero-based task losses for the percentage chart."""
         tolerance_names = {
             name for name in parts
-            if name.endswith("_incremental_release") or name.endswith("_intent")
+            if (
+                name.endswith("_incremental_release")
+                or name.endswith("_ema_release")
+                or name.endswith("_intent")
+            )
         }
         pose = sum(
             max(0.0, value) for name, value in parts.items()
@@ -1098,10 +1112,8 @@ class TaskObjective:
             max(0.0, parts.get(name, 0.0))
             for name in (
                 "velocity",
-                "acceleration",
                 "jerk",
                 "delta_q_squared",
-                "acceleration_squared",
             )
         )
         joint_limits = max(0.0, parts.get("joint_limits", 0.0))

@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 
 
-TERMS = ("delta_q_squared", "acceleration_squared", "conditioning")
+TERMS = ("delta_q_squared", "conditioning")
 REGIONS = ("healthy", "transition", "critical")
 PHASES = ("pregrasp", "grasp", "postgrasp", "release")
 
@@ -200,9 +200,6 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
             "weights": {
                 "delta_q_squared": float(
                     objective.get("squared_delta_q_weight", 1.0)
-                ),
-                "acceleration_squared": float(
-                    objective.get("squared_acceleration_weight", 1.0)
                 ),
                 "conditioning": float(conditioning.get("weight", 1.0)),
             },

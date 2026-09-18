@@ -54,9 +54,9 @@ _THREAD_ENV = {
 def _objective_settings(
     profile: str,
     motion_weight: float,
-    acceleration_weight: float,
     secondary_weight: float,
     sigma_min_length_scale_m: float,
+    ema_release_loss_weight: float = 0.0,
 ) -> ObjectiveSettings:
     if profile == "legacy":
         return replace(
@@ -64,19 +64,20 @@ def _objective_settings(
             release_loss_weight=0.0,
             release_loss_offset=0.0,
             release_loss_gain=0.0,
+            ema_release_loss_weight=ema_release_loss_weight,
         )
     if profile == "delta_q_sigma_min":
         return ObjectiveSettings.delta_q_squared_sigma_min_legacy(
             motion_weight=motion_weight,
-            acceleration_weight=acceleration_weight,
             sigma_min_weight=secondary_weight,
             length_scale_m=sigma_min_length_scale_m,
+            ema_release_loss_weight=ema_release_loss_weight,
         )
     if profile == "delta_q_conditioning":
         return ObjectiveSettings.delta_q_squared_conditioning_safeguard(
             motion_weight=motion_weight,
-            acceleration_weight=acceleration_weight,
             conditioning_weight=secondary_weight,
+            ema_release_loss_weight=ema_release_loss_weight,
         )
     raise ValueError(f"Unknown objective profile: {profile!r}")
 
@@ -188,8 +189,8 @@ def _release_statistics(
 def _objective_influence_diagnostics(
     frames: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Summarize safeguard occupancy and the three objective contributions."""
-    terms = ("delta_q_squared", "acceleration_squared", "conditioning")
+    """Summarize safeguard occupancy and the objective contributions."""
+    terms = ("delta_q_squared", "conditioning")
 
     def summarize(selected: list[dict[str, Any]]) -> dict[str, Any]:
         if not selected:
@@ -381,9 +382,9 @@ def _run_condition(
     workspace_boundary_factor: float | None = None,
     objective_profile: str = "legacy",
     objective_motion_weight: float = 1.0,
-    objective_acceleration_weight: float = 0.0,
     objective_sigma_min_weight: float = 1.0,
     objective_sigma_min_length_scale_m: float = 1.0,
+    objective_ema_release_loss_weight: float = 0.0,
     record_media: bool = False,
     media_width: int = 64,
     media_height: int = 48,
@@ -392,9 +393,9 @@ def _run_condition(
     objective_settings = _objective_settings(
         objective_profile,
         objective_motion_weight,
-        objective_acceleration_weight,
         objective_sigma_min_weight,
         objective_sigma_min_length_scale_m,
+        objective_ema_release_loss_weight,
     )
     environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
         output_dir=output_dir,
@@ -474,6 +475,30 @@ def _run_condition(
             domain: _rms_derivatives(environment.metrics.derivative_trace(domain))
             for domain in DOMAINS
         }
+        nominal_action_ema = {}
+        for phase in ("pregrasp", "postgrasp"):
+            values = np.asarray([
+                frame["tolerance"].get("nominal_action_ema", (0.0, 0.0, 0.0))
+                for frame in frames if frame["phase"] == phase
+            ], dtype=float)
+            nominal_action_ema[phase] = {
+                "samples": int(len(values)),
+                "mean_xyz": (
+                    np.mean(values, axis=0).tolist()
+                    if len(values) else [0.0, 0.0, 0.0]
+                ),
+                "max_xyz": (
+                    np.max(values, axis=0).tolist()
+                    if len(values) else [0.0, 0.0, 0.0]
+                ),
+            }
+        ema_release_cost = float(np.sum([
+            sum(
+                value for name, value in frame["optimizer"]["task_costs"].items()
+                if name.endswith("_ema_release")
+            )
+            for frame in frames
+        ]))
         optimizer_statuses = [
             str(frame["optimizer"]["status"]) for frame in frames
         ]
@@ -490,6 +515,11 @@ def _run_condition(
             "derivative_rms": derivative_metrics,
             "phase_boundaries": boundary_metrics,
             "release_statistics": _release_statistics(frames),
+            "nominal_action_ema": nominal_action_ema,
+            "ema_release_cost_sum": ema_release_cost,
+            "objective_ema_release_loss_weight": float(
+                objective_settings.ema_release_loss_weight
+            ),
             "objective_influence": _objective_influence_diagnostics(frames),
             "jacobian": _jacobian_diagnostics(environment, frames),
             "workspace_boundary": environment._domain_randomization.get(
@@ -507,7 +537,6 @@ def _run_episode(
     workspace_boundary_factor: float | None,
     objective_profile: str,
     objective_motion_weight: float,
-    objective_acceleration_weight: float,
     objective_sigma_min_weight: float,
     objective_sigma_min_length_scale_m: float,
     release_only: bool,
@@ -534,7 +563,6 @@ def _run_episode(
             workspace_boundary_factor=workspace_boundary_factor,
             objective_profile=objective_profile,
             objective_motion_weight=objective_motion_weight,
-            objective_acceleration_weight=objective_acceleration_weight,
             objective_sigma_min_weight=objective_sigma_min_weight,
             objective_sigma_min_length_scale_m=(
                 objective_sigma_min_length_scale_m
@@ -810,9 +838,6 @@ def main() -> None:
         default="legacy",
     )
     parser.add_argument("--objective-motion-weight", type=float, default=1.0)
-    parser.add_argument(
-        "--objective-acceleration-weight", type=float, default=0.0,
-    )
     parser.add_argument("--objective-sigma-min-weight", type=float, default=1.0)
     parser.add_argument(
         "--objective-sigma-min-length-scale-m", type=float, default=1.0,
@@ -860,7 +885,6 @@ def main() -> None:
                 args.workspace_boundary_factor,
                 args.objective_profile,
                 args.objective_motion_weight,
-                args.objective_acceleration_weight,
                 args.objective_sigma_min_weight,
                 args.objective_sigma_min_length_scale_m,
                 args.release_only,
@@ -902,7 +926,6 @@ def main() -> None:
                     "objective": asdict(_objective_settings(
                         args.objective_profile,
                         args.objective_motion_weight,
-                        args.objective_acceleration_weight,
                         args.objective_sigma_min_weight,
                         args.objective_sigma_min_length_scale_m,
                     )),

@@ -118,7 +118,7 @@ def main() -> None:
                 maximum_frames=args.maximum_frames,
                 controller_mode=args.controller_mode,
                 sqp_loss_profile=profile,
-                sqp_loss_weights=(1.0, 0.0, args.sqp_secondary_weight),
+                sqp_loss_weights=(1.0, args.sqp_secondary_weight),
                 sqp_conditioning_eta_low=0.05,
                 sqp_conditioning_eta_high=0.10,
                 sqp_max_time_s=args.sqp_max_time,

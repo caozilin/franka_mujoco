@@ -301,6 +301,20 @@ class RotationalToleranceState:
             self._intent_confidence[self.active_stage],
         )
 
+    @property
+    def nominal_action_ema(self) -> np.ndarray:
+        """Dead-zone-normalized stage-local EMA of the nominal action.
+
+        Tiny planner corrections below five percent of a full-speed 10 Hz
+        rotational command are treated as zero.  The smooth transition uses
+        the same activity thresholds as the existing intent filter.
+        """
+        return self._smoothstep(
+            self._intent_magnitude[self.active_stage],
+            _ACTIVITY_LOW,
+            _ACTIVITY_HIGH,
+        ).copy()
+
     def reset_intent(self) -> None:
         self._intent_signed.fill(0.0)
         self._intent_magnitude.fill(0.0)
@@ -387,6 +401,7 @@ class RotationalToleranceState:
                 preference_goal=0.0,
                 preference_weight=preference_weight,
                 instantaneous_activity=instantaneous_activity,
+                ema_nominal_action=float(self.nominal_action_ema[axis]),
             )
         return AxisTask(TaskKind.SPECIFIC, goal=0.0)
 

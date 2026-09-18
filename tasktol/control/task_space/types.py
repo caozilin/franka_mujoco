@@ -35,6 +35,11 @@ class AxisTask:
     # Every optimizer combines it with ``preference_weight`` (the filtered
     # memory) so a newly-started VLA command is never delayed by the filter.
     instantaneous_activity: float = 0.0
+    # Stage-local EMA magnitude of the most recent nominal rotational action.
+    # This is normalized to [0, 1] by RotationalToleranceState and is used by
+    # the optional release-cost term.  It is deliberately independent from
+    # the filtered intent preference above.
+    ema_nominal_action: float = 0.0
     # Optional absolute pose-error bounds shared by every optimizer backend.
     absolute_lower: float | None = None
     absolute_upper: float | None = None
@@ -67,6 +72,11 @@ def validate_axis_task(axis: int, task: AxisTask | None) -> None:
         or not 0.0 <= task.instantaneous_activity <= 1.0
     ):
         raise ValueError("Instantaneous task activity must be in [0, 1].")
+    if (
+        not np.isfinite(task.ema_nominal_action)
+        or not 0.0 <= task.ema_nominal_action <= 1.0
+    ):
+        raise ValueError("EMA nominal action must be in [0, 1].")
     if (task.absolute_lower is None) != (task.absolute_upper is None):
         raise ValueError("Absolute task bounds must be supplied together.")
     if (
@@ -131,4 +141,3 @@ class LossParameters:
         if self.b is not None:
             return self.b
         return float((-1.0 / np.log(0.05)) ** (1.0 / self.n))
-

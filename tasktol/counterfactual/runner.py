@@ -179,7 +179,8 @@ class CounterfactualTrialSpec:
         tuple[tuple[float, float, float], tuple[float, float, float]], ...
     ] = ()
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
-    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
+    # (delta-q squared, secondary objective, nominal-action EMA release).
+    sqp_loss_weights: tuple[float, float, float] = (1.0, 1.0, 0.1)
     sqp_conditioning_eta_low: float = 0.05
     sqp_conditioning_eta_high: float = 0.10
     sqp_conditioning_sigma_epsilon: float = 1.0e-12
@@ -948,17 +949,19 @@ def run_counterfactual_trial(
             sqp_settings = replace(
                 ObjectiveSettings.delta_q_squared_only(),
                 squared_delta_q_weight=float(sqp_loss_weights[0]),
+                ema_release_loss_weight=float(sqp_loss_weights[2]),
             )
         elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
             sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
                 motion_weight=float(sqp_loss_weights[0]),
-                acceleration_weight=float(sqp_loss_weights[1]),
-                sigma_min_weight=float(sqp_loss_weights[2]),
+                sigma_min_weight=float(sqp_loss_weights[1]),
+                ema_release_loss_weight=float(sqp_loss_weights[2]),
             )
         else:
             sqp_settings = ObjectiveSettings.delta_q_squared_conditioning_safeguard(
                 motion_weight=float(sqp_loss_weights[0]),
-                conditioning_weight=float(sqp_loss_weights[2]),
+                conditioning_weight=float(sqp_loss_weights[1]),
+                ema_release_loss_weight=float(sqp_loss_weights[2]),
                 eta_low=float(spec.sqp_conditioning_eta_low),
                 eta_high=float(spec.sqp_conditioning_eta_high),
                 sigma_epsilon=float(spec.sqp_conditioning_sigma_epsilon),

@@ -80,10 +80,9 @@ def _run_job(
             robot_uid="panda",
             objective_profile="delta_q_sigma_min",
             objective_motion_weight=1.0,
-            objective_acceleration_weight=0.0,
             objective_sigma_min_weight=0.0,
             objective_sigma_min_length_scale_m=1.0,
-            objective_release_loss_weight=ema_weight,
+            objective_ema_release_loss_weight=ema_weight,
         )
         return {
             "task_id": task_id,
@@ -105,9 +104,24 @@ def _run_job(
 
 
 def _metric(record: dict[str, Any], key: str) -> float:
-    return float(
-        record["result"]["trajectory_metric_domains"]["optimized_10hz"][key]
-    )
+    result = record["result"]
+    if key == "mean_joint_movement_rad":
+        return float(
+            result["trajectory_metric_domains"]["optimized_10hz"][key]
+        )
+    if key == "mean_joint_acceleration_rad_s2":
+        return float(
+            result["derivative_rms"]["optimized_10hz"][
+                "joint_acceleration_rms_rad_s2"
+            ]
+        )
+    if key == "mean_joint_jerk_rad_s3":
+        return float(
+            result["derivative_rms"]["optimized_10hz"][
+                "joint_jerk_rms_rad_s3"
+            ]
+        )
+    raise KeyError(key)
 
 
 def _summary(
@@ -139,18 +153,18 @@ def _summary(
             }
             if completed:
                 row.update({
-                    "mean_velocity_magnitude_rad_s": float(np.mean([
-                        _metric(record, "mean_joint_velocity_magnitude_rad_s")
+                    "mean_joint_movement_rad": float(np.mean([
+                        _metric(record, "mean_joint_movement_rad")
                         for record in completed
                     ])),
-                    "mean_acceleration_magnitude_rad_s2": float(np.mean([
+                    "mean_joint_acceleration_rad_s2": float(np.mean([
                         _metric(
                             record,
-                            "mean_joint_acceleration_magnitude_rad_s2",
+                            "mean_joint_acceleration_rad_s2",
                         )
                         for record in completed
                     ])),
-                    "mean_jerk_rad_s3": float(np.mean([
+                    "mean_joint_jerk_rad_s3": float(np.mean([
                         _metric(record, "mean_joint_jerk_rad_s3")
                         for record in completed
                     ])),
@@ -177,6 +191,22 @@ def _summary(
                         ]
                         for record in completed
                     ], axis=0).tolist(),
+                    "mean_pre_cumulative_release_deg_xyz": np.mean([
+                        record["result"]["release_statistics"]["pregrasp"][
+                            "cumulative_absolute_deg_xyz"
+                        ]
+                        for record in completed
+                    ], axis=0).tolist(),
+                    "mean_post_cumulative_release_deg_xyz": np.mean([
+                        record["result"]["release_statistics"]["postgrasp"][
+                            "cumulative_absolute_deg_xyz"
+                        ]
+                        for record in completed
+                    ], axis=0).tolist(),
+                    "mean_ema_release_cost_sum": float(np.mean([
+                        record["result"]["ema_release_cost_sum"]
+                        for record in completed
+                    ])),
                 })
             rows.append(row)
     return rows
@@ -239,9 +269,9 @@ def main() -> None:
         "schedule": {"offset": 0.0, "gain": 1.0, "power": 1.0},
         "objective": {
             "squared_delta_q_weight": 1.0,
-            "squared_acceleration_weight": 0.0,
             "sigma_min_weight": 0.0,
-            "release_loss_weight": "sweep",
+            "release_loss_weight": 0.0,
+            "ema_release_loss_weight": "sweep",
         },
         "controller": "shared UI/headless single-step IPOPT backend",
         "summary": summary,

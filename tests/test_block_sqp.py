@@ -63,15 +63,14 @@ def test_kinematic_only_profile_zeros_every_other_soft_loss() -> None:
         "position_weight": 0.0,
         "rotation_weight": 0.0,
         "velocity_weight": 0.15,
-        "acceleration_weight": 0.30,
         "jerk_weight": 0.30,
         "squared_delta_q_weight": 0.0,
-        "squared_acceleration_weight": 0.0,
         "sigma_min_weight": 0.0,
         "joint_limit_weight": 0.0,
         "manipulability_weight": 0.25,
         "self_collision_weight": 0.0,
         "release_loss_weight": 0.0,
+        "ema_release_loss_weight": 0.0,
     }
     assert settings.release_loss_offset == 0.0
     assert settings.release_loss_gain == 0.0
@@ -100,8 +99,8 @@ def test_single_sqp_warm_start_validates_shape_and_joint_limits() -> None:
 def test_block_sqp_is_maintained() -> None:
     model, _, handles, _, _ = _home()
 
-    assert BLOCK_SQP_MAINTAINED
-    assert BlockSQPIK.MAINTAINED
+    assert not BLOCK_SQP_MAINTAINED
+    assert not BlockSQPIK.MAINTAINED
     controller = BlockSQPIK(
         model,
         handles,

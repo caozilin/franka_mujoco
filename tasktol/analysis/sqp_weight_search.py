@@ -31,17 +31,15 @@ from ..data.task_sets import resolve_training_task
 
 
 DEFAULT_OBJECTIVE_WEIGHTS = (
-    50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01, 1.0,
+    50.0, 10.0, 0.7, 0.3, 0.1, 1.0, 0.01, 1.0,
 )
-TUNED_WEIGHT_INDICES = (3, 4, 6, 8)
+TUNED_WEIGHT_INDICES = (3, 5, 7)
 TUNED_WEIGHT_NAMES = (
-    "acceleration_weight",
     "jerk_weight",
     "manipulability_weight",
     "release_loss_weight",
 )
 DEFAULT_MULTIPLIER_BOUNDS = (
-    (0.25, 4.0),
     (0.25, 8.0),
     (0.25, 4.0),
     (0.25, 4.0),
@@ -80,7 +78,7 @@ class TaskConfig:
 class WeightCandidate:
     candidate_id: str
     weights: tuple[float, ...]
-    multipliers: tuple[float, float, float, float]
+    multipliers: tuple[float, float, float]
 
 
 def _task_ref(value: str) -> tuple[str, str]:
@@ -179,7 +177,7 @@ def _candidate(
 ) -> WeightCandidate:
     multiplier_tuple = tuple(float(value) for value in multipliers)
     if len(multiplier_tuple) != len(TUNED_WEIGHT_INDICES):
-        raise ValueError("Expected four SQP weight multipliers")
+        raise ValueError("Expected three SQP weight multipliers")
     weights = list(DEFAULT_OBJECTIVE_WEIGHTS)
     for index, multiplier in zip(
         TUNED_WEIGHT_INDICES, multiplier_tuple, strict=True,
@@ -195,7 +193,7 @@ def latin_hypercube_candidates(
     """Generate deterministic log-uniform candidates, plus the incumbent."""
     if count < 0:
         raise ValueError("candidate count must be non-negative")
-    result = [_candidate("default", (1.0, 1.0, 1.0, 1.0))]
+    result = [_candidate("default", (1.0, 1.0, 1.0))]
     if count == 0:
         return result
     rng = np.random.default_rng(seed)

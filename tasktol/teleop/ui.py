@@ -118,7 +118,7 @@ class KeyboardPanel:
     }
     PENALTY_TERMS = ("Pose tracking", "Incremental release", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
     PENALTY_COLORS = ("#5dade2", "#48c9b0", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
-    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 8),), (("V", 2), ("A", 3), ("J", 4)), (("W", 5),), (("W", 6),), (("W", 7),))
+    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 7),), (("V", 2), ("J", 3)), (("W", 4),), (("W", 5),), (("W", 6),))
     EVALUATION_METRICS = (
         ("mean_position_error_m", "Pos", "m", 0.010),
         ("mean_rotation_error_rad", "Rot", "rad", 0.100),
@@ -135,9 +135,7 @@ class KeyboardPanel:
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
     LOSS_CHOICES = {
-        "A: Δq² only": "delta_q_squared_only",
-        "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
-        "C: Δq² + conditioning": (
+        "Δq² + conditioning + EMA release": (
             "delta_q_squared_conditioning_safeguard"
         ),
     }
@@ -161,15 +159,13 @@ class KeyboardPanel:
         self._execute_preset_task = False
         self._reset_scene_requested = False
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
-        if self._objective_weights.shape == (8,):
-            self._objective_weights = np.append(self._objective_weights, 1.0)
-        if self._objective_weights.shape != (9,):
-            raise ValueError("Expected eight legacy or nine objective weights.")
+        if self._objective_weights.shape != (8,):
+            raise ValueError("Expected eight objective weights.")
         if initial_loss_profile not in self.LOSS_CHOICES.values():
             raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
         self._initial_loss_profile = initial_loss_profile
         new_weights = (
-            np.array((1.0, 0.0, 1.0), dtype=float)
+            np.array((1.0, 1.0, 0.1), dtype=float)
             if initial_sqp_loss_weights is None
             else np.asarray(initial_sqp_loss_weights, dtype=float)
         )
@@ -594,7 +590,7 @@ class KeyboardPanel:
         ]
         self._sqp_loss_weight_entries = []
         for label, variable in zip(
-            ("Δq²", "Δ²q² (B)", "secondary"),
+            ("Δq²", "conditioning", "EMA release"),
             self._sqp_loss_weight_vars,
             strict=True,
         ):

@@ -776,6 +776,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 np.asarray(release_xyz, dtype=float).tolist(),
             "release_axes": np.asarray(release_mask, dtype=bool).tolist(),
             "intent_preference": state.intent_preference.tolist(),
+            "nominal_action_ema": state.nominal_action_ema.tolist(),
         }
 
     def _make_observation(self) -> dict[str, Any]:

@@ -213,6 +213,18 @@ def run_checks() -> None:
     assert coherent_weight > 0.75
     assert state.task(1).preference_weight == 0.0
 
+    # The EMA release-cost signal has a true low-action dead zone. Repeated
+    # sub-threshold planner corrections must remain exactly zero, while a
+    # sustained full-speed command must eventually saturate the signal.
+    state.reset_intent()
+    tiny_step_in_world = state.frame @ np.array((np.radians(0.0181), 0.0, 0.0))
+    for _ in range(50):
+        state.update_intent(tiny_step_in_world, dt=0.1)
+    assert state.nominal_action_ema[0] == 0.0
+    for _ in range(20):
+        state.update_intent(full_step_in_world, dt=0.1)
+    assert state.nominal_action_ema[0] > 0.99
+
     # Long zero output releases the preference gradually and leaves the range
     # available to the remaining optimisation objectives.
     for _ in range(30):

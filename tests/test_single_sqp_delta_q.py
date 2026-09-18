@@ -40,7 +40,10 @@ def test_paired_conditions_zero_tolerance_loss() -> None:
         for name, value in vars(minimal).items()
         if name.endswith("_weight") and value != 0.0
     }
-    assert nonzero == {"squared_delta_q_weight": 1.0}
+    assert nonzero == {
+        "squared_delta_q_weight": 1.0,
+        "ema_release_loss_weight": 0.1,
+    }
 
 
 def test_squared_delta_q_objective_and_gradient_are_exact() -> None:
@@ -87,8 +90,8 @@ def test_delta_q_squared_sigma_min_is_an_independent_loss_profile() -> None:
     assert nonzero == {
         "squared_delta_q_weight": 1.0,
         "sigma_min_weight": 1.0,
+        "ema_release_loss_weight": 0.1,
     }
-    assert settings.squared_acceleration_weight == 0.0
     assert settings.jerk_weight == 0.0
 
 
@@ -108,7 +111,6 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
     )
     settings = ObjectiveSettings.delta_q_squared_sigma_min(
         motion_weight=0.7,
-        acceleration_weight=0.4,
         sigma_min_weight=0.2,
         length_scale_m=0.5,
     )
@@ -128,22 +130,13 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
         include_link_points=False,
     )
     delta = probe - previous_command
-    second_difference = probe - 2.0 * previous_command + previous2
     sigma_min = objective.minimum_singular_value(state)
 
     assert tuple(parts) == (
         "delta_q_squared",
-        "acceleration_squared",
         "sigma_min",
     )
     assert np.isclose(parts["delta_q_squared"], 0.7 * (delta @ delta))
-    assert np.isclose(
-        parts["acceleration_squared"],
-        0.4 * (
-            (second_difference / settings.control_dt_s**2)
-            @ (second_difference / settings.control_dt_s**2)
-        ),
-    )
     assert np.isclose(parts["sigma_min"], -0.2 * sigma_min)
     assert np.isclose(cost, sum(parts.values()))
 

@@ -143,9 +143,9 @@ class IpoptIK:
     """IPOPT inverse kinematics with hard Cartesian constraints.
 
     Position and Specific rotation are hard equalities; ranged rotation and
-    joint limits are hard inequalities. Within that feasible set, IPOPT uses
-    the same motion, collision, manipulability, and dynamic tolerance losses
-    and the shared task-space objective weights.
+    joint limits are hard inequalities. Within that feasible set, the active
+    profile uses squared joint motion, conditioning, and nominal-action EMA
+    release losses. Acceleration and jerk are evaluation metrics only.
     """
 
     _RANGED_KINDS = {
@@ -167,7 +167,8 @@ class IpoptIK:
         self.kinematics = RobotKinematics(model, handles)
         self.settings = settings
         self.objective_settings = (
-            objective_settings or ObjectiveSettings.reference_defaults()
+            objective_settings
+            or ObjectiveSettings.delta_q_squared_conditioning_safeguard()
         )
         self.diagnose_conditioning_gradient = bool(
             diagnose_conditioning_gradient
@@ -178,7 +179,6 @@ class IpoptIK:
         )
         quadratic_initial = (
             self.objective_settings.squared_delta_q_weight != 0.0
-            or self.objective_settings.squared_acceleration_weight != 0.0
             or self.objective_settings.sigma_min_weight != 0.0
             or self.objective_settings.conditioning.enabled
         )
@@ -217,23 +217,18 @@ class IpoptIK:
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
-        if weights.shape not in ((8,), (9,)):
-            raise ValueError("Expected eight or nine objective weights.")
-        release_loss_weight = (
-            self.objective_settings.release_loss_weight
-            if weights.size == 8 else weights[8]
-        )
+        if weights.shape != (8,):
+            raise ValueError("Expected eight objective weights.")
         updated = replace(
             self.objective_settings,
             position_weight=weights[0],
             rotation_weight=weights[1],
             velocity_weight=weights[2],
-            acceleration_weight=weights[3],
-            jerk_weight=weights[4],
-            joint_limit_weight=weights[5],
-            manipulability_weight=weights[6],
-            self_collision_weight=weights[7],
-            release_loss_weight=release_loss_weight,
+            jerk_weight=weights[3],
+            joint_limit_weight=weights[4],
+            manipulability_weight=weights[5],
+            self_collision_weight=weights[6],
+            release_loss_weight=weights[7],
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
@@ -263,10 +258,9 @@ class IpoptIK:
 
         Legacy weights are kept in a separate snapshot, so changing profiles
         in the UI does not destroy the user's previous reference settings.
-        ``weights`` are ordered as ``(delta_q_squared, acceleration_squared,
-        secondary)``. Profile A ignores the latter two entries; B and C use
-        physical acceleration (second difference divided by ``dt**2``) as a
-        one-step penalty.
+        ``weights`` are ordered as ``(delta_q_squared, secondary,
+        ema_release)``. The third entry is independent of the
+        Cartesian rotation weight and is zero by default.
         """
         if profile == "delta_q_squared_sigma_min":
             profile = "delta_q_squared_sigma_min_legacy"
@@ -284,8 +278,8 @@ class IpoptIK:
             if weights is None:
                 weights = np.array((
                     1.0,
-                    0.0,
-                    0.1 if profile.endswith("conditioning_safeguard") else 1.0,
+                    1.0,
+                    0.1,
                 ), dtype=float)
             values = np.asarray(weights, dtype=float)
             if values.shape != (3,) or not np.all(np.isfinite(values)):
@@ -297,15 +291,16 @@ class IpoptIK:
                 updated = replace(
                     ObjectiveSettings.delta_q_squared_only(),
                     squared_delta_q_weight=float(values[0]),
+                    ema_release_loss_weight=float(values[2]),
                 )
             elif profile == "delta_q_squared_sigma_min_legacy":
                 updated = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
                     motion_weight=float(values[0]),
-                    acceleration_weight=float(values[1]),
-                    sigma_min_weight=float(values[2]),
+                    sigma_min_weight=float(values[1]),
                     length_scale_m=(
                         self.objective_settings.sigma_min_length_scale_m
                     ),
+                    ema_release_loss_weight=float(values[2]),
                 )
             else:
                 config = self._conditioning_config
@@ -313,14 +308,14 @@ class IpoptIK:
                     ObjectiveSettings
                     .delta_q_squared_conditioning_safeguard(
                         motion_weight=float(values[0]),
-                        acceleration_weight=float(values[1]),
-                        conditioning_weight=float(values[2]),
+                        conditioning_weight=float(values[1]),
                         eta_low=config.eta_low,
                         eta_high=config.eta_high,
                         sigma_epsilon=config.sigma_epsilon,
                         finite_difference_relative_step=(
                             config.finite_difference_relative_step
                         ),
+                        ema_release_loss_weight=float(values[2]),
                     )
                 )
                 self._conditioning_config = updated.conditioning
@@ -732,11 +727,6 @@ class IpoptIK:
             "delta_q_squared": (
                 2.0 * objective.settings.squared_delta_q_weight
                 * (command - last_command)
-            ),
-            "acceleration_squared": (
-                2.0 * objective.settings.squared_acceleration_weight
-                / objective.settings.control_dt_s**4
-                * (command - 2.0 * last_command + previous)
             ),
             "conditioning": objective.conditioning_gradient(
                 command,

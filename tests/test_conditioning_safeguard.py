@@ -144,13 +144,15 @@ def test_conditioning_profile_contains_only_motion_and_soft_safeguard() -> None:
         if name.endswith("_weight") and value != 0.0
     }
 
-    assert nonzero == {"squared_delta_q_weight": 1.0}
-    assert settings.squared_acceleration_weight == 0.0
+    assert nonzero == {
+        "squared_delta_q_weight": 1.0,
+        "ema_release_loss_weight": 0.1,
+    }
     assert settings.sigma_min_weight == 0.0
     assert settings.conditioning.enabled
     assert settings.conditioning.eta_low == 0.05
     assert settings.conditioning.eta_high == 0.1
-    assert settings.conditioning.weight == 0.1
+    assert settings.conditioning.weight == 1.0
 
 
 def test_conditioning_objective_gradient_matches_full_cost_difference() -> None:

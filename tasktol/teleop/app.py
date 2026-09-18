@@ -140,8 +140,8 @@ def _initial_profile_loss_weights(
     )
     return np.array((
         args.sqp_motion_weight,
-        args.sqp_acceleration_weight,
         secondary_weight,
+        args.sqp_ema_release_loss_weight,
     ), dtype=float)
 
 
@@ -281,6 +281,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         objective_settings = replace(
             ObjectiveSettings.delta_q_squared_only(),
             squared_delta_q_weight=args.sqp_motion_weight,
+            ema_release_loss_weight=args.sqp_ema_release_loss_weight,
         )
     elif args.sqp_loss in (
         "delta-q-squared-sigma-min",
@@ -288,15 +289,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     ):
         objective_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
             motion_weight=args.sqp_motion_weight,
-            acceleration_weight=args.sqp_acceleration_weight,
             sigma_min_weight=args.sqp_sigma_min_weight,
             length_scale_m=args.sqp_sigma_min_length_scale,
+            ema_release_loss_weight=args.sqp_ema_release_loss_weight,
         )
     else:
         objective_settings = (
             ObjectiveSettings.delta_q_squared_conditioning_safeguard(
                 motion_weight=args.sqp_motion_weight,
-                acceleration_weight=args.sqp_acceleration_weight,
                 conditioning_weight=args.sqp_conditioning_weight,
                 eta_low=args.sqp_conditioning_eta_low,
                 eta_high=args.sqp_conditioning_eta_high,
@@ -304,6 +304,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 finite_difference_relative_step=(
                     args.sqp_conditioning_fd_relative_step
                 ),
+                ema_release_loss_weight=args.sqp_ema_release_loss_weight,
             )
         )
     ipopt_ik = IpoptIK(
@@ -350,7 +351,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         legacy_objective_settings.position_weight,
         legacy_objective_settings.rotation_weight,
         legacy_objective_settings.velocity_weight,
-        legacy_objective_settings.acceleration_weight,
         legacy_objective_settings.jerk_weight,
         legacy_objective_settings.joint_limit_weight,
         legacy_objective_settings.manipulability_weight,
@@ -462,8 +462,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         )
         return [
             float(settings.squared_delta_q_weight),
-            float(settings.squared_acceleration_weight),
             float(secondary),
+            float(settings.ema_release_loss_weight),
         ]
 
     def write_diagnostic_trace() -> None:
@@ -1677,20 +1677,21 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--sqp-loss",
-        choices=(
-            "delta-q-squared-only",
-            "delta-q-squared-sigma-min",
-            "delta-q-squared-sigma-min-legacy",
-            "delta-q-squared-conditioning-safeguard",
-        ),
+        choices=("delta-q-squared-conditioning-safeguard",),
         default="delta-q-squared-conditioning-safeguard",
-        help="SQP secondary objective; Cartesian tasks and joint limits remain hard constraints.",
+        help="Maintained single-step loss: Δq² + conditioning + EMA release.",
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
-    parser.add_argument("--sqp-acceleration-weight", type=float, default=0.0)
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0)
-    parser.add_argument("--sqp-conditioning-weight", type=float, default=0.1)
+    parser.add_argument(
+        "--sqp-ema-release-loss-weight", type=float, default=0.1,
+        help=(
+            "Weight of the per-axis nominal-action EMA release cost; "
+            "zero disables it."
+        ),
+    )
+    parser.add_argument("--sqp-conditioning-weight", type=float, default=1.0)
     parser.add_argument(
         "--sqp-conditioning-eta-low", type=float, default=0.05,
     )

@@ -50,8 +50,12 @@ uv run python main.py
 
 The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
-under hard Cartesian, tolerance, and joint-limit constraints. There is no
-runtime optimizer selector or legacy in-project SQP backend.
+under hard Cartesian, tolerance, and joint-limit constraints. Its active
+secondary objective has exactly three tunable weights: `Δq²` (joint motion),
+`conditioning` (default `1.0`), and `EMA release` (default `0.1`). Acceleration
+and jerk are evaluation metrics only, not optimization losses. The whole-stage
+Block optimizer is retained as an archived experimental module and is currently
+disabled in the runtime, UI, benchmarks, and data collection.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
@@ -172,7 +176,7 @@ tasktol/
   geometry.py                SO(3), rotvec, fixed XYZ/RPY, and action math
   control/
     ipopt/                   maintained single-step direct-joint optimizer
-    block_sqp/               whole-stage direct-joint IPOPT optimizer
+    block_sqp/               archived whole-stage optimizer (currently disabled)
     task_space/               solver-independent kinematics, tasks, and objectives
     dls.py, impedance.py     archived controller-comparison implementations
   tolerance/

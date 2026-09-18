@@ -32,8 +32,11 @@ At each 10 Hz action step:
 5. Specific axes are hard zero equalities and tolerant axes are hard box
    inequalities. If the accepted pose is outside a contracted predicted box,
    only that violated side is enlarged to the current coordinate;
-6. SQP optimizes the existing motion, joint-limit, manipulability,
-   self-collision, and release-preference objectives inside those constraints;
+6. The maintained single-step IPOPT solve optimizes direct joint angles. Its
+   active secondary objective contains exactly three terms: squared joint
+   increment (`Δq²`), the conditioning safeguard (default `1.0`), and the
+   nominal-action EMA release penalty (default `0.1`). Acceleration and jerk
+   are evaluation metrics only, not optimization losses;
 7. the resulting joint target is interpolated at the MuJoCo physics rate.
 
 Grasp and Release are rigid and carry no tolerant directions. Frame, bound,
@@ -70,3 +73,10 @@ manipulability, and pose error.
   optional under `tasktol.policies.openpi`.
 - New task scenes register one planner and one evaluator without modifying the
   collector or benchmark core.
+
+## Current optimizer boundary
+
+Only the single-step constrained IPOPT path is active. The `block_sqp` package
+remains in the repository for historical experiments and future work, but its
+runtime entry points are explicitly marked disabled and no current UI,
+benchmark, or collector invokes them.

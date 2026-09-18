@@ -22,9 +22,9 @@ from .types import BlockSQPDiagnostics, BlockSQPSettings, BlockStageReference
 
 
 class BlockSQPIK:
-    """Whole-stage Block objective and constraints solved by IPOPT."""
+    """Archived whole-stage optimizer; not used by the maintained runtime."""
 
-    MAINTAINED = True
+    MAINTAINED = False
 
     _RANGED_KINDS = {
         TaskKind.RANGE,

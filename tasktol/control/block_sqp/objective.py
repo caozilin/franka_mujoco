@@ -60,7 +60,6 @@ class BlockObjective:
         spatial_settings = replace(
             settings,
             velocity_weight=0.0,
-            acceleration_weight=0.0,
             jerk_weight=0.0,
             squared_delta_q_weight=0.0,
         )
@@ -181,7 +180,6 @@ class BlockObjective:
 
         motion_terms = (
             ("velocity", self.settings.velocity_weight, (1.0, -1.0)),
-            ("acceleration", self.settings.acceleration_weight, (1.0, -2.0, 1.0)),
             ("jerk", self.settings.jerk_weight, (1.0, -3.0, 3.0, -1.0)),
         )
         for name, weight, coefficients in motion_terms:
@@ -267,7 +265,6 @@ class BlockObjective:
 
         motion_terms = (
             (self.settings.velocity_weight, (1.0, -1.0)),
-            (self.settings.acceleration_weight, (1.0, -2.0, 1.0)),
             (self.settings.jerk_weight, (1.0, -3.0, 3.0, -1.0)),
         )
         for weight, coefficients in motion_terms:

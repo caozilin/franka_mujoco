@@ -225,6 +225,11 @@ all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.
 
+The active single-step secondary objective has three weights: `Δq²`,
+conditioning (default `1.0`), and nominal-action EMA release (default `0.1`).
+Acceleration and jerk are recorded for evaluation only. Whole-stage Block
+optimization is currently disabled.
+
 Every joint15 action row remains paired with its raw 2D `tolerance_frame_code`
 and six directional `rotation_tolerance` values. In Pre-grasp and Post-grasp,
 the code is normalized (or falls back stage-locally), converted to a

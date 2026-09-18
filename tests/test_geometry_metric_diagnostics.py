@@ -14,10 +14,9 @@ from tasktol.benchmark.metrics import EvaluationRecorder
 
 def test_conditioning_profile_uses_new_safeguard_not_legacy_sigma_min() -> None:
     settings = _objective_settings(
-        "delta_q_conditioning", 1.0, 0.2, 0.3, 1.0,
+        "delta_q_conditioning", 1.0, 0.3, 1.0,
     )
     assert settings.squared_delta_q_weight == 1.0
-    assert settings.squared_acceleration_weight == 0.2
     assert settings.sigma_min_weight == 0.0
     assert settings.conditioning.enabled
     assert settings.conditioning.weight == 0.3
@@ -25,7 +24,7 @@ def test_conditioning_profile_uses_new_safeguard_not_legacy_sigma_min() -> None:
 
 def test_legacy_sigma_min_profile_remains_explicit() -> None:
     settings = _objective_settings(
-        "delta_q_sigma_min", 1.0, 0.0, 0.3, 1.0,
+        "delta_q_sigma_min", 1.0, 0.3, 1.0,
     )
     assert settings.sigma_min_weight == 0.3
     assert not settings.conditioning.enabled
