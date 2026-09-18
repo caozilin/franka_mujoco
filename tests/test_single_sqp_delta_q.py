@@ -7,7 +7,7 @@ from benchmark_single_sqp_delta_q import (
     _conditions,
     _masked_symmetric_bounds,
 )
-from tasktol.control.constrained_sqp import ConstrainedSQPIK
+from tasktol.control.ipopt import IpoptIK
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.control.ranged_ik.objective import (
@@ -49,7 +49,7 @@ def test_squared_delta_q_objective_and_gradient_are_exact() -> None:
     handles = find_handles(model)
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
-    controller = ConstrainedSQPIK(model, handles)
+    controller = IpoptIK(model, handles)
     seed = data.qpos[handles.qpos_ids].copy()
     delta = np.array((0.01, -0.02, 0.03, -0.01, 0.02, -0.03, 0.01))
     probe = seed + delta
@@ -98,7 +98,7 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
     handles = find_handles(model)
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
-    controller = ConstrainedSQPIK(model, handles)
+    controller = IpoptIK(model, handles)
     previous_command = data.qpos[handles.qpos_ids].copy()
     previous2 = previous_command - np.array(
         (0.002, -0.001, 0.0015, 0.0, -0.001, 0.0005, -0.0005),
@@ -139,7 +139,10 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
     assert np.isclose(parts["delta_q_squared"], 0.7 * (delta @ delta))
     assert np.isclose(
         parts["acceleration_squared"],
-        0.4 * (second_difference @ second_difference),
+        0.4 * (
+            (second_difference / settings.control_dt_s**2)
+            @ (second_difference / settings.control_dt_s**2)
+        ),
     )
     assert np.isclose(parts["sigma_min"], -0.2 * sigma_min)
     assert np.isclose(cost, sum(parts.values()))

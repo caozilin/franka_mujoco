@@ -196,7 +196,7 @@ def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
     assert "release_state.commit(" in shared_backend_source
 
 
-def test_candidate_and_published_solver_share_one_frozen_release_step() -> None:
+def test_published_solver_receives_one_frozen_release_step() -> None:
     events: list[tuple[str, object]] = []
 
     class Controller:
@@ -213,9 +213,6 @@ def test_candidate_and_published_solver_share_one_frozen_release_step() -> None:
     release_state = RotationReleaseState()
     active_dofs = np.ones(6, dtype=bool)
 
-    def evaluate_candidate(step) -> None:
-        events.append(("candidate", step))
-
     result = solve_stage_relative_target(
         Controller(),
         object(),
@@ -223,11 +220,10 @@ def test_candidate_and_published_solver_share_one_frozen_release_step() -> None:
         tolerance,
         release_state,
         active_dofs,
-        candidate_evaluator=evaluate_candidate,
     )
 
-    assert [name for name, _ in events] == ["candidate", "published"]
-    assert events[0][1] is events[1][1] is result[-1]
+    assert [name for name, _ in events] == ["published"]
+    assert events[0][1] is result[-1]
     np.testing.assert_array_equal(
         active_dofs,
         np.array((True, True, True, False, True, False)),

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Callable
+from typing import Callable
 
 import mujoco
 import numpy as np
@@ -30,26 +30,15 @@ from ...tolerance.release_state import (
     RotationReleaseStep,
 )
 
-from .solver import ConstraintValues, FullSpaceSQPSolver, SQPSolverResult
-from .types import SQPSettings
+from .adapter import (
+    ACCEPTABLE_IPOPT_STATUS_CODES,
+    IpoptAdapter,
+    IpoptSettings,
+)
+from .validation import ConstraintValues
 
-if TYPE_CHECKING:
-    from ..ipopt import IpoptResult, IpoptSettings
 
-
-_PUBLISHABLE_SOLVER_STATUSES = frozenset({
-    "converged",
-    "feasible (time limit)",
-    "feasible (major iteration limit)",
-})
 MAX_CONSECUTIVE_SOLVER_FAILURES = 3
-
-
-def _is_publishable_result(result: SQPSolverResult) -> bool:
-    """Accept only nonlinear-feasible results with an approved termination."""
-    return bool(
-        result.feasible and result.status in _PUBLISHABLE_SOLVER_STATUSES
-    )
 
 
 @dataclass(frozen=True)
@@ -68,7 +57,20 @@ class _SingleStepNLP:
 
 
 @dataclass(frozen=True)
-class ConstrainedSQPDiagnostics:
+class _PublishedResult:
+    q: np.ndarray
+    cost: float
+    iterations: int
+    optimality: float
+    elapsed_ms: float
+    converged: bool
+    constraints: ConstraintValues
+    task_costs: dict[str, float]
+    status: str
+
+
+@dataclass(frozen=True)
+class IpoptDiagnostics:
     sigma_min_raw: float
     sigma_min_normalized: float
     sigma_max_normalized: float
@@ -82,10 +84,8 @@ class ConstrainedSQPDiagnostics:
     conditioning_region: str
     conditioning_active: bool
     manipulability: float | None
-    nullspace_speed: float
     cost: float
     iterations: int
-    qp_iterations: int
     optimality: float
     elapsed_ms: float
     task_costs: dict[str, float]
@@ -108,7 +108,7 @@ class ConstrainedSQPDiagnostics:
     conditioning_gradient_cosine_double_step: float | None = None
     conditioning_diagnostic_inverse_condition_index: float | None = None
     conditioning_diagnostic_sigma_min_gap_normalized: float | None = None
-    controller_mode: str = "sqp"
+    controller_mode: str = "ipopt"
     release_loss_multiplier: float = 0.05
     stage_relative_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
@@ -128,7 +128,7 @@ def rotation_release_error_and_jacobian(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return total stage-relative coordinates and their analytic Jacobian.
 
-    The maintained SQP backend uses this function for its stage-relative chart.
+    The maintained IPOPT backend uses this stage-relative chart.
     """
     reference = step.stage_reference_rotation()
     angular_world = state.rotation @ state.jacobian[3:]
@@ -139,11 +139,11 @@ def rotation_release_error_and_jacobian(
     return error, jacobian
 
 
-class ConstrainedSQPIK:
-    """SQP backend with hard Cartesian tasks and shared RangedIK losses.
+class IpoptIK:
+    """IPOPT inverse kinematics with hard Cartesian constraints.
 
     Position and Specific rotation are hard equalities; ranged rotation and
-    joint limits are hard inequalities. Within that feasible set, SQP uses
+    joint limits are hard inequalities. Within that feasible set, IPOPT uses
     the same motion, collision, manipulability, and dynamic tolerance losses
     and weights as RangedIK.
     """
@@ -158,19 +158,14 @@ class ConstrainedSQPIK:
         self,
         model: mujoco.MjModel,
         handles: RobotHandles,
-        settings: SQPSettings = SQPSettings(hessian_mode="profile"),
+        settings: IpoptSettings = IpoptSettings(),
         objective_settings: ObjectiveSettings | None = None,
         *,
         diagnose_conditioning_gradient: bool = False,
     ) -> None:
         self.handles = handles
         self.kinematics = RobotKinematics(model, handles)
-        self._hessian_mode_policy = settings.hessian_mode
-        self._configured_fixed_hessian_scale = (
-            settings.fixed_hessian_scale
-        )
-        self._configured_step_tolerance = settings.step_tolerance
-        self.solver = FullSpaceSQPSolver(settings)
+        self.settings = settings
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
         )
@@ -194,7 +189,6 @@ class ConstrainedSQPIK:
         )
         self._loss_profile = "ranged"
         self._set_loss_profile_from_initial_settings()
-        self._apply_profile_hessian_mode()
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
         self._previous_state: np.ndarray | None = None
@@ -208,20 +202,18 @@ class ConstrainedSQPIK:
         self._previous_state2 = None
         self._warm_start = None
         self._consecutive_failures = 0
-        self.solver.reset()
 
     def set_warm_start(self, q: np.ndarray) -> None:
-        """Replace the next SQP seed while preserving accepted motion history."""
+        """Replace the next IPOPT seed while preserving accepted history."""
         candidate = np.asarray(q, dtype=float)
         expected_shape = (self.handles.spec.arm_dof,)
         if candidate.shape != expected_shape or not np.all(np.isfinite(candidate)):
-            raise ValueError(f"SQP warm start must have shape {expected_shape} and be finite")
+            raise ValueError(f"IPOPT warm start must have shape {expected_shape} and be finite")
         if np.any(candidate < self.handles.joint_lower) or np.any(
             candidate > self.handles.joint_upper
         ):
-            raise ValueError("SQP warm start must satisfy joint limits")
+            raise ValueError("IPOPT warm start must satisfy joint limits")
         self._warm_start = candidate.copy()
-        self.solver.reset()
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
@@ -247,7 +239,6 @@ class ConstrainedSQPIK:
             self.objective_settings = updated
             if self._loss_profile == "ranged":
                 self._ranged_objective_settings = updated
-            self.solver.reset()
 
     @property
     def loss_profile(self) -> str:
@@ -263,44 +254,6 @@ class ConstrainedSQPIK:
         elif self.objective_settings.squared_delta_q_weight != 0.0:
             self._loss_profile = "delta_q_squared_only"
 
-    def _apply_profile_hessian_mode(self) -> None:
-        """Resolve curvature policy for the active objective family."""
-        mode = self._hessian_mode_policy
-        scale = self._configured_fixed_hessian_scale
-        step_tolerance = self._configured_step_tolerance
-        if mode == "profile":
-            if self._loss_profile in (
-                "delta_q_squared_only",
-                "delta_q_squared_conditioning_safeguard",
-            ):
-                mode = "fixed"
-                scale = max(
-                    2.0 * (
-                        self.objective_settings.squared_delta_q_weight
-                        + self.objective_settings.squared_acceleration_weight
-                    ),
-                    np.finfo(float).eps,
-                )
-            else:
-                mode = "bfgs"
-        if self._loss_profile == "delta_q_squared_conditioning_safeguard":
-            # C's safeguard gradient is sampled at this scale. Requiring a
-            # smaller SQP step than the available first-order resolution can
-            # turn a feasible stationary point into a merit-line-search
-            # failure.
-            step_tolerance = max(
-                step_tolerance,
-                self.objective_settings
-                .conditioning.finite_difference_relative_step,
-            )
-        self.solver.settings = replace(
-            self.solver.settings,
-            hessian_mode=mode,
-            fixed_hessian_scale=scale,
-            step_tolerance=step_tolerance,
-        )
-        self.solver.reset()
-
     def set_loss_profile(
         self,
         profile: str,
@@ -312,7 +265,8 @@ class ConstrainedSQPIK:
         in the UI does not destroy the user's previous RangedIK settings.
         ``weights`` are ordered as ``(delta_q_squared, acceleration_squared,
         secondary)``. Profile A ignores the latter two entries; B and C use
-        acceleration as a one-step second-difference penalty.
+        physical acceleration (second difference divided by ``dt**2``) as a
+        one-step penalty.
         """
         if profile == "delta_q_squared_sigma_min":
             profile = "delta_q_squared_sigma_min_legacy"
@@ -323,7 +277,7 @@ class ConstrainedSQPIK:
             "delta_q_squared_conditioning_safeguard",
         )
         if profile not in profiles:
-            raise ValueError(f"Unknown SQP loss profile: {profile}")
+            raise ValueError(f"Unknown optimizer loss profile: {profile}")
         if profile == "ranged":
             updated = self._ranged_objective_settings
         else:
@@ -335,7 +289,7 @@ class ConstrainedSQPIK:
                 ), dtype=float)
             values = np.asarray(weights, dtype=float)
             if values.shape != (3,) or not np.all(np.isfinite(values)):
-                raise ValueError("New SQP loss weights must contain three finite values")
+                raise ValueError("New loss weights must contain three finite values")
             values = np.clip(values, 0.0, 1000.0)
             if self._loss_profile == "ranged":
                 self._ranged_objective_settings = self.objective_settings
@@ -374,7 +328,6 @@ class ConstrainedSQPIK:
             self.objective_settings = updated
             self._loss_profile = profile
             self._consecutive_failures = 0
-            self._apply_profile_hessian_mode()
 
     def set_release_loss_schedule(
         self, offset: float, gain: float, power: float,
@@ -393,13 +346,12 @@ class ConstrainedSQPIK:
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
-            self.solver.reset()
 
     def release_loss_multipliers(
         self,
         tasks: tuple[AxisTask, ...] | list[AxisTask],
     ) -> np.ndarray:
-        """Return the live release weights used by this SQP instance."""
+        """Return the live release weights used by this IPOPT instance."""
         return release_loss_multipliers_for_tasks(
             tasks, self.objective_settings,
         )
@@ -418,19 +370,15 @@ class ConstrainedSQPIK:
         vector: np.ndarray,
         rows: np.ndarray,
     ) -> np.ndarray:
-        """Project a joint-space vector into the local hard-constraint tangent."""
+        """Project a diagnostic vector into the local constraint tangent."""
         if rows.size == 0:
             return vector.copy()
-        _, singular_values, vh = np.linalg.svd(rows, full_matrices=True)
-        tolerance = (
-            max(rows.shape) * np.finfo(float).eps * singular_values[0]
-            if singular_values.size else 0.0
+        correction, *_ = np.linalg.lstsq(
+            rows @ rows.T,
+            rows @ vector,
+            rcond=None,
         )
-        rank = int(np.count_nonzero(singular_values > tolerance))
-        nullspace = vh[rank:].T
-        if nullspace.size == 0:
-            return np.zeros_like(vector)
-        return nullspace @ (nullspace.T @ vector)
+        return vector - rows.T @ correction
 
     @staticmethod
     def _component_norm_diagnostics(
@@ -439,7 +387,7 @@ class ConstrainedSQPIK:
     ) -> tuple[dict[str, float], dict[str, float], float, float]:
         raw = {name: float(np.linalg.norm(value)) for name, value in components.items()}
         projected_vectors = {
-            name: ConstrainedSQPIK._project_to_constraint_tangent(
+            name: IpoptIK._project_to_constraint_tangent(
                 value, tangent_rows,
             )
             for name, value in components.items()
@@ -464,7 +412,7 @@ class ConstrainedSQPIK:
         """Remove hard pose rows while retaining ranged preference losses."""
         result = [AxisTask(TaskKind.FREE) for _ in range(6)]
         for index in range(3, 6):
-            if tasks[index].kind in ConstrainedSQPIK._RANGED_KINDS:
+            if tasks[index].kind in IpoptIK._RANGED_KINDS:
                 result[index] = tasks[index]
         return tuple(result)
 
@@ -658,54 +606,6 @@ class ConstrainedSQPIK:
             constraint_evaluation=constraint_evaluation,
         )
 
-    def evaluate_ipopt_candidate(
-        self,
-        data: mujoco.MjData,
-        target: TargetPose,
-        active_dofs: np.ndarray,
-        tolerance_rotation: np.ndarray | None = None,
-        rotation_release_step: RotationReleaseStep | None = None,
-        *,
-        settings: IpoptSettings | None = None,
-    ) -> IpoptResult:
-        """Evaluate an IPOPT candidate without mutating controller state.
-
-        This diagnostic path neither publishes a command nor updates motion
-        history, warm starts, or failure counters. It uses the maintained
-        pre-SQP reference and cumulative-release problem definition.
-        """
-
-        from ..ipopt import IpoptAdapter, IpoptSettings
-
-        problem = self._prepare_single_step_nlp(
-            data,
-            target,
-            active_dofs,
-            tolerance_rotation,
-            rotation_release_step,
-        )
-        adapter = IpoptAdapter(
-            IpoptSettings() if settings is None else settings,
-        )
-        return adapter.solve(
-            lambda q: float(problem.objective.evaluate(q)),
-            lambda q: problem.objective.gradient(
-                q,
-                self.solver.settings.derivative_epsilon,
-                self.handles.joint_lower,
-                self.handles.joint_upper,
-                self.solver.settings.expensive_gradient_refresh_rad,
-            ),
-            lambda q: problem.constraint_evaluation(q)[0],
-            lambda q, _values: problem.constraint_evaluation(q)[1],
-            problem.seed,
-            self.handles.joint_lower,
-            self.handles.joint_upper,
-            position_tolerance=self.solver.settings.position_tolerance,
-            rotation_tolerance=self.solver.settings.rotation_tolerance,
-            inequality_tolerance=self.solver.settings.inequality_tolerance,
-        )
-
     def solve(
         self,
         data: mujoco.MjData,
@@ -713,19 +613,8 @@ class ConstrainedSQPIK:
         active_dofs: np.ndarray,
         tolerance_rotation: np.ndarray | None = None,
         rotation_release_step: RotationReleaseStep | None = None,
-        *,
-        backend: str = "constrained_sqp",
-        ipopt_settings: IpoptSettings | None = None,
-    ) -> tuple[np.ndarray, ConstrainedSQPDiagnostics]:
-        """Solve and publish one command through the selected NLP backend.
-
-        Both backends share problem construction, nonlinear acceptance,
-        temporal-history updates, failed-step hold behavior, and diagnostics.
-        ``constrained_sqp`` preserves the original project solver verbatim;
-        ``ipopt`` selects the optional cyipopt adapter.
-        """
-        if backend not in ("constrained_sqp", "ipopt"):
-            raise ValueError(f"Unknown constrained optimizer backend: {backend}")
+    ) -> tuple[np.ndarray, IpoptDiagnostics]:
+        """Solve one constrained command with IPOPT and publish if feasible."""
         problem = self._prepare_single_step_nlp(
             data,
             target,
@@ -744,60 +633,41 @@ class ConstrainedSQPIK:
 
         objective_gradient = lambda q: objective.gradient(
             q,
-            self.solver.settings.derivative_epsilon,
+            self.settings.derivative_epsilon,
             self.handles.joint_lower,
             self.handles.joint_upper,
-            self.solver.settings.expensive_gradient_refresh_rad,
+            self.settings.expensive_gradient_refresh_rad,
         )
-        if backend == "constrained_sqp":
-            result = self.solver.solve(
-                objective.evaluate,
-                lambda q: constraint_evaluation(q)[0],
-                seed,
-                self.handles.joint_lower,
-                self.handles.joint_upper,
-                lambda q, _values: constraint_evaluation(q)[1],
-                objective_gradient,
-                elastic_phase_one=self.solver.settings.elastic_phase_one,
-            )
-            publishable = _is_publishable_result(result)
-        else:
-            from ..ipopt import IpoptAdapter, IpoptSettings
-
-            ipopt_result = IpoptAdapter(
-                IpoptSettings() if ipopt_settings is None else ipopt_settings,
-            ).solve(
-                lambda q: float(objective.evaluate(q)),
-                objective_gradient,
-                lambda q: constraint_evaluation(q)[0],
-                lambda q, _values: constraint_evaluation(q)[1],
-                seed,
-                self.handles.joint_lower,
-                self.handles.joint_upper,
-                position_tolerance=self.solver.settings.position_tolerance,
-                rotation_tolerance=self.solver.settings.rotation_tolerance,
-                inequality_tolerance=self.solver.settings.inequality_tolerance,
-            )
-            ipopt_cost, ipopt_parts = objective.evaluate(
-                ipopt_result.q, include_breakdown=True,
-            )
-            result = SQPSolverResult(
-                q=ipopt_result.q,
-                cost=float(ipopt_cost),
-                iterations=ipopt_result.iterations,
-                qp_iterations=0,
-                optimality=ipopt_result.optimality,
-                elapsed_ms=ipopt_result.elapsed_ms,
-                converged=ipopt_result.solver_succeeded,
-                feasible=ipopt_result.validation.feasible,
-                status=f"ipopt: {ipopt_result.status}",
-                constraints=ipopt_result.constraints,
-                task_costs=ipopt_parts,
-            )
-            publishable = bool(
-                ipopt_result.status_code in (0, 1, -1, -4)
-                and ipopt_result.validation.feasible
-            )
+        ipopt_result = IpoptAdapter(self.settings).solve(
+            lambda q: float(objective.evaluate(q)),
+            objective_gradient,
+            lambda q: constraint_evaluation(q)[0],
+            lambda q, _values: constraint_evaluation(q)[1],
+            seed,
+            self.handles.joint_lower,
+            self.handles.joint_upper,
+            position_tolerance=self.settings.position_tolerance,
+            rotation_tolerance=self.settings.rotation_tolerance,
+            inequality_tolerance=self.settings.inequality_tolerance,
+        )
+        ipopt_cost, ipopt_parts = objective.evaluate(
+            ipopt_result.q, include_breakdown=True,
+        )
+        result = _PublishedResult(
+            q=ipopt_result.q,
+            cost=float(ipopt_cost),
+            iterations=ipopt_result.iterations,
+            optimality=ipopt_result.optimality,
+            elapsed_ms=ipopt_result.elapsed_ms,
+            converged=ipopt_result.solver_succeeded,
+            status=f"ipopt: {ipopt_result.status}",
+            constraints=ipopt_result.constraints,
+            task_costs=ipopt_parts,
+        )
+        publishable = bool(
+            ipopt_result.status_code in ACCEPTABLE_IPOPT_STATUS_CODES
+            and ipopt_result.validation.feasible
+        )
         # Commit only a nonlinear-feasible result with an explicitly accepted
         # termination. Algorithmic, numerical, and unknown failures may leave
         # a feasible intermediate iterate, but never publish it.
@@ -812,9 +682,6 @@ class ConstrainedSQPIK:
         self._previous_state = last_command.copy()
         self._xopt = command.copy()
         self._warm_start = None
-        if not publishable:
-            self.solver.reset()
-
         command_constraints = (
             result.constraints
             if publishable
@@ -868,6 +735,7 @@ class ConstrainedSQPIK:
             ),
             "acceleration_squared": (
                 2.0 * objective.settings.squared_acceleration_weight
+                / objective.settings.control_dt_s**4
                 * (command - 2.0 * last_command + previous)
             ),
             "conditioning": objective.conditioning_gradient(
@@ -880,7 +748,7 @@ class ConstrainedSQPIK:
         _, command_jacobians = constraint_evaluation(command)
         equality_rows, inequality_rows = command_jacobians
         active_tolerance = max(
-            10.0 * self.solver.settings.inequality_tolerance,
+            10.0 * self.settings.inequality_tolerance,
             1.0e-6,
         )
         active = command_constraints.inequality <= active_tolerance
@@ -918,7 +786,7 @@ class ConstrainedSQPIK:
                 self.handles.joint_lower,
                 self.handles.joint_upper,
             )
-        diagnostics = ConstrainedSQPDiagnostics(
+        diagnostics = IpoptDiagnostics(
             sigma_min_raw=condition.sigma_min_raw,
             sigma_min_normalized=condition.sigma_min_normalized,
             sigma_max_normalized=condition.sigma_max_normalized,
@@ -942,10 +810,8 @@ class ConstrainedSQPIK:
                 < objective.settings.conditioning.eta_high
             ),
             manipulability=command_state.manipulability,
-            nullspace_speed=0.0,
             cost=float(command_cost),
             iterations=result.iterations,
-            qp_iterations=result.qp_iterations,
             optimality=result.optimality,
             elapsed_ms=result.elapsed_ms,
             task_costs=command_parts,
@@ -998,6 +864,6 @@ class ConstrainedSQPIK:
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
             incremental_release_rad=None if release_candidate is None else release_candidate.incremental_release_rad,
             predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,
-            controller_mode=("sqp" if backend == "constrained_sqp" else "ipopt"),
+            controller_mode="ipopt",
         )
         return command, diagnostics

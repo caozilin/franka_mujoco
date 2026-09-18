@@ -20,8 +20,7 @@ from tasktol.geometry import rotation_matrix, rotation_vector
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.control.joint_tracker import JointReferenceTracker
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
-from tasktol.teleop.runtime import solve_preset_target
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.ranged_ik.types import OptimizerSettings
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
@@ -54,7 +53,6 @@ from tasktol.teleop.runtime import (
     advance_preset_physics_step,
     observe_preset_frame,
     observe_preset_physics,
-    solve_preset_target,
 )
 
 
@@ -242,10 +240,10 @@ def run_episode(
     )
     assert np.isfinite(upright_rotation).all()
 
-    ik = ConstrainedSQPIK(
+    ik = IpoptIK(
         model,
         handles,
-        SQPSettings(max_iterations=24, max_time_s=float("inf")),
+        IpoptSettings(max_iterations=24, max_cpu_time_s=1.0e6),
         ObjectiveSettings.reference_defaults(),
     )
     active_dofs = np.ones(6, dtype=bool)
@@ -297,9 +295,7 @@ def run_episode(
             final_action.phase,
         )
         target = TargetPose(frame.position.copy(), frame.rotation.copy())
-        joint_target, diagnostics = solve_preset_target(
-            ik, data, target, active_dofs,
-        )
+        joint_target, diagnostics = ik.solve(data, target, active_dofs)
         minimum_joint_margin_rad = min(
             minimum_joint_margin_rad,
             float(np.min(np.minimum(

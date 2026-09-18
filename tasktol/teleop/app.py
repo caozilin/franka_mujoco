@@ -22,13 +22,12 @@ from ..config import (
     TELEOP_DT,
     VIEWER_REFRESH_HZ,
 )
-from ..control.constrained_sqp import (
+from ..control.ipopt import (
     MAX_CONSECUTIVE_SOLVER_FAILURES,
-    ConstrainedSQPIK,
-    SQPSettings,
+    IpoptIK,
+    IpoptSettings,
 )
 from ..control.dls import TargetPose
-from ..control.ipopt import IpoptSettings
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
@@ -276,7 +275,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     rotational_tolerance = RotationalToleranceState(
         target=home_rotation, frame=home_rotation,
     )
-    sqp_time_budget = float("inf") if args.sqp_max_time <= 0.0 else args.sqp_max_time
+    ipopt_time_budget = (
+        1.0e6 if args.ipopt_max_time <= 0.0 else args.ipopt_max_time
+    )
     if args.sqp_loss == "ranged":
         objective_settings = ObjectiveSettings.reference_defaults()
     elif args.sqp_loss == "delta-q-squared-only":
@@ -308,24 +309,22 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 ),
             )
         )
-    constrained_sqp = ConstrainedSQPIK(
+    ipopt_ik = IpoptIK(
         model,
         handles,
-        SQPSettings(
-            max_iterations=args.sqp_max_iterations,
-            max_time_s=sqp_time_budget,
-            hessian_mode=args.sqp_hessian_mode,
-            fixed_hessian_scale=args.sqp_fixed_hessian_scale,
+        IpoptSettings(
+            max_iterations=args.ipopt_max_iterations,
+            max_cpu_time_s=ipopt_time_budget,
         ),
         objective_settings,
         diagnose_conditioning_gradient=(
             args.sqp_diagnose_conditioning_gradient
         ),
     )
-    objective_settings = constrained_sqp.objective_settings
+    objective_settings = ipopt_ik.objective_settings
     joint_target = robot_spec.home_q.copy()
     release_state = RotationReleaseState(
-        rotation_for_joint=lambda q: constrained_sqp.kinematics.evaluate(
+        rotation_for_joint=lambda q: ipopt_ik.kinematics.evaluate(
             q, include_manipulability=False, include_link_points=False,
         ).rotation,
     )
@@ -401,7 +400,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_target_position=home_position,
         initial_loss_profile=initial_loss_profile,
         initial_sqp_loss_weights=initial_sqp_loss_weights,
-        initial_optimizer_backend=args.optimizer_backend,
     )
     if panel is not None and args.auto_execute_preset:
         panel.configure_automated_run(
@@ -472,7 +470,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     diagnostic_trace: list[dict[str, object]] = []
 
     def active_profile_loss_weights() -> list[float]:
-        settings = constrained_sqp.objective_settings
+        settings = ipopt_ik.objective_settings
         secondary = (
             settings.conditioning.weight
             if settings.conditioning.enabled
@@ -495,13 +493,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             "seed": args.domain_seed,
             "speed_scale": args.teleop_speed_scale,
             "sqp_loss_argument": args.sqp_loss,
-            "sqp_loss_profile": constrained_sqp.loss_profile,
+            "sqp_loss_profile": ipopt_ik.loss_profile,
             "sqp_loss_weights": active_profile_loss_weights(),
-            "hessian_mode_policy": args.sqp_hessian_mode,
-            "hessian_mode": constrained_sqp.solver.settings.hessian_mode,
-            "fixed_hessian_scale": (
-                constrained_sqp.solver.settings.fixed_hessian_scale
-            ),
+            "optimizer_backend": "ipopt",
             "preset_status": displayed_preset_status(),
             "trace": diagnostic_trace,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -592,7 +586,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         reset_scene = False
         toggled: tuple[int, ...] = ()
         teleop_speed_scale = 1.0
-        optimizer_backend = args.optimizer_backend
         if panel is not None:
             ui_poll_accumulator += physics_dt
             ui_refreshed = (
@@ -626,7 +619,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             reset = snapshot.home_requested
             reset_scene = snapshot.reset_scene_requested
             toggled = snapshot.toggled_dofs
-            optimizer_backend = snapshot.optimizer_backend
             active_dofs = snapshot.active_dofs
             release_context_prefix = (
                 active_scene_choice,
@@ -685,16 +677,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
             rotation_in_base = snapshot.rotation_in_base
             teleop_speed_scale = snapshot.teleop_speed_scale
-            # Single-step constrained SQP is the maintained control backend.
+            # IPOPT is the sole maintained constrained optimizer.
             if ui_refreshed:
-                sqp_max_time = scaled_solver_time_budget(
-                    sqp_time_budget,
+                ipopt_max_time = scaled_solver_time_budget(
+                    ipopt_time_budget,
                     teleop_speed_scale,
                 )
-                if constrained_sqp.solver.settings.max_time_s != sqp_max_time:
-                    constrained_sqp.solver.settings = replace(
-                        constrained_sqp.solver.settings,
-                        max_time_s=sqp_max_time,
+                if ipopt_ik.settings.max_cpu_time_s != ipopt_max_time:
+                    ipopt_ik.settings = replace(
+                        ipopt_ik.settings,
+                        max_cpu_time_s=ipopt_max_time,
                     )
             if ui_refreshed:
                 set_wrist_camera_calibration(
@@ -896,12 +888,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         )
                     previous_tolerance_context_key = tolerance_context_key
             if ui_refreshed:
-                constrained_sqp.set_loss_profile(
+                ipopt_ik.set_loss_profile(
                     snapshot.loss_profile,
                     snapshot.sqp_loss_weights,
                 )
                 if snapshot.loss_profile == "ranged":
-                    constrained_sqp.set_objective_weights(
+                    ipopt_ik.set_objective_weights(
                         snapshot.objective_weights,
                     )
             if snapshot.toggle_evaluation:
@@ -952,7 +944,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     joint_target = joint_command = current_q.copy()
                     interpolation_start = interpolation_goal = current_q.copy()
                     interpolation_elapsed = TELEOP_DT
-                    constrained_sqp.reset()
+                    ipopt_ik.reset()
                     joint_tracker.reset()
                     release_state.reset()
                     teleop_accumulator = TELEOP_DT
@@ -1024,7 +1016,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             task_gripper_closed = False
             home_hold = True
             trajectory_previous_q = robot_spec.home_q.copy()
-            constrained_sqp.reset()
+            ipopt_ik.reset()
             release_state.reset()
             joint_tracker.reset()
             gripper_phase_classifier.reset()
@@ -1051,7 +1043,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             interpolation_start = joint_command.copy()
             interpolation_goal = robot_spec.home_q.copy()
             interpolation_elapsed = 0.0
-            constrained_sqp.reset()
+            ipopt_ik.reset()
             release_state.reset()
             joint_tracker.reset()
             teleop_accumulator = 0.0
@@ -1230,35 +1222,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_mask,
                     release_step,
                 ) = solve_stage_relative_target(
-                    constrained_sqp,
+                    ipopt_ik,
                     data,
                     target,
                     rotational_tolerance,
                     release_state,
                     active_dofs,
-                    solver_backend=optimizer_backend,
-                    ipopt_settings=IpoptSettings(
-                        max_iterations=args.ipopt_max_iterations,
-                        max_cpu_time_s=(
-                            1.0e6
-                            if args.sqp_max_time <= 0.0
-                            else args.sqp_max_time
-                        ),
-                    ),
                 )
                 if args.diagnostics_output is not None:
                     diagnostic_trace.append({
                         "cycle": len(diagnostic_trace),
-                        "loss_profile": constrained_sqp.loss_profile,
-                        "optimizer_backend": optimizer_backend,
+                        "loss_profile": ipopt_ik.loss_profile,
+                        "optimizer_backend": "ipopt",
                         "loss_weights": active_profile_loss_weights(),
-                        "hessian_mode": (
-                            constrained_sqp.solver.settings.hessian_mode
-                        ),
-                        "fixed_hessian_scale": float(
-                            constrained_sqp
-                            .solver.settings.fixed_hessian_scale
-                        ),
                         "phase": int(scripted_phase),
                         "phase_name": scripted_phase.key,
                         "preset_active": bool(preset_task.active),
@@ -1269,7 +1245,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         ),
                         "converged": bool(diagnostics.converged),
                         "iterations": int(diagnostics.iterations),
-                        "qp_iterations": int(diagnostics.qp_iterations),
                         "elapsed_ms": float(diagnostics.elapsed_ms),
                         "position_residual": float(
                             diagnostics.position_residual
@@ -1323,7 +1298,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     cancel_preset("optimizer_failure")
                     preset_result_status = "failed: optimizer_failure"
                 live_release_mask = release_mask.copy()
-                live_release_loss_multipliers = constrained_sqp.release_loss_multipliers(
+                live_release_loss_multipliers = ipopt_ik.release_loss_multipliers(
                     rotation_tasks,
                 )
                 # The release controller owns the rotational command in every
@@ -1331,7 +1306,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # stage, but still uses the same stage-relative SO(3) path,
                 # so grasp/release cannot fall back to target-relative
                 # correction.
-                optimized_pose = constrained_sqp.kinematics.evaluate(
+                optimized_pose = ipopt_ik.kinematics.evaluate(
                     joint_target,
                     include_manipulability=False,
                     include_link_points=False,
@@ -1706,31 +1681,15 @@ def parse_args() -> argparse.Namespace:
             "<robot>_workspace_boundary_v2.npz."
         ),
     )
-    parser.add_argument("--sqp-max-iterations", type=int, default=20, help="Full-space constrained SQP major-iteration ceiling.")
-    parser.add_argument("--sqp-max-time", type=float, default=0.095, help="Per-update SQP time budget in seconds; set 0 to disable.")
-    parser.add_argument(
-        "--optimizer-backend",
-        choices=("constrained_sqp", "ipopt"),
-        default="constrained_sqp",
-        help="single-step constrained optimizer; legacy SQP remains available",
-    )
     parser.add_argument(
         "--ipopt-max-iterations",
         type=int,
         default=20,
-        help="IPOPT iteration ceiling, independent of legacy SQP",
+        help="IPOPT iteration ceiling",
     )
     parser.add_argument(
-        "--sqp-hessian-mode",
-        choices=("profile", "bfgs", "fixed"),
-        default="profile",
-        help=(
-            "SQP curvature policy; profile uses fixed exact motion curvature "
-            "for A/C and per-solve BFGS for ranged/legacy-B."
-        ),
-    )
-    parser.add_argument(
-        "--sqp-fixed-hessian-scale", type=float, default=2.0,
+        "--ipopt-max-time", type=float, default=0.095,
+        help="Per-update IPOPT CPU-time budget in seconds; set 0 to disable.",
     )
     parser.add_argument(
         "--sqp-diagnose-conditioning-gradient", action="store_true",

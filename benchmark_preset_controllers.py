@@ -1,4 +1,4 @@
-"""Paired task benchmark for DLS, RangedIK and constrained SQP.
+"""Paired task benchmark for DLS, RangedIK and constrained IPOPT.
 
 Every condition receives the same deterministic scene, scripted 10 Hz 6+1
 action sequence and physics budget.  The tolerance condition uses the final
@@ -30,7 +30,7 @@ from tasktol.config import (
     PROJECT_ROOT,
     TELEOP_DT,
 )
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import NullspaceIK, TargetPose
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
@@ -68,7 +68,7 @@ from tasktol.tolerance.release_state import RotationReleaseState
 
 _SETTLE_TIME_S = 1.0
 _FINAL_HOLD_TICKS = 10
-_CONTROLLERS = ("ranged", "dls", "sqp", "sqp_reduced")
+_CONTROLLERS = ("ranged", "dls", "ipopt")
 
 
 @dataclass(frozen=True)
@@ -182,12 +182,9 @@ def _run(case: Case) -> dict[str, Any]:
         OptimizerSettings(max_iterations=100, max_time_s=0.095), objective,
     )
     dls = NullspaceIK(model, handles)
-    sqp = ConstrainedSQPIK(
-        model, handles, SQPSettings(max_iterations=20, max_time_s=0.095), objective,
-    )
-    sqp_reduced = ConstrainedSQPIK(
+    ipopt = IpoptIK(
         model, handles,
-        SQPSettings(max_iterations=20, max_time_s=0.095, use_nullspace_reduction=True),
+        IpoptSettings(max_iterations=20, max_cpu_time_s=0.095),
         objective,
     )
     tolerance = RotationalToleranceState(target=initial_rotation, frame=initial_rotation)
@@ -196,7 +193,7 @@ def _run(case: Case) -> dict[str, Any]:
     instantaneous_rotation = initial_rotation.copy()
     joint_target = data.qpos[handles.qpos_ids].copy()
     release_state = RotationReleaseState(
-        rotation_for_joint=lambda q: sqp.kinematics.evaluate(
+        rotation_for_joint=lambda q: ipopt.kinematics.evaluate(
             q, include_manipulability=False, include_link_points=False,
         ).rotation,
     )
@@ -313,9 +310,8 @@ def _run(case: Case) -> dict[str, Any]:
                 tolerance_rotation=tolerance.frame,
             )
             previous_dls2, previous_dls = previous_dls, joint_target.copy()
-        elif case.controller in ("sqp", "sqp_reduced"):
+        elif case.controller == "ipopt":
             solve_started = time.perf_counter()
-            backend = sqp if case.controller == "sqp" else sqp_reduced
             (
                 joint_target,
                 diagnostics,
@@ -323,7 +319,7 @@ def _run(case: Case) -> dict[str, Any]:
                 release_mask,
                 _,
             ) = solve_stage_relative_target(
-                backend,
+                ipopt,
                 data,
                 target,
                 tolerance,
@@ -341,7 +337,7 @@ def _run(case: Case) -> dict[str, Any]:
         optimized = ranged.kinematics.evaluate(
             joint_target, include_manipulability=False, include_link_points=False,
         )
-        if case.controller in ("sqp", "sqp_reduced"):
+        if case.controller == "ipopt":
             instantaneous_rotation = release_state.accepted_rotation.copy()
         else:
             instantaneous_rotation = optimized.rotation.copy()
@@ -514,7 +510,7 @@ def main() -> None:
         choices=tuple(sorted(ORIENTATION_REFERENCE_MODES)),
         default=[],
         help=(
-            "Stage-relative release reference used by constrained SQP."
+            "Stage-relative release reference used by constrained IPOPT."
         ),
     )
     parser.add_argument("--task", action="append", default=[], help="Exact task label; repeatable")
@@ -561,7 +557,7 @@ def main() -> None:
         controllers = tuple(
             controller
             for controller in controllers
-            if controller in ("sqp", "sqp_reduced")
+            if controller == "ipopt"
         )
     reference_modes = tuple(args.orientation_reference) or (
         ORIENTATION_REFERENCE_STAGE_RELATIVE,
@@ -590,7 +586,7 @@ def main() -> None:
         for controller in controllers
         for tolerance in (
             tolerance_conditions
-            if controller in ("sqp", "sqp_reduced")
+            if controller == "ipopt"
             else (False,)
         )
         for reference_mode in reference_modes

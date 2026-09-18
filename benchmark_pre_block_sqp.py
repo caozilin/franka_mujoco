@@ -1,13 +1,9 @@
-"""TEMPORARILY DEPRECATED historical Block-SQP benchmark.
-
-This script is retained only to document and reproduce old experiments. Block
-SQP is disabled and must not be used for new measurements.
-"""
+"""Pre-grasp single-step and whole-stage IPOPT Block benchmark."""
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import time
@@ -17,7 +13,7 @@ import numpy as np
 
 from tasktol.config import TELEOP_DT
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
@@ -292,17 +288,12 @@ def _run_episode(
         objective_settings or ObjectiveSettings.reference_defaults()
     )
 
-    single = ConstrainedSQPIK(
+    single = IpoptIK(
         model,
         handles,
-        SQPSettings(
+        IpoptSettings(
             max_iterations=50,
-            max_time_s=float("inf"),
-            max_line_search_iterations=24,
-            # Keep the warm-start controller on its normal full-space SQP
-            # path.  The experiment's required null-space method applies to
-            # the whole-stage Block optimizer below.
-            use_nullspace_reduction=False,
+            max_cpu_time_s=1.0e6,
         ),
         objective_settings,
     )
@@ -324,32 +315,17 @@ def _run_episode(
     single_steps: list[dict[str, object]] = []
     for index, target in enumerate(targets):
         attempts: list[dict[str, object]] = []
-        for attempt_index in range(2):
-            mode = single.solver.settings.use_nullspace_reduction
-            q, diagnostics = single.solve(data, target, active, tolerance_frame)
-            attempts.append({
-                "attempt": attempt_index + 1,
-                "nullspace_reduction": mode,
-                "feasible": diagnostics.feasible,
-                "status": diagnostics.status,
-                "iterations": diagnostics.iterations,
-                "qp_iterations": diagnostics.qp_iterations,
-                "cost": diagnostics.cost,
-                "position_residual": diagnostics.position_residual,
-                "strict_rotation_residual": diagnostics.strict_rotation_residual,
-                "tolerance_violation": diagnostics.effective_constraint_violation,
-            })
-            if diagnostics.feasible:
-                break
-            # The two algebraically equivalent QP paths have different
-            # numerical failure sets near redundant Cartesian constraints.
-            # Retry once with the other path, preserving the controller's
-            # already accepted receding-history state.
-            single.solver.settings = replace(
-                single.solver.settings,
-                use_nullspace_reduction=not mode,
-            )
-            single.solver.reset()
+        q, diagnostics = single.solve(data, target, active, tolerance_frame)
+        attempts.append({
+            "attempt": 1,
+            "feasible": diagnostics.feasible,
+            "status": diagnostics.status,
+            "iterations": diagnostics.iterations,
+            "cost": diagnostics.cost,
+            "position_residual": diagnostics.position_residual,
+            "strict_rotation_residual": diagnostics.strict_rotation_residual,
+            "tolerance_violation": diagnostics.effective_constraint_violation,
+        })
         initializer = {"used": False}
         if not diagnostics.feasible:
             seed_q, initializer = _nominal_pose_seed(
@@ -360,16 +336,13 @@ def _run_episode(
                 tolerance_frame,
             )
             single.set_warm_start(seed_q)
-            mode = single.solver.settings.use_nullspace_reduction
             q, diagnostics = single.solve(data, target, active, tolerance_frame)
             attempts.append({
-                "attempt": 3,
-                "nullspace_reduction": mode,
+                "attempt": 2,
                 "nominal_pose_initializer": True,
                 "feasible": diagnostics.feasible,
                 "status": diagnostics.status,
                 "iterations": diagnostics.iterations,
-                "qp_iterations": diagnostics.qp_iterations,
                 "cost": diagnostics.cost,
                 "position_residual": diagnostics.position_residual,
                 "strict_rotation_residual": diagnostics.strict_rotation_residual,
@@ -380,13 +353,9 @@ def _run_episode(
             "index": index,
             "attempts": attempts,
             "initializer": initializer,
-            "selected_nullspace_reduction": (
-                single.solver.settings.use_nullspace_reduction
-            ),
             "feasible": diagnostics.feasible,
             "status": diagnostics.status,
             "iterations": diagnostics.iterations,
-            "qp_iterations": diagnostics.qp_iterations,
             "cost": diagnostics.cost,
             "position_residual": diagnostics.position_residual,
             "strict_rotation_residual": diagnostics.strict_rotation_residual,
@@ -409,11 +378,9 @@ def _run_episode(
         handles,
         BlockSQPSettings(
             horizon=horizon,
-            sqp=SQPSettings(
-                max_iterations=1,
-                max_time_s=float("inf"),
-                max_qp_iterations=96,
-                use_nullspace_reduction=True,
+            ipopt=IpoptSettings(
+                max_iterations=100,
+                max_cpu_time_s=1.0e6,
             ),
         ),
         objective_settings,
@@ -683,10 +650,10 @@ def main() -> None:
                     "objective_profile": args.objective_profile,
                     "objective_weights": asdict(objective_settings),
                     "block_major_iterations_per_epoch": 1,
-                    "single_sqp_nullspace_reduction": False,
+                    "single_optimizer": "ipopt_direct_joint",
                     "single_sqp_alternate_qp_retry": True,
                     "single_sqp_nominal_pose_initializer_on_failure": True,
-                    "block_nullspace_reduction": True,
+                    "block_optimizer": "ipopt_direct_joint",
                     "block_result_selection": "continue through metric regressions and publish the best feasible full-pre kinematic score across all epochs",
                 },
                 "tasks": [asdict(value) for value in TASKS],

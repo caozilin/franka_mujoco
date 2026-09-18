@@ -1,14 +1,11 @@
-"""End-to-end SQP regression test for the zero-tolerance collapse.
+"""End-to-end IPOPT regression test for the zero-tolerance collapse.
 
 The counterfactual search reports a zero signed bound when every
 discrete angle (down to 10 deg) fails.  ``RotationalToleranceState.task()``
-used to return a FLAT_RANGE with ``lower == upper == 0``; the SQP then
-emitted two linearly dependent hard inequalities, the active-set QP
-rejected the second row with ``dependent violated constraint``, and the
-controller returned ``feasible=False`` without producing a joint target.
-The fix in ``task()`` collapses the task to a strict Specific goal
-whenever both signed limits are zero, so the SQP path now produces a
-feasible reference even with the mask enabled.
+used to return a FLAT_RANGE with ``lower == upper == 0``, emitting two
+linearly dependent hard inequalities. The fix in ``task()`` collapses the
+task to a strict Specific goal whenever both signed limits are zero, so the
+IPOPT path produces a feasible reference even with the mask enabled.
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik.types import TaskKind
 from tasktol.geometry import rotation_matrix
@@ -36,8 +33,8 @@ def test_sqp_with_zero_signed_tolerance_is_feasible() -> None:
     data = mujoco.MjData(model)
     handles = find_handles(model)
     set_home(model, data, handles)
-    sqp = ConstrainedSQPIK(
-        model, handles, SQPSettings(max_iterations=10, max_time_s=0.5),
+    sqp = IpoptIK(
+        model, handles, IpoptSettings(max_iterations=10, max_cpu_time_s=0.5),
     )
     frame = rotation_matrix(np.array((0.1, -0.2, 0.3)))
     state = RotationalToleranceState(target=frame, frame=frame)

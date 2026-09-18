@@ -85,7 +85,7 @@ built, their final kinds are the sole constraint truth—`FLAT_RANGE` derives th
 release mask and `SPECIFIC` derives equality rows. That same derived mask is
 used for active DOFs, the frozen release step, and telemetry.
 
-The constrained SQP backend makes every Specific coordinate a hard zero
+The constrained IPOPT backend makes every Specific coordinate a hard zero
 equality and every tolerant coordinate a hard lower/upper inequality. For a
 current predicted box `[l, u]`, the controller first transports the previously
 accepted spatial release to the current stage reference, producing `R_carry`.

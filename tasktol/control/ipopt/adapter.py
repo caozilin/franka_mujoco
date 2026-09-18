@@ -6,17 +6,26 @@ from typing import Callable
 
 import numpy as np
 
-from ..constrained_sqp.solver import ConstraintValues
-from .validation import CandidateValidation, validate_candidate
+from .validation import (
+    CandidateValidation,
+    ConstraintValues,
+    validate_candidate,
+)
 
 
 class IpoptUnavailableError(RuntimeError):
     """Raised when the optional cyipopt backend cannot be imported."""
 
 
+# Successful/acceptable solves and resource-limit exits may publish only after
+# the independent nonlinear feasibility check passes. IPOPT status 6 is its
+# explicit "feasible point found" termination.
+ACCEPTABLE_IPOPT_STATUS_CODES = frozenset((0, 1, 6, -1, -4))
+
+
 @dataclass(frozen=True)
 class IpoptSettings:
-    """Numerical settings shared by publishing and candidate IPOPT solves."""
+    """Numerical settings for direct-joint IPOPT solves."""
 
     max_iterations: int = 20
     max_cpu_time_s: float = 0.095
@@ -25,6 +34,11 @@ class IpoptSettings:
     acceptable_iterations: int = 3
     print_level: int = 0
     derivative_test: str = "none"
+    derivative_epsilon: float = 1.0e-7
+    expensive_gradient_refresh_rad: float = 0.015
+    position_tolerance: float = 1.0e-5
+    rotation_tolerance: float = 1.0e-4
+    inequality_tolerance: float = 1.0e-7
 
     def __post_init__(self) -> None:
         if self.max_iterations <= 0:
@@ -33,11 +47,22 @@ class IpoptSettings:
             self.max_cpu_time_s,
             self.tolerance,
             self.acceptable_tolerance,
+            self.derivative_epsilon,
+            self.position_tolerance,
+            self.rotation_tolerance,
+            self.inequality_tolerance,
         )
         if not all(np.isfinite(value) and value > 0.0 for value in positive):
             raise ValueError("IPOPT time and tolerances must be finite and positive")
         if self.acceptable_iterations <= 0:
             raise ValueError("acceptable_iterations must be positive")
+        if (
+            not np.isfinite(self.expensive_gradient_refresh_rad)
+            or self.expensive_gradient_refresh_rad < 0.0
+        ):
+            raise ValueError(
+                "expensive_gradient_refresh_rad must be finite and non-negative",
+            )
         if self.derivative_test not in ("none", "first-order"):
             raise ValueError("derivative_test must be 'none' or 'first-order'")
 
@@ -215,6 +240,11 @@ class IpoptAdapter:
         )
         options = {
             "hessian_approximation": "limited-memory",
+            # IPOPT otherwise relaxes variable bounds before solving.  The
+            # objective's bound-aware finite differences deliberately use the
+            # robot's physical joint limits, so a callback at a relaxed point
+            # would violate that contract even when the excess is numerical.
+            "bound_relax_factor": 0.0,
             "max_iter": self.settings.max_iterations,
             "max_cpu_time": self.settings.max_cpu_time_s,
             "tol": self.settings.tolerance,

@@ -22,7 +22,6 @@ from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
 from ..tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
-from .environment import CONTROLLER_MODES
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
 from .runner import BenchmarkCase, _policy_steps
 
@@ -44,7 +43,6 @@ class PresetHandoffBenchmarkConfig:
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     run_name: str = "preset_handoff"
     model_name: str | None = None
-    controller_mode: str = "constrained_sqp"
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -56,10 +54,6 @@ class PresetHandoffBenchmarkConfig:
             raise ValueError("maximum_steps must be positive")
         if self.replan_steps <= 0:
             raise ValueError("replan_steps must be positive")
-        if self.controller_mode not in CONTROLLER_MODES:
-            raise ValueError(
-                "controller_mode must be constrained_sqp or ipopt",
-            )
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
                 "Stage-relative release is the sole maintained reference mode",
@@ -154,7 +148,7 @@ def _annotate_rollout(
     payload["episode"]["preset_handoff"] = asdict(handoff)
     for frame in payload.get("rollout", []):
         frame["action_source"] = (
-            "preset_constrained_sqp"
+            "preset_ipopt"
             if int(frame["index"]) < handoff.handoff_frame
             else "vla_closed_loop"
         )
@@ -266,8 +260,8 @@ def _write_summary(
             "frequency_hz": 10.0,
             "maximum_steps": config.maximum_steps or task.maximum_steps,
             "replan_steps": config.replan_steps,
-            "controller": "TaskTol stage-relative constrained SQP",
-            "optimizer_backend": config.controller_mode,
+            "controller": "TaskTol stage-relative IPOPT",
+            "optimizer_backend": "ipopt",
             "tolerance_mode": TOLERANCE_MODE_DATASET_ORACLE,
             "tolerance_release": True,
             "orientation_reference_mode": config.orientation_reference_mode,
@@ -349,7 +343,6 @@ def run_preset_handoff_benchmark(
                 tolerance_mode=TOLERANCE_MODE_DATASET_ORACLE,
                 dataset_task_id=task.directory.name,
                 environment_randomization=False,
-                controller_mode=config.controller_mode,
                 orientation_reference_mode=config.orientation_reference_mode,
             ))
             case = BenchmarkCase(

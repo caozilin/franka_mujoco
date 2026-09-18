@@ -1,13 +1,8 @@
-"""TEMPORARILY DEPRECATED: archived Block-SQP experiment code.
-
-This package is retained only for reproducing historical experiments. It is
-not a supported planner/controller backend and must not be used by runtime,
-UI, data collection, or new benchmarks. Use ``ConstrainedSQPIK`` instead.
-"""
+"""Whole-stage Block optimization using IPOPT as its numerical backend."""
 
 from .controller import BlockSQPIK
 from .objective import BlockObjective
-from .types import BlockSQPDiagnostics, BlockSQPSettings
+from .types import BlockSQPDiagnostics, BlockSQPSettings, BlockStageReference
 
 __all__ = (
     "BLOCK_SQP_MAINTAINED",
@@ -15,6 +10,7 @@ __all__ = (
     "BlockSQPDiagnostics",
     "BlockSQPIK",
     "BlockSQPSettings",
+    "BlockStageReference",
 )
 
-BLOCK_SQP_MAINTAINED = False
+BLOCK_SQP_MAINTAINED = True

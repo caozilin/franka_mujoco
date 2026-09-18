@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import mujoco
 
-from tasktol.control.constrained_sqp import ConstrainedSQPIK
+from tasktol.control.ipopt import IpoptIK
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik.conditioning import (
     ConditioningMetrics,
@@ -159,7 +159,7 @@ def test_conditioning_objective_gradient_matches_full_cost_difference() -> None:
     handles = find_handles(model)
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
-    controller = ConstrainedSQPIK(model, handles)
+    controller = IpoptIK(model, handles)
     previous = data.qpos[handles.qpos_ids].copy()
     probe = previous + np.array(
         (0.003, -0.002, 0.001, -0.0015, 0.002, -0.001, 0.0005),
@@ -209,7 +209,7 @@ def test_inactive_conditioning_hinge_uses_exact_zero_gradient_without_probes(
     handles = find_handles(model)
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
-    controller = ConstrainedSQPIK(model, handles)
+    controller = IpoptIK(model, handles)
     q = data.qpos[handles.qpos_ids].copy()
     objective = RangedObjective(
         controller.kinematics,
@@ -249,7 +249,7 @@ def test_sqp_reports_complete_conditioning_diagnostics_for_accepted_command() ->
     handles = find_handles(model)
     set_home(model, data, handles)
     position, rotation = ee_pose(data, handles)
-    controller = ConstrainedSQPIK(
+    controller = IpoptIK(
         model,
         handles,
         objective_settings=(

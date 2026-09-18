@@ -3,12 +3,10 @@
 The counterfactual search collapses a signed bound to 0 when every
 discrete angle (including the lowest 10 deg) fails.  The previous
 ``RotationalToleranceState.task()`` returned a FLAT_RANGE with
-``lower == upper == 0``, which made the SQP controller emit two linearly
-dependent hard inequalities (``value >= 0`` and ``-value >= 0``).  The
-active-set QP solver correctly classified the second row as dependent
-and returned ``success=False``, so the SQP stalled.  The fix collapses
+``lower == upper == 0``, which emitted two linearly dependent hard
+inequalities (``value >= 0`` and ``-value >= 0``). The fix collapses
 the task to a strict Specific goal in ``task()`` whenever the signed
-limits on both sides are zero, restoring feasible SQP behaviour while
+limits on both sides are zero, restoring feasible optimizer behaviour while
 leaving the user-supplied ``self.ranged[axis]`` intact.
 """
 

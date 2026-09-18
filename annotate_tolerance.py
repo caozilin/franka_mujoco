@@ -120,12 +120,6 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--optimizer-backend",
-        choices=("constrained_sqp", "ipopt"),
-        default="constrained_sqp",
-        help="single-step backend for SQP-specific/release validation",
-    )
-    parser.add_argument(
         "--trials", type=int, default=50,
         help="number of random seeds per single-axis search panel",
     )
@@ -276,9 +270,6 @@ def _search_config(
         task=task,
         robot_uid=args.robot,
         execution_mode=getattr(args, "execution_mode", "simulation"),
-        sqp_backend=getattr(
-            args, "optimizer_backend", "constrained_sqp",
-        ),
         trials_per_value=args.trials,
         sqp_evaluation_trials=args.sqp_episodes,
         minimum_success_rate=args.success_rate,

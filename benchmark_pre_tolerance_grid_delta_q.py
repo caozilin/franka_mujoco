@@ -24,7 +24,7 @@ import numpy as np
 from benchmark_full_trajectory_block_sqp_delta_q import _full_targets_and_phases
 from benchmark_pre_block_sqp import TASKS, ExperimentTask, _write_json
 from tasktol.config import TELEOP_DT
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (
@@ -198,16 +198,12 @@ def _rollout(
 ) -> tuple[dict[str, object], np.ndarray]:
     data.qpos[handles.qpos_ids] = entry_q
     mujoco.mj_forward(model, data)
-    controller = ConstrainedSQPIK(
+    controller = IpoptIK(
         model,
         handles,
-        SQPSettings(
+        IpoptSettings(
             max_iterations=50,
-            max_time_s=float("inf"),
-            max_line_search_iterations=24,
-            max_qp_iterations=96,
-            use_nullspace_reduction=False,
-            elastic_phase_one=True,
+            max_cpu_time_s=1.0e6,
         ),
         ObjectiveSettings.delta_q_squared_only(),
     )
@@ -225,7 +221,6 @@ def _rollout(
     pre_release: list[np.ndarray] = []
     phase_entry_joint_step_norm_rad: dict[str, float] = {}
     total_iterations = 0
-    total_qp_iterations = 0
     failed_knot: int | None = None
     failure_status: str | None = None
     previous_phase: ManipulationPhase | None = None
@@ -284,7 +279,6 @@ def _rollout(
             active_dofs,
         )
         total_iterations += diagnostics.iterations
-        total_qp_iterations += diagnostics.qp_iterations
         if not diagnostics.feasible:
             failed_knot = index
             failure_status = diagnostics.status
@@ -316,8 +310,7 @@ def _rollout(
         "success": success,
         "failed_knot": failed_knot,
         "failure_status": failure_status,
-        "total_sqp_iterations": total_iterations,
-        "total_qp_iterations": total_qp_iterations,
+        "total_ipopt_iterations": total_iterations,
         "phase_entry_joint_step_norm_rad": phase_entry_joint_step_norm_rad,
         "pre_release": _release_statistics(np.asarray(pre_release)),
         "metrics": (

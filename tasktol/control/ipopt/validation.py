@@ -4,7 +4,23 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..constrained_sqp.solver import ConstraintValues
+
+@dataclass(frozen=True)
+class ConstraintValues:
+    """Fresh nonlinear constraint values for one candidate configuration."""
+
+    equality: np.ndarray
+    inequality: np.ndarray
+    position_residual: float
+    rotation_residual: float
+    inequality_violation: float
+
+    @property
+    def violation_l1(self) -> float:
+        return float(
+            np.sum(np.abs(self.equality))
+            + np.sum(np.maximum(-self.inequality, 0.0))
+        )
 
 
 @dataclass(frozen=True)

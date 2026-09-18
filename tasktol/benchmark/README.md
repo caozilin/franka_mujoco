@@ -121,7 +121,7 @@ geometry tasks.
 
 `benchmark_preset_handoff.py` is a separate experiment entrypoint. It keeps
 environment randomization off, enables dataset-oracle tolerance, and uses the
-single-step constrained SQP controller with a stage-relative rotation reference. For each seed it executes the seeded preset trajectory
+single-step constrained IPOPT controller with a stage-relative rotation reference. For each seed it executes the seeded preset trajectory
 until the requested number of frames before its first gripper-close command,
 then continues in the same simulation episode with closed-loop OpenPI actions.
 
@@ -140,7 +140,7 @@ uv run python benchmark_preset_handoff.py click_bell 20 \
 ```
 
 Every episode's `rollout.json` records `episode.preset_handoff` and labels each
-frame's `action_source` as either `preset_constrained_sqp` or `vla_closed_loop`.
+frame's `action_source` as either `preset_ipopt` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
 Specific. This remains true even when the joint15 server returns predicted
@@ -220,7 +220,7 @@ The returned action is:
 ```
 
 Actions are integrated at 10 Hz. The maintained controller is the same
-single-step constrained SQP with a stage-relative rotation reference used by `main.py`; with tolerance disabled,
+single-step constrained IPOPT with a stage-relative rotation reference used by `main.py`; with tolerance disabled,
 all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.
@@ -234,7 +234,7 @@ bound fixed-axis XYZ/RPY coordinates in the stage tolerance frame, composed as
 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`; they are not rotation-vector components.
 Grasp and Release remain zero-tolerance Specific stages. The
 same runtime phase classifier, intent EMA, one-/two-sided boundary construction,
-transition bias, constrained SQP objective, and receding optimized target used by
+transition bias, constrained IPOPT objective, and receding optimized target used by
 interactive `main.py` are reused. Every raw policy prediction and resulting
 per-frame tolerance state is stored in `rollout.json` whether release is enabled
 or disabled, supporting controlled ablations.

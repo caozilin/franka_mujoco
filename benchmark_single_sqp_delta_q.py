@@ -24,7 +24,7 @@ from benchmark_pre_block_sqp import (
     _trajectory_metrics,
     _write_json,
 )
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (
@@ -90,7 +90,6 @@ def _diagnostics_record(index: int, diagnostics) -> dict[str, object]:
         "feasible": diagnostics.feasible,
         "status": diagnostics.status,
         "iterations": diagnostics.iterations,
-        "qp_iterations": diagnostics.qp_iterations,
         "optimality": diagnostics.optimality,
         "elapsed_ms": diagnostics.elapsed_ms,
         "cost": diagnostics.cost,
@@ -114,15 +113,12 @@ def _run_condition(
 ) -> tuple[dict[str, object], np.ndarray]:
     data.qpos[handles.qpos_ids] = entry_q
     mujoco.mj_forward(model, data)
-    controller = ConstrainedSQPIK(
+    controller = IpoptIK(
         model,
         handles,
-        SQPSettings(
+        IpoptSettings(
             max_iterations=50,
-            max_time_s=float("inf"),
-            max_line_search_iterations=24,
-            max_qp_iterations=96,
-            use_nullspace_reduction=False,
+            max_cpu_time_s=1.0e6,
         ),
         condition.objective,
     )

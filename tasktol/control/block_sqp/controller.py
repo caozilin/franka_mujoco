@@ -1,32 +1,30 @@
 from __future__ import annotations
 
-# TEMPORARILY DEPRECATED: historical experiment implementation only.  The
-# constructor intentionally raises before creating a usable controller.
-
-import time
 from typing import Sequence
 
 import mujoco
 import numpy as np
 
-from ..constrained_sqp.solver import ConstraintValues, FullSpaceSQPSolver
+from ..ipopt import (
+    ACCEPTABLE_IPOPT_STATUS_CODES,
+    ConstraintValues,
+    IpoptAdapter,
+    validate_candidate,
+)
 from ..dls import TargetPose
 from ..ranged_ik.kinematics import RobotKinematics
 from ..ranged_ik.objective import ObjectiveSettings
 from ..ranged_ik.types import AxisTask, TaskKind, resolve_axis_tasks, validate_axis_task
+from ...geometry import stage_reference_rotation
 from ...simulation.robot import RobotHandles
 from .objective import BlockObjective
-from .types import BlockSQPDiagnostics, BlockSQPSettings
+from .types import BlockSQPDiagnostics, BlockSQPSettings, BlockStageReference
 
 
 class BlockSQPIK:
-    """TEMPORARILY DEPRECATED and unavailable whole-stage SQP prototype.
+    """Whole-stage Block objective and constraints solved by IPOPT."""
 
-    Block SQP is intentionally disabled and unmaintained. The source remains
-    only to preserve old experiment provenance; do not use it in new code.
-    """
-
-    MAINTAINED = False
+    MAINTAINED = True
 
     _RANGED_KINDS = {
         TaskKind.RANGE,
@@ -41,22 +39,16 @@ class BlockSQPIK:
         settings: BlockSQPSettings,
         objective_settings: ObjectiveSettings | None = None,
     ) -> None:
-        raise RuntimeError(
-            "Block SQP is temporarily unavailable; it is TEMPORARILY "
-            "DEPRECATED and not maintained. "
-            "Use ConstrainedSQPIK for supported single-step SQP."
-        )
         self.handles = handles
         self.settings = settings
         self.kinematics = RobotKinematics(model, handles)
-        self.solver = FullSpaceSQPSolver(settings.sqp)
         self.objective_settings = (
             objective_settings or ObjectiveSettings.reference_defaults()
         )
         self._axis_tasks: list[AxisTask | None] = [None] * 6
 
     def reset(self) -> None:
-        self.solver.reset()
+        pass
 
     def set_axis_task(self, axis: int, task: AxisTask | None) -> None:
         validate_axis_task(axis, task)
@@ -87,6 +79,7 @@ class BlockSQPIK:
         targets: tuple[TargetPose, ...],
         tasks: tuple[tuple[AxisTask, ...], ...],
         frames: tuple[np.ndarray | None, ...],
+        stage_references: tuple[BlockStageReference | None, ...],
         *,
         jacobian: bool,
     ) -> tuple[
@@ -102,23 +95,113 @@ class BlockSQPIK:
         position_residual = 0.0
         rotation_residual = 0.0
 
-        for knot, (q, target, knot_tasks, frame) in enumerate(
-            zip(blocks, targets, tasks, frames, strict=True),
-        ):
-            state = self.kinematics.evaluate(
+        states = tuple(
+            self.kinematics.evaluate(
                 q,
                 include_manipulability=False,
                 include_link_points=False,
             )
+            for q in blocks
+        )
+        anchor_rotation_probes: dict[
+            tuple[int, int], tuple[np.ndarray, np.ndarray, float]
+        ] = {}
+        if jacobian:
+            for anchor in sorted({
+                reference.anchor_knot
+                for reference in stage_references
+                if reference is not None
+            }):
+                anchor_q = blocks[anchor]
+                for joint in range(dof):
+                    step = self.settings.ipopt.derivative_epsilon * max(
+                        1.0, abs(float(anchor_q[joint])),
+                    )
+                    plus = min(
+                        float(anchor_q[joint]) + step,
+                        float(self.handles.joint_upper[joint]),
+                    )
+                    minus = max(
+                        float(anchor_q[joint]) - step,
+                        float(self.handles.joint_lower[joint]),
+                    )
+                    if plus <= minus:
+                        continue
+                    q_plus = anchor_q.copy()
+                    q_minus = anchor_q.copy()
+                    q_plus[joint] = plus
+                    q_minus[joint] = minus
+                    anchor_rotation_probes[(anchor, joint)] = (
+                        self.kinematics.evaluate(
+                            q_plus,
+                            include_manipulability=False,
+                            include_link_points=False,
+                        ).rotation,
+                        self.kinematics.evaluate(
+                            q_minus,
+                            include_manipulability=False,
+                            include_link_points=False,
+                        ).rotation,
+                        plus - minus,
+                    )
+
+        for knot, (q, target, knot_tasks, frame, reference, state) in enumerate(
+            zip(
+                blocks,
+                targets,
+                tasks,
+                frames,
+                stage_references,
+                states,
+                strict=True,
+            ),
+        ):
+            target_rotation = (
+                target.rotation
+                if reference is None
+                else stage_reference_rotation(
+                    states[reference.anchor_knot].rotation,
+                    reference.anchor_nominal_rotation,
+                    target.rotation,
+                )
+            )
             error = self.kinematics.pose_error(
-                state, target.position, target.rotation, frame,
+                state, target.position, target_rotation, frame,
             )
             pose_jacobian = (
                 self.kinematics.pose_error_jacobian(
-                    state, target.rotation, frame,
+                    state, target_rotation, frame,
                 )
                 if jacobian else None
             )
+            anchor_jacobian = None
+            if jacobian and reference is not None:
+                anchor = reference.anchor_knot
+                anchor_jacobian = np.zeros((3, dof), dtype=float)
+                for joint in range(dof):
+                    probe = anchor_rotation_probes.get((anchor, joint))
+                    if probe is None:
+                        continue
+                    anchor_rotation_plus, anchor_rotation_minus, denominator = probe
+                    rotation_plus = stage_reference_rotation(
+                        anchor_rotation_plus,
+                        reference.anchor_nominal_rotation,
+                        target.rotation,
+                    )
+                    rotation_minus = stage_reference_rotation(
+                        anchor_rotation_minus,
+                        reference.anchor_nominal_rotation,
+                        target.rotation,
+                    )
+                    error_plus = self.kinematics.pose_error(
+                        state, target.position, rotation_plus, frame,
+                    )
+                    error_minus = self.kinematics.pose_error(
+                        state, target.position, rotation_minus, frame,
+                    )
+                    anchor_jacobian[:, joint] = (
+                        error_plus[3:] - error_minus[3:]
+                    ) / denominator
             position_residual = max(
                 position_residual,
                 float(np.max(np.abs(error[:3]))),
@@ -140,6 +223,11 @@ class BlockSQPIK:
                     if pose_jacobian is not None:
                         row = np.zeros(flat.size)
                         row[knot * dof:(knot + 1) * dof] = pose_jacobian[axis]
+                        if anchor_jacobian is not None:
+                            anchor = reference.anchor_knot
+                            row[anchor * dof:(anchor + 1) * dof] += (
+                                anchor_jacobian[axis - 3]
+                            )
                         equality_rows.append(row)
                 elif task.kind in self._RANGED_KINDS:
                     if np.isfinite(task.lower):
@@ -147,12 +235,22 @@ class BlockSQPIK:
                         if pose_jacobian is not None:
                             row = np.zeros(flat.size)
                             row[knot * dof:(knot + 1) * dof] = pose_jacobian[axis]
+                            if anchor_jacobian is not None:
+                                anchor = reference.anchor_knot
+                                row[anchor * dof:(anchor + 1) * dof] += (
+                                    anchor_jacobian[axis - 3]
+                                )
                             inequality_rows.append(row)
                     if np.isfinite(task.upper):
                         inequality_values.append(task.upper - value)
                         if pose_jacobian is not None:
                             row = np.zeros(flat.size)
                             row[knot * dof:(knot + 1) * dof] = -pose_jacobian[axis]
+                            if anchor_jacobian is not None:
+                                anchor = reference.anchor_knot
+                                row[anchor * dof:(anchor + 1) * dof] -= (
+                                    anchor_jacobian[axis - 3]
+                                )
                             inequality_rows.append(row)
 
         inequality = np.asarray(inequality_values, dtype=float)
@@ -184,8 +282,9 @@ class BlockSQPIK:
         previous_q: np.ndarray | None = None,
         previous_q2: np.ndarray | None = None,
         axis_tasks: Sequence[Sequence[AxisTask]] | None = None,
+        stage_references: Sequence[BlockStageReference | None] | None = None,
     ) -> tuple[np.ndarray, BlockSQPDiagnostics]:
-        """Run one configured Block-SQP epoch from an explicit feasible plan."""
+        """Run one configured Block IPOPT epoch from an explicit plan."""
         horizon = len(targets)
         if horizon != self.settings.horizon:
             raise ValueError(
@@ -224,6 +323,22 @@ class BlockSQPIK:
                 for axis, task in enumerate(knot_tasks):
                     validate_axis_task(axis, task)
         objective_tasks = tuple(self._objective_tasks(value) for value in tasks)
+        references = (
+            tuple(None for _ in range(horizon))
+            if stage_references is None
+            else tuple(stage_references)
+        )
+        if len(references) != horizon:
+            raise ValueError("Every BlockSQP knot needs a stage reference entry")
+        for knot, reference in enumerate(references):
+            if reference is None:
+                continue
+            if not isinstance(reference, BlockStageReference):
+                raise TypeError("BlockSQP stage references must use BlockStageReference")
+            if reference.anchor_knot >= knot:
+                raise ValueError(
+                    "BlockSQP stage anchors must precede the referenced knot",
+                )
         lower = np.tile(self.handles.joint_lower, horizon)
         upper = np.tile(self.handles.joint_upper, horizon)
         seed = np.clip(plan.reshape(-1), lower, upper)
@@ -238,8 +353,9 @@ class BlockSQPIK:
             self.objective_settings,
             self.handles.joint_lower,
             self.handles.joint_upper,
-            self.solver.settings.derivative_epsilon,
-            self.solver.settings.expensive_gradient_refresh_rad,
+            self.settings.ipopt.derivative_epsilon,
+            self.settings.ipopt.expensive_gradient_refresh_rad,
+            references,
         )
         seed_cost, seed_parts = objective.evaluate(seed, include_breakdown=True)
         cache: dict[
@@ -255,58 +371,60 @@ class BlockSQPIK:
                     target_tuple,
                     tasks,
                     frame_tuple,
+                    references,
                     jacobian=True,
                 )
             return cache[key]
 
-        started = time.perf_counter()
-        result = self.solver.solve(
-            objective.evaluate,
+        result = IpoptAdapter(self.settings.ipopt).solve(
+            lambda value: float(objective.evaluate(value)),
+            objective.gradient,
             lambda value: evaluate_constraints(value)[0],
+            lambda value, _evaluated: evaluate_constraints(value)[1],
             seed,
             lower,
             upper,
-            lambda value, _evaluated: evaluate_constraints(value)[1],
-            objective.gradient,
-            # A direct whole-stage initializer need not already satisfy every
-            # Cartesian equality.  Phase-I restores feasibility over bounded
-            # major iterations; once feasible, the ordinary null-space QP is
-            # used automatically.  Feasible warm starts are unaffected.
-            elastic_phase_one=True,
-            equality_block_size=dof,
+            position_tolerance=self.settings.ipopt.position_tolerance,
+            rotation_tolerance=self.settings.ipopt.rotation_tolerance,
+            inequality_tolerance=self.settings.ipopt.inequality_tolerance,
         )
-        elapsed_ms = (time.perf_counter() - started) * 1000.0
         candidate = result.q.reshape(expected_shape)
+        seed_constraints = evaluate_constraints(seed)[0]
+        seed_validation = validate_candidate(
+            seed,
+            lower,
+            upper,
+            seed_constraints,
+            position_tolerance=self.settings.ipopt.position_tolerance,
+            rotation_tolerance=self.settings.ipopt.rotation_tolerance,
+            inequality_tolerance=self.settings.ipopt.inequality_tolerance,
+        )
+        candidate_cost, candidate_parts = objective.evaluate(
+            result.q, include_breakdown=True,
+        )
+        accepted_status = result.status_code in ACCEPTABLE_IPOPT_STATUS_CODES
         diagnostics = BlockSQPDiagnostics(
-            cost=float(result.cost),
+            cost=float(candidate_cost),
             seed_cost=float(seed_cost),
+            seed_feasible=seed_validation.feasible,
+            seed_position_residual=seed_constraints.position_residual,
+            seed_strict_rotation_residual=seed_constraints.rotation_residual,
+            seed_tolerance_violation=seed_constraints.inequality_violation,
             iterations=result.iterations,
-            qp_iterations=result.qp_iterations,
             optimality=result.optimality,
-            elapsed_ms=elapsed_ms,
-            feasible=result.feasible,
-            iteration_succeeded=result.status in {
-                "converged",
-                "major iteration limit",
-                "feasible (major iteration limit)",
-                "time limit",
-                "feasible (time limit)",
-            },
+            elapsed_ms=result.elapsed_ms,
+            feasible=result.validation.feasible,
+            iteration_succeeded=accepted_status,
             step_succeeded=bool(
-                result.feasible
-                and result.status in {
-                    "converged",
-                    "feasible (time limit)",
-                    "feasible (major iteration limit)",
-                }
+                accepted_status and result.validation.feasible
             ),
-            converged=result.converged,
+            converged=result.solver_succeeded,
             position_residual=result.constraints.position_residual,
             strict_rotation_residual=result.constraints.rotation_residual,
             tolerance_violation=result.constraints.inequality_violation,
-            status=result.status,
+            status=f"ipopt: {result.status}",
             horizon=horizon,
-            task_costs=result.task_costs,
+            task_costs=candidate_parts,
             seed_task_costs=seed_parts,
         )
         return candidate, diagnostics

@@ -11,10 +11,12 @@ from tasktol.control.block_sqp import (
     BLOCK_SQP_MAINTAINED,
     BlockSQPIK,
     BlockSQPSettings,
+    BlockStageReference,
 )
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings, IpoptUnavailableError
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.tasks.planning.types import TaskAction
@@ -75,17 +77,19 @@ def test_kinematic_only_profile_zeros_every_other_soft_loss() -> None:
     assert settings.release_loss_gain == 0.0
 
 
-def test_block_requires_project_nullspace_reduction() -> None:
-    with pytest.raises(ValueError, match="null-space"):
-        BlockSQPSettings(
-            horizon=2,
-            sqp=SQPSettings(use_nullspace_reduction=False),
-        )
+def test_block_settings_use_direct_joint_ipopt() -> None:
+    settings = BlockSQPSettings(
+        horizon=2,
+        ipopt=IpoptSettings(max_iterations=3),
+    )
+    assert settings.horizon == 2
+    assert settings.ipopt.max_iterations == 3
+    assert BlockSQPSettings(horizon=2).ipopt.max_iterations == 100
 
 
 def test_single_sqp_warm_start_validates_shape_and_joint_limits() -> None:
     model, _, handles, _, _ = _home()
-    controller = ConstrainedSQPIK(model, handles)
+    controller = IpoptIK(model, handles)
 
     with pytest.raises(ValueError, match="shape"):
         controller.set_warm_start(np.zeros(3))
@@ -93,14 +97,109 @@ def test_single_sqp_warm_start_validates_shape_and_joint_limits() -> None:
         controller.set_warm_start(handles.joint_upper + 1.0)
 
 
-def test_block_sqp_is_explicitly_closed_and_unmaintained() -> None:
+def test_block_sqp_is_maintained() -> None:
     model, _, handles, _, _ = _home()
 
-    assert not BLOCK_SQP_MAINTAINED
-    assert not BlockSQPIK.MAINTAINED
-    with pytest.raises(RuntimeError, match="temporarily unavailable"):
-        BlockSQPIK(
-            model,
-            handles,
-            BlockSQPSettings(horizon=2),
+    assert BLOCK_SQP_MAINTAINED
+    assert BlockSQPIK.MAINTAINED
+    controller = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(horizon=2),
+    )
+    assert controller.settings.horizon == 2
+
+
+def test_block_ipopt_solves_joint_trajectory_without_nullspace_reduction() -> None:
+    model, data, handles, position, rotation = _home()
+    entry_q = data.qpos[handles.qpos_ids].copy()
+    controller = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(
+            horizon=2,
+            ipopt=IpoptSettings(max_iterations=20, max_cpu_time_s=1.0),
+        ),
+    )
+    target = TargetPose(position, rotation)
+    try:
+        plan, diagnostics = controller.solve_epoch(
+            data,
+            (target, target),
+            (np.ones(6, dtype=bool), np.ones(6, dtype=bool)),
+            (None, None),
+            np.repeat(entry_q[None, :], 2, axis=0),
         )
+    except IpoptUnavailableError as error:
+        pytest.skip(str(error))
+
+    assert plan.shape == (2, handles.spec.arm_dof)
+    assert diagnostics.step_succeeded, diagnostics.status
+    assert diagnostics.feasible
+
+
+def test_block_stage_reference_couples_later_rotation_to_handoff_knot() -> None:
+    model, data, handles, position, rotation = _home()
+    q = data.qpos[handles.qpos_ids].copy()
+    controller = BlockSQPIK(
+        model,
+        handles,
+        BlockSQPSettings(horizon=2),
+        ObjectiveSettings.delta_q_squared_only(),
+    )
+    target = TargetPose(position.copy(), rotation.copy())
+    tasks = tuple(AxisTask(TaskKind.SPECIFIC) for _ in range(6))
+    reference = BlockStageReference(0, rotation)
+    flat = np.repeat(q[None, :], 2, axis=0).reshape(-1)
+
+    values, jacobians = controller._constraints(
+        flat,
+        (target, target),
+        (tasks, tasks),
+        (None, None),
+        (None, reference),
+        jacobian=True,
+    )
+    assert jacobians is not None
+    equality_jacobian, _ = jacobians
+    np.testing.assert_allclose(values.equality, 0.0, atol=1e-10)
+
+    column = handles.spec.arm_dof - 1
+    epsilon = 1.0e-6
+    plus = flat.copy()
+    minus = flat.copy()
+    plus[column] += epsilon
+    minus[column] -= epsilon
+    plus_values, _ = controller._constraints(
+        plus,
+        (target, target),
+        (tasks, tasks),
+        (None, None),
+        (None, reference),
+        jacobian=False,
+    )
+    minus_values, _ = controller._constraints(
+        minus,
+        (target, target),
+        (tasks, tasks),
+        (None, None),
+        (None, reference),
+        jacobian=False,
+    )
+    numerical = (plus_values.equality - minus_values.equality) / (2.0 * epsilon)
+    np.testing.assert_allclose(
+        equality_jacobian[:, column], numerical, atol=2e-4, rtol=2e-4,
+    )
+
+    moved_together = flat.copy()
+    moved_together[column] += 1.0e-3
+    moved_together[handles.spec.arm_dof + column] += 1.0e-3
+    together_values, _ = controller._constraints(
+        moved_together,
+        (target, target),
+        (tasks, tasks),
+        (None, None),
+        (None, reference),
+        jacobian=False,
+    )
+    np.testing.assert_allclose(together_values.equality[9:12], 0.0, atol=2e-7)

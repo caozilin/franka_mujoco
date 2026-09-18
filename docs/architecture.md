@@ -26,7 +26,7 @@ At each 10 Hz action step:
 2. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
 3. the tolerance frame and both directional limits are filtered once with the
    same stage-local EMA coefficient;
-4. constrained SQP transports the physical handoff by the nominal base-frame
+4. constrained IPOPT transports the physical handoff by the nominal base-frame
    motion, `R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`, and evaluates fixed-XYZ
    coordinates about that reference in the filtered tolerance frame;
 5. Specific axes are hard zero equalities and tolerant axes are hard box

@@ -29,7 +29,7 @@ from tasktol.config import (
     PROJECT_ROOT,
     TELEOP_DT,
 )
-from tasktol.control.constrained_sqp import ConstrainedSQPIK, SQPSettings
+from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
 from tasktol.control.ranged_ik import RangedIK
 from tasktol.control.ranged_ik.objective import ObjectiveSettings
@@ -191,10 +191,10 @@ def _run(case: Case) -> dict[str, Any]:
         OptimizerSettings(max_iterations=100, max_time_s=0.095),
         objective,
     )
-    sqp = ConstrainedSQPIK(
+    sqp = IpoptIK(
         model,
         handles,
-        SQPSettings(max_iterations=20, max_time_s=0.095),
+        IpoptSettings(max_iterations=20, max_cpu_time_s=0.095),
         objective,
     )
     tolerance = RotationalToleranceState(

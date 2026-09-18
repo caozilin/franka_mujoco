@@ -3,7 +3,7 @@
 **Task-Conditioned Tolerance Learning for Vision-Language-Action Models**
 
 This repository provides a Windows-native MuJoCo workcell for Franka Panda
-teleoperation, task-tolerance annotation, constrained SQP control, reproducible
+teleoperation, task-tolerance annotation, constrained IPOPT control, reproducible
 demonstration collection, and policy benchmarking.
 
 Task tolerance is an end-effector orientation offset from a VLA nominal target,
@@ -48,12 +48,10 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
-The main UI uses the maintained single-step constrained controller with the
-current stage-relative rotation-release reference. Its `Optimizer` selector
-can switch live between `Original SQP` and `IPOPT`; the initial choice can also
-be set with `--optimizer-backend constrained_sqp|ipopt`. Both backends use the
-same NLP, acceptance checks, history, and release state. See
-[`docs/ipopt_candidate_evaluation.md`](docs/ipopt_candidate_evaluation.md).
+The main UI uses the maintained single-step IPOPT controller with the current
+stage-relative rotation-release reference. It directly optimizes joint angles
+under hard Cartesian, tolerance, and joint-limit constraints. There is no
+runtime optimizer selector or legacy in-project SQP backend.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
@@ -102,7 +100,7 @@ with the same checkpoint. The exact server command is documented in
 [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
 
 Older OpenPI controller-comparison switches are retained only to reproduce
-archived experiments. They are not part of the maintained constrained-SQP runtime.
+archived experiments. They are not part of the maintained IPOPT runtime.
 
 Run the Panda preset-trajectory closed-loop release-loss ablation without an
 OpenPI server using:
@@ -173,8 +171,8 @@ tasktol/
   config.py                  shared runtime constants and project paths
   geometry.py                SO(3), rotvec, fixed XYZ/RPY, and action math
   control/
-    constrained_sqp/         maintained constrained-SQP optimizer and active-set QP
-    block_sqp/               TEMPORARILY DEPRECATED; historical experiments only
+    ipopt/                   maintained single-step direct-joint optimizer
+    block_sqp/               whole-stage direct-joint IPOPT optimizer
     ranged_ik/               shared kinematics/objective plus archived PANOC
     dls.py, impedance.py     archived controller-comparison implementations
   tolerance/

@@ -129,7 +129,7 @@ def test_cache_keeps_legacy_baseline_but_recomputes_old_nonzero_intervention() -
 def test_joint_optimizer_metric_limit_defaults_to_one_point_two() -> None:
     assert CounterfactualSearchConfig().maximum_soft_loss_ratio == 1.20
     assert not CounterfactualSearchConfig().save_dataset_tolerance_videos
-    assert math.isinf(_COUNTERFACTUAL_SQP_SETTINGS.max_time_s)
+    assert _COUNTERFACTUAL_SQP_SETTINGS.max_cpu_time_s == 1.0e6
 
 
 def test_counterfactual_dataset_video_uses_collector_preprocessing() -> None:

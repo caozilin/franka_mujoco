@@ -24,14 +24,12 @@ from tasktol.teleop import ui as teleop_ui
 from tasktol.teleop.ui import KeyboardPanel
 
 
-def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
+def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     monkeypatch.setattr(sys, "argv", ["main.py"])
     args = parse_args()
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "ranged"
-    assert args.sqp_hessian_mode == "profile"
-    assert args.optimizer_backend == "constrained_sqp"
     assert KeyboardPanel.LOSS_CHOICES == {
         "Legacy RangedIK": "ranged",
         "A: Δq² only": "delta_q_squared_only",
@@ -44,13 +42,13 @@ def test_main_ui_defaults_to_training_tasks_and_sqp(monkeypatch) -> None:
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
     assert defaults["initial_scene"].default == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert KeyboardPanel.CONTROLLER_LABEL == "Optimizer backend"
-    assert KeyboardPanel.CONTROLLER_CHOICES == {
-        "Original SQP": "constrained_sqp",
-        "IPOPT": "ipopt",
-    }
-    assert KeyboardPanel.DEFAULT_CONTROLLER_LABEL == "Original SQP"
-    assert defaults["initial_optimizer_backend"].default == "constrained_sqp"
+    assert "initial_optimizer_backend" not in defaults
+
+
+def test_main_camera_defaults() -> None:
+    assert KeyboardPanel.MAIN_CAMERA_DEFAULT_X_OFFSET_M == -0.020
+    assert KeyboardPanel.MAIN_CAMERA_DEFAULT_Z_OFFSET_M == 0.008
+    assert KeyboardPanel.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG == -4.0
 
 
 def test_ranged_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:

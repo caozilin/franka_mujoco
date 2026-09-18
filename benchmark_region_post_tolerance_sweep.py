@@ -277,7 +277,7 @@ def main() -> None:
                     "fixed_limit_deg": 30,
                     "swept_limits_deg": list(limits_deg),
                     "step_deg": 2,
-                    "controller": "legacy single-step constrained SQP",
+                    "controller": "single-step constrained IPOPT",
                     "release_loss_weight": 0.0,
                     "statistical_unit": "seed",
                     "strict_baseline": str(args.strict_results),

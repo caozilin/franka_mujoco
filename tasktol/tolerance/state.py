@@ -372,9 +372,8 @@ class RotationalToleranceState:
                 if self._signed_limits_are_custom
                 else self.limits[axis]
             )
-            # A zero coefficient must not become a degenerate flat range:
-            # the SQP active-set QP would receive two dependent inequalities.
-            # Collapse it to a strict zero-increment task.
+            # A zero coefficient must not become a degenerate flat range with
+            # two dependent inequalities. Collapse it to a strict zero task.
             if negative_limit <= 0.0 and positive_limit <= 0.0:
                 return AxisTask(TaskKind.SPECIFIC, goal=0.0)
             instantaneous_activity = float(

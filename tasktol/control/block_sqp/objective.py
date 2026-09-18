@@ -1,8 +1,4 @@
-"""TEMPORARILY DEPRECATED objective for archived Block-SQP experiments.
-
-Kept only so historical experiment code remains inspectable. New optimization
-work must use the maintained single-step problem definition.
-"""
+"""Whole-stage objective shared by the IPOPT-backed Block optimizer."""
 
 from __future__ import annotations
 
@@ -15,10 +11,12 @@ from ..ranged_ik.kinematics import RobotKinematics
 from ..ranged_ik.losses import groove, groove_derivative
 from ..ranged_ik.objective import MotionState, ObjectiveSettings, RangedObjective
 from ..ranged_ik.types import AxisTask
+from ...geometry import stage_reference_rotation
+from .types import BlockStageReference
 
 
 class BlockObjective:
-    """Deprecated whole-stage objective retained for experiment provenance."""
+    """Whole-stage objective over a fixed horizon of joint configurations."""
 
     def __init__(
         self,
@@ -34,9 +32,16 @@ class BlockObjective:
         upper: np.ndarray,
         derivative_epsilon: float,
         expensive_refresh_distance: float,
+        stage_references: tuple[BlockStageReference | None, ...] | None = None,
     ) -> None:
         self.kinematics = kinematics
-        self.targets = targets
+        self.targets = tuple(
+            TargetPose(
+                np.asarray(target.position, dtype=float).copy(),
+                np.asarray(target.rotation, dtype=float).copy(),
+            )
+            for target in targets
+        )
         self.entry_q = np.asarray(entry_q, dtype=float).copy()
         self.previous_q = np.asarray(previous_q, dtype=float).copy()
         self.previous_q2 = np.asarray(previous_q2, dtype=float).copy()
@@ -45,6 +50,13 @@ class BlockObjective:
         self.upper = upper
         self.derivative_epsilon = derivative_epsilon
         self.expensive_refresh_distance = expensive_refresh_distance
+        self.stage_references = (
+            tuple(None for _ in targets)
+            if stage_references is None
+            else tuple(stage_references)
+        )
+        if len(self.stage_references) != len(targets):
+            raise ValueError("Every Block objective knot needs a stage reference")
         spatial_settings = replace(
             settings,
             velocity_weight=0.0,
@@ -64,7 +76,7 @@ class BlockObjective:
                 dynamic_tolerance_penalty=False,
             )
             for target, knot_tasks, frame in zip(
-                targets, tasks, tolerance_frames, strict=True,
+                self.targets, tasks, tolerance_frames, strict=True,
             )
         )
         self.groove_loss = self.spatial[0].groove_loss
@@ -100,12 +112,67 @@ class BlockObjective:
             for offset, coefficient in enumerate(coefficients)
         )
 
+    def _reference_rotation(
+        self,
+        blocks: np.ndarray,
+        index: int,
+        *,
+        anchor_override: np.ndarray | None = None,
+        anchor_rotation_override: np.ndarray | None = None,
+    ) -> np.ndarray:
+        target = self.targets[index]
+        reference = self.stage_references[index]
+        if reference is None:
+            return target.rotation
+        if anchor_rotation_override is None:
+            anchor_q = (
+                blocks[reference.anchor_knot]
+                if anchor_override is None else anchor_override
+            )
+            anchor_rotation = self.kinematics.evaluate(
+                anchor_q,
+                include_manipulability=False,
+                include_link_points=False,
+            ).rotation
+        else:
+            anchor_rotation = anchor_rotation_override
+        return stage_reference_rotation(
+            anchor_rotation,
+            reference.anchor_nominal_rotation,
+            target.rotation,
+        )
+
+    def _set_spatial_targets(self, blocks: np.ndarray) -> None:
+        for index, objective in enumerate(self.spatial):
+            objective.target.rotation = self._reference_rotation(blocks, index)
+
+    def _dependent_spatial_cost(
+        self,
+        blocks: np.ndarray,
+        anchor_knot: int,
+        anchor_rotation: np.ndarray,
+    ) -> float:
+        total = 0.0
+        for index, (objective, reference) in enumerate(zip(
+            self.spatial, self.stage_references, strict=True,
+        )):
+            if reference is None or reference.anchor_knot != anchor_knot:
+                continue
+            objective.target.rotation = self._reference_rotation(
+                blocks,
+                index,
+                anchor_rotation_override=anchor_rotation,
+            )
+            total += float(objective.evaluate(blocks[index]))
+        return total
+
     def evaluate(
         self,
         flat: np.ndarray,
         include_breakdown: bool = False,
     ) -> float | tuple[float, dict[str, float]]:
         blocks = self._blocks(flat)
+        self._set_spatial_targets(blocks)
         parts: dict[str, float] = {}
         for objective, q in zip(self.spatial, blocks, strict=True):
             _, knot_parts = objective.evaluate(q, include_breakdown=True)
@@ -146,6 +213,7 @@ class BlockObjective:
 
     def gradient(self, flat: np.ndarray) -> np.ndarray:
         blocks = self._blocks(flat)
+        self._set_spatial_targets(blocks)
         gradient = np.zeros_like(blocks)
         for index, (objective, q) in enumerate(
             zip(self.spatial, blocks, strict=True),
@@ -157,6 +225,45 @@ class BlockObjective:
                 self.upper,
                 self.expensive_refresh_distance,
             )
+
+        for anchor in sorted({
+            reference.anchor_knot
+            for reference in self.stage_references
+            if reference is not None
+        }):
+            anchor_q = blocks[anchor]
+            for joint in range(anchor_q.size):
+                step = self.derivative_epsilon * max(
+                    1.0, abs(float(anchor_q[joint])),
+                )
+                plus = min(float(anchor_q[joint]) + step, float(self.upper[joint]))
+                minus = max(float(anchor_q[joint]) - step, float(self.lower[joint]))
+                if plus <= minus:
+                    continue
+                q_plus = anchor_q.copy()
+                q_minus = anchor_q.copy()
+                q_plus[joint] = plus
+                q_minus[joint] = minus
+                rotation_plus = self.kinematics.evaluate(
+                    q_plus,
+                    include_manipulability=False,
+                    include_link_points=False,
+                ).rotation
+                rotation_minus = self.kinematics.evaluate(
+                    q_minus,
+                    include_manipulability=False,
+                    include_link_points=False,
+                ).rotation
+                value_plus = self._dependent_spatial_cost(
+                    blocks, anchor, rotation_plus,
+                )
+                value_minus = self._dependent_spatial_cost(
+                    blocks, anchor, rotation_minus,
+                )
+                gradient[anchor, joint] += (
+                    value_plus - value_minus
+                ) / (plus - minus)
+        self._set_spatial_targets(blocks)
 
         motion_terms = (
             (self.settings.velocity_weight, (1.0, -1.0)),

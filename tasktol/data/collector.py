@@ -17,8 +17,7 @@ import mujoco
 import numpy as np
 import imageio_ffmpeg
 
-from ..control.constrained_sqp import ConstrainedSQPIK, SQPSettings
-from ..control.ipopt import IpoptSettings
+from ..control.ipopt import IpoptIK, IpoptSettings
 from ..control.ranged_ik import RangedIK
 from ..control.ranged_ik.objective import ObjectiveSettings
 from ..control.ranged_ik.types import OptimizerSettings
@@ -108,9 +107,9 @@ DATASET_SCHEMA_VERSION = "7.0"
 DATASET_RELEASE_VERSION = "4.2"
 GENERATOR_VERSION = "3.3.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
-_DATASET_SQP_SETTINGS = SQPSettings(
+_DATASET_SQP_SETTINGS = IpoptSettings(
     max_iterations=20,
-    max_time_s=float("inf"),
+    max_cpu_time_s=1.0e6,
 )
 
 
@@ -189,7 +188,6 @@ class CollectionConfig:
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
     variant_indices: tuple[int, ...] | None = None
-    optimizer_backend: str = "constrained_sqp"
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -233,10 +231,6 @@ class CollectionConfig:
             raise ValueError("maximum_attempts must be at least batch_size")
         if self.workers <= 0:
             raise ValueError("workers must be positive")
-        if self.optimizer_backend not in ("constrained_sqp", "ipopt"):
-            raise ValueError(
-                "optimizer_backend must be constrained_sqp or ipopt",
-            )
         if not 0.0 <= self.environment_randomization_probability <= 1.0:
             raise ValueError("environment_randomization_probability must be in [0, 1]")
         if not 0.0 <= self.placement_difficulty <= 1.0:
@@ -493,16 +487,10 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         "camera_calibration": _camera_calibration(config),
         "controller": {
             "optimizer_backend": (
-                config.optimizer_backend
-                if _uses_sqp_dataset_controller(config.task)
-                else "ranged"
+                "ipopt" if _uses_sqp_dataset_controller(config.task) else "ranged"
             ),
             "method": (
-                (
-                    "IPOPT constrained NLP with all six Cartesian axes Specific"
-                    if config.optimizer_backend == "ipopt"
-                    else "ConstrainedSQPIK with all six Cartesian axes Specific"
-                )
+                "IPOPT constrained NLP with all six Cartesian axes Specific"
                 if _uses_sqp_dataset_controller(config.task)
                 else "RangedIK with all six Cartesian axes Specific"
             ),
@@ -861,7 +849,7 @@ def _collect_episode(
     # two controller families inside one task directory.
     controller_handles = trajectory_controller_handles(handles, config.scene)
     if _uses_sqp_dataset_controller(config.task):
-        ik = ConstrainedSQPIK(
+        ik = IpoptIK(
             model,
             controller_handles,
             _DATASET_SQP_SETTINGS,
@@ -944,16 +932,9 @@ def _collect_episode(
             if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
-            if isinstance(ik, ConstrainedSQPIK):
+            if isinstance(ik, IpoptIK):
                 joint_target, diagnostics = ik.solve(
-                    data,
-                    target,
-                    active_dofs,
-                    backend=config.optimizer_backend,
-                    ipopt_settings=IpoptSettings(
-                        max_iterations=20,
-                        max_cpu_time_s=1.0e6,
-                    ),
+                    data, target, active_dofs,
                 )
             else:
                 joint_target, diagnostics = ik.solve(

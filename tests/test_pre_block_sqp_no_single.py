@@ -5,13 +5,12 @@ import numpy as np
 import pytest
 
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
-from tasktol.control.constrained_sqp import SQPSettings
+from tasktol.control.ipopt import IpoptSettings, IpoptUnavailableError
 from tasktol.control.dls import TargetPose
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 
 
-@pytest.mark.skip(reason="Block SQP is temporarily unavailable and unmaintained")
 def test_direct_block_initializer_can_advance_while_still_infeasible() -> None:
     model = load_scene_model("Blocks", "panda")
     data = mujoco.MjData(model)
@@ -29,23 +28,24 @@ def test_direct_block_initializer_can_advance_while_still_infeasible() -> None:
         handles,
         BlockSQPSettings(
             horizon=2,
-            sqp=SQPSettings(
+            ipopt=IpoptSettings(
                 max_iterations=1,
-                max_time_s=float("inf"),
-                max_qp_iterations=64,
-                use_nullspace_reduction=True,
+                max_cpu_time_s=1.0,
             ),
         ),
     )
     seed = np.repeat(entry_q[None, :], 2, axis=0)
 
-    candidate, diagnostics = block.solve_epoch(
-        data,
-        targets,
-        (active, active),
-        (None, None),
-        seed,
-    )
+    try:
+        candidate, diagnostics = block.solve_epoch(
+            data,
+            targets,
+            (active, active),
+            (None, None),
+            seed,
+        )
+    except IpoptUnavailableError as error:
+        pytest.skip(str(error))
 
     assert diagnostics.iteration_succeeded, diagnostics.status
     assert not np.allclose(candidate, seed)

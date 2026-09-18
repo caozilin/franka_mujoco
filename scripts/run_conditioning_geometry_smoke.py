@@ -54,13 +54,6 @@ def _parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--sqp-max-time", type=float, default=0.0)
-    parser.add_argument("--sqp-trust-region", type=float, default=1.0)
-    parser.add_argument(
-        "--sqp-hessian-mode",
-        choices=("profile", "bfgs", "fixed"),
-        default="profile",
-    )
-    parser.add_argument("--sqp-fixed-hessian-scale", type=float, default=2.0)
     parser.add_argument("--sqp-secondary-weight", type=float, default=0.1)
     parser.add_argument(
         "--diagnose-conditioning-gradient", action="store_true",
@@ -130,9 +123,6 @@ def main() -> None:
                 sqp_conditioning_eta_low=0.05,
                 sqp_conditioning_eta_high=0.10,
                 sqp_max_time_s=args.sqp_max_time,
-                sqp_trust_region=args.sqp_trust_region,
-                sqp_hessian_mode=args.sqp_hessian_mode,
-                sqp_fixed_hessian_scale=args.sqp_fixed_hessian_scale,
                 sqp_diagnose_conditioning_gradient=(
                     args.diagnose_conditioning_gradient
                 ),

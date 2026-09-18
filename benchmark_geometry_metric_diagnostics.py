@@ -906,7 +906,7 @@ def main() -> None:
                         args.objective_sigma_min_weight,
                         args.objective_sigma_min_length_scale_m,
                     )),
-                    "controller": "legacy single-step constrained SQP",
+                    "controller": "single-step constrained IPOPT",
                     "control_hz": 10.0,
                     "filtered_feedback_hz": 100.0,
                     "actual_feedback_hz": 1000.0,

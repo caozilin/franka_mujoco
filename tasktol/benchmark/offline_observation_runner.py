@@ -34,7 +34,6 @@ from ..tolerance.oracle import (
 )
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import (
-    CONTROLLER_MODES,
     BenchmarkEnvironmentConfig,
     MuJoCoVLABenchmarkEnvironment,
 )
@@ -60,7 +59,6 @@ class OfflineObservationBenchmarkConfig:
     api_key: str | None = None
     replan_steps: int = 10
     maximum_steps: int | None = None
-    controller_mode: str = "constrained_sqp"
     run_name: str = "preset_observation_pair"
 
     def __post_init__(self) -> None:
@@ -72,10 +70,6 @@ class OfflineObservationBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.maximum_steps is not None and self.maximum_steps <= 0:
             raise ValueError("maximum_steps must be positive")
-        if self.controller_mode not in CONTROLLER_MODES:
-            raise ValueError(
-                "controller_mode must be constrained_sqp or ipopt",
-            )
         get_robot_spec(self.robot_uid)
 
 
@@ -256,7 +250,6 @@ def _generate_episode(
         tolerance_mode=tolerance_mode,
         dataset_task_id=task.directory.name,
         environment_randomization=False,
-        controller_mode=config.controller_mode,
         terminate_on_evaluation=False,
     ))
     try:

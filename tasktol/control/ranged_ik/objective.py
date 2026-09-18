@@ -5,6 +5,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from ...config import TELEOP_DT
 from ..dls import TargetPose
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
@@ -70,6 +71,9 @@ class ObjectiveSettings:
     release_loss_power: float = 2.0
     # Optional quadratic/SVD extension; legacy presets remain unchanged.
     squared_acceleration_weight: float = 0.0
+    # Control interval used to convert a second joint difference into a
+    # physical acceleration. The squared term carries a 1 / dt**4 factor.
+    control_dt_s: float = TELEOP_DT
     sigma_min_weight: float = 0.0
     # J_bar = [J_position / length; J_rotation]. Fixed across task masks.
     sigma_min_length_scale_m: float = 1.0
@@ -86,6 +90,8 @@ class ObjectiveSettings:
             value = getattr(self, name)
             if not np.isfinite(value) or value < 0.0:
                 raise ValueError(f"{name} must be finite and non-negative")
+        if not np.isfinite(self.control_dt_s) or self.control_dt_s <= 0.0:
+            raise ValueError("control_dt_s must be finite and positive")
         if (
             not np.isfinite(self.sigma_min_length_scale_m)
             or self.sigma_min_length_scale_m <= 0
@@ -103,10 +109,10 @@ class ObjectiveSettings:
     ) -> "ObjectiveSettings":
         """Extend delta-q² with second-difference² and negative sigma_min.
 
-        Cost = motion_weight * ||dq||² + acceleration_weight * ||d²q||²
+        Cost = motion_weight * ||dq||²
+               + acceleration_weight * ||d²q / dt²||²
                - sigma_min_weight * sigma_min([Jp / length_scale_m; Jr]).
-        At fixed dt, the 1/2 and derivative time factors are absorbed into
-        these weights. The defaults are starting weights, not tuned values.
+        The defaults are starting weights, not tuned values.
         """
         if not np.isfinite(motion_weight) or motion_weight < 0:
             raise ValueError("motion_weight must be finite and non-negative")
@@ -566,9 +572,10 @@ class RangedObjective:
             second_difference = (
                 q - 2.0 * self.motion.xopt + self.motion.previous_state
             )
+            acceleration = second_difference / self.settings.control_dt_s**2
             parts["acceleration_squared"] = (
                 self.settings.squared_acceleration_weight
-                * float(second_difference @ second_difference)
+                * float(acceleration @ acceleration)
             )
         if self.settings.sigma_min_weight != 0.0:
             parts["sigma_min"] = (
@@ -723,7 +730,7 @@ class RangedObjective:
         upper: np.ndarray,
         expensive_refresh_distance: float = 0.0,
     ) -> np.ndarray:
-        """Hybrid analytic gradient for real-time constrained SQP.
+        """Hybrid analytic gradient for real-time constrained optimization.
 
         Pose, motion-history and joint-limit terms are differentiated
         analytically. Manipulability and self-collision retain the original
@@ -878,8 +885,11 @@ class RangedObjective:
                 * (q - self.motion.xopt)
             )
         if self.settings.squared_acceleration_weight != 0.0:
-            gradient += 2.0 * self.settings.squared_acceleration_weight * (
-                q - 2.0 * self.motion.xopt + self.motion.previous_state
+            gradient += (
+                2.0
+                * self.settings.squared_acceleration_weight
+                / self.settings.control_dt_s**4
+                * (q - 2.0 * self.motion.xopt + self.motion.previous_state)
             )
         if self.settings.sigma_min_weight != 0.0:
             # Differentiate the actual SVD scalar at the current iterate.

@@ -1,7 +1,4 @@
-"""TEMPORARILY DEPRECATED historical Block-SQP loss benchmark.
-
-Block SQP is disabled and this script must not be used for new measurements.
-It remains in the repository only for old experiment provenance.
+"""Whole-stage IPOPT Block loss benchmark.
 
 For every paired task/seed, each condition first builds its own PRE trajectory
 with the corresponding single-step SQP objective.  The complete trajectory is
@@ -36,7 +33,7 @@ from benchmark_single_sqp_delta_q import (
     _run_condition as _run_single_condition,
 )
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
-from tasktol.control.constrained_sqp import SQPSettings
+from tasktol.control.ipopt import IpoptSettings
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
@@ -116,12 +113,9 @@ def _run_block_condition(
         handles,
         BlockSQPSettings(
             horizon=len(targets),
-            sqp=SQPSettings(
-                max_iterations=1,
-                max_time_s=float("inf"),
-                max_line_search_iterations=24,
-                max_qp_iterations=96,
-                use_nullspace_reduction=True,
+            ipopt=IpoptSettings(
+                max_iterations=100,
+                max_cpu_time_s=1.0e6,
             ),
         ),
         condition.objective,
@@ -507,7 +501,7 @@ def main() -> None:
                     "rotation_tolerance_deg_on_masked_axes": args.tolerance_deg,
                     "single_sqp_fallback_or_retry": False,
                     "block_major_iterations_per_epoch": 1,
-                    "block_nullspace_reduction": True,
+                    "block_optimizer": "ipopt_direct_joint",
                     "block_result_selection": (
                         "continue through metric regressions and publish the "
                         "best feasible full-pre score across all epochs"

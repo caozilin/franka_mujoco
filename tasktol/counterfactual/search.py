@@ -101,7 +101,6 @@ class CounterfactualSearchConfig:
     task: str = "geometry_plate_box_upright"
     robot_uid: str = "panda"
     execution_mode: str = "simulation"
-    sqp_backend: str = "constrained_sqp"
     trials_per_value: int = 50
     sqp_evaluation_trials: int = 20
     minimum_success_rate: float = 0.90
@@ -145,8 +144,6 @@ class CounterfactualSearchConfig:
         get_robot_spec(self.robot_uid)
         if self.execution_mode not in ("simulation", "kinematic"):
             raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
-        if self.sqp_backend not in ("constrained_sqp", "ipopt"):
-            raise ValueError("sqp_backend must be constrained_sqp or ipopt")
         if (
             self.task not in PresetTaskExecutor.task_names(self.scene)
             or (self.scene, self.task) not in registered_tasks()
@@ -841,7 +838,6 @@ def _search_single_axis_only(
         return CounterfactualTrialSpec(
             seed=seed,
             execution_mode=config.execution_mode,
-            sqp_backend=config.sqp_backend,
             environment_seed=routing.environment_seed,
             scene_variant_index=config.scene_variant_index,
             **kwargs,  # type: ignore[arg-type]
@@ -1254,7 +1250,6 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
         return CounterfactualTrialSpec(
             seed=seed,
             execution_mode=config.execution_mode,
-            sqp_backend=config.sqp_backend,
             environment_seed=routing.environment_seed,
             scene_variant_index=config.scene_variant_index,
             trajectory_revision=(

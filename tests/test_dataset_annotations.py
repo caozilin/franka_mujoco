@@ -153,7 +153,7 @@ def run_checks() -> None:
         "table", "front_camera", "lighting",
     ]
     assert metadata["controller"]["method"] == (
-        "ConstrainedSQPIK with all six Cartesian axes Specific"
+        "IPOPT constrained NLP with all six Cartesian axes Specific"
     )
     assert metadata["controller"]["max_iterations"] == 20
     assert metadata["controller"]["objective_weights"]["tolerance"] == 1.0
@@ -162,7 +162,7 @@ def run_checks() -> None:
         task=OPEN_HANDLE_POT_LID_TASK,
     ), "instructions.json")
     assert sqp_metadata["controller"]["method"] == (
-        "ConstrainedSQPIK with all six Cartesian axes Specific"
+        "IPOPT constrained NLP with all six Cartesian axes Specific"
     )
     assert sqp_metadata["controller"]["max_iterations"] == 20
     assert sqp_metadata["controller"]["objective_weights"]["tolerance"] == 1.0

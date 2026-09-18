@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Callable, Hashable
+from typing import Hashable
 import numpy as np
 
-from ..control.constrained_sqp import ConstrainedSQPIK
+from ..control.ipopt import IpoptIK
 from ..control.dls import TargetPose
 from ..control.ranged_ik.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
 from .release_state import RotationReleaseState, RotationReleaseStep
 from .state import RotationalToleranceState
-
-if TYPE_CHECKING:
-    from ..control.ipopt import IpoptSettings
-
 
 def advance_reference_pose(
     position: np.ndarray,
@@ -102,18 +98,14 @@ def rebase_rotation_subtask(
 
 
 def solve_stage_relative_target(
-    controller: ConstrainedSQPIK,
+    controller: IpoptIK,
     data: object,
     target: TargetPose,
     tolerance: RotationalToleranceState,
     release_state: RotationReleaseState,
     active_dofs: np.ndarray,
-    *,
-    candidate_evaluator: Callable[[RotationReleaseStep], None] | None = None,
-    solver_backend: str = "constrained_sqp",
-    ipopt_settings: IpoptSettings | None = None,
 ):
-    """Execute one canonical stage-relative rotational SQP cycle.
+    """Execute one canonical stage-relative rotational IPOPT cycle.
 
     This is the single backend used by interactive, benchmark, and
     counterfactual simulation. It owns task installation, the frozen release
@@ -131,16 +123,12 @@ def solve_stage_relative_target(
         -tolerance.negative_limits,
         tolerance.positive_limits,
     )
-    if candidate_evaluator is not None:
-        candidate_evaluator(release_step)
     joint_target, diagnostics = controller.solve(
         data,
         target,
         active_dofs,
         tolerance.frame,
         rotation_release_step=release_step,
-        backend=solver_backend,
-        ipopt_settings=ipopt_settings,
     )
     if diagnostics.feasible:
         release_state.commit(joint_target, release_step)

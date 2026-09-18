@@ -108,12 +108,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--replan-steps", type=int, default=10)
-    parser.add_argument(
-        "--controller",
-        choices=("constrained_sqp", "ipopt"),
-        default="constrained_sqp",
-        help="single-step constrained optimizer backend",
-    )
     environment = parser.add_mutually_exclusive_group()
     environment.add_argument(
         "--environment-randomization",
@@ -207,7 +201,6 @@ def main() -> None:
         api_key=args.api_key,
         maximum_steps=args.max_steps,
         replan_steps=args.replan_steps,
-        controller_mode=args.controller,
         tolerance_mode=TOLERANCE_CLI_MODES[args.tolerance],
         environment_randomization_probability=(
             args.environment_randomization_probability

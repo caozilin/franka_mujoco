@@ -20,7 +20,6 @@ from .catalog import (
     resolve_dataset_task,
 )
 from .environment import (
-    CONTROLLER_MODES,
     BenchmarkEnvironmentConfig,
     MuJoCoVLABenchmarkEnvironment,
 )
@@ -95,7 +94,6 @@ class OpenPIBenchmarkConfig:
     environment_randomization_probability: float = 0.0
     # Compatibility for existing Python callers; new CLI code uses probability.
     environment_randomization: bool | None = None
-    controller_mode: str = "constrained_sqp"
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
@@ -117,10 +115,6 @@ class OpenPIBenchmarkConfig:
             raise ValueError("replan_steps must be positive")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
-        if self.controller_mode not in CONTROLLER_MODES:
-            raise ValueError(
-                "controller_mode must be constrained_sqp or ipopt",
-            )
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
                 "Stage-relative release is the sole maintained reference mode",
@@ -337,8 +331,8 @@ def _write_summary(
                 )
             ),
             "replan_steps": config.replan_steps,
-            "controller": "TaskTol stage-relative constrained SQP",
-            "optimizer_backend": config.controller_mode,
+            "controller": "TaskTol stage-relative IPOPT",
+            "optimizer_backend": "ipopt",
             "tolerance_mode": config.tolerance_mode,
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
             "orientation_reference_mode": config.orientation_reference_mode,
@@ -459,7 +453,6 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
                 dataset_task_id=task.directory.name,
                 scene_variant_index=config.scene_variant_index,
                 environment_randomization=environment_plan[index],
-                controller_mode=config.controller_mode,
                 orientation_reference_mode=config.orientation_reference_mode,
                 placement_difficulty=config.placement_difficulty,
                 reachability_map_dir=config.reachability_map_dir,

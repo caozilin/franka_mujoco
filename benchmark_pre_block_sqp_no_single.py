@@ -1,7 +1,4 @@
-"""TEMPORARILY DEPRECATED historical direct Block-SQP benchmark.
-
-Block SQP is disabled and this script must not be used for new measurements.
-"""
+"""Direct whole-stage IPOPT Block benchmark without a single-step warm start."""
 
 from __future__ import annotations
 
@@ -30,7 +27,7 @@ from benchmark_single_sqp_delta_q import (
     _masked_symmetric_bounds,
 )
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
-from tasktol.control.constrained_sqp import SQPSettings
+from tasktol.control.ipopt import IpoptSettings
 from tasktol.control.ranged_ik import AxisTask, TaskKind
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
@@ -80,16 +77,9 @@ def _run_direct_condition(
         handles,
         BlockSQPSettings(
             horizon=len(targets),
-            sqp=SQPSettings(
-                max_iterations=1,
-                max_time_s=float("inf"),
-                max_line_search_iterations=24,
-                # Direct repeated-entry initialization activates hundreds of
-                # bound/range rows simultaneously during elastic Phase-I.
-                # The ordinary 96-iteration online budget is too small for
-                # this deliberately cold, whole-horizon active-set solve.
-                max_qp_iterations=1024,
-                use_nullspace_reduction=True,
+            ipopt=IpoptSettings(
+                max_iterations=100,
+                max_cpu_time_s=1.0e6,
             ),
         ),
         condition.objective,
@@ -488,7 +478,7 @@ def main() -> None:
                     "rotation_tolerance_deg_on_masked_axes": args.tolerance_deg,
                     "block_major_iterations_per_epoch": 1,
                     "block_phase_one_for_infeasible_seed": True,
-                    "block_nullspace_reduction_after_feasible": True,
+                    "block_optimizer": "ipopt_direct_joint",
                     "block_result_selection": (
                         "continue through metric regressions and publish the "
                         "best feasible full-pre score across all epochs"
