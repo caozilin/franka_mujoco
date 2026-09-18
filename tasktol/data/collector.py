@@ -18,9 +18,7 @@ import numpy as np
 import imageio_ffmpeg
 
 from ..control.ipopt import IpoptIK, IpoptSettings
-from ..control.ranged_ik import RangedIK
-from ..control.ranged_ik.objective import ObjectiveSettings
-from ..control.ranged_ik.types import OptimizerSettings
+from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
@@ -113,10 +111,6 @@ _DATASET_SQP_SETTINGS = IpoptSettings(
 )
 
 
-def _uses_sqp_dataset_controller(task: str) -> bool:
-    """Use strict SQP for every newly collected demonstration task."""
-    del task
-    return True
 OPENPI_IMAGE_WIDTH = 224
 OPENPI_IMAGE_HEIGHT = 224
 _OPEN_POT_LID_SCENES = {
@@ -486,19 +480,9 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "camera_calibration": _camera_calibration(config),
         "controller": {
-            "optimizer_backend": (
-                "ipopt" if _uses_sqp_dataset_controller(config.task) else "ranged"
-            ),
-            "method": (
-                "IPOPT constrained NLP with all six Cartesian axes Specific"
-                if _uses_sqp_dataset_controller(config.task)
-                else "RangedIK with all six Cartesian axes Specific"
-            ),
-            "max_iterations": (
-                _DATASET_SQP_SETTINGS.max_iterations
-                if _uses_sqp_dataset_controller(config.task)
-                else 24
-            ),
+            "optimizer_backend": "ipopt",
+            "method": "IPOPT constrained NLP with all six Cartesian axes Specific",
+            "max_iterations": _DATASET_SQP_SETTINGS.max_iterations,
             "max_time_s": None,
             "objective_weights": {
                 "position": weights.position_weight,
@@ -509,11 +493,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "joint_limits": weights.joint_limit_weight,
                 "manipulability": weights.manipulability_weight,
                 "self_collision": weights.self_collision_weight,
-                **(
-                    {"release_loss": weights.release_loss_weight}
-                    if _uses_sqp_dataset_controller(config.task)
-                    else {}
-                ),
+                "release_loss": weights.release_loss_weight,
             },
             "joint_reference_tracker": {
                 "method": "decoupled bounded leaky PID outer loop",
@@ -843,24 +823,14 @@ def _collect_episode(
     target = TargetPose(position.copy(), rotation.copy())
     previous_nominal_rotvec = home_rotation_vector.copy()
     previous_actual_rotvec = home_rotation_vector.copy()
-    # Every newly collected demonstration uses the same strict SQP-specific
-    # baseline as counterfactual annotation. Existing RangedIK datasets remain
-    # readable; append metadata validation deliberately prevents mixing the
-    # two controller families inside one task directory.
+    # Every newly collected demonstration uses the maintained IPOPT backend.
     controller_handles = trajectory_controller_handles(handles, config.scene)
-    if _uses_sqp_dataset_controller(config.task):
-        ik = IpoptIK(
-            model,
-            controller_handles,
-            _DATASET_SQP_SETTINGS,
-            ObjectiveSettings.reference_defaults(),
-        )
-    else:
-        ik = RangedIK(
-            model, controller_handles,
-            OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
-            ObjectiveSettings.reference_defaults(),
-        )
+    ik = IpoptIK(
+        model,
+        controller_handles,
+        _DATASET_SQP_SETTINGS,
+        ObjectiveSettings.reference_defaults(),
+    )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
     joint_tracker = JointReferenceTracker(
@@ -932,14 +902,9 @@ def _collect_episode(
             if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
-            if isinstance(ik, IpoptIK):
-                joint_target, diagnostics = ik.solve(
-                    data, target, active_dofs,
-                )
-            else:
-                joint_target, diagnostics = ik.solve(
-                    data, target, active_dofs,
-                )
+            joint_target, diagnostics = ik.solve(
+                data, target, active_dofs,
+            )
             scripted_phase = scripted_manipulation_phase(
                 "" if planned_action is None else planned_action.phase,
                 gripper_closed,

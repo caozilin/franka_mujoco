@@ -227,7 +227,7 @@ def select_replay_cases(
                     payload
                     for payload in trials
                     if not _is_joint(_spec(payload))
-                    and _spec(payload).controller_mode == "ranged"
+                    and _spec(payload).controller_mode == "sqp_specific"
                     and _spec(payload).stage == stage
                     and _spec(payload).axis == axis
                 ]

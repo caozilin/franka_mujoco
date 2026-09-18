@@ -12,9 +12,9 @@ from ..ipopt import (
     validate_candidate,
 )
 from ..dls import TargetPose
-from ..ranged_ik.kinematics import RobotKinematics
-from ..ranged_ik.objective import ObjectiveSettings
-from ..ranged_ik.types import AxisTask, TaskKind, resolve_axis_tasks, validate_axis_task
+from ..task_space.kinematics import RobotKinematics
+from ..task_space.objective import ObjectiveSettings
+from ..task_space.types import AxisTask, TaskKind, resolve_axis_tasks, validate_axis_task
 from ...geometry import stage_reference_rotation
 from ...simulation.robot import RobotHandles
 from .objective import BlockObjective

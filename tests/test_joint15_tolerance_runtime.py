@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.control.task_space.types import TaskKind
 from tasktol.tasks.phases import ManipulationPhase
 from tasktol.tolerance.frame import frame_from_heading, heading_code
 from tasktol.tolerance.prediction import (

@@ -1,4 +1,4 @@
-"""The Gaussian/Wall/Polynomial losses and RangedIK compositions.
+"""Gaussian, wall, and polynomial losses for task-space objectives.
 
 Equations (6)--(11) of Wang et al., ICRA 2023.  Constant offsets are kept:
 they make plots match the paper and do not affect optimisation gradients.

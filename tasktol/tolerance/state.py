@@ -5,7 +5,7 @@ from typing import Hashable
 
 import numpy as np
 
-from ..control.ranged_ik.types import AxisTask, TaskKind
+from ..control.task_space.types import AxisTask, TaskKind
 from ..geometry import (
     rotation_error_in_frame,
     rotation_matrix,

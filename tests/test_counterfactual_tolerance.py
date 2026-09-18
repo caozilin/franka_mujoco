@@ -1203,7 +1203,7 @@ def run_checks() -> None:
                 *spec.pregrasp_rotation_vector_deg,
                 *spec.postgrasp_rotation_vector_deg,
             )
-            sqp_mode = spec.controller_mode != "ranged"
+            sqp_mode = spec.controller_mode != "kinematic"
             success = (
                 max((abs(value) for value in vector_values), default=0.0) <= 2
                 if any(vector_values)

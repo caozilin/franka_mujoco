@@ -2742,7 +2742,7 @@ def search_task_tolerance(config: CounterfactualSearchConfig) -> Path:
             "required_successes_per_value": required_successes,
             "kinematic_weight_mapping": config.weight_mapping,
             "kinematic_metric_source": (
-                "optimized_10hz RangedIK/SQP joint_target trajectory; actual "
+                "optimized_10hz IPOPT joint_target trajectory; actual "
                 "10 Hz execution metrics are retained for diagnostics only"
             ),
             "excluded_kinematic_metrics": [

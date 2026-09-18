@@ -6,7 +6,6 @@ import mujoco
 import numpy as np
 
 from tasktol.control.dls import NullspaceIK, TargetPose
-from tasktol.control.ranged_ik import RangedIK
 from tasktol.geometry import continuous_rotation_vector, rotation_vector
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_gripper_fully_open, set_home
@@ -158,10 +157,6 @@ def run_checks() -> None:
         assert NullspaceIK(model, handles).solve(data, target, np.ones(6))[0].shape == (
             spec.arm_dof,
         )
-        assert RangedIK(model, handles).solve(data, target, np.ones(6))[0].shape == (
-            spec.arm_dof,
-        )
-
         planner = PresetTaskExecutor(model, handles)
         planner.start(
             BLOCK_TO_PLATE_TASK, "Blocks", data, position, rotation,

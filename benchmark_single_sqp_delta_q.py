@@ -25,8 +25,8 @@ from benchmark_pre_block_sqp import (
     _write_json,
 )
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
-from tasktol.control.ranged_ik import AxisTask, TaskKind
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.task_space import AxisTask, TaskKind
+from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
     TrajectoryKinematicMetrics,

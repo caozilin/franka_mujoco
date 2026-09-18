@@ -82,7 +82,7 @@ class NullspaceIK:
         data: mujoco.MjData,
         tolerance_rotation: np.ndarray | None = None,
     ) -> float:
-        """Controller-independent Yoshikawa metric used by RangedIK too."""
+        """Controller-independent Yoshikawa metric shared by all backends."""
         jacobian = self._full_jacobian(data, tolerance_rotation)
         determinant = float(np.linalg.det(jacobian @ jacobian.T))
         return float(np.sqrt(np.clip(determinant, 0.0, 1.0)))

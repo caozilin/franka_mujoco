@@ -13,8 +13,8 @@ from tasktol.control.ipopt import (
     IpoptUnavailableError,
     validate_candidate,
 )
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
-from tasktol.control.ranged_ik.types import AxisTask, TaskKind
+from tasktol.control.task_space.objective import ObjectiveSettings
+from tasktol.control.task_space.types import AxisTask, TaskKind
 from tasktol.geometry import rotation_matrix
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home

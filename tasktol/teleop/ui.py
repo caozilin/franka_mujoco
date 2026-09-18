@@ -135,7 +135,6 @@ class KeyboardPanel:
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
     LOSS_CHOICES = {
-        "Legacy RangedIK": "ranged",
         "A: Δq² only": "delta_q_squared_only",
         "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
         "C: Δq² + conditioning": (
@@ -153,7 +152,7 @@ class KeyboardPanel:
         initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
         initial_target_rotvec_deg: np.ndarray | None = None,
         initial_target_position: np.ndarray | None = None,
-        initial_loss_profile: str = "ranged",
+        initial_loss_profile: str = "delta_q_squared_conditioning_safeguard",
         initial_sqp_loss_weights: np.ndarray | None = None,
     ) -> None:
         self._pressed: set[str] = set()
@@ -773,7 +772,7 @@ class KeyboardPanel:
             self._loss_profile_label.get(), self._loss_profile.get(),
         )
         self._loss_profile.set(profile)
-        legacy = profile == "ranged"
+        legacy = False
         for entry in self._weight_entries:
             entry.configure(state="normal" if legacy else "disabled")
         for entry in self._sqp_loss_weight_entries:

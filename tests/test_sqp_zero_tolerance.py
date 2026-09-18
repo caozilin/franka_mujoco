@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
-from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.control.task_space.types import TaskKind
 from tasktol.geometry import rotation_matrix
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home

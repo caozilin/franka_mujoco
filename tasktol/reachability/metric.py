@@ -8,7 +8,7 @@ import math
 import mujoco
 import numpy as np
 
-from ..control.ranged_ik.kinematics import RobotKinematics
+from ..control.task_space.kinematics import RobotKinematics
 from ..geometry import rotation_vector
 from ..simulation.robot import RobotHandles
 

@@ -8,7 +8,7 @@ import numpy as np
 
 from ..control.ipopt import IpoptIK
 from ..control.dls import TargetPose
-from ..control.ranged_ik.types import AxisTask, TaskKind
+from ..control.task_space.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
 from .release_state import RotationReleaseState, RotationReleaseStep
 from .state import RotationalToleranceState

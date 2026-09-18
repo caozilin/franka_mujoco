@@ -26,7 +26,7 @@ from tasktol.benchmark.environment import (
     MuJoCoVLABenchmarkEnvironment,
 )
 from tasktol.benchmark.runner import BenchmarkCase
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.data.task_sets import (
     GEOMETRIC_BASIS_SUBCATEGORY,
     training_tasks_for_subcategory,

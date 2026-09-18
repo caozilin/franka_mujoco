@@ -25,7 +25,6 @@ DEFAULT_TASKS = (
     "cylinder_to_narrow_box",
 )
 PROFILES = (
-    "ranged",
     "delta_q_squared_only",
     "delta_q_squared_sigma_min_legacy",
     "delta_q_squared_conditioning_safeguard",

@@ -5,7 +5,7 @@ import mujoco
 
 from tasktol.control.ipopt import IpoptIK
 from tasktol.control.dls import TargetPose
-from tasktol.control.ranged_ik.conditioning import (
+from tasktol.control.task_space.conditioning import (
     ConditioningMetrics,
     ConditioningSafeguardConfig,
     TASK_VELOCITY_SCALES,
@@ -15,9 +15,9 @@ from tasktol.control.ranged_ik.conditioning import (
     conditioning_metrics,
     conditioning_penalty,
 )
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
-from tasktol.control.ranged_ik.objective import MotionState, RangedObjective
-from tasktol.control.ranged_ik.types import AxisTask, TaskKind
+from tasktol.control.task_space.objective import ObjectiveSettings
+from tasktol.control.task_space.objective import MotionState, TaskObjective
+from tasktol.control.task_space.types import AxisTask, TaskKind
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.robots import PANDA, UR5E, XARM7
@@ -171,7 +171,7 @@ def test_conditioning_objective_gradient_matches_full_cost_difference() -> None:
         eta_high=0.2,
         finite_difference_relative_step=1.0e-5,
     )
-    objective = RangedObjective(
+    objective = TaskObjective(
         controller.kinematics,
         TargetPose(position, rotation),
         np.zeros(6, dtype=bool),
@@ -211,7 +211,7 @@ def test_inactive_conditioning_hinge_uses_exact_zero_gradient_without_probes(
     position, rotation = ee_pose(data, handles)
     controller = IpoptIK(model, handles)
     q = data.qpos[handles.qpos_ids].copy()
-    objective = RangedObjective(
+    objective = TaskObjective(
         controller.kinematics,
         TargetPose(position, rotation),
         np.zeros(6, dtype=bool),

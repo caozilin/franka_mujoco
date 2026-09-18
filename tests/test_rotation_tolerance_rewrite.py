@@ -14,7 +14,7 @@ from tasktol.tolerance.projection import (
 )
 from tasktol.tolerance.state import RotationalToleranceState
 from tasktol.tolerance.runtime import configure_rotation_axis_tasks
-from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.control.task_space.types import TaskKind
 
 
 def test_frame_and_bounds_ema_interpolate_and_reset_together() -> None:

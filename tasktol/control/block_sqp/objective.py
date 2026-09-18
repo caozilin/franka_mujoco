@@ -7,10 +7,10 @@ from dataclasses import replace
 import numpy as np
 
 from ..dls import TargetPose
-from ..ranged_ik.kinematics import RobotKinematics
-from ..ranged_ik.losses import groove, groove_derivative
-from ..ranged_ik.objective import MotionState, ObjectiveSettings, RangedObjective
-from ..ranged_ik.types import AxisTask
+from ..task_space.kinematics import RobotKinematics
+from ..task_space.losses import groove, groove_derivative
+from ..task_space.objective import MotionState, ObjectiveSettings, TaskObjective
+from ..task_space.types import AxisTask
 from ...geometry import stage_reference_rotation
 from .types import BlockStageReference
 
@@ -65,7 +65,7 @@ class BlockObjective:
             squared_delta_q_weight=0.0,
         )
         self.spatial = tuple(
-            RangedObjective(
+            TaskObjective(
                 kinematics,
                 target,
                 np.ones(6, dtype=bool),

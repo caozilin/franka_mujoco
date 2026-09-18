@@ -29,7 +29,7 @@ from ..control.ipopt import (
 )
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.ranged_ik.objective import ObjectiveSettings
+from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
 from ..tasks.evaluation.types import TaskEvaluator
 from ..tasks.phases import (
@@ -124,11 +124,10 @@ def _initial_profile_loss_weights(
     args: argparse.Namespace,
     objective_settings: ObjectiveSettings,
 ) -> np.ndarray:
-    """Initialize A/B/C independently of the active legacy profile.
+    """Initialize A/B/C independently of the active objective profile.
 
-    The UI starts on ``ranged``, whose objective has zero squared-motion
-    weight.  That zero must not leak into A/B/C when the user switches the
-    profile: all three profiles are defined with a unit ``delta_q`` weight.
+    All selectable profiles are defined with a unit ``delta_q`` weight.  The
+    UI keeps that default independent from the legacy objective-weight panel.
     """
     secondary_weight = (
         objective_settings.conditioning.weight
@@ -278,9 +277,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     ipopt_time_budget = (
         1.0e6 if args.ipopt_max_time <= 0.0 else args.ipopt_max_time
     )
-    if args.sqp_loss == "ranged":
-        objective_settings = ObjectiveSettings.reference_defaults()
-    elif args.sqp_loss == "delta-q-squared-only":
+    if args.sqp_loss == "delta-q-squared-only":
         objective_settings = replace(
             ObjectiveSettings.delta_q_squared_only(),
             squared_delta_q_weight=args.sqp_motion_weight,
@@ -339,7 +336,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
     initial_loss_profile = {
-        "ranged": "ranged",
         "delta-q-squared-only": "delta_q_squared_only",
         "delta-q-squared-sigma-min": "delta_q_squared_sigma_min_legacy",
         "delta-q-squared-sigma-min-legacy": (
@@ -363,18 +359,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     ))
     initial_weights = (
         legacy_weights
-        if initial_loss_profile != "ranged"
-        else np.array((
-            objective_settings.position_weight,
-            objective_settings.rotation_weight,
-            objective_settings.velocity_weight,
-            objective_settings.acceleration_weight,
-            objective_settings.jerk_weight,
-            objective_settings.joint_limit_weight,
-            objective_settings.manipulability_weight,
-            objective_settings.self_collision_weight,
-            objective_settings.release_loss_weight,
-        ))
     )
     initial_sqp_loss_weights = _initial_profile_loss_weights(
         args,
@@ -892,10 +876,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     snapshot.loss_profile,
                     snapshot.sqp_loss_weights,
                 )
-                if snapshot.loss_profile == "ranged":
-                    ipopt_ik.set_objective_weights(
-                        snapshot.objective_weights,
-                    )
             if snapshot.toggle_evaluation:
                 if preset_task.active or preset_evaluation_active:
                     cancel_preset("stopped early by key 8")
@@ -1698,13 +1678,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--sqp-loss",
         choices=(
-            "ranged",
             "delta-q-squared-only",
             "delta-q-squared-sigma-min",
             "delta-q-squared-sigma-min-legacy",
             "delta-q-squared-conditioning-safeguard",
         ),
-        default="ranged",
+        default="delta-q-squared-conditioning-safeguard",
         help="SQP secondary objective; Cartesian tasks and joint limits remain hard constraints.",
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)

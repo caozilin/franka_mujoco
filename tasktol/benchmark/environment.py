@@ -22,7 +22,7 @@ from ..config import (
 from ..control.dls import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ipopt import IpoptIK, IpoptSettings
-from ..control.ranged_ik.objective import ObjectiveSettings
+from ..control.task_space.objective import ObjectiveSettings
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,

@@ -34,7 +34,7 @@ from benchmark_single_sqp_delta_q import (
 )
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
 from tasktol.control.ipopt import IpoptSettings
-from tasktol.control.ranged_ik import AxisTask, TaskKind
+from tasktol.control.task_space import AxisTask, TaskKind
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
     TrajectoryKinematicMetrics,

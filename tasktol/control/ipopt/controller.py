@@ -7,15 +7,15 @@ import mujoco
 import numpy as np
 
 from ..dls import TargetPose
-from ..ranged_ik.kinematics import RobotKinematics
-from ..ranged_ik.objective import (
+from ..task_space.kinematics import RobotKinematics
+from ..task_space.objective import (
     MotionState,
     ObjectiveSettings,
-    RangedObjective,
+    TaskObjective,
     make_controller_objective,
     release_loss_multipliers_for_tasks,
 )
-from ..ranged_ik.types import (
+from ..task_space.types import (
     AxisTask,
     TaskKind,
     resolve_axis_tasks,
@@ -49,7 +49,7 @@ class _SingleStepNLP:
     previous2: np.ndarray
     tasks: tuple[AxisTask, ...]
     chart_rotation: np.ndarray | None
-    objective: RangedObjective
+    objective: TaskObjective
     constraint_evaluation: Callable[
         [np.ndarray],
         tuple[ConstraintValues, tuple[np.ndarray, np.ndarray]],
@@ -145,7 +145,7 @@ class IpoptIK:
     Position and Specific rotation are hard equalities; ranged rotation and
     joint limits are hard inequalities. Within that feasible set, IPOPT uses
     the same motion, collision, manipulability, and dynamic tolerance losses
-    and weights as RangedIK.
+    and the shared task-space objective weights.
     """
 
     _RANGED_KINDS = {
@@ -182,12 +182,12 @@ class IpoptIK:
             or self.objective_settings.sigma_min_weight != 0.0
             or self.objective_settings.conditioning.enabled
         )
-        self._ranged_objective_settings = (
+        self._reference_objective_settings = (
             ObjectiveSettings.reference_defaults()
             if quadratic_initial
             else self.objective_settings
         )
-        self._loss_profile = "ranged"
+        self._loss_profile = "reference"
         self._set_loss_profile_from_initial_settings()
         self._axis_tasks: list[AxisTask | None] = [None] * 6
         self._xopt: np.ndarray | None = None
@@ -237,8 +237,8 @@ class IpoptIK:
         )
         if updated != self.objective_settings:
             self.objective_settings = updated
-            if self._loss_profile == "ranged":
-                self._ranged_objective_settings = updated
+            if self._loss_profile == "reference":
+                self._reference_objective_settings = updated
 
     @property
     def loss_profile(self) -> str:
@@ -259,10 +259,10 @@ class IpoptIK:
         profile: str,
         weights: np.ndarray | None = None,
     ) -> None:
-        """Switch among legacy RangedIK and the A/B/C quadratic profiles.
+        """Switch among the maintained reference and quadratic profiles.
 
         Legacy weights are kept in a separate snapshot, so changing profiles
-        in the UI does not destroy the user's previous RangedIK settings.
+        in the UI does not destroy the user's previous reference settings.
         ``weights`` are ordered as ``(delta_q_squared, acceleration_squared,
         secondary)``. Profile A ignores the latter two entries; B and C use
         physical acceleration (second difference divided by ``dt**2``) as a
@@ -271,15 +271,15 @@ class IpoptIK:
         if profile == "delta_q_squared_sigma_min":
             profile = "delta_q_squared_sigma_min_legacy"
         profiles = (
-            "ranged",
+            "reference",
             "delta_q_squared_only",
             "delta_q_squared_sigma_min_legacy",
             "delta_q_squared_conditioning_safeguard",
         )
         if profile not in profiles:
             raise ValueError(f"Unknown optimizer loss profile: {profile}")
-        if profile == "ranged":
-            updated = self._ranged_objective_settings
+        if profile == "reference":
+            updated = self._reference_objective_settings
         else:
             if weights is None:
                 weights = np.array((
@@ -291,8 +291,8 @@ class IpoptIK:
             if values.shape != (3,) or not np.all(np.isfinite(values)):
                 raise ValueError("New loss weights must contain three finite values")
             values = np.clip(values, 0.0, 1000.0)
-            if self._loss_profile == "ranged":
-                self._ranged_objective_settings = self.objective_settings
+            if self._loss_profile == "reference":
+                self._reference_objective_settings = self.objective_settings
             if profile == "delta_q_squared_only":
                 updated = replace(
                     ObjectiveSettings.delta_q_squared_only(),

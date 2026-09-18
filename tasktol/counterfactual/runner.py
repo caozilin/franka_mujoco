@@ -25,9 +25,7 @@ from ..control.ipopt import (
     IpoptIK,
     IpoptSettings,
 )
-from ..control.ranged_ik import RangedIK
-from ..control.ranged_ik.objective import ObjectiveSettings
-from ..control.ranged_ik.types import OptimizerSettings
+from ..control.task_space.objective import ObjectiveSettings
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
@@ -152,7 +150,7 @@ class CounterfactualTrialSpec:
     target_rotation_tolerance_deg: float = 3.0
     pregrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     postgrasp_rotation_vector_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    controller_mode: str = "ranged"
+    controller_mode: str = "sqp_specific"
     # ``simulation`` is the historical closed-loop task rollout.  ``kinematic``
     # runs the same stage-local counterfactual over FK/IK only: no physics
     # stepping and no object/environment task evaluator.
@@ -180,10 +178,7 @@ class CounterfactualTrialSpec:
     sqp_subtask_stage_positive_limits_deg: tuple[
         tuple[tuple[float, float, float], tuple[float, float, float]], ...
     ] = ()
-    sqp_objective_weights: tuple[
-        float, float, float, float, float, float, float, float, float
-    ] = (50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01, 1.0)
-    sqp_loss_profile: str = "ranged"
+    sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
     sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
     sqp_conditioning_eta_low: float = 0.05
     sqp_conditioning_eta_high: float = 0.10
@@ -650,10 +645,10 @@ def _run_kinematic_only_trial(
             interventions=interventions,
         )
     controller_handles = trajectory_controller_handles(handles, spec.scene)
-    ik = RangedIK(
+    ik = IpoptIK(
         model,
         controller_handles,
-        OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
+        _COUNTERFACTUAL_SQP_SETTINGS,
         ObjectiveSettings.reference_defaults(),
     )
     q = data.qpos[handles.qpos_ids].copy()
@@ -808,11 +803,7 @@ def run_counterfactual_trial(
     if spec.execution_mode not in ("simulation", "kinematic"):
         raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
     if spec.controller_mode not in (
-        "ranged",
-        "kinematic",
-        "sqp_specific",
-        "sqp_release",
-        "hybrid_stage_release",
+        "kinematic", "sqp_specific", "sqp_release", "hybrid_stage_release",
     ):
         raise ValueError(
             "unsupported counterfactual controller_mode",
@@ -834,12 +825,8 @@ def run_counterfactual_trial(
     subtask_sqp_positive_deg = np.asarray(
         spec.sqp_subtask_stage_positive_limits_deg, dtype=float,
     )
-    sqp_objective_weights = np.asarray(
-        spec.sqp_objective_weights, dtype=float,
-    )
     sqp_loss_weights = np.asarray(spec.sqp_loss_weights, dtype=float)
     sqp_profiles = (
-        "ranged",
         "delta_q_squared_only",
         "delta_q_squared_sigma_min_legacy",
         "delta_q_squared_conditioning_safeguard",
@@ -857,9 +844,6 @@ def run_counterfactual_trial(
         or np.any(sqp_negative_deg < 0.0)
         or np.any(sqp_positive_deg < 0.0)
         or spec.subtask_index < 0
-        or sqp_objective_weights.shape != (9,)
-        or not np.all(np.isfinite(sqp_objective_weights))
-        or np.any(sqp_objective_weights < 0.0)
         or spec.sqp_loss_profile not in sqp_profiles
         or sqp_loss_weights.shape != (3,)
         or not np.all(np.isfinite(sqp_loss_weights))
@@ -960,63 +944,45 @@ def run_counterfactual_trial(
         controller_handles = trajectory_controller_handles(
             handles, spec.scene,
         )
-        ranged_ik = RangedIK(
-            model,
-            controller_handles,
-            OptimizerSettings(max_iterations=24, max_time_s=float("inf")),
-            ObjectiveSettings.reference_defaults(),
-        )
-        sqp_ik = None
-        if spec.controller_mode in (
-            "sqp_specific", "sqp_release", "hybrid_stage_release",
-        ):
-            if spec.sqp_loss_profile == "ranged":
-                sqp_settings = ObjectiveSettings.reference_defaults()
-            elif spec.sqp_loss_profile == "delta_q_squared_only":
-                sqp_settings = replace(
-                    ObjectiveSettings.delta_q_squared_only(),
-                    squared_delta_q_weight=float(sqp_loss_weights[0]),
-                )
-            elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
-                sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
-                    motion_weight=float(sqp_loss_weights[0]),
-                    acceleration_weight=float(sqp_loss_weights[1]),
-                    sigma_min_weight=float(sqp_loss_weights[2]),
-                )
-            else:
-                sqp_settings = (
-                    ObjectiveSettings.delta_q_squared_conditioning_safeguard(
-                        motion_weight=float(sqp_loss_weights[0]),
-                        conditioning_weight=float(sqp_loss_weights[2]),
-                        eta_low=float(spec.sqp_conditioning_eta_low),
-                        eta_high=float(spec.sqp_conditioning_eta_high),
-                        sigma_epsilon=float(
-                            spec.sqp_conditioning_sigma_epsilon
-                        ),
-                        finite_difference_relative_step=float(
-                            spec.sqp_conditioning_fd_relative_step
-                        ),
-                    )
-                )
-            sqp_ik = IpoptIK(
-                model,
-                controller_handles,
-                replace(
-                    _COUNTERFACTUAL_SQP_SETTINGS,
-                    max_iterations=int(spec.ipopt_max_iterations),
-                    max_cpu_time_s=(
-                        1.0e6
-                        if spec.sqp_max_time_s <= 0.0
-                        else float(spec.sqp_max_time_s)
-                    ),
-                ),
-                sqp_settings,
-                diagnose_conditioning_gradient=(
-                    spec.sqp_diagnose_conditioning_gradient
+        if spec.sqp_loss_profile == "delta_q_squared_only":
+            sqp_settings = replace(
+                ObjectiveSettings.delta_q_squared_only(),
+                squared_delta_q_weight=float(sqp_loss_weights[0]),
+            )
+        elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
+            sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
+                motion_weight=float(sqp_loss_weights[0]),
+                acceleration_weight=float(sqp_loss_weights[1]),
+                sigma_min_weight=float(sqp_loss_weights[2]),
+            )
+        else:
+            sqp_settings = ObjectiveSettings.delta_q_squared_conditioning_safeguard(
+                motion_weight=float(sqp_loss_weights[0]),
+                conditioning_weight=float(sqp_loss_weights[2]),
+                eta_low=float(spec.sqp_conditioning_eta_low),
+                eta_high=float(spec.sqp_conditioning_eta_high),
+                sigma_epsilon=float(spec.sqp_conditioning_sigma_epsilon),
+                finite_difference_relative_step=float(
+                    spec.sqp_conditioning_fd_relative_step
                 ),
             )
-            if spec.sqp_loss_profile == "ranged":
-                sqp_ik.set_objective_weights(sqp_objective_weights)
+        sqp_ik = IpoptIK(
+            model,
+            controller_handles,
+            replace(
+                _COUNTERFACTUAL_SQP_SETTINGS,
+                max_iterations=int(spec.ipopt_max_iterations),
+                max_cpu_time_s=(
+                    1.0e6
+                    if spec.sqp_max_time_s <= 0.0
+                    else float(spec.sqp_max_time_s)
+                ),
+            ),
+            sqp_settings,
+            diagnose_conditioning_gradient=(
+                spec.sqp_diagnose_conditioning_gradient
+            ),
+        )
         target = TargetPose(*ee_pose(data, handles))
         # Keep the preset/action-integrated target independent from the
         # controller reference.  Rotational tolerance is allowed to change
@@ -1170,7 +1136,9 @@ def run_counterfactual_trial(
         active_phase = ManipulationPhase.PREGRASP
         previous_phase = active_phase
         previous_subtask_index = 0
-        if spec.controller_mode != "ranged":
+        if spec.controller_mode in (
+            "sqp_specific", "sqp_release", "hybrid_stage_release",
+        ):
             resolved_tolerance = resolve_task_tolerance_context(
                 model,
                 data,
@@ -1551,7 +1519,7 @@ def run_counterfactual_trial(
                         break
                 else:
                     active_dofs[3:] = True
-                    joint_target, diagnostics = ranged_ik.solve(
+                    joint_target, diagnostics = sqp_ik.solve(
                         data, target, active_dofs,
                     )
                 if (
@@ -1561,7 +1529,7 @@ def run_counterfactual_trial(
                     hard_failure_reasons.append("ik_non_finite")
                     break
                 if not use_rotation_runtime:
-                    optimized_state = ranged_ik.kinematics.evaluate(
+                    optimized_state = sqp_ik.kinematics.evaluate(
                         joint_target,
                         include_manipulability=True,
                         include_link_points=False,
@@ -1771,7 +1739,7 @@ def run_counterfactual_trial(
                 executed_frames = frame_index + 1
                 actual_position, actual_rotation = ee_pose(data, handles)
                 q = data.qpos[handles.qpos_ids].copy()
-                actual_kinematic_state = ranged_ik.kinematics.evaluate(
+                actual_kinematic_state = sqp_ik.kinematics.evaluate(
                     q,
                     include_manipulability=True,
                     include_link_points=False,
@@ -1964,7 +1932,9 @@ def run_counterfactual_trial(
             "nominal_actions_preserved_outside_stage": True,
         }
         evaluation["executed_frames"] = int(executed_frames)
-        if spec.controller_mode != "ranged":
+        if spec.controller_mode in (
+            "kinematic", "sqp_specific", "sqp_release", "hybrid_stage_release",
+        ):
             evaluation["sqp_loss_profile"] = spec.sqp_loss_profile
             evaluation["sqp_loss_weights"] = list(spec.sqp_loss_weights)
             status_counts = {
@@ -2065,7 +2035,7 @@ def run_counterfactual_trial(
                 fallback_axes[stage] = fallback.tolist()
             evaluation["controller_mode"] = spec.controller_mode
             evaluation["optimizer_backend"] = (
-                "ipopt" if spec.controller_mode != "ranged" else "ranged"
+                "ipopt"
             )
             evaluation["sqp_unbounded_rotation"] = bool(
                 spec.sqp_unbounded_rotation,
@@ -2165,13 +2135,13 @@ def run_counterfactual_trial(
                 "actual MuJoCo qpos sampled at each 10 Hz control endpoint"
             ),
             "optimized_10hz_trajectory_kinematics": (
-                "RangedIK/SQP joint_target and its FK at 10 Hz"
+                "IPOPT joint_target and its FK at 10 Hz"
             ),
         }
         evaluation["joint_reference_tracking"] = {
             "controller": "decoupled_bounded_leaky_pid_outer_loop",
             "reference_source": (
-                "unmodified RangedIK/SQP joint reference"
+                "unmodified IPOPT joint reference"
             ),
             "maximum_error_rad": maximum_joint_tracking_error_rad,
             "maximum_correction_rad": (

@@ -173,7 +173,7 @@ tasktol/
   control/
     ipopt/                   maintained single-step direct-joint optimizer
     block_sqp/               whole-stage direct-joint IPOPT optimizer
-    ranged_ik/               shared kinematics/objective plus archived PANOC
+    task_space/               solver-independent kinematics, tasks, and objectives
     dls.py, impedance.py     archived controller-comparison implementations
   tolerance/
     projection.py            generic fixed-chart 8-mask projection
@@ -223,7 +223,7 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 ## Verification
 
 ```powershell
-uv run python -m tests.test_ranged_ik
+uv run pytest -q tests/test_conditioning_safeguard.py tests/test_single_sqp_delta_q.py
 uv run python -m tests.test_preset_tasks
 uv run python -m tests.test_dataset_annotations
 uv run python -m tests.test_task_evaluation

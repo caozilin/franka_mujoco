@@ -1,1 +1,1 @@
-"""Regression checks runnable with ``python -m tests.test_ranged_ik``."""
+"""Regression checks for the maintained task-space control backends."""

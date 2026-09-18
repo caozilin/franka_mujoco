@@ -9,11 +9,11 @@ from benchmark_single_sqp_delta_q import (
 )
 from tasktol.control.ipopt import IpoptIK
 from tasktol.control.dls import TargetPose
-from tasktol.control.ranged_ik import AxisTask, TaskKind
-from tasktol.control.ranged_ik.objective import (
+from tasktol.control.task_space import AxisTask, TaskKind
+from tasktol.control.task_space.objective import (
     MotionState,
     ObjectiveSettings,
-    RangedObjective,
+    TaskObjective,
 )
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
@@ -53,7 +53,7 @@ def test_squared_delta_q_objective_and_gradient_are_exact() -> None:
     seed = data.qpos[handles.qpos_ids].copy()
     delta = np.array((0.01, -0.02, 0.03, -0.01, 0.02, -0.03, 0.01))
     probe = seed + delta
-    objective = RangedObjective(
+    objective = TaskObjective(
         controller.kinematics,
         TargetPose(position, rotation),
         np.zeros(6, dtype=bool),
@@ -112,7 +112,7 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
         sigma_min_weight=0.2,
         length_scale_m=0.5,
     )
-    objective = RangedObjective(
+    objective = TaskObjective(
         controller.kinematics,
         TargetPose(position, rotation),
         np.zeros(6, dtype=bool),

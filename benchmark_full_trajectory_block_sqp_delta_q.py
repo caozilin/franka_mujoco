@@ -28,8 +28,8 @@ from tasktol.control.block_sqp import (
 )
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
 from tasktol.control.dls import TargetPose
-from tasktol.control.ranged_ik import AxisTask, TaskKind
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.task_space import AxisTask, TaskKind
+from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
     TrajectoryKinematicMetrics,

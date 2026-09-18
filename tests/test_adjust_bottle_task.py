@@ -17,11 +17,9 @@ from tasktol.config import (
 )
 from tasktol.control.dls import TargetPose
 from tasktol.geometry import rotation_matrix, rotation_vector
-from tasktol.control.ranged_ik import RangedIK
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.control.joint_tracker import JointReferenceTracker
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
-from tasktol.control.ranged_ik.types import OptimizerSettings
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.randomization.table import TableRandomizer

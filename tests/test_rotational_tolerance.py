@@ -4,7 +4,7 @@ import itertools
 
 import numpy as np
 
-from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.control.task_space.types import TaskKind
 from tasktol.geometry import (
     fixed_xyz_rotation_angles,
     rotation_from_tolerance_coordinates,

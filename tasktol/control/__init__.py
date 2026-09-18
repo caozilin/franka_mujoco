@@ -6,7 +6,6 @@ from .joint_tracker import (
     JointReferenceTracker,
     JointReferenceTrackerSettings,
 )
-from .ranged_ik import RangedIK
 
 __all__ = (
     "IKDiagnostics",
@@ -14,6 +13,5 @@ __all__ = (
     "OperationalSpaceImpedance",
     "JointReferenceTracker",
     "JointReferenceTrackerSettings",
-    "RangedIK",
     "TargetPose",
 )

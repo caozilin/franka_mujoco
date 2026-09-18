@@ -267,7 +267,7 @@ def release_loss_multiplier_for_tasks(
     )
 
 
-class RangedObjective:
+class TaskObjective:
     """Weighted-sum objective F(χ(q)) from Equation (5)."""
 
     def __init__(self, kinematics: PandaKinematics, target: TargetPose, active_dofs: np.ndarray, motion: MotionState, settings: ObjectiveSettings, axis_tasks: tuple[AxisTask, ...] | None = None, tolerance_rotation: np.ndarray | None = None, *, dynamic_tolerance_penalty: bool = False, rotation_release_step=None) -> None:
@@ -289,13 +289,13 @@ class RangedObjective:
         self.dynamic_tolerance_penalty = bool(dynamic_tolerance_penalty)
         self.rotation_release_step = rotation_release_step
         if len(self.axis_tasks) != 6:
-            raise ValueError("RangedIK requires exactly six Cartesian axis tasks.")
+            raise ValueError("TaskObjective requires exactly six Cartesian axis tasks.")
         self.groove_loss = LossParameters(c=0.1, a2=10.0)
         self.range_loss = LossParameters(c=0.02, a1=1.0, a2=0.01, a3=100.0, n=20)
         self.limit_loss = LossParameters(a1=10.0, a2=10.0, n=20)
         self.manip_loss = LossParameters(c=0.5, a2=0.1)
         self.self_collision_loss = LossParameters(a1=60.0, a2=0.0001, n=30)
-        # Task functions are retained verbatim from RangedIK, but each task
+        # Task functions are shared by all maintained task-space backends, but each task
         # is shifted by its own theoretical minimum.  The optimizer therefore
         # reports a zero-based total loss without changing task gradients.
         self._pose_minima = tuple(self._pose_task_minimum(task) for task in self.axis_tasks)
@@ -1045,7 +1045,7 @@ class RangedObjective:
         """
         segment_count = points.shape[0] - 1
         first_indices, second_indices = (
-            RangedObjective._segment_pair_indices(segment_count)
+            TaskObjective._segment_pair_indices(segment_count)
         )
         if not first_indices.size:
             return np.empty(0, dtype=float)
@@ -1130,9 +1130,9 @@ def make_controller_objective(
     axis_tasks: tuple[AxisTask, ...],
     tolerance_rotation: np.ndarray | None,
     rotation_release_step=None,
-) -> RangedObjective:
+) -> TaskObjective:
     """Build the identical live objective used by every optimizer backend."""
-    return RangedObjective(
+    return TaskObjective(
         kinematics,
         target,
         active_dofs,

@@ -15,8 +15,8 @@ from tasktol.control.block_sqp import (
 )
 from tasktol.control.ipopt import IpoptIK, IpoptSettings, IpoptUnavailableError
 from tasktol.control.dls import TargetPose
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
-from tasktol.control.ranged_ik import AxisTask, TaskKind
+from tasktol.control.task_space.objective import ObjectiveSettings
+from tasktol.control.task_space import AxisTask, TaskKind
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.tasks.planning.types import TaskAction

@@ -20,7 +20,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tasktol.control.ranged_ik.types import TaskKind
+from tasktol.control.task_space.types import TaskKind
 from tasktol.geometry import rotation_matrix
 from tasktol.tolerance.state import RotationalToleranceState
 

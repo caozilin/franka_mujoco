@@ -14,7 +14,7 @@ from main import (
 )
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-from tasktol.control.ranged_ik.objective import ObjectiveSettings
+from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.teleop.app import (
     _initial_profile_loss_weights,
     _resolved_initial_scene_choice,
@@ -29,9 +29,8 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     args = parse_args()
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert args.sqp_loss == "ranged"
+    assert args.sqp_loss == "delta-q-squared-conditioning-safeguard"
     assert KeyboardPanel.LOSS_CHOICES == {
-        "Legacy RangedIK": "ranged",
         "A: Δq² only": "delta_q_squared_only",
         "B: Δq² − σmin (legacy)": "delta_q_squared_sigma_min_legacy",
         "C: Δq² + conditioning": (
@@ -51,7 +50,7 @@ def test_main_camera_defaults() -> None:
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG == -4.0
 
 
-def test_ranged_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:
+def test_conditioning_start_keeps_frozen_a_b_c_motion_weight(monkeypatch) -> None:
     monkeypatch.setattr(sys, "argv", ["main.py"])
     args = parse_args()
 

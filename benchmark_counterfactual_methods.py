@@ -58,7 +58,7 @@ def main() -> None:
                     scene=case["scene"], task=case["task"], seed=seed,
                     stage="pregrasp", axis="y", direction=1,
                     angle_deg=args.angle_deg, maximum_frames=args.max_frames,
-                    controller_mode="ranged", execution_mode=method,
+                    controller_mode="sqp_specific", execution_mode=method,
                     sqp_stage_rotation_masks=case["mask"],
                 )
                 started = time.perf_counter()

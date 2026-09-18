@@ -132,17 +132,3 @@ class LossParameters:
             return self.b
         return float((-1.0 / np.log(0.05)) ** (1.0 / self.n))
 
-
-@dataclass(frozen=True)
-class OptimizerSettings:
-    max_iterations: int = 100
-    gradient_epsilon: float = 1e-7
-    gradient_tolerance: float = 1e-6
-    initial_step: float = 1e-3
-    max_step: float = 0.10
-    max_time_s: float = 0.095
-    # Pose, motion and joint-limit terms have exact first derivatives.
-    # Manipulability and self-collision retain finite differences, cached
-    # locally while PANOC remains in the same small joint neighbourhood.
-    use_analytic_gradient: bool = True
-    expensive_gradient_refresh_rad: float = 0.015

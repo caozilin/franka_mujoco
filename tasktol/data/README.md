@@ -332,7 +332,7 @@ coordinates.
 ## Dataset controller
 
 The preset skill generator supplies 6-D end-effector waypoints at 10 Hz. The
-collector uses the complete RangedIK optimization objective with all six
+collector uses the complete shared task-space optimization objective with all six
 Cartesian axes configured as Specific-Goal tasks; no rotational tolerance is
 released while demonstrations are generated. Pose tracking, temporal motion,
 joint-limit, manipulability, and self-collision terms retain their reference

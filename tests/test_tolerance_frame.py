@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from tasktol.control.ranged_ik.kinematics import KinematicState, PandaKinematics
+from tasktol.control.task_space.kinematics import KinematicState, PandaKinematics
 from tasktol.geometry import (
     apply_action,
     project_rotation_target,
@@ -48,7 +48,7 @@ def run_checks() -> None:
         atol=1e-10,
     )
 
-    # Both the UI tolerance readout and RangedIK use the same fixed-frame
+    # Both the UI tolerance readout and the maintained optimizer use the same fixed-frame
     # actual-minus-target XYZ/RPY coordinates; position error stays in base XYZ.
     tolerated = np.array((0.04, -0.12, 0.07))
     actual = rotation_from_tolerance_coordinates(
