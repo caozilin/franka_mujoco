@@ -19,9 +19,11 @@ from tasktol.reachability.layout import (
 )
 from tasktol.reachability.map import ReachabilityMap
 from tasktol.reachability.metric import BadnessSettings, ReachabilityProbe
+from tasktol.reachability.boundary_surface import WorkspaceBoundarySurface
 from tasktol.reachability.visualization import (
     clear_reachability_scene,
     populate_reachability_scene,
+    populate_workspace_boundary_surface_scene,
 )
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
@@ -129,6 +131,30 @@ def test_map_populates_mujoco_user_scene() -> None:
     ) == 15
     clear_reachability_scene(scene)
     assert scene.ngeom == 0
+
+
+def test_boundary_surface_can_append_to_main_renderer_scene() -> None:
+    model = load_scene_model(SceneManager.EMPTY_SCENE, "panda")
+    scene = mujoco.MjvScene(model, maxgeom=120)
+    scene.ngeom = 9
+    surface = WorkspaceBoundarySurface(
+        y_m=np.linspace(-0.2, 0.2, 9),
+        z_m=np.linspace(0.7, 0.9, 3),
+        x_boundary_m=np.tile(np.linspace(0.55, 0.65, 9), (3, 1)),
+        metadata={
+            "robot_uid": "panda",
+            "search_bounds_xy_m": [[0.2, 0.8], [-0.3, 0.3]],
+        },
+    )
+    count = populate_workspace_boundary_surface_scene(
+        scene, surface, maximum_lines=80, append=True,
+    )
+    assert count > 12
+    assert scene.ngeom == 9 + count
+    assert all(
+        int(scene.geoms[index].type) == int(mujoco.mjtGeom.mjGEOM_LINE)
+        for index in range(9, scene.ngeom)
+    )
 
 
 def test_blocks_difficulty_is_zero_noop_and_map_guided(tmp_path: Path) -> None:

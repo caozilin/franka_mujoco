@@ -244,14 +244,22 @@ def populate_workspace_boundary_surface_scene(
     factor_lower: float = 1.0,
     factor_upper: float = 1.0,
     maximum_lines: int = 3000,
+    append: bool = False,
 ) -> int:
-    """Render Z-stacked boundary arcs and the selected signed-offset limits."""
+    """Render Z-stacked boundary arcs and selected signed-offset limits.
+
+    ``append=True`` preserves an existing rendered model/user scene, which is
+    required by the main UI's offscreen renderer. The default retains the
+    historical replace-user-scene behavior.
+    """
     lower_factor, upper_factor = validate_distance_factor_range(
         factor_lower, factor_upper,
     )
-    if maximum_lines <= 24 or int(scene.maxgeom) <= 24:
+    start_index = int(scene.ngeom) if append else 0
+    remaining_capacity = int(scene.maxgeom) - start_index
+    if maximum_lines <= 24 or remaining_capacity <= 24:
         raise ValueError("MuJoCo user scene has insufficient boundary-line capacity")
-    capacity = min(int(scene.maxgeom), maximum_lines)
+    capacity = min(remaining_capacity, maximum_lines)
     factor_specs = [(1.0, np.array((0.10, 0.82, 1.0, 0.95), dtype=np.float32))]
     if abs(lower_factor - 1.0) > 1e-12:
         factor_specs.append((
@@ -305,7 +313,10 @@ def populate_workspace_boundary_surface_scene(
             for first, second in zip(xyz[:-1], xyz[1:]):
                 if output_index >= capacity - decoration_lines:
                     break
-                _add_line(scene, output_index, first, second, color, width=0.0022)
+                _add_line(
+                    scene, start_index + output_index,
+                    first, second, color, width=0.0022,
+                )
                 output_index += 1
 
     lower_z = float(surface.z_m[0])
@@ -323,9 +334,10 @@ def populate_workspace_boundary_surface_scene(
             if first >= second or output_index >= capacity:
                 continue
             _add_line(
-                scene, output_index, corners[first], corners[second],
+                scene, start_index + output_index,
+                corners[first], corners[second],
                 box_color, width=0.0015,
             )
             output_index += 1
-    scene.ngeom = output_index
+    scene.ngeom = start_index + output_index
     return output_index

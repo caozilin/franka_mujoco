@@ -23,6 +23,10 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.scenes import SceneManager
 from tasktol.teleop.app import _image_ray_to_z_plane, _project_world_to_image
+from tasktol.teleop.layout_visualization import (
+    append_placement_region,
+    placement_region_points,
+)
 
 
 def test_custom_layout_round_trip_restores_all_active_objects(tmp_path) -> None:
@@ -156,3 +160,73 @@ def test_applying_custom_layout_resets_knob_articulation() -> None:
 
     assert data.qpos[qpos_id] == pytest.approx(model.qpos0[qpos_id])
     assert data.qvel[dof_id] == pytest.approx(0.0)
+
+
+def test_creation_overlay_matches_seed_initializer_anchor_envelope() -> None:
+    model = load_scene_model("Blocks", "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene="Blocks")
+    manager.activate(data, "Blocks")
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    region = randomizer.placement_region(data)
+    points = placement_region_points(region, samples_per_axis=25)
+
+    bounds = region.table_bounds_xy
+    margin = region.table_edge_margin_m
+    radii = np.linalg.norm(points[:, :2], axis=1)
+    assert points.shape[0] > 100
+    assert np.all(points[:, 0] >= bounds[0, 0] + margin)
+    assert np.all(points[:, 0] <= bounds[0, 1] - margin)
+    assert np.all(points[:, 1] >= bounds[1, 0] + margin)
+    assert np.all(points[:, 1] <= bounds[1, 1] - margin)
+    assert np.all(radii >= region.planar_reach_m[0])
+    assert np.all(radii <= region.planar_reach_m[1])
+    assert np.all(points[:, 2] > region.table_height_m)
+
+    scene = mujoco.MjvScene(model, maxgeom=150)
+    scene.ngeom = 7
+    appended = append_placement_region(scene, region, maximum_points=100)
+    assert appended == 100
+    assert scene.ngeom == 107
+    assert all(
+        int(scene.geoms[index].category)
+        == int(mujoco.mjtCatBit.mjCAT_DECOR)
+        for index in range(7, 107)
+    )
+
+
+def test_generic_object_layout_uses_uniform_xy_proposals() -> None:
+    model = load_scene_model("Geometry Plate - Upright Box", "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(
+        model, loaded_scene="Geometry Plate - Upright Box",
+    )
+    manager.activate(data, "Geometry Plate - Upright Box")
+    randomizer = ObjectLayoutRandomizer(model, manager)
+    samples = []
+    for seed in range(256):
+        layout = randomizer.apply(data, seed)
+        samples.extend(
+            (placement.anchor_xy - layout.sampling_center_xy)
+            / layout.sampling_half_span_xy
+            for placement in layout.placements
+        )
+    normalized = np.asarray(samples)
+    assert np.all(np.abs(normalized) <= 1.0 + 1e-12)
+
+    rng = np.random.default_rng(123)
+    proposals = np.asarray([
+        randomizer._sample_uniform_anchor(
+            rng, layout.sampling_center_xy, layout.sampling_half_span_xy,
+        )
+        for _ in range(20_000)
+    ])
+    proposal_normalized = (
+        proposals - layout.sampling_center_xy
+    ) / layout.sampling_half_span_xy
+    assert np.all(np.abs(np.mean(proposal_normalized, axis=0)) < 0.02)
+    np.testing.assert_allclose(
+        np.quantile(proposal_normalized, (0.1, 0.9), axis=0),
+        ((-0.8, -0.8), (0.8, 0.8)),
+        atol=0.025,
+    )

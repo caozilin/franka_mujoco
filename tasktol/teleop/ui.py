@@ -944,7 +944,7 @@ class KeyboardPanel:
         if enabled:
             self.refresh_layout_names()
         self._preset_task_status.set(
-            "creation mode: click + drag XY, wheel rotates yaw"
+            "creation mode: cyan dots show initializer range; click + drag XY, wheel rotates yaw"
             if enabled else "creation layout retained"
         )
 

@@ -41,6 +41,7 @@ from tasktol.geometry import (
     stage_reference_rotation,
 )
 from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.layouts import apply_custom_layout, load_custom_layout
 from tasktol.simulation.randomization.objects import (
     ObjectLayoutLimits,
     ObjectLayoutRandomizer,
@@ -185,6 +186,16 @@ def _release_statistics(
             ))
             releases.append(np.where(masks[stable_phase], release, 0.0))
         values = np.asarray(releases, dtype=float).reshape(-1, 3)
+        if not len(values):
+            output[stable_phase.key] = {
+                "frames": 0,
+                "end_signed_deg_xyz": None,
+                "mean_abs_deg_xyz": None,
+                "min_signed_deg_xyz": None,
+                "max_signed_deg_xyz": None,
+                "observed_directional_bounds_deg": [0.0] * 6,
+            }
+            continue
         negative = np.maximum(-np.min(values, axis=0), 0.0)
         positive = np.maximum(np.max(values, axis=0), 0.0)
         output[stable_phase.key] = {
@@ -212,11 +223,15 @@ def _run_episode(
     pre_tolerance_bounds_deg: np.ndarray | None = None,
     post_tolerance_bounds_deg: np.ndarray | None = None,
     objective_settings: ObjectiveSettings | None = None,
+    custom_layout_path: str | Path | None = None,
+    single_max_iterations: int = 50,
 ) -> dict[str, object]:
     if block_initialization not in ("single", "entry_q"):
         raise ValueError("block_initialization must be 'single' or 'entry_q'")
     if block_max_iterations <= 0:
         raise ValueError("block_max_iterations must be positive")
+    if single_max_iterations <= 0:
+        raise ValueError("single_max_iterations must be positive")
     started = time.perf_counter()
     model = load_scene_model(task.scene, "panda")
     configure_contact_solver(model, 0.001)
@@ -225,11 +240,19 @@ def _run_episode(
     set_home(model, data, handles)
     manager = SceneManager(model, loaded_scene=task.scene)
     manager.activate(data, task.scene)
-    ObjectLayoutRandomizer(
-        model,
-        manager,
-        limits=ObjectLayoutLimits(minimum_clearance_m=0.05),
-    ).apply(data, seed)
+    if custom_layout_path is None:
+        ObjectLayoutRandomizer(
+            model,
+            manager,
+            limits=ObjectLayoutLimits(minimum_clearance_m=0.05),
+        ).apply(data, seed)
+    else:
+        apply_custom_layout(
+            manager,
+            data,
+            load_custom_layout(custom_layout_path),
+            robot="panda",
+        )
     mujoco.mj_forward(model, data)
     entry_q = data.qpos[handles.qpos_ids].copy()
     position, rotation = ee_pose(data, handles)
@@ -336,7 +359,7 @@ def _run_episode(
         model,
         handles,
         IpoptSettings(
-            max_iterations=50,
+            max_iterations=single_max_iterations,
             max_cpu_time_s=1.0e6,
         ),
         objective,
@@ -394,7 +417,7 @@ def _run_episode(
     single_success = failed_knot is None and len(single_array) == len(targets)
     single_metrics = (
         _trajectory_metrics(single.kinematics, single_array)
-        if single_success else None
+        if len(single_array) else None
     )
     single_elapsed_s = time.perf_counter() - single_started
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -404,6 +427,10 @@ def _run_episode(
             "scene": task.scene,
             "task": task.task,
             "seed": seed,
+            "custom_layout_path": (
+                str(Path(custom_layout_path).resolve())
+                if custom_layout_path is not None else None
+            ),
             "phase": "full preset trajectory",
             "horizon": len(targets),
             "phase_counts": {
@@ -413,6 +440,18 @@ def _run_episode(
             "single_sqp_failed_knot": failed_knot,
             "single_sqp_failure_status": single_steps[-1]["status"],
             "single_sqp_steps": single_steps,
+            "single_sqp_metrics": (
+                single_metrics.as_dict() if single_metrics is not None else None
+            ),
+            "single_sqp_release_statistics": _release_statistics(
+                single.kinematics,
+                single_array,
+                targets[:len(single_array)],
+                phases[:len(single_array)],
+                stage_references[:len(single_array)],
+                frames,
+                masks,
+            ),
             "block_attempted": False,
             "block_success": False,
         }
@@ -532,6 +571,10 @@ def _run_episode(
         "scene": task.scene,
         "task": task.task,
         "seed": seed,
+        "custom_layout_path": (
+            str(Path(custom_layout_path).resolve())
+            if custom_layout_path is not None else None
+        ),
         "phase": "full preset trajectory",
         "horizon": len(targets),
         "phase_counts": {

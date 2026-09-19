@@ -101,6 +101,7 @@ from ..data.task_sets import (
 )
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
+from .layout_visualization import append_placement_region
 
 
 def _project_world_to_image(
@@ -541,6 +542,27 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     creation_selected_name: str | None = None
     creation_drag_offset = np.zeros(2)
     creation_mode_previous = False
+    boundary_surface: WorkspaceBoundarySurface | None = None
+    boundary_surface_error: str | None = None
+
+    def load_boundary_surface() -> WorkspaceBoundarySurface:
+        nonlocal boundary_surface, boundary_surface_error
+        if boundary_surface is not None:
+            return boundary_surface
+        if boundary_surface_error is not None:
+            raise RuntimeError(boundary_surface_error)
+        path = (
+            Path(args.reachability_map_dir)
+            / f"{robot_spec.uid}_workspace_boundary_v2.npz"
+            if args.reachability_map_dir is not None
+            else default_boundary_surface_path(robot_spec.uid)
+        )
+        try:
+            boundary_surface = WorkspaceBoundarySurface.load(path)
+        except (FileNotFoundError, RuntimeError, ValueError) as error:
+            boundary_surface_error = str(error)
+            raise
+        return boundary_surface
 
     def refresh_creation_selection() -> None:
         if panel is None:
@@ -1801,6 +1823,34 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             panel.preset_task_status(displayed_preset_status())
             if main_renderer is not None:
                 main_renderer.update_scene(data, camera="front_view")
+                if snapshot.show_reachability_map:
+                    try:
+                        line_count = populate_workspace_boundary_surface_scene(
+                            main_renderer.scene,
+                            load_boundary_surface(),
+                            factor_lower=snapshot.workspace_boundary_distance_min,
+                            factor_upper=snapshot.workspace_boundary_distance_max,
+                            maximum_lines=2600,
+                            append=True,
+                        )
+                    except (FileNotFoundError, RuntimeError, ValueError) as error:
+                        panel.reachability_status(
+                            f"3D boundary unavailable: {error}",
+                        )
+                    else:
+                        panel.reachability_status(
+                            f"3D boundary visible ({line_count} segments)",
+                        )
+                else:
+                    panel.reachability_status("3D boundary hidden")
+                if (
+                    snapshot.creation_mode
+                    and object_layout_randomizer is not None
+                ):
+                    append_placement_region(
+                        main_renderer.scene,
+                        object_layout_randomizer.placement_region(data),
+                    )
                 panel.main_camera_frame(main_renderer.render())
                 assert wrist_renderer is not None
                 wrist_renderer.update_scene(data, camera="wrist_camera")
@@ -1873,7 +1923,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         schedule_mujoco_viewer_placement()
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
         viewer.cam.fixedcamid = front_camera_id
-        boundary_surface: WorkspaceBoundarySurface | None = None
         reachability_view_key: tuple[bool, float, float] | None = None
         base_user_geom_count = 0
 
@@ -1906,14 +1955,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     panel.reachability_status("3D boundary hidden")
                 return
             try:
-                if boundary_surface is None:
-                    path = (
-                        Path(args.reachability_map_dir)
-                        / f"{robot_spec.uid}_workspace_boundary_v2.npz"
-                        if args.reachability_map_dir is not None
-                        else default_boundary_surface_path(robot_spec.uid)
-                    )
-                    boundary_surface = WorkspaceBoundarySurface.load(path)
+                surface = load_boundary_surface()
                 with viewer.lock():
                     marker_capacity = (
                         0
@@ -1922,7 +1964,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     line_count = populate_workspace_boundary_surface_scene(
                         viewer.user_scn,
-                        boundary_surface,
+                        surface,
                         factor_lower=view_key[1],
                         factor_upper=view_key[2],
                         maximum_lines=min(

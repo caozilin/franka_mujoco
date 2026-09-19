@@ -1,0 +1,47 @@
+{
+  "format": "tasktol.custom-layout",
+  "version": 1,
+  "scene": "Geometry Region - Upright Cylinder",
+  "robot": "panda",
+  "source_seed": -1,
+  "variant_index": 0,
+  "created_at": "2026-09-19T14:20:13.829797+00:00",
+  "coordinate_frame": "mujoco_world",
+  "editable_dofs": [
+    "x",
+    "y",
+    "yaw"
+  ],
+  "objects": [
+    {
+      "name": "paper_object_cylinder_small_upright",
+      "position": [
+        0.3001384932593524,
+        0.0002864267904097279,
+        0.7199676739158289
+      ],
+      "quaternion_wxyz": [
+        1.0,
+        6.35341461709511e-17,
+        0.0,
+        0.0
+      ],
+      "yaw_rad": 0.0
+    },
+    {
+      "name": "paper_decal_cylinder_small_upright",
+      "position": [
+        0.6973731333278583,
+        -0.00045720887373115054,
+        0.67535
+      ],
+      "quaternion_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "yaw_rad": 0.0
+    }
+  ]
+}

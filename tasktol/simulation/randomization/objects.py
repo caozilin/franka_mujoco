@@ -52,10 +52,6 @@ class PandaWorkspace:
 class ObjectLayoutLimits:
     minimum_clearance_m: float = 0.05
     table_edge_margin_m: float = 0.015
-    # Position samples are Gaussian around the joint table/reach centre.  The
-    # standard deviation is a fraction of each full table span; hard geometry
-    # checks below turn it into a truncated distribution.
-    position_std_fraction: tuple[float, float] = (0.10, 0.10)
     maximum_layout_attempts: int = 96
     maximum_group_attempts: int = 2500
 
@@ -64,8 +60,6 @@ class ObjectLayoutLimits:
             raise ValueError("Object clearance must be between 0 and 0.15 m")
         if not 0.0 <= self.table_edge_margin_m <= 0.10:
             raise ValueError("Table edge margin must be between 0 and 0.10 m")
-        if len(self.position_std_fraction) != 2 or any(not 0.05 <= value <= 0.50 for value in self.position_std_fraction):
-            raise ValueError("Position standard-deviation fractions must be in [0.05, 0.50]")
         if self.maximum_layout_attempts <= 0 or self.maximum_group_attempts <= 0:
             raise ValueError("Object placement attempt limits must be positive")
 
@@ -83,10 +77,30 @@ class RandomizedObjectLayout:
     seed: int
     table_bounds_xy: np.ndarray
     planar_reach_m: tuple[float, float]
-    preferred_center_xy: np.ndarray
-    position_std_xy: np.ndarray
+    sampling_center_xy: np.ndarray
+    sampling_half_span_xy: np.ndarray
     placements: tuple[LayoutPlacement, ...]
     minimum_clearance_m: float
+
+    @property
+    def preferred_center_xy(self) -> np.ndarray:
+        """Backward-compatible alias for the former Gaussian metadata."""
+        return self.sampling_center_xy
+
+    @property
+    def position_std_xy(self) -> np.ndarray:
+        """Backward-compatible alias; now denotes the uniform half-span."""
+        return self.sampling_half_span_xy
+
+
+@dataclass(frozen=True)
+class ObjectPlacementRegion:
+    """Seeded-layout anchor envelope before object-footprint clearance."""
+
+    table_bounds_xy: np.ndarray
+    planar_reach_m: tuple[float, float]
+    table_height_m: float
+    table_edge_margin_m: float
 
 
 @dataclass(frozen=True)
@@ -112,11 +126,6 @@ _BOUND_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         (f"robocasa_saucepan_{suffix}", f"robocasa_lid_{suffix}")
         for suffix in ("002", "003", "004", "006", "008", "013")
     ),
-}
-
-_SCENE_POSITION_STD_SCALE = {
-    # Keep the precision task near its reachable pickup-to-socket placement;
-    # a small shared translation still varies the complete task case.
 }
 
 _SCENE_YAW_LIMIT_RAD = {
@@ -296,6 +305,19 @@ class ObjectLayoutRandomizer:
         table_height = float(center[2] + np.abs(rotation[2]) @ self.model.geom_size[geom_id])
         return bounds, table_height
 
+    def placement_region(self, data: mujoco.MjData) -> ObjectPlacementRegion:
+        """Return the current seeded initializer's base XY anchor envelope."""
+        table_bounds, table_height = self._table_bounds(data)
+        return ObjectPlacementRegion(
+            table_bounds_xy=table_bounds,
+            planar_reach_m=(
+                self.workspace.minimum_planar_reach_m,
+                self.workspace.planar_outer_radius(table_height),
+            ),
+            table_height_m=table_height,
+            table_edge_margin_m=self.limits.table_edge_margin_m,
+        )
+
     def _groups(self, data: mujoco.MjData) -> tuple[_GroupTemplate, ...]:
         objects = {item.body_name: item for item in self.scene_manager.layout_objects(data)}
         configured = _BOUND_GROUPS.get(self.scene_manager.current_name, ())
@@ -349,22 +371,23 @@ class ObjectLayoutRandomizer:
             return False
         return all(polygon_distance(footprint, other) >= self.limits.minimum_clearance_m for other in accepted)
 
-    def _preferred_distribution(self, table_bounds: np.ndarray, outer_reach: float) -> tuple[np.ndarray, np.ndarray]:
-        """Blend table centre with the middle of the Panda reach annulus."""
-        table_center = np.mean(table_bounds, axis=1)
-        direction_norm = float(np.linalg.norm(table_center))
-        direction = np.array((1.0, 0.0)) if direction_norm <= 1e-12 else table_center / direction_norm
-        preferred_radius = 0.5 * (self.workspace.minimum_planar_reach_m + outer_reach)
-        reach_center = preferred_radius * direction
-        preferred = 0.5 * (table_center + reach_center)
+    def _uniform_distribution(
+        self,
+        table_bounds: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return center/half-span for uniform sampling inside table margins."""
         margin = self.limits.table_edge_margin_m
-        preferred = np.clip(preferred, table_bounds[:, 0] + margin, table_bounds[:, 1] - margin)
-        span = table_bounds[:, 1] - table_bounds[:, 0]
-        standard_deviation = span * np.asarray(self.limits.position_std_fraction)
-        standard_deviation *= _SCENE_POSITION_STD_SCALE.get(
-            self.scene_manager.current_name, 1.0,
-        )
-        return preferred, standard_deviation
+        lower = table_bounds[:, 0] + margin
+        upper = table_bounds[:, 1] - margin
+        return 0.5 * (lower + upper), 0.5 * (upper - lower)
+
+    @staticmethod
+    def _sample_uniform_anchor(
+        rng: np.random.Generator,
+        center: np.ndarray,
+        half_span: np.ndarray,
+    ) -> np.ndarray:
+        return rng.uniform(center - half_span, center + half_span)
 
     def _apply_group(self, data: mujoco.MjData, group: _GroupTemplate, anchor: np.ndarray, yaw: float) -> None:
         yaw_quaternion = np.array((math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0)))
@@ -792,7 +815,9 @@ class ObjectLayoutRandomizer:
             object_group = groups[object_name]
             decal_group = groups[decal_name]
             for _ in range(self.limits.maximum_layout_attempts):
-                object_anchor = rng.normal(preferred_center, position_std)
+                object_anchor = self._sample_uniform_anchor(
+                    rng, preferred_center, position_std,
+                )
                 object_footprint = (
                     self._rotate(object_group.footprint_local, object_yaw)
                     + object_anchor
@@ -801,7 +826,9 @@ class ObjectLayoutRandomizer:
                     object_footprint, table_bounds, outer_reach, [],
                 ):
                     continue
-                decal_anchor = rng.normal(preferred_center, position_std)
+                decal_anchor = self._sample_uniform_anchor(
+                    rng, preferred_center, position_std,
+                )
                 decal_footprint = (
                     self._rotate(decal_group.footprint_local, decal_yaw)
                     + decal_anchor
@@ -1187,7 +1214,9 @@ class ObjectLayoutRandomizer:
             == (root_name,)
         )
         for _ in range(self.limits.maximum_group_attempts):
-            anchor = rng.normal(preferred_center, position_std)
+            anchor = self._sample_uniform_anchor(
+                rng, preferred_center, position_std,
+            )
             base_yaw = 0.0
             footprint = (
                 self._rotate(knob_group.footprint_local, base_yaw) + anchor
@@ -1492,7 +1521,7 @@ class ObjectLayoutRandomizer:
         self.scene_manager.activate(data, self.scene_manager.current_name)
         table_bounds, table_height = self._table_bounds(data)
         outer_reach = self.workspace.planar_outer_radius(table_height)
-        preferred_center, position_std = self._preferred_distribution(table_bounds, outer_reach)
+        sampling_center, sampling_half_span = self._uniform_distribution(table_bounds)
         if seed == -1:
             if self.scene_manager.current_name == "Insert Object":
                 self._set_nominal_insert_object_upright(data)
@@ -1502,7 +1531,7 @@ class ObjectLayoutRandomizer:
             return RandomizedObjectLayout(
                 seed, table_bounds,
                 (self.workspace.minimum_planar_reach_m, outer_reach),
-                preferred_center, position_std, (),
+                sampling_center, sampling_half_span, (),
                 self.limits.minimum_clearance_m,
             )
         if self.scene_manager.current_name == "Insert Object":
@@ -1510,7 +1539,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_insert_object_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
         if self.scene_manager.current_name in (
@@ -1522,7 +1551,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_fruit_receptacle_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
         if self.scene_manager.current_name in (
@@ -1534,7 +1563,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_paper_placement_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
         if self.scene_manager.current_name == "Color Block Stack":
@@ -1542,7 +1571,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_color_block_stack_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
         if self.scene_manager.current_name == ROUND_HANDLE_POT_PEAR_SCENE:
@@ -1550,7 +1579,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_round_handle_pot_pear_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
         if self.scene_manager.current_name == "Rotate Knob":
@@ -1558,7 +1587,7 @@ class ObjectLayoutRandomizer:
                 data,
                 self._apply_rotate_knob_layout(
                     data, seed, table_bounds, outer_reach,
-                    preferred_center, position_std,
+                    sampling_center, sampling_half_span,
                 ),
             )
 
@@ -1571,7 +1600,9 @@ class ObjectLayoutRandomizer:
             successful = True
             for group in groups:
                 for _ in range(self.limits.maximum_group_attempts):
-                    anchor = rng.normal(preferred_center, position_std)
+                    anchor = self._sample_uniform_anchor(
+                        rng, sampling_center, sampling_half_span,
+                    )
                     yaw_limit = _SCENE_YAW_LIMIT_RAD.get(
                         self.scene_manager.current_name, np.pi,
                     )
@@ -1597,7 +1628,7 @@ class ObjectLayoutRandomizer:
                     RandomizedObjectLayout(
                         seed, table_bounds,
                         (self.workspace.minimum_planar_reach_m, outer_reach),
-                        preferred_center, position_std,
+                        sampling_center, sampling_half_span,
                         tuple(LayoutPlacement(
                             tuple(member.body_name for member in group.members),
                             anchor.copy(), yaw, footprint.copy(),

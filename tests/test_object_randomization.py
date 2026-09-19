@@ -100,19 +100,21 @@ def main() -> None:
         assert np.all(radii >= shifted.planar_reach_m[0])
         assert np.all(radii <= shifted.planar_reach_m[1])
 
-    # Across seeds, layouts remain centred on the preferred manipulation
-    # region instead of filling the table like a uniform distribution.  Some
-    # samples must reach the tails so multi-object clearance remains feasible.
+    # Across seeds, accepted anchors cover the initializer's uniform table
+    # proposal instead of concentrating around a Gaussian centre.
     normalized_anchors = []
-    for seed in range(64):
+    for seed in range(256):
         layout = ObjectLayoutRandomizer(model, manager).apply(data, seed)
         normalized_anchors.extend(
-            (placement.anchor_xy - layout.preferred_center_xy) / layout.position_std_xy
+            (placement.anchor_xy - layout.sampling_center_xy)
+            / layout.sampling_half_span_xy
             for placement in layout.placements
         )
     normalized_anchors = np.asarray(normalized_anchors)
-    assert np.all(np.abs(np.mean(normalized_anchors, axis=0)) < 0.20)
-    assert np.mean(np.all(np.abs(normalized_anchors) <= 2.0, axis=1)) > 0.75
+    assert np.all(np.abs(normalized_anchors) <= 1.0 + 1e-12)
+    assert np.all(np.abs(np.mean(normalized_anchors, axis=0)) < 0.12)
+    assert np.all(np.quantile(normalized_anchors, 0.90, axis=0) > 0.55)
+    assert np.all(np.quantile(normalized_anchors, 0.10, axis=0) < -0.55)
     print("Deterministic reachable object-layout randomization checks passed")
 
 
