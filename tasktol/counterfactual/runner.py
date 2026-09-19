@@ -180,7 +180,7 @@ class CounterfactualTrialSpec:
     ] = ()
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
     # (delta-q squared, secondary objective, nominal-action EMA release).
-    sqp_loss_weights: tuple[float, float, float] = (1.0, 1.0, 0.1)
+    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
     sqp_conditioning_eta_low: float = 0.05
     sqp_conditioning_eta_high: float = 0.10
     sqp_conditioning_sigma_epsilon: float = 1.0e-12

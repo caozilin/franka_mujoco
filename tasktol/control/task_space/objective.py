@@ -68,8 +68,8 @@ class ObjectiveSettings:
     release_loss_offset: float = 0.05
     release_loss_gain: float = 0.95
     release_loss_power: float = 2.0
-    # Optional independent cost for releasing a tolerance axis in the same
-    # direction as the recent nominal action EMA.  Zero disables this term.
+    # Optional cost on only this cycle's extra tolerance release, scaled by
+    # the recent nominal-action EMA for that axis. Zero disables this term.
     ema_release_loss_weight: float = 0.0
     # Optional SVD extension; legacy presets remain unchanged.
     sigma_min_weight: float = 0.0
@@ -141,22 +141,30 @@ class ObjectiveSettings:
         cls,
         *,
         motion_weight: float = 1.0,
-        conditioning_weight: float = 1.0,
+        conditioning_weight: float = 0.0,
         eta_low: float = 0.05,
         eta_high: float = 0.10,
         sigma_epsilon: float = 1.0e-12,
         finite_difference_relative_step: float = 1.0e-5,
         ema_release_loss_weight: float = 0.1,
     ) -> "ObjectiveSettings":
-        """Minimize motion plus a conditioning safeguard."""
+        """Minimize motion with an optional conditioning safeguard.
+
+        The maintained runtime currently disables this term by default.  A
+        positive explicit weight remains available for controlled ablations.
+        """
         if not np.isfinite(motion_weight) or motion_weight < 0.0:
             raise ValueError("motion_weight must be finite and non-negative")
+        if not np.isfinite(conditioning_weight) or conditioning_weight < 0.0:
+            raise ValueError(
+                "conditioning_weight must be finite and non-negative",
+            )
         return replace(
             cls.delta_q_squared_only(),
             squared_delta_q_weight=motion_weight,
             ema_release_loss_weight=ema_release_loss_weight,
             conditioning=ConditioningSafeguardConfig(
-                enabled=True,
+                enabled=conditioning_weight > 0.0,
                 eta_low=eta_low,
                 eta_high=eta_high,
                 weight=conditioning_weight,
@@ -330,7 +338,7 @@ class TaskObjective:
         value: float,
         task: AxisTask,
     ) -> tuple[float, float]:
-        """Return the optional EMA-weighted incremental release loss."""
+        """Penalize only this cycle's extra release, scaled by action EMA."""
         ema = float(np.clip(task.ema_nominal_action, 0.0, 1.0))
         base = float(groove(value, 0.0, self.groove_loss)) + 1.0
         derivative = float(groove_derivative(value, 0.0, self.groove_loss))
@@ -470,11 +478,6 @@ class TaskObjective:
             incremental_release = self.rotation_release_step.incremental_release_coordinates(
                 state.rotation,
             )
-            nominal_release = rotation_tolerance_coordinates(
-                state.rotation,
-                self.rotation_release_step.nominal_rotation,
-                self.rotation_release_step.tolerance_frame,
-            )
         parts: dict[str, float] = {}
         for index in range(6):
             task = self.axis_tasks[index]
@@ -491,7 +494,7 @@ class TaskObjective:
                         * release_loss
                     )
                     ema_loss, _ = self._ema_release_loss(
-                        float(nominal_release[index - 3]), task,
+                        float(incremental_release[index - 3]), task,
                     )
                     parts[f"pose_{index}_ema_release"] = (
                         self.settings.ema_release_loss_weight
@@ -753,7 +756,6 @@ class TaskObjective:
         gradient = np.zeros_like(q)
         incremental_release = None
         incremental_release_jacobian = None
-        nominal_release_jacobian = None
         if self.rotation_release_step is not None:
             reference = (
                 self.rotation_release_step.release_loss_reference_rotation
@@ -766,12 +768,6 @@ class TaskObjective:
             )
             incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
                 state.rotation, reference, angular_world,
-                self.rotation_release_step.tolerance_frame,
-            )
-            nominal_release_jacobian = nominal_rotation_coordinate_jacobian(
-                state.rotation,
-                self.rotation_release_step.nominal_rotation,
-                angular_world,
                 self.rotation_release_step.tolerance_frame,
             )
         pose_jacobian = (
@@ -797,19 +793,13 @@ class TaskObjective:
                         * incremental_release_jacobian[index - 3]
                     )
                     _, ema_derivative = self._ema_release_loss(
-                        float(
-                            rotation_tolerance_coordinates(
-                                state.rotation,
-                                self.rotation_release_step.nominal_rotation,
-                                self.rotation_release_step.tolerance_frame,
-                            )[index - 3]
-                        ),
+                        float(incremental_release[index - 3]),
                         task,
                     )
                     gradient += (
                         self.settings.ema_release_loss_weight
                         * ema_derivative
-                        * nominal_release_jacobian[index - 3]
+                        * incremental_release_jacobian[index - 3]
                     )
                 continue
             weight = (

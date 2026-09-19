@@ -1154,7 +1154,11 @@ class ObjectLayoutRandomizer:
         preferred_center: np.ndarray,
         position_std: np.ndarray,
     ) -> RandomizedObjectLayout:
-        """Randomize the knob base pose, color and articulated initial angle."""
+        """Randomize the knob variant, base XY position and color.
+
+        The root yaw and articulated paddle angle always use their authored
+        nominal values so every seed presents the same initial orientation.
+        """
         root_name = next(
             name for name in self.scene_manager.active_body_names
             if name.startswith("rotate_knob_")
@@ -1184,7 +1188,7 @@ class ObjectLayoutRandomizer:
         )
         for _ in range(self.limits.maximum_group_attempts):
             anchor = rng.normal(preferred_center, position_std)
-            base_yaw = float(rng.uniform(-np.pi, np.pi))
+            base_yaw = 0.0
             footprint = (
                 self._rotate(knob_group.footprint_local, base_yaw) + anchor
             )
@@ -1197,11 +1201,7 @@ class ObjectLayoutRandomizer:
         self._apply_group(data, knob_group, anchor, base_yaw)
         qpos_id = int(self.model.jnt_qposadr[joint_id])
         dof_id = int(self.model.jnt_dofadr[joint_id])
-        initial_angle = float(rng.uniform(
-            -np.deg2rad(15.0),
-            np.deg2rad(15.0),
-        ))
-        data.qpos[qpos_id] = initial_angle
+        data.qpos[qpos_id] = self.model.qpos0[qpos_id]
         data.qvel[dof_id] = 0.0
         colors = np.array((
             (0.88, 0.12, 0.10, 1.0),

@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import numpy as np
+import mujoco
 
 from benchmark_geometry_metric_diagnostics import (
     _objective_settings,
+    _p5_sigma_min_summary,
     _rankdata,
     _release_statistics,
     _rms_derivatives,
     _spearman,
 )
-from tasktol.benchmark.metrics import EvaluationRecorder
+from tasktol.benchmark.metrics import (
+    EvaluationRecorder,
+    MultiRateEvaluationRecorder,
+)
+from tasktol.simulation.robot import RobotHandles
 
 
 def test_conditioning_profile_uses_new_safeguard_not_legacy_sigma_min() -> None:
@@ -76,3 +82,86 @@ def test_release_statistics_preserve_axes_and_avoid_signed_cancellation() -> Non
         result["pregrasp"]["final_signed_deg_xyz"],
         (-3.0, 4.0, 0.0),
     )
+
+
+def test_multirate_evaluator_records_p5_for_optimized_waypoint_only() -> None:
+    xml = """
+    <mujoco>
+      <option timestep="0.01"/>
+      <worldbody>
+        <body name="link0">
+          <joint name="j0" type="hinge" axis="0 0 1"/>
+          <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+          <body name="link1" pos="0 0 0.1">
+            <joint name="j1" type="hinge" axis="0 1 0"/>
+            <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+            <body name="link2" pos="0 0 0.1">
+              <joint name="j2" type="hinge" axis="1 0 0"/>
+              <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+              <body name="link3" pos="0 0 0.1">
+                <joint name="j3" type="hinge" axis="0 1 0"/>
+                <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+                <body name="link4" pos="0 0 0.1">
+                  <joint name="j4" type="hinge" axis="1 0 0"/>
+                  <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+                  <body name="link5" pos="0 0 0.1">
+                    <joint name="j5" type="hinge" axis="0 1 0"/>
+                    <geom type="capsule" size="0.01" fromto="0 0 0 0 0 0.1" mass="0.1"/>
+                    <site name="ee" pos="0 0 0.1"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    indices = np.arange(6)
+    handles = RobotHandles(
+        spec=None,  # Only site and arm indices are used by this evaluator test.
+        joint_ids=indices,
+        qpos_ids=indices,
+        dof_ids=indices,
+        actuator_ids=np.array([], dtype=int),
+        gripper_id=-1,
+        ee_site_id=mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "ee"),
+        finger_joint_ids=np.array([], dtype=int),
+        finger_qpos_ids=np.array([], dtype=int),
+        link_body_ids=np.array([], dtype=int),
+        joint_lower=np.full(6, -np.pi),
+        joint_upper=np.full(6, np.pi),
+    )
+    recorder = MultiRateEvaluationRecorder(model, handles, 0.1)
+    recorder.start()
+    position = data.site_xpos[handles.ee_site_id].copy()
+    rotation = data.site_xmat[handles.ee_site_id].reshape(3, 3).copy()
+    recorder.begin_control_interval(
+        position, rotation, position, rotation, np.zeros(6), interval_index=0,
+    )
+    summary = recorder.sample_physics(data, 1.0, commanded=True)
+
+    p5 = summary.optimized_10hz.p5_sigma_min_full
+    assert p5 is not None and np.isfinite(p5)
+    assert summary.actual_1khz.p5_sigma_min_full is None
+
+
+def test_p5_summary_uses_seed_paired_changes() -> None:
+    def condition(value: float) -> dict[str, object]:
+        return {"jacobian": {"p5_sigma_min_full": value}}
+
+    episodes = [
+        {"conditions": {"strict": condition(0.1), "release_30deg": condition(0.2)}},
+        {"conditions": {"strict": condition(0.2), "release_30deg": condition(0.1)}},
+    ]
+    summary = _p5_sigma_min_summary(episodes)
+
+    assert np.isclose(summary["strict_mean"], 0.15)
+    assert np.isclose(summary["release_30deg_mean"], 0.15)
+    assert np.isclose(summary["mean_seed_paired_change_percent"], 25.0)
+    assert np.isclose(summary["median_seed_paired_change_percent"], 25.0)
+    assert summary["improved_seed_count"] == 1
+    assert summary["seeds"] == 2

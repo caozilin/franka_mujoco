@@ -514,5 +514,34 @@ class PlaceFruitSequence:
             rotation = subtask_frames[-1].rotation.copy()
         return tuple(frames)
 
+    def plan_subtask(
+        self,
+        index: int,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        """Plan one fruit placement from the live subtask-boundary pose."""
+        if not 0 <= int(index) < len(self.order):
+            raise IndexError("Fruit-sequence subtask index is out of range")
+        fruit = self.order[int(index)]
+        return PlaceFruit(
+            self.model,
+            self.handles,
+            fruit=fruit,
+            receptacle="tray",
+        ).plan(
+            data,
+            current_position,
+            current_rotation,
+            limits,
+            retract_after_release=int(index) < len(self.order) - 1,
+            dwell_after_retract=False,
+            destination_offset_local_xy=(
+                0.0, -0.045 if int(index) == 0 else 0.045,
+            ),
+        )
+
 
 __all__ = ("PlaceFruit", "PlaceFruitSequence")

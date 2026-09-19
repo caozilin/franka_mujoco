@@ -25,6 +25,7 @@ from tasktol.benchmark.environment import (
     BenchmarkEnvironmentConfig,
     MuJoCoVLABenchmarkEnvironment,
 )
+from tasktol.benchmark.metrics import trajectory_percentile
 from tasktol.benchmark.runner import BenchmarkCase
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.data.task_sets import (
@@ -353,6 +354,7 @@ def _jacobian_diagnostics(
         "mean_yoshikawa": float(np.mean(y_clip)) if len(y_clip) else 0.0,
         "mean_sigma_min_full": float(np.mean(sigma_full)) if len(sigma_full) else 0.0,
         "minimum_sigma_min_full": float(np.min(sigma_full)) if len(sigma_full) else 0.0,
+        "p5_sigma_min_full": trajectory_percentile(sigma_full, 5.0),
         "mean_sigma_min_task_conditioned": (
             float(np.mean(sigma_strict)) if len(sigma_strict) else 0.0
         ),
@@ -590,6 +592,36 @@ def _median(values: list[float | None]) -> float | None:
     return float(np.median(valid)) if valid else None
 
 
+def _p5_sigma_min_summary(episodes: list[dict[str, Any]]) -> dict[str, Any]:
+    strict = np.asarray([
+        episode["conditions"]["strict"]["jacobian"]["p5_sigma_min_full"]
+        for episode in episodes
+    ], dtype=float)
+    released = np.asarray([
+        episode["conditions"]["release_30deg"]["jacobian"][
+            "p5_sigma_min_full"
+        ]
+        for episode in episodes
+    ], dtype=float)
+    paired_change_percent = 100.0 * (released - strict) / np.maximum(
+        np.abs(strict), 1.0e-12,
+    )
+    return {
+        "strict_mean": float(np.mean(strict)) if len(strict) else 0.0,
+        "release_30deg_mean": float(np.mean(released)) if len(released) else 0.0,
+        "mean_seed_paired_change_percent": (
+            float(np.mean(paired_change_percent))
+            if len(paired_change_percent) else 0.0
+        ),
+        "median_seed_paired_change_percent": (
+            float(np.median(paired_change_percent))
+            if len(paired_change_percent) else 0.0
+        ),
+        "improved_seed_count": int(np.count_nonzero(released > strict)),
+        "seeds": len(strict),
+    }
+
+
 def _boundary_peak(condition: dict[str, Any], transition: str, domain: str, key: str) -> float | None:
     matches = [
         item["domains"][domain][key]
@@ -645,6 +677,12 @@ def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "seeds": len(selected),
                 "release_task_success_rate": float(np.mean([
                     e["conditions"]["release_30deg"]["task_success"]
+                    for e in selected
+                ])),
+                "p5_sigma_min_full_mean": float(np.mean([
+                    e["conditions"]["release_30deg"]["jacobian"][
+                        "p5_sigma_min_full"
+                    ]
                     for e in selected
                 ])),
                 "boundary": _aggregate_boundaries(selected),
@@ -731,6 +769,7 @@ def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 },
             },
             "jacobian": {
+                "p5_sigma_min_full": _p5_sigma_min_summary(selected),
                 "median_frame_spearman_yoshikawa_sigma_min_full": _median([
                     condition["jacobian"]["frame_spearman_yoshikawa_sigma_min_full"]
                     for e in selected for condition in e["conditions"].values()

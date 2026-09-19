@@ -211,6 +211,7 @@ def _run_episode(
     block_max_iterations: int = 100,
     pre_tolerance_bounds_deg: np.ndarray | None = None,
     post_tolerance_bounds_deg: np.ndarray | None = None,
+    objective_settings: ObjectiveSettings | None = None,
 ) -> dict[str, object]:
     if block_initialization not in ("single", "entry_q"):
         raise ValueError("block_initialization must be 'single' or 'entry_q'")
@@ -330,7 +331,7 @@ def _run_episode(
             *rotation_tasks,
         ))
 
-    objective = ObjectiveSettings.delta_q_squared_only()
+    objective = objective_settings or ObjectiveSettings.delta_q_squared_only()
     single = IpoptIK(
         model,
         handles,

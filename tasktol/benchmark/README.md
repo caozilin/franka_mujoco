@@ -226,7 +226,9 @@ in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.
 
 The active single-step secondary objective has three weights: `Δq²`,
-conditioning (default `1.0`), and nominal-action EMA release (default `0.1`).
+conditioning (temporarily disabled, default `0.0`), and nominal-action EMA
+scaling of only that
+cycle's extra tolerance release (default `0.1`).
 Acceleration and jerk are recorded for evaluation only. Whole-stage Block
 optimization is currently disabled.
 
@@ -368,3 +370,17 @@ The no-tolerance trajectory is the master timeline. For no-tolerance frame
 nominal action, B VLA output, and B nominal action. Each output row is selected
 from the action block covering the corresponding A or B frame. The displayed
 offset is always `B with-tolerance frame - A no-tolerance frame`.
+
+## Geometric kinematic diagnostics
+
+The standard multi-rate evaluator records the full-Jacobian minimum singular
+value at optimized 10 Hz waypoints. The `optimized_10hz` trajectory summary
+contains `p5_sigma_min_full`, the linearly interpolated 5th percentile of that
+rollout's per-waypoint `sigma_min_full` samples. The benchmark episode exposes
+this as `optimized_10hz_trajectory.p5_sigma_min_full`, and task aggregation
+reports `mean_p5_sigma_min_full` across episodes. This is a per-rollout low-tail
+statistic, not the 5th percentile over seeds; higher is better. The specialized
+`benchmark_geometry_metric_diagnostics.py` also includes it in each condition
+and reports strict-versus-release seed-paired changes. P5 is computed only at
+optimized waypoints (no SVD on the high-frequency feedback path) and adds no
+solver loss term.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import numpy as np
 from PIL import Image, ImageTk
@@ -37,6 +37,11 @@ from ..data.task_sets import (
     tasks_for_scene_choice,
 )
 from ..simulation.robots import ROBOT_LABELS, ROBOT_UID_BY_LABEL, get_robot_spec
+from ..simulation.layouts import (
+    list_named_custom_layouts,
+    named_custom_layout_path,
+    validate_custom_layout_name,
+)
 from .window_layout import (
     CAMERAS_WINDOW_TITLE,
     MAIN_WINDOW_TITLE,
@@ -45,6 +50,15 @@ from .window_layout import (
     load_layout,
     place_window_right_of,
 )
+
+
+@dataclass(frozen=True)
+class LayoutEditCommand:
+    kind: str
+    x: float | None = None
+    y: float | None = None
+    yaw_deg: float | None = None
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +103,8 @@ class InputSnapshot:
     boundary_unreachable_placement: bool
     workspace_boundary_distance_min: float
     workspace_boundary_distance_max: float
+    creation_mode: bool
+    layout_edit_commands: tuple[LayoutEditCommand, ...]
 
 
 class KeyboardPanel:
@@ -135,7 +151,7 @@ class KeyboardPanel:
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
     LOSS_CHOICES = {
-        "Δq² + conditioning + EMA release": (
+        "Δq² + EMA release (conditioning off)": (
             "delta_q_squared_conditioning_safeguard"
         ),
     }
@@ -158,6 +174,7 @@ class KeyboardPanel:
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self._execute_preset_task = False
         self._reset_scene_requested = False
+        self._layout_edit_commands: list[LayoutEditCommand] = []
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
         if self._objective_weights.shape != (8,):
             raise ValueError("Expected eight objective weights.")
@@ -165,13 +182,14 @@ class KeyboardPanel:
             raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
         self._initial_loss_profile = initial_loss_profile
         new_weights = (
-            np.array((1.0, 1.0, 0.1), dtype=float)
+            np.array((1.0, 0.0, 0.1), dtype=float)
             if initial_sqp_loss_weights is None
             else np.asarray(initial_sqp_loss_weights, dtype=float)
         )
         if new_weights.shape != (3,) or not np.all(np.isfinite(new_weights)):
             raise ValueError("Expected three finite new SQP loss weights.")
         self._sqp_loss_weights = np.clip(new_weights, 0.0, 1000.0)
+        self._sqp_loss_weights[1] = 0.0
         self.active_dofs = np.ones(6, dtype=bool)
         self.active_stage = 0
         self._transition_source_stage = 0
@@ -289,6 +307,12 @@ class KeyboardPanel:
         self._workspace_boundary_distance_min_value = 1.0
         self._workspace_boundary_distance_max_value = 1.0
         self._reachability_status = tk.StringVar(master=self.root, value="map hidden")
+        self._creation_mode = tk.BooleanVar(master=self.root, value=False)
+        self._layout_selection = tk.StringVar(master=self.root, value="no selection")
+        self._layout_x = tk.StringVar(master=self.root, value="0.0000")
+        self._layout_y = tk.StringVar(master=self.root, value="0.0000")
+        self._layout_yaw = tk.StringVar(master=self.root, value="0.00")
+        self._layout_library_name = tk.StringVar(master=self.root, value="")
         self._teleop_speed_scale = tk.StringVar(master=self.root, value="5.00")
         self._teleop_speed_scale_value = 5.0
         self._stage_editor_name = tk.StringVar(master=self.root, value=self.STAGE_NAMES[0])
@@ -376,6 +400,61 @@ class KeyboardPanel:
         self._teleop_speed_entry.bind("<KeyPress>", self._weight_entry_keypress)
         self._teleop_speed_entry.bind("<Return>", lambda _event: self.root.focus_force())
 
+        creation_row = tk.Frame(controls, bg="#24313f")
+        creation_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(5, 0))
+        self._creation_toggle = tk.Checkbutton(
+            creation_row, text="CREATION MODE", variable=self._creation_mode,
+            command=self._on_creation_mode_changed,
+            font=("Segoe UI", 9, "bold"), fg="#f5b041", bg="#24313f",
+            activebackground="#24313f", activeforeground="#f5b041",
+            selectcolor="#18202a",
+        )
+        self._creation_toggle.pack(side="left")
+        tk.Label(
+            creation_row, textvariable=self._layout_selection,
+            font=("Consolas", 8), fg="#85c1e9", bg="#24313f", width=25,
+            anchor="w",
+        ).pack(side="left", padx=(8, 4))
+        self._layout_entries: list[tk.Entry] = []
+        for label, variable, width in (
+            ("X", self._layout_x, 8), ("Y", self._layout_y, 8),
+            ("Yaw°", self._layout_yaw, 7),
+        ):
+            tk.Label(
+                creation_row, text=label, font=("Segoe UI", 8),
+                fg="#aab7c4", bg="#24313f",
+            ).pack(side="left", padx=(4, 2))
+            entry = tk.Entry(
+                creation_row, textvariable=variable, width=width,
+                justify="right", font=("Consolas", 8), state="disabled",
+            )
+            entry.pack(side="left")
+            entry.bind("<Return>", lambda _event: self._queue_layout_numeric_apply())
+            self._layout_entries.append(entry)
+        self._layout_apply_button = tk.Button(
+            creation_row, text="APPLY", width=6,
+            command=self._queue_layout_numeric_apply, state="disabled",
+        )
+        self._layout_apply_button.pack(side="left", padx=(5, 2))
+        tk.Button(
+            creation_row, text="RESET", width=7,
+            command=lambda: self._queue_layout_command("reset"),
+        ).pack(side="left", padx=(2, 0))
+        self._layout_library_selector = ttk.Combobox(
+            creation_row, textvariable=self._layout_library_name,
+            values=(), state="readonly", width=15,
+        )
+        self._layout_library_selector.pack(side="left", padx=(5, 2))
+        tk.Button(
+            creation_row, text="IMPORT", width=7,
+            command=self._request_layout_import,
+        ).pack(side="left", padx=(2, 0))
+        tk.Button(
+            creation_row, text="EXPORT", width=7,
+            command=self._request_layout_export,
+        ).pack(side="left", padx=(2, 0))
+        self.refresh_layout_names()
+
         actions = tk.Frame(self.root, bg="#18202a")
         actions.grid(row=3, column=0, sticky="ew", padx=12, pady=4)
         actions.columnconfigure(0, weight=1)
@@ -401,7 +480,7 @@ class KeyboardPanel:
             values=ROBOT_LABELS, state="readonly", width=18,
         )
         self._robot_selector.pack(side="left")
-        self._robot_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
+        self._robot_selector.bind("<<ComboboxSelected>>", self._on_robot_selected)
         tk.Label(controller_row, text="Task:", font=("Segoe UI", 9), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(14, 5))
         self._preset_task_selector = ttk.Combobox(
             controller_row, textvariable=self._preset_task_name,
@@ -590,7 +669,7 @@ class KeyboardPanel:
         ]
         self._sqp_loss_weight_entries = []
         for label, variable in zip(
-            ("Δq²", "conditioning", "EMA release"),
+            ("Δq²", "conditioning (off)", "EMA release"),
             self._sqp_loss_weight_vars,
             strict=True,
         ):
@@ -607,6 +686,17 @@ class KeyboardPanel:
             entry.bind("<Return>", lambda _event: self.root.focus_force())
             self._sqp_loss_weight_entries.append(entry)
         self._update_loss_profile_widget_state()
+        self._nominal_action_ema = np.full(3, np.nan)
+        self._ema_release_state = tk.StringVar(
+            value="EMA  Rx --  Ry --  Rz --",
+        )
+        tk.Label(
+            loss_weights_row,
+            textvariable=self._ema_release_state,
+            font=("Consolas", 8, "bold"),
+            fg="#58d68d",
+            bg="#18202a",
+        ).pack(side="left", padx=(12, 0))
         # Read-only live value of 0.05 + 0.95*a^2.  It is redrawn with the
         # penalty chart every telemetry cycle, but is deliberately not an
         # Entry because it is optimizer output rather than a user setting.
@@ -700,6 +790,12 @@ class KeyboardPanel:
         self.viewer.protocol("WM_DELETE_WINDOW", self.close)
         self.main_image = tk.Label(self.viewer, bg="#101820")
         self.main_image.pack(fill="both", expand=True)
+        self.main_image.bind("<ButtonPress-1>", self._on_layout_pointer_down)
+        self.main_image.bind("<B1-Motion>", self._on_layout_pointer_drag)
+        self.main_image.bind("<ButtonRelease-1>", self._on_layout_pointer_up)
+        self.main_image.bind("<MouseWheel>", self._on_layout_mouse_wheel)
+        self.main_image.bind("<Button-4>", lambda event: self._on_layout_wheel_step(event, 1))
+        self.main_image.bind("<Button-5>", lambda event: self._on_layout_wheel_step(event, -1))
         self._refresh_camera_state()
         self.root.update_idletasks()
         self.root.after_idle(self._place_initial_windows)
@@ -724,6 +820,143 @@ class KeyboardPanel:
         self._main_photo = ImageTk.PhotoImage(Image.fromarray(main_rgb))
 
         self.main_image.configure(image=self._main_photo)
+
+    def _image_coordinates(self, event: tk.Event[tk.Misc]) -> tuple[float, float] | None:
+        if self._main_photo is None:
+            return None
+        width, height = self._main_photo.width(), self._main_photo.height()
+        left = 0.5 * (self.main_image.winfo_width() - width)
+        top = 0.5 * (self.main_image.winfo_height() - height)
+        x, y = float(event.x) - left, float(event.y) - top
+        if not (0.0 <= x < width and 0.0 <= y < height):
+            return None
+        return x / width, y / height
+
+    def _on_layout_pointer_down(self, event: tk.Event[tk.Misc]) -> None:
+        if not self._creation_mode.get():
+            return
+        point = self._image_coordinates(event)
+        if point is not None:
+            self._layout_edit_commands.append(LayoutEditCommand("select", *point))
+
+    def _on_layout_pointer_drag(self, event: tk.Event[tk.Misc]) -> None:
+        if not self._creation_mode.get():
+            return
+        point = self._image_coordinates(event)
+        if point is not None:
+            self._layout_edit_commands.append(LayoutEditCommand("drag", *point))
+
+    def _on_layout_pointer_up(self, _event: tk.Event[tk.Misc]) -> None:
+        if self._creation_mode.get():
+            self._layout_edit_commands.append(LayoutEditCommand("release"))
+
+    def _on_layout_mouse_wheel(self, event: tk.Event[tk.Misc]) -> None:
+        self._on_layout_wheel_step(event, 1 if event.delta > 0 else -1)
+
+    def _on_layout_wheel_step(self, _event: tk.Event[tk.Misc], direction: int) -> None:
+        if self._creation_mode.get():
+            self._layout_edit_commands.append(LayoutEditCommand(
+                "rotate", yaw_deg=5.0 * direction,
+            ))
+
+    def _queue_layout_command(self, kind: str, *, name: str | None = None) -> None:
+        if self._creation_mode.get() or kind in {"import", "export"}:
+            self._layout_edit_commands.append(LayoutEditCommand(kind, name=name))
+
+    def refresh_layout_names(self, selected: str | None = None) -> None:
+        names = list_named_custom_layouts(self._scene_name.get())
+        self._layout_library_selector.configure(values=names)
+        choice = selected if selected in names else (
+            self._layout_library_name.get()
+            if self._layout_library_name.get() in names else ""
+        )
+        if not choice and names:
+            choice = names[0]
+        self._layout_library_name.set(choice)
+
+    def _request_layout_import(self) -> None:
+        name = self._layout_library_name.get()
+        if not name:
+            messagebox.showinfo(
+                "Import custom layout",
+                "No saved layout exists for the current scene and robot.",
+                parent=self.root,
+            )
+            return
+        self._queue_layout_command("import", name=name)
+
+    def _request_layout_export(self) -> None:
+        proposed = self._layout_library_name.get() or "layout_01"
+        name = simpledialog.askstring(
+            "Export custom layout",
+            "Layout name (letters, numbers, '.', '_' or '-'):",
+            initialvalue=proposed,
+            parent=self.root,
+        )
+        if name is None:
+            return
+        try:
+            name = validate_custom_layout_name(name)
+        except ValueError as error:
+            messagebox.showerror(
+                "Invalid layout name", str(error), parent=self.root,
+            )
+            return
+        path = named_custom_layout_path(self._scene_name.get(), name)
+        action = "Overwrite" if path.exists() else "Export"
+        if not messagebox.askyesno(
+            "Confirm layout export",
+            f"{action} layout '{name}'?\n\n{path}",
+            parent=self.root,
+        ):
+            return
+        self._queue_layout_command("export", name=name)
+
+    def _queue_layout_numeric_apply(self) -> None:
+        if not self._creation_mode.get():
+            return
+        try:
+            x, y, yaw = (
+                float(self._layout_x.get()), float(self._layout_y.get()),
+                float(self._layout_yaw.get()),
+            )
+            if not np.isfinite((x, y, yaw)).all():
+                raise ValueError
+        except ValueError:
+            for entry in self._layout_entries:
+                entry.configure(bg="#ffd6d6")
+            return
+        for entry in self._layout_entries:
+            entry.configure(bg="#ffffff")
+        self._layout_edit_commands.append(LayoutEditCommand(
+            "set_pose", x=x, y=y, yaw_deg=yaw,
+        ))
+
+    def _on_creation_mode_changed(self) -> None:
+        enabled = bool(self._creation_mode.get())
+        self._domain_seed_entry.configure(state="disabled" if enabled else "normal")
+        self._layout_apply_button.configure(state="normal" if enabled else "disabled")
+        for entry in self._layout_entries:
+            entry.configure(state="normal" if enabled else "disabled")
+        self._layout_edit_commands.append(LayoutEditCommand(
+            "enter" if enabled else "exit",
+        ))
+        if enabled:
+            self.refresh_layout_names()
+        self._preset_task_status.set(
+            "creation mode: click + drag XY, wheel rotates yaw"
+            if enabled else "creation layout retained"
+        )
+
+    def set_layout_selection(
+        self, name: str | None, x: float = 0.0, y: float = 0.0,
+        yaw_deg: float = 0.0,
+    ) -> None:
+        self._layout_selection.set(name or "no selection")
+        if name is not None:
+            self._layout_x.set(f"{x:.4f}")
+            self._layout_y.set(f"{y:.4f}")
+            self._layout_yaw.set(f"{yaw_deg:.2f}")
 
     def camera_frames(self, wrist_rgb: np.ndarray, side_rgb: np.ndarray) -> None:
         """Update the wrist and fixed tabletop-side camera previews together."""
@@ -771,8 +1004,8 @@ class KeyboardPanel:
         legacy = False
         for entry in self._weight_entries:
             entry.configure(state="normal" if legacy else "disabled")
-        for entry in self._sqp_loss_weight_entries:
-            entry.configure(state="normal")
+        for index, entry in enumerate(self._sqp_loss_weight_entries):
+            entry.configure(state="disabled" if index == 1 else "normal")
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         """Draw position and axis-angle errors as two compact 3-row columns."""
@@ -945,9 +1178,17 @@ class KeyboardPanel:
         self._preset_task_selector.configure(values=values)
         self._preset_task_name.set(values[0])
         self._preset_task_status.set("idle")
+        self.refresh_layout_names()
+        self.root.focus_force()
+
+    def _on_robot_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
+        self.refresh_layout_names()
         self.root.focus_force()
     def _request_preset_task(self) -> None:
         if self._preset_task_name.get() != "(no preset task)":
+            if self._creation_mode.get():
+                self._creation_mode.set(False)
+                self._on_creation_mode_changed()
             self._execute_preset_task = True
             self._preset_task_status.set("queued")
         self.root.focus_force()
@@ -1256,6 +1497,9 @@ class KeyboardPanel:
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
         execute_preset, self._execute_preset_task = self._execute_preset_task, False
+        layout_commands, self._layout_edit_commands = (
+            tuple(self._layout_edit_commands), []
+        )
         capture_target_stage, self._capture_tolerance_target_stage = self._capture_tolerance_target_stage, None
         capture_frame_stage, self._capture_tolerance_frame_stage = self._capture_tolerance_frame_stage, None
         self._commit_stage_editor()
@@ -1266,6 +1510,13 @@ class KeyboardPanel:
             except ValueError:
                 pass
         for index, variable in enumerate(self._sqp_loss_weight_vars):
+            if index == 1:
+                # The maintained UI path temporarily excludes conditioning
+                # from the optimizer. Keep snapshots and recorded metadata at
+                # zero even if an older saved/default value reaches the panel.
+                self._sqp_loss_weights[index] = 0.0
+                variable.set("0")
+                continue
             try:
                 value = float(variable.get())
                 if np.isfinite(value):
@@ -1317,10 +1568,18 @@ class KeyboardPanel:
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
         loss_profile = self._loss_profile.get()
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
+
+    def set_creation_locked(self, locked: bool) -> None:
+        state = "disabled" if locked else "normal"
+        self._creation_toggle.configure(state=state)
+        if self._creation_mode.get():
+            self._layout_apply_button.configure(state=state)
+            for entry in self._layout_entries:
+                entry.configure(state=state)
 
     def reachability_status(self, status: str) -> None:
         self._reachability_status.set(status)
@@ -1347,7 +1606,7 @@ class KeyboardPanel:
         )
         self._draw_evaluation_chart(summary)
 
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, release_loss_multipliers: np.ndarray | None = None) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, release_loss_multipliers: np.ndarray | None = None, nominal_action_ema: np.ndarray | None = None) -> None:
         live_multipliers = np.asarray(
             np.full(3, np.nan)
             if release_loss_multipliers is None else release_loss_multipliers,
@@ -1356,6 +1615,21 @@ class KeyboardPanel:
         if live_multipliers.shape != (3,):
             raise ValueError("Release-loss display requires Rx/Ry/Rz multipliers.")
         self._release_loss_multipliers = live_multipliers.copy()
+        live_ema = np.asarray(
+            np.full(3, np.nan)
+            if nominal_action_ema is None else nominal_action_ema,
+            dtype=float,
+        )
+        if live_ema.shape != (3,):
+            raise ValueError("EMA display requires Rx/Ry/Rz values.")
+        self._nominal_action_ema = live_ema.copy()
+        ema_fields = "  ".join(
+            f"{axis} {value:.3f}" if np.isfinite(value) else f"{axis} --"
+            for axis, value in zip(
+                ("Rx", "Ry", "Rz"), live_ema, strict=True,
+            )
+        )
+        self._ema_release_state.set(f"EMA  {ema_fields}")
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]

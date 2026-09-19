@@ -70,6 +70,8 @@ class StackColoredBlocks:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        _level: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         body_names = {
             color: f"stack_cube_{color}" for color in self.order
@@ -138,6 +140,8 @@ class StackColoredBlocks:
         release_clearance_m = _RELEASE_CLEARANCE_M
 
         for level, color in enumerate(self.order[1:], start=1):
+            if _level is not None and level != _level:
+                continue
             body_name = body_names[color]
             geom_name = geom_names[color]
             geom_id = _required_id(
@@ -274,6 +278,25 @@ class StackColoredBlocks:
             start_rotation = placement_rotation
 
         return tuple(frames)
+
+    def plan_subtask(
+        self,
+        index: int,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        """Plan one stack level from the live boundary pose and scene."""
+        if not 0 <= int(index) < len(self.order) - 1:
+            raise IndexError("Color-stack subtask index is out of range")
+        return self.plan(
+            data,
+            current_position,
+            current_rotation,
+            limits,
+            _level=int(index) + 1,
+        )
 
 
 __all__ = ("StackColoredBlocks",)

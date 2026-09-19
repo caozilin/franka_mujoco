@@ -146,6 +146,7 @@ def _aggregate(
             for name in (
                 "mean_yoshikawa",
                 "mean_sigma_min_full",
+                "p5_sigma_min_full",
                 "mean_sigma_min_task_conditioned",
                 "minimum_sigma_min_task_conditioned",
             ):

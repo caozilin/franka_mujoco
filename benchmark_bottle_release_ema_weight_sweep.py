@@ -58,6 +58,7 @@ def _run_job(
     task_id: str,
     seed: int,
     ema_weight: float,
+    conditioning_weight: float,
     output_root: str,
 ) -> dict[str, Any]:
     os.environ.update(THREAD_ENV)
@@ -78,9 +79,13 @@ def _run_job(
             "release_30deg",
             output_dir,
             robot_uid="panda",
-            objective_profile="delta_q_sigma_min",
+            objective_profile=(
+                "delta_q_conditioning"
+                if conditioning_weight > 0.0
+                else "delta_q_sigma_min"
+            ),
             objective_motion_weight=1.0,
-            objective_sigma_min_weight=0.0,
+            objective_sigma_min_weight=conditioning_weight,
             objective_sigma_min_length_scale_m=1.0,
             objective_ema_release_loss_weight=ema_weight,
         )
@@ -88,6 +93,7 @@ def _run_job(
             "task_id": task_id,
             "seed": seed,
             "ema_weight": ema_weight,
+            "conditioning_weight": conditioning_weight,
             "completed": True,
             "elapsed_s": time.perf_counter() - started,
             "result": result,
@@ -97,6 +103,7 @@ def _run_job(
             "task_id": task_id,
             "seed": seed,
             "ema_weight": ema_weight,
+            "conditioning_weight": conditioning_weight,
             "completed": False,
             "elapsed_s": time.perf_counter() - started,
             "error": f"{type(error).__name__}: {error}",
@@ -176,6 +183,10 @@ def _summary(
                         record["result"]["jacobian"]["mean_sigma_min_full"]
                         for record in completed
                     ])),
+                    "mean_p5_sigma_min_full": float(np.mean([
+                        record["result"]["jacobian"]["p5_sigma_min_full"]
+                        for record in completed
+                    ])),
                     "mean_elapsed_s": float(np.mean([
                         record["elapsed_s"] for record in completed
                     ])),
@@ -220,6 +231,7 @@ def main() -> None:
     parser.add_argument(
         "--weights", type=float, nargs="+", default=list(DEFAULT_WEIGHTS),
     )
+    parser.add_argument("--conditioning-weight", type=float, default=0.0)
     parser.add_argument(
         "--output-dir", type=Path,
         default=Path("analysis_results/bottle_release_ema_weight_sweep"),
@@ -230,12 +242,17 @@ def main() -> None:
         raise ValueError("seeds and workers must be positive")
     if not weights or any(value < 0.0 or not np.isfinite(value) for value in weights):
         raise ValueError("weights must be finite and non-negative")
+    if (
+        not np.isfinite(args.conditioning_weight)
+        or args.conditioning_weight < 0.0
+    ):
+        raise ValueError("conditioning-weight must be finite and non-negative")
     missing = set(TASK_IDS) - set(_task_map())
     if missing:
         raise ValueError(f"Missing bottle tasks: {sorted(missing)}")
 
     jobs = [
-        (task_id, seed, weight)
+        (task_id, seed, weight, args.conditioning_weight)
         for task_id in TASK_IDS
         for weight in weights
         for seed in range(args.seeds)
@@ -245,9 +262,14 @@ def main() -> None:
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = {
             pool.submit(
-                _run_job, task_id, seed, weight, str(args.output_dir),
+                _run_job,
+                task_id,
+                seed,
+                weight,
+                args.conditioning_weight,
+                str(args.output_dir),
             ): (task_id, seed, weight)
-            for task_id, seed, weight in jobs
+            for task_id, seed, weight, conditioning_weight in jobs
         }
         for index, future in enumerate(as_completed(futures), start=1):
             record = future.result()
@@ -270,6 +292,7 @@ def main() -> None:
         "objective": {
             "squared_delta_q_weight": 1.0,
             "sigma_min_weight": 0.0,
+            "conditioning_weight": args.conditioning_weight,
             "release_loss_weight": 0.0,
             "ema_release_loss_weight": "sweep",
         },

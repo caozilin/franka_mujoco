@@ -16,6 +16,25 @@ POSITION_TOLERANCE_M = 0.01
 ROTATION_TOLERANCE_RAD = 0.10
 
 
+def trajectory_percentile(values: np.ndarray, percentile: float) -> float:
+    """Return a linearly interpolated percentile over one trajectory's samples.
+
+    Empty trajectories map to ``0.0``, matching the benchmark's other empty
+    metric summaries. Non-finite or multidimensional inputs are rejected so a
+    caller cannot accidentally mix trajectories or silently hide invalid FK.
+    """
+    samples = np.asarray(values, dtype=float)
+    if samples.ndim != 1:
+        raise ValueError("Trajectory metric samples must be one-dimensional")
+    if not np.isfinite(percentile) or not 0.0 <= percentile <= 100.0:
+        raise ValueError("percentile must be finite and in [0, 100]")
+    if not np.all(np.isfinite(samples)):
+        raise ValueError("Trajectory metric samples must be finite")
+    if not len(samples):
+        return 0.0
+    return float(np.percentile(samples, percentile, method="linear"))
+
+
 def interpolate_pose_reference(
     start_position: np.ndarray,
     start_rotation: np.ndarray,
@@ -43,6 +62,7 @@ class EvaluationSummary:
     mean_manipulability: float = 0.0
     exceed_tolerances: int = 0
     mean_joint_movement_rad: float = 0.0
+    p5_sigma_min_full: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -65,6 +85,7 @@ class BenchmarkEpisodeResult:
     policy_calls: int = 0
     mean_policy_latency_ms: float = 0.0
     p95_policy_latency_ms: float = 0.0
+    optimized_10hz_trajectory: EvaluationSummary = EvaluationSummary()
 
     def as_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -87,6 +108,7 @@ class BenchmarkSummary:
     mean_joint_jerk_rad_s3: float
     mean_manipulability: float
     mean_policy_latency_ms: float
+    mean_p5_sigma_min_full: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -110,10 +132,16 @@ def aggregate_episode_results(
             mean_joint_jerk_rad_s3=0.0,
             mean_manipulability=0.0,
             mean_policy_latency_ms=0.0,
+            mean_p5_sigma_min_full=0.0,
         )
     count = len(results)
     successes = sum(result.success for result in results)
     collisions = sum(result.collision_count > 0 for result in results)
+    p5_sigma_min_values = [
+        result.optimized_10hz_trajectory.p5_sigma_min_full
+        for result in results
+        if result.optimized_10hz_trajectory.p5_sigma_min_full is not None
+    ]
     return BenchmarkSummary(
         episodes=count,
         successes=successes,
@@ -142,6 +170,9 @@ def aggregate_episode_results(
         mean_policy_latency_ms=float(np.mean([
             result.mean_policy_latency_ms for result in results
         ])),
+        mean_p5_sigma_min_full=(
+            float(np.mean(p5_sigma_min_values)) if p5_sigma_min_values else 0.0
+        ),
     )
 
 
@@ -158,6 +189,7 @@ class EvaluationRecorder:
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
         self._sums = np.zeros(6)
+        self._sigma_min_full_samples: list[float] = []
         self._exceeded = 0
         self.last_acceleration_norm = 0.0
         self.last_jerk_norm = 0.0
@@ -175,6 +207,7 @@ class EvaluationRecorder:
         self.summary = EvaluationSummary()
         self._previous_q = self._previous_velocity = self._previous_acceleration = None
         self._sums.fill(0.0)
+        self._sigma_min_full_samples.clear()
         self._exceeded = 0
         self.last_acceleration_norm = 0.0
         self.last_jerk_norm = 0.0
@@ -194,9 +227,15 @@ class EvaluationRecorder:
         dt: float,
         *,
         commanded: bool,
+        sigma_min_full: float | None = None,
     ) -> EvaluationSummary:
         if not self.recording:
             return self.summary
+        if sigma_min_full is not None:
+            sigma_min_full = float(sigma_min_full)
+            if not np.isfinite(sigma_min_full) or sigma_min_full < 0.0:
+                raise ValueError("sigma_min_full must be finite and non-negative")
+            self._sigma_min_full_samples.append(sigma_min_full)
         # ``commanded`` is retained for call-site compatibility and metadata;
         # measurement is deliberately controller-independent, so every frame
         # inside the recording window contributes to the statistics.
@@ -238,7 +277,18 @@ class EvaluationRecorder:
             self._sums[5] / (count - 1)
             if count > 1 else 0.0
         )
-        self.summary = EvaluationSummary(count, *means[:5], self._exceeded, means[5])
+        self.summary = EvaluationSummary(
+            count,
+            *means[:5],
+            self._exceeded,
+            means[5],
+            p5_sigma_min_full=(
+                trajectory_percentile(
+                    np.asarray(self._sigma_min_full_samples), 5.0,
+                )
+                if self._sigma_min_full_samples else None
+            ),
+        )
         return self.summary
 
 
@@ -479,7 +529,10 @@ class MultiRateEvaluationRecorder:
     def _joint_state_metrics(
         self,
         q: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, float]:
+        *,
+        include_sigma_min: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray, float, float | None]:
+        """Evaluate one joint waypoint, optionally including full-Jacobian σmin."""
         self._scratch.qpos[self.handles.qpos_ids] = q
         mujoco.mj_forward(self.model, self._scratch)
         position, rotation = ee_pose(self._scratch, self.handles)
@@ -493,7 +546,11 @@ class MultiRateEvaluationRecorder:
         ))
         determinant = float(np.linalg.det(jacobian @ jacobian.T))
         manipulability = float(np.sqrt(np.clip(determinant, 0.0, 1.0)))
-        return position, rotation, manipulability
+        sigma_min_full = (
+            float(np.linalg.svd(jacobian, compute_uv=False)[-1])
+            if include_sigma_min else None
+        )
+        return position, rotation, manipulability, sigma_min_full
 
     def sample_physics(
         self,
@@ -543,9 +600,12 @@ class MultiRateEvaluationRecorder:
                 self._downsample_dt,
                 commanded=commanded,
             )
-            filtered_position, filtered_rotation, filtered_manipulability = (
-                self._joint_state_metrics(filtered_q)
-            )
+            (
+                filtered_position,
+                filtered_rotation,
+                filtered_manipulability,
+                _,
+            ) = self._joint_state_metrics(filtered_q)
             self._filtered_100hz.sample(
                 reference_position,
                 reference_rotation,
@@ -573,8 +633,14 @@ class MultiRateEvaluationRecorder:
                 commanded=True,
             )
             if self._optimized_q is not None:
-                position, rotation, manipulability = self._joint_state_metrics(
-                    self._optimized_q
+                (
+                    position,
+                    rotation,
+                    manipulability,
+                    sigma_min_full,
+                ) = self._joint_state_metrics(
+                    self._optimized_q,
+                    include_sigma_min=True,
                 )
                 self._optimized.sample(
                     self._reference_goal_position,
@@ -585,6 +651,7 @@ class MultiRateEvaluationRecorder:
                     manipulability,
                     self.control_dt,
                     commanded=True,
+                    sigma_min_full=sigma_min_full,
                 )
                 self._derivative_traces["optimized_10hz"].append((
                     self._control_interval_index,

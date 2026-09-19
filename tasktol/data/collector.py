@@ -407,7 +407,10 @@ def _home_rotation_vector(config: CollectionConfig) -> np.ndarray:
 
 def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str, Any]:
     """Return fields that are invariant across every episode of this task."""
-    weights = ObjectiveSettings.reference_defaults()
+    # Demonstrations use the maintained single-step IPOPT profile. All six
+    # Cartesian axes are Specific during collection, so the EMA release term
+    # is structurally inactive but remains part of the recorded configuration.
+    weights = ObjectiveSettings.delta_q_squared_conditioning_safeguard()
     tracker = JointReferenceTrackerSettings()
     tolerance_profiles = task_rotation_tolerance_profiles(config.task)
     return {
@@ -484,6 +487,12 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             "method": "IPOPT constrained NLP with all six Cartesian axes Specific",
             "max_iterations": _DATASET_SQP_SETTINGS.max_iterations,
             "max_time_s": None,
+            "loss_profile": "delta_q_squared_conditioning_safeguard",
+            "loss_weights": {
+                "delta_q_squared": weights.squared_delta_q_weight,
+                "conditioning": weights.conditioning.weight,
+                "ema_release": weights.ema_release_loss_weight,
+            },
             "objective_weights": {
                 "position": weights.position_weight,
                 "rotation": weights.rotation_weight,
@@ -828,7 +837,7 @@ def _collect_episode(
         model,
         controller_handles,
         _DATASET_SQP_SETTINGS,
-        ObjectiveSettings.reference_defaults(),
+        ObjectiveSettings.delta_q_squared_conditioning_safeguard(),
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
@@ -881,6 +890,10 @@ def _collect_episode(
             if frame_index == 0:
                 planned_action = first_action
             else:
+                if executor.needs_subtask_plan:
+                    executor.plan_next_subtask(
+                        data, target.position, target.rotation,
+                    )
                 planned_action = (
                     executor.trajectory_action()
                     if executor.active else None

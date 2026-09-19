@@ -36,14 +36,14 @@ class RoundHandlePotPearSequence:
             expected_kind="cylindrical",
         ).plan(data, current_position, current_rotation, limits)
 
-    def plan_remaining_subtasks(
+    def plan_pear_subtask(
         self,
         data: mujoco.MjData,
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
-        pear_frames = PlaceFruit(
+        return PlaceFruit(
             self.model,
             self.handles,
             fruit="pear",
@@ -57,6 +57,14 @@ class RoundHandlePotPearSequence:
             retract_after_release=True,
             dwell_after_retract=False,
         )
+
+    def plan_close_subtask(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
         close_frames = ManipulatePotLid(
             self.model,
             self.handles,
@@ -64,9 +72,25 @@ class RoundHandlePotPearSequence:
             expected_kind="cylindrical",
         ).plan(
             data,
-            pear_frames[-1].position,
-            pear_frames[-1].rotation,
+            current_position,
+            current_rotation,
             limits,
+        )
+        return tuple(close_frames)
+
+    def plan_remaining_subtasks(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+        limits: MotionLimits,
+    ) -> tuple[TaskFrame, ...]:
+        """Compatibility helper for callers that explicitly request a preview."""
+        pear_frames = self.plan_pear_subtask(
+            data, current_position, current_rotation, limits,
+        )
+        close_frames = self.plan_close_subtask(
+            data, pear_frames[-1].position, pear_frames[-1].rotation, limits,
         )
         return (*pear_frames, *close_frames)
 

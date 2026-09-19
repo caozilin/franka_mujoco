@@ -36,9 +36,9 @@ class AxisTask:
     # memory) so a newly-started VLA command is never delayed by the filter.
     instantaneous_activity: float = 0.0
     # Stage-local EMA magnitude of the most recent nominal rotational action.
-    # This is normalized to [0, 1] by RotationalToleranceState and is used by
-    # the optional release-cost term.  It is deliberately independent from
-    # the filtered intent preference above.
+    # This is normalized to [0, 1] by RotationalToleranceState and scales the
+    # optional loss on this cycle's additional tolerance release. It is
+    # independent from the filtered intent preference above.
     ema_nominal_action: float = 0.0
     # Optional absolute pose-error bounds shared by every optimizer backend.
     absolute_lower: float | None = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
+from typing import Callable
 
 import mujoco
 import numpy as np
@@ -245,6 +246,11 @@ class PresetTaskExecutor:
         self._last_trajectory_command: TaskCommand | None = None
         self._last_gripper_closed = False
         self._end_at_release = False
+        self._pending_subtask_planners: list[Callable[
+            [mujoco.MjData, np.ndarray, np.ndarray, MotionLimits],
+            tuple[TaskFrame, ...],
+        ]] = []
+        self.subtask_index = 0
         self.last_planning_stats: dict[str, object] = {}
         self.active = False
         self.status = "Preset task: idle"
@@ -262,6 +268,8 @@ class PresetTaskExecutor:
         self._last_trajectory_command = None
         self._last_gripper_closed = False
         self._end_at_release = False
+        self._pending_subtask_planners.clear()
+        self.subtask_index = 0
         self.last_planning_stats = {}
         self.active = False
         self.status = f"Preset task: {reason}"
@@ -277,6 +285,8 @@ class PresetTaskExecutor:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
         self.last_planning_stats = {}
+        self._pending_subtask_planners.clear()
+        self.subtask_index = 0
         self._end_at_release = (
             scene_name, task_name,
         ) in _training_runtime_tasks()
@@ -418,12 +428,24 @@ class PresetTaskExecutor:
                 if task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS
                 else PlaceFruit(self.model, self.handles, task_name)
             )
-            self.frames = list(planner.plan(
-                data,
-                current_position,
-                current_rotation,
-                motion_limits,
-            ))
+            if task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS:
+                self.frames = list(planner.plan_subtask(
+                    0, data, current_position, current_rotation, motion_limits,
+                ))
+                self._pending_subtask_planners = [
+                    lambda live_data, position, rotation, live_limits, i=i:
+                    planner.plan_subtask(
+                        i, live_data, position, rotation, live_limits,
+                    )
+                    for i in range(1, len(planner.order))
+                ]
+            else:
+                self.frames = list(planner.plan(
+                    data,
+                    current_position,
+                    current_rotation,
+                    motion_limits,
+                ))
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
@@ -479,13 +501,8 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             )
-            second_subtask = planner.plan_second_subtask(
-                data,
-                first_subtask[-1].position,
-                first_subtask[-1].rotation,
-                motion_limits,
-            )
-            self.frames = [*first_subtask, *second_subtask]
+            self.frames = list(first_subtask)
+            self._pending_subtask_planners = [planner.plan_second_subtask]
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
@@ -529,16 +546,21 @@ class PresetTaskExecutor:
                 raise RuntimeError(
                     "Color Block Stack requires explicit robot handles",
                 )
-            self.frames = list(StackColoredBlocks(
+            planner = StackColoredBlocks(
                 self.model,
                 self.handles,
                 task_name,
-            ).plan(
-                data,
-                current_position,
-                current_rotation,
-                motion_limits,
+            )
+            self.frames = list(planner.plan_subtask(
+                0, data, current_position, current_rotation, motion_limits,
             ))
+            self._pending_subtask_planners = [
+                lambda live_data, position, rotation, live_limits, i=i:
+                planner.plan_subtask(
+                    i, live_data, position, rotation, live_limits,
+                )
+                for i in range(1, len(planner.order) - 1)
+            ]
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
@@ -563,14 +585,11 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             )
-            preview_data = planner.preview_data_after_lid_release(data)
-            remaining_subtasks = planner.plan_remaining_subtasks(
-                preview_data,
-                first_subtask[-1].position,
-                first_subtask[-1].rotation,
-                motion_limits,
-            )
-            self.frames = [*first_subtask, *remaining_subtasks]
+            self.frames = list(first_subtask)
+            self._pending_subtask_planners = [
+                planner.plan_pear_subtask,
+                planner.plan_close_subtask,
+            ]
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
@@ -775,10 +794,50 @@ class PresetTaskExecutor:
             self.frames.pop(0)
         if not self.frames:
             raise RuntimeError("Preset task contains no motion after its opening dwell")
-        if self._end_at_release:
+        if (
+            getattr(self, "_end_at_release", False)
+            and not getattr(self, "_pending_subtask_planners", ())
+        ):
             self.frames = _end_after_final_release(self.frames)
         self.actions = compile_task_actions(
             self.frames, initial_position, initial_rotation,
+        )
+
+    @property
+    def needs_subtask_plan(self) -> bool:
+        """Whether the current segment ended and a live successor is pending."""
+        return bool(
+            self.active
+            and self._pending_subtask_planners
+            and self.index >= len(self.actions)
+        )
+
+    def plan_next_subtask(
+        self,
+        data: mujoco.MjData,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
+    ) -> None:
+        """Build the next segment at its boundary from the current nominal EE pose."""
+        if not self.needs_subtask_plan:
+            raise RuntimeError("No subtask is waiting for boundary-time planning")
+        planner = self._pending_subtask_planners.pop(0)
+        mujoco.mj_forward(self.model, data)
+        self.frames = list(planner(
+            data,
+            np.asarray(current_position, dtype=float).copy(),
+            np.asarray(current_rotation, dtype=float).copy(),
+            self._LIMITS,
+        ))
+        self._compile_actions(current_position, current_rotation)
+        self.index = 0
+        self._gate_ticks = 0
+        self._trajectory_credit = 0.0
+        self._last_trajectory_command = None
+        self.subtask_index += 1
+        self.status = (
+            f"Preset task: subtask {self.subtask_index + 1}, "
+            f"running 1/{len(self.frames)} - {self.frames[0].phase}"
         )
 
     def command(
@@ -842,14 +901,17 @@ class PresetTaskExecutor:
 
     def trajectory_action(self) -> TaskAction | None:
         """Return one precomputed 10 Hz 6+1 incremental action."""
-        if not self.active or not self.actions:
+        if not self.active or not self.actions or self.index >= len(self.actions):
             return None
         action = self.actions[self.index]
         self.index += 1
         self._last_gripper_closed = action.gripper_closed
         if self.index >= len(self.actions):
-            self.active = False
-            self.status = "Preset task: completed"
+            if self._pending_subtask_planners:
+                self.status = "Preset task: waiting to plan next subtask"
+            else:
+                self.active = False
+                self.status = "Preset task: completed"
         else:
             next_action = self.actions[self.index]
             self.status = (
@@ -970,9 +1032,14 @@ class PresetTaskExecutor:
             )
 
         consumed: list[TaskAction] = []
-        while len(consumed) < steps and self.active:
+        while (
+            len(consumed) < steps
+            and self.active
+            and not self.needs_subtask_plan
+        ):
             action = self.trajectory_action()
-            assert action is not None
+            if action is None:
+                break
             consumed.append(action)
         self._trajectory_credit -= len(consumed)
         if not consumed:

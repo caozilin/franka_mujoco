@@ -52,8 +52,10 @@ The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
 secondary objective has exactly three tunable weights: `Δq²` (joint motion),
-`conditioning` (default `1.0`), and `EMA release` (default `0.1`). Acceleration
-and jerk are evaluation metrics only, not optimization losses. The whole-stage
+`conditioning` (temporarily disabled, weight `0.0`), and `EMA release`
+(default `0.1`), which scales
+the loss on only that frame's extra tolerance release. Acceleration and jerk
+are evaluation metrics only, not optimization losses. The whole-stage
 Block optimizer is retained as an archived experimental module and is currently
 disabled in the runtime, UI, benchmarks, and data collection.
 The launcher also recognizes a user-local native runtime under

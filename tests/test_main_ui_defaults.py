@@ -30,8 +30,9 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "delta-q-squared-conditioning-safeguard"
+    assert args.sqp_conditioning_weight == 0.0
     assert KeyboardPanel.LOSS_CHOICES == {
-        "Δq² + conditioning + EMA release": (
+        "Δq² + EMA release (conditioning off)": (
             "delta_q_squared_conditioning_safeguard"
         ),
     }
@@ -57,7 +58,7 @@ def test_conditioning_start_exposes_motion_secondary_and_ema_weights(monkeypatch
             args,
             ObjectiveSettings.reference_defaults(),
         ),
-        (1.0, 1.0, 0.1),
+        (1.0, 0.0, 0.1),
     )
 
 

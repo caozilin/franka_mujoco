@@ -73,7 +73,7 @@ def test_scene_has_three_fixed_upright_hinge_knobs() -> None:
         assert float(paddle.size[2]) > float(paddle.size[1])
 
 
-def test_seed_randomizes_size_color_base_pose_and_initial_angle() -> None:
+def test_seed_randomizes_size_color_and_xy_but_not_orientation() -> None:
     model = load_scene_model(SCENE, "panda")
     data = mujoco.MjData(model)
     manager = SceneManager(model, loaded_scene=SCENE)
@@ -112,15 +112,9 @@ def test_seed_randomizes_size_color_base_pose_and_initial_angle() -> None:
         (12, 62, 20),
         (10, 32, 88),
     }
-    assert len(observed_angles) > 120
-    assert min(observed_angles) >= -np.deg2rad(15.0) - 1e-4
-    assert max(observed_angles) <= np.deg2rad(15.0) + 1e-4
-    assert min(observed_angles) < -np.deg2rad(13.0)
-    assert max(observed_angles) > np.deg2rad(13.0)
+    assert observed_angles == {0.0}
     assert len(observed_base_positions) > 120
-    assert len(observed_base_yaws) > 120
-    assert min(observed_base_yaws) < -2.8
-    assert max(observed_base_yaws) > 2.8
+    assert observed_base_yaws == {0.0}
 
 
 def test_scene_registers_one_clockwise_quarter_turn_task() -> None:

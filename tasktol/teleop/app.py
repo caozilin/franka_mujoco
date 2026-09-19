@@ -81,6 +81,16 @@ from ..tolerance.runtime import (
 )
 from ..tolerance.context import resolve_task_tolerance_context
 from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
+from ..simulation.layouts import (
+    CustomLayout,
+    apply_custom_layout,
+    capture_custom_layout,
+    load_custom_layout,
+    load_named_custom_layout,
+    quaternion_with_yaw,
+    save_named_custom_layout,
+    yaw_from_quaternion,
+)
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
 from ..data.task_sets import (
@@ -91,6 +101,68 @@ from ..data.task_sets import (
 )
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
+
+
+def _project_world_to_image(
+    point: np.ndarray,
+    camera_position: np.ndarray,
+    camera_rotation: np.ndarray,
+    fovy_deg: float,
+    aspect: float,
+) -> np.ndarray | None:
+    local = np.asarray(camera_rotation, dtype=float).reshape(3, 3).T @ (
+        np.asarray(point, dtype=float) - np.asarray(camera_position, dtype=float)
+    )
+    depth = -float(local[2])
+    if depth <= 1e-8:
+        return None
+    tan_half = math.tan(math.radians(float(fovy_deg)) * 0.5)
+    return np.array((
+        0.5 + float(local[0]) / (2.0 * depth * tan_half * aspect),
+        0.5 - float(local[1]) / (2.0 * depth * tan_half),
+    ))
+
+
+def _image_ray_to_z_plane(
+    image_xy: np.ndarray,
+    plane_z: float,
+    camera_position: np.ndarray,
+    camera_rotation: np.ndarray,
+    fovy_deg: float,
+    aspect: float,
+) -> np.ndarray | None:
+    point = np.asarray(image_xy, dtype=float)
+    tan_half = math.tan(math.radians(float(fovy_deg)) * 0.5)
+    local_direction = np.array((
+        (2.0 * point[0] - 1.0) * tan_half * aspect,
+        (1.0 - 2.0 * point[1]) * tan_half,
+        -1.0,
+    ))
+    direction = np.asarray(camera_rotation, dtype=float).reshape(3, 3) @ local_direction
+    if abs(float(direction[2])) <= 1e-10:
+        return None
+    origin = np.asarray(camera_position, dtype=float)
+    distance = (float(plane_z) - float(origin[2])) / float(direction[2])
+    if distance <= 0.0:
+        return None
+    return origin + distance * direction
+
+
+def _image_ray_direction(
+    image_xy: np.ndarray,
+    camera_rotation: np.ndarray,
+    fovy_deg: float,
+    aspect: float,
+) -> np.ndarray:
+    point = np.asarray(image_xy, dtype=float)
+    tan_half = math.tan(math.radians(float(fovy_deg)) * 0.5)
+    local = np.array((
+        (2.0 * point[0] - 1.0) * tan_half * aspect,
+        (1.0 - 2.0 * point[1]) * tan_half,
+        -1.0,
+    ))
+    world = np.asarray(camera_rotation, dtype=float).reshape(3, 3) @ local
+    return world / np.linalg.norm(world)
 
 
 def _camera_local_pitch(base_quat: np.ndarray, pitch_deg: float) -> np.ndarray:
@@ -254,6 +326,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     set_gripper_fully_open(model, data, handles)
     scene_manager = SceneManager(model, loaded_scene=args.scene)
     scene_manager.activate(data, args.scene)
+    initial_custom_layout_path = getattr(args, "custom_layout", None)
+    initial_custom_layout: CustomLayout | None = None
+    if initial_custom_layout_path is not None:
+        initial_custom_layout = load_custom_layout(initial_custom_layout_path)
+        apply_custom_layout(
+            scene_manager,
+            data,
+            initial_custom_layout,
+            robot=robot_spec.uid,
+        )
     object_layout_randomizer = (
         ObjectLayoutRandomizer(
             model, scene_manager,
@@ -420,6 +502,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     started = time.monotonic()
     diagnostics = None
     live_release_loss_multipliers = np.full(3, np.nan)
+    live_nominal_action_ema = np.full(3, np.nan)
     live_release_mask = np.zeros(3, dtype=bool)
     evaluation_recorder = MultiRateEvaluationRecorder(
         model, handles, TELEOP_DT,
@@ -452,6 +535,203 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     evaluation_reference_goal_rotation = target.rotation.copy()
     evaluation_summary = evaluation_recorder.summary
     diagnostic_trace: list[dict[str, object]] = []
+    creation_baseline: CustomLayout | None = None
+    creation_layout: CustomLayout | None = None
+    retained_custom_layout: CustomLayout | None = initial_custom_layout
+    creation_selected_name: str | None = None
+    creation_drag_offset = np.zeros(2)
+    creation_mode_previous = False
+
+    def refresh_creation_selection() -> None:
+        if panel is None:
+            return
+        selected = next((
+            item for item in scene_manager.layout_objects(data)
+            if item.body_name == creation_selected_name
+        ), None)
+        if selected is None:
+            panel.set_layout_selection(None)
+        else:
+            panel.set_layout_selection(
+                selected.body_name,
+                float(selected.position[0]), float(selected.position[1]),
+                math.degrees(yaw_from_quaternion(selected.quaternion)),
+            )
+
+    def capture_creation_layout(seed: int) -> CustomLayout:
+        return capture_custom_layout(
+            scene_manager, data, robot=robot_spec.uid, source_seed=seed,
+        )
+
+    def process_layout_commands(snapshot: object) -> None:
+        nonlocal creation_baseline, creation_layout, retained_custom_layout
+        nonlocal creation_selected_name, creation_drag_offset
+        nonlocal previous_domain_config
+        commands = snapshot.layout_edit_commands
+        if not commands:
+            return
+        camera_position = data.cam_xpos[front_camera_id]
+        camera_rotation = data.cam_xmat[front_camera_id]
+        aspect = 1200.0 / 900.0
+        for command in commands:
+            try:
+                if (preset_task.active or preset_evaluation_active) and command.kind not in {
+                    "export", "exit",
+                }:
+                    panel.preset_task_status("creation editing locked during task execution")
+                    continue
+                if command.kind == "enter":
+                    creation_baseline = capture_creation_layout(snapshot.domain_seed)
+                    creation_layout = creation_baseline
+                    retained_custom_layout = creation_baseline
+                    creation_selected_name = None
+                elif command.kind == "exit":
+                    retained_custom_layout = capture_creation_layout(
+                        snapshot.domain_seed,
+                    )
+                    creation_layout = None
+                    creation_selected_name = None
+                    previous_domain_config = (
+                        snapshot.domain_seed,
+                        snapshot.domain_randomization_enabled,
+                        snapshot.boundary_unreachable_placement,
+                        (
+                            snapshot.preset_task_name
+                            if snapshot.boundary_unreachable_placement else None
+                        ),
+                        snapshot.workspace_boundary_distance_min,
+                        snapshot.workspace_boundary_distance_max,
+                    )
+                elif command.kind == "reset" and creation_baseline is not None:
+                    apply_custom_layout(
+                        scene_manager, data, creation_baseline,
+                        robot=robot_spec.uid, restore_variant=False,
+                    )
+                    creation_layout = capture_creation_layout(snapshot.domain_seed)
+                    retained_custom_layout = creation_layout
+                elif command.kind == "export" and command.name:
+                    path = save_named_custom_layout(
+                        command.name,
+                        (
+                            capture_creation_layout(snapshot.domain_seed)
+                            if snapshot.creation_mode
+                            else retained_custom_layout
+                            or capture_creation_layout(snapshot.domain_seed)
+                        ),
+                    )
+                    panel.refresh_layout_names(command.name)
+                    panel.preset_task_status(f"layout exported: {path}")
+                elif command.kind == "import" and command.name:
+                    imported = load_named_custom_layout(
+                        active_scene_name, command.name,
+                    )
+                    apply_custom_layout(
+                        scene_manager, data, imported, robot=robot_spec.uid,
+                    )
+                    creation_baseline = capture_creation_layout(imported.source_seed)
+                    retained_custom_layout = creation_baseline
+                    creation_layout = creation_baseline if snapshot.creation_mode else None
+                    creation_selected_name = None
+                    previous_domain_config = (
+                        snapshot.domain_seed,
+                        snapshot.domain_randomization_enabled,
+                        snapshot.boundary_unreachable_placement,
+                        (
+                            snapshot.preset_task_name
+                            if snapshot.boundary_unreachable_placement else None
+                        ),
+                        snapshot.workspace_boundary_distance_min,
+                        snapshot.workspace_boundary_distance_max,
+                    )
+                    panel.preset_task_status(
+                        f"layout imported: {command.name}",
+                    )
+                elif command.kind == "select" and snapshot.creation_mode:
+                    click = np.array((command.x, command.y), dtype=float)
+                    ray_geom = np.array((-1,), dtype=np.int32)
+                    ray_direction = _image_ray_direction(
+                        click, camera_rotation,
+                        model.cam_fovy[front_camera_id], aspect,
+                    )
+                    mujoco.mj_ray(
+                        model, data, camera_position, ray_direction,
+                        None, True, -1, ray_geom,
+                    )
+                    exact = next((
+                        item for item in scene_manager.layout_objects(data)
+                        if int(ray_geom[0]) in set(int(value) for value in item.geom_ids)
+                    ), None)
+                    candidates: list[tuple[float, object]] = []
+                    for item in scene_manager.layout_objects(data):
+                        points = [item.position]
+                        points.extend(data.geom_xpos[int(index)] for index in item.geom_ids)
+                        projected = [
+                            _project_world_to_image(
+                                point, camera_position, camera_rotation,
+                                model.cam_fovy[front_camera_id], aspect,
+                            )
+                            for point in points
+                        ]
+                        distances = [
+                            float(np.linalg.norm(pixel - click))
+                            for pixel in projected if pixel is not None
+                        ]
+                        if distances:
+                            candidates.append((min(distances), item))
+                    if exact is not None or candidates:
+                        distance, selected = (
+                            (0.0, exact)
+                            if exact is not None
+                            else min(candidates, key=lambda pair: pair[0])
+                        )
+                        if selected is not None and distance <= 0.09:
+                            creation_selected_name = selected.body_name
+                            world = _image_ray_to_z_plane(
+                                click, float(selected.position[2]), camera_position,
+                                camera_rotation, model.cam_fovy[front_camera_id], aspect,
+                            )
+                            if world is not None:
+                                creation_drag_offset = selected.position[:2] - world[:2]
+                        else:
+                            creation_selected_name = None
+                elif command.kind in {"drag", "rotate", "set_pose"}:
+                    selected = next((
+                        item for item in scene_manager.layout_objects(data)
+                        if item.body_name == creation_selected_name
+                    ), None)
+                    if selected is None or not snapshot.creation_mode:
+                        continue
+                    position = selected.position.copy()
+                    quaternion = selected.quaternion.copy()
+                    if command.kind == "drag":
+                        world = _image_ray_to_z_plane(
+                            np.array((command.x, command.y)), float(position[2]),
+                            camera_position, camera_rotation,
+                            model.cam_fovy[front_camera_id], aspect,
+                        )
+                        if world is None:
+                            continue
+                        position[:2] = world[:2] + creation_drag_offset
+                    elif command.kind == "rotate":
+                        quaternion = quaternion_with_yaw(
+                            quaternion,
+                            yaw_from_quaternion(quaternion)
+                            + math.radians(float(command.yaw_deg)),
+                        )
+                    else:
+                        position[:2] = (float(command.x), float(command.y))
+                        quaternion = quaternion_with_yaw(
+                            quaternion, math.radians(float(command.yaw_deg)),
+                        )
+                    scene_manager.set_layout_pose(
+                        data, selected.body_name, position, quaternion,
+                    )
+                    mujoco.mj_forward(model, data)
+                    creation_layout = capture_creation_layout(snapshot.domain_seed)
+                    retained_custom_layout = creation_layout
+            except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+                panel.preset_task_status(f"layout operation failed: {error}")
+        refresh_creation_selection()
 
     def active_profile_loss_weights() -> list[float]:
         settings = ipopt_ik.objective_settings
@@ -537,12 +817,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 
     def cancel_preset(reason: str) -> None:
         nonlocal active_subtask_index, scripted_phase
+        nonlocal live_release_loss_multipliers, live_nominal_action_ema
         preset_task.cancel(reason)
         active_subtask_index = 0
         scripted_phase = ManipulationPhase.PREGRASP
         # A cancelled preset is a new manual-control context. Do not carry
         # its stage-local release state into the next command stream.
         release_state.reset()
+        live_release_loss_multipliers.fill(np.nan)
+        live_nominal_action_ema.fill(np.nan)
         stop_preset_evaluation()
 
     def step() -> bool:
@@ -562,7 +845,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal preset_result_status
         nonlocal active_subtask_index
         nonlocal live_release_loss_multipliers
+        nonlocal live_nominal_action_ema
         nonlocal live_release_mask
+        nonlocal creation_baseline, creation_layout, creation_mode_previous
+        nonlocal retained_custom_layout
         scripted_phase_override: ManipulationPhase | None = None
         pressed: set[str] = set()
         gripper_closed = False
@@ -592,6 +878,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     toggle_trajectory=False,
                     play_trajectory=False,
                     execute_preset_task=False,
+                    layout_edit_commands=(),
                 )
             else:
                 assert cached_snapshot is not None
@@ -710,11 +997,34 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.domain_seed,
                 snapshot.domain_randomization_enabled,
                 snapshot.boundary_unreachable_placement,
-                snapshot.preset_task_name,
+                (
+                    snapshot.preset_task_name
+                    if snapshot.boundary_unreachable_placement else None
+                ),
                 snapshot.workspace_boundary_distance_min,
                 snapshot.workspace_boundary_distance_max,
             )
-            if domain_config != previous_domain_config or reset_scene:
+            if reset_scene and retained_custom_layout is not None:
+                cancel_preset("cancelled by scene reset")
+                apply_custom_layout(
+                    scene_manager, data, retained_custom_layout,
+                    robot=robot_spec.uid, restore_variant=False,
+                )
+                creation_layout = (
+                    retained_custom_layout if snapshot.creation_mode else None
+                )
+                previous_domain_config = domain_config
+                panel.preset_task_status("custom layout restored")
+            elif initial_custom_layout_path is not None and previous_domain_config is None:
+                # Preserve the explicitly requested reproducible layout on the
+                # first UI poll. A later seed/control change resumes the usual
+                # domain-layout path.
+                previous_domain_config = domain_config
+            elif (
+                domain_config != previous_domain_config or reset_scene
+            ) and not snapshot.creation_mode:
+                if domain_config != previous_domain_config:
+                    retained_custom_layout = None
                 cancel_preset(
                     "cancelled by scene reset"
                     if reset_scene
@@ -780,6 +1090,26 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     model, light_randomizer.sample(effective_domain_seed),
                 )
                 previous_domain_config = domain_config
+            process_layout_commands(snapshot)
+            if (
+                snapshot.creation_mode
+                and creation_layout is not None
+                and not preset_task.active
+                and not preset_evaluation_active
+            ):
+                # Creation mode is an editor: keep dynamic objects exactly at
+                # their authored pose instead of letting gravity advance them
+                # between mouse events. Exiting releases normal physics again.
+                apply_custom_layout(
+                    scene_manager, data, creation_layout,
+                    robot=robot_spec.uid, restore_variant=False,
+                )
+            if snapshot.creation_mode != creation_mode_previous:
+                creation_mode_previous = snapshot.creation_mode
+                refresh_creation_selection()
+            panel.set_creation_locked(
+                preset_task.active or preset_evaluation_active,
+            )
             if (
                 snapshot.scene_name != active_scene_name
                 or snapshot.scene_choice != active_scene_choice
@@ -967,9 +1297,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 instantaneous_rotation_target = handoff_rotation.copy()
 
         if reset_scene:
-            # Episode-style reset: restore the current seeded scene and place
-            # the robot and gripper at Home immediately, with no stale
-            # controller, playback, or contact-classifier state.
+            # Episode-style reset restores either the retained custom layout
+            # or the current seeded scene, then places the robot and gripper
+            # at Home with no stale controller/playback/classifier state.
             cancel_preset("scene reset")
             trajectory_recorder.playing = False
             trajectory_recorder.recording = False
@@ -1064,6 +1394,41 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 task_action = None
                 preset_cycle = preset_task.active
                 if preset_cycle:
+                    if preset_task.needs_subtask_plan:
+                        # A subtask boundary adopts the accepted optimized
+                        # orientation as the new nominal zero.  This clears
+                        # all carried release, tolerance-filter, and intent
+                        # history before the next segment is generated from
+                        # the live scene and current nominal EE target.
+                        next_subtask_index = preset_task.subtask_index + 1
+                        accepted_rotation = release_state.rotation_for_joint(
+                            joint_command,
+                        )
+                        scripted_phase = ManipulationPhase.PREGRASP
+                        active_subtask_index = next_subtask_index
+                        boundary_key = (
+                            active_scene_choice,
+                            (
+                                snapshot.preset_task_name
+                                if panel is not None
+                                else "(no preset task)"
+                            ),
+                            int(active_subtask_index),
+                            int(ManipulationPhase.PREGRASP),
+                        )
+                        rebase_rotation_subtask(
+                            target,
+                            rotational_tolerance,
+                            release_state,
+                            stage_key=boundary_key,
+                            accepted_rotation=accepted_rotation,
+                        )
+                        instantaneous_rotation_target = accepted_rotation.copy()
+                        preset_task.plan_next_subtask(
+                            data,
+                            target.position,
+                            target.rotation,
+                        )
                     # Scripted plans are sampled at 10 Hz already. Stream one
                     # frame per controller tick; feedback-gating each frame
                     # can repeat it for up to 0.6 s under grasp load and turn
@@ -1281,6 +1646,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 live_release_loss_multipliers = ipopt_ik.release_loss_multipliers(
                     rotation_tasks,
                 )
+                live_nominal_action_ema = (
+                    rotational_tolerance.nominal_action_ema
+                )
                 # The release controller owns the rotational command in every
                 # phase.  A zero mask means all axes are strict for this
                 # stage, but still uses the same stage-relative SO(3) path,
@@ -1423,6 +1791,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # Total stage-relative release in the current tolerance chart.
                 np.degrees(stage_release_error),
                 live_release_loss_multipliers,
+                live_nominal_action_ema,
             )
             panel.evaluation(
                 evaluation_summary,
@@ -1639,6 +2008,13 @@ def parse_args() -> argparse.Namespace:
         help="Queue EXECUTE on the first UI poll for reproducible diagnostics.",
     )
     parser.add_argument("--domain-seed", type=int, default=-1)
+    parser.add_argument(
+        "--custom-layout", type=Path, default=None,
+        help=(
+            "Apply a versioned creation-mode JSON layout instead of the "
+            "initial seeded object layout. The scene and robot must match."
+        ),
+    )
     parser.add_argument("--teleop-speed-scale", type=float, default=5.0)
     parser.add_argument("--diagnostics-output", type=Path, default=None)
     parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default=GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, help="Load exactly one UI-visible object scene into the isolated worker.")
@@ -1679,7 +2055,10 @@ def parse_args() -> argparse.Namespace:
         "--sqp-loss",
         choices=("delta-q-squared-conditioning-safeguard",),
         default="delta-q-squared-conditioning-safeguard",
-        help="Maintained single-step loss: Δq² + conditioning + EMA release.",
+        help=(
+            "Maintained single-step loss: Δq² + EMA release; conditioning "
+            "is temporarily disabled by default."
+        ),
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
@@ -1687,11 +2066,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--sqp-ema-release-loss-weight", type=float, default=0.1,
         help=(
-            "Weight of the per-axis nominal-action EMA release cost; "
-            "zero disables it."
+            "Weight of the per-axis current-cycle extra-release cost scaled "
+            "by nominal-action EMA; zero disables it."
         ),
     )
-    parser.add_argument("--sqp-conditioning-weight", type=float, default=1.0)
+    parser.add_argument(
+        "--sqp-conditioning-weight", type=float, default=0.0,
+        help=(
+            "Conditioning safeguard weight. Temporarily disabled by default; "
+            "a positive value is intended only for explicit ablation runs."
+        ),
+    )
     parser.add_argument(
         "--sqp-conditioning-eta-low", type=float, default=0.05,
     )

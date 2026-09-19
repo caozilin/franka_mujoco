@@ -153,7 +153,7 @@ uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --t
 ## Build the mixed-observation v3 dataset
 
 `generate_v3_dataset.py` clones v2 and deterministically selects the nearest
-10% of episodes in every task. Only those rollouts are replayed with SQP
+20% of episodes in every task by default. Only those rollouts are replayed with SQP
 release, using the final task-level bounds merged into
 `datasets/v1_tolerance_summary_v2.csv`. Their RGB videos, joint/EE/gripper
 states, controller target and actual task result are regenerated from the SQP
@@ -167,7 +167,7 @@ and the resulting indices synchronously filter JSON and both RGB videos.
 # Validate seeds, CSV bounds, retained indices and action alignment only.
 uv run python generate_v3_dataset.py --dry-run
 
-# Create datasets/v3; only 10% of physical rollouts are rerun.
+# Create datasets/v3; by default 20% of physical rollouts are rerun.
 uv run python generate_v3_dataset.py --workers 4
 
 # Continue an interrupted generation without rerunning completed episodes.
@@ -332,12 +332,16 @@ coordinates.
 ## Dataset controller
 
 The preset skill generator supplies 6-D end-effector waypoints at 10 Hz. The
-collector uses the complete shared task-space optimization objective with all six
-Cartesian axes configured as Specific-Goal tasks; no rotational tolerance is
-released while demonstrations are generated. Pose tracking, temporal motion,
-joint-limit, manipulability, and self-collision terms retain their reference
-weights. Joint targets are linearly interpolated at the MuJoCo physics rate
-before being sent to the position actuators.
+collector uses the maintained single-step constrained IPOPT objective with all
+six Cartesian axes configured as Specific-Goal tasks; no rotational tolerance
+is released while demonstrations are generated. The active loss has three
+weights: squared joint increment (`Δq²`), conditioning (temporarily disabled,
+default `0.0`), and
+nominal-action EMA scaling of only the current cycle's extra tolerance release
+(default `0.1`). The EMA release term is inactive
+for all-Specific demonstrations but remains in metadata for runtime
+consistency. Joint targets are linearly interpolated at the MuJoCo physics
+rate before being sent to the position actuators.
 
 Before recording, the simulator settles for one second with the gripper fully
 open. Leading stationary planner dwell is discarded, so trajectory frame zero

@@ -136,7 +136,7 @@ def test_bound_aware_difference_never_evaluates_illegal_joint_state() -> None:
     np.testing.assert_allclose(gradient, 2.0 * q, atol=1.1e-5)
 
 
-def test_conditioning_profile_contains_only_motion_and_soft_safeguard() -> None:
+def test_maintained_profile_temporarily_disables_conditioning() -> None:
     settings = ObjectiveSettings.delta_q_squared_conditioning_safeguard()
     nonzero = {
         name: value
@@ -149,10 +149,10 @@ def test_conditioning_profile_contains_only_motion_and_soft_safeguard() -> None:
         "ema_release_loss_weight": 0.1,
     }
     assert settings.sigma_min_weight == 0.0
-    assert settings.conditioning.enabled
+    assert not settings.conditioning.enabled
     assert settings.conditioning.eta_low == 0.05
     assert settings.conditioning.eta_high == 0.1
-    assert settings.conditioning.weight == 1.0
+    assert settings.conditioning.weight == 0.0
 
 
 def test_conditioning_objective_gradient_matches_full_cost_difference() -> None:
@@ -256,6 +256,7 @@ def test_sqp_reports_complete_conditioning_diagnostics_for_accepted_command() ->
         handles,
         objective_settings=(
             ObjectiveSettings.delta_q_squared_conditioning_safeguard(
+                conditioning_weight=0.1,
                 eta_low=0.1,
                 eta_high=0.2,
             )

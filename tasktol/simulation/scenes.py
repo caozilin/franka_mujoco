@@ -1156,6 +1156,29 @@ class SceneManager:
             self.model.body_pos[body_id] = position
             self.model.body_quat[body_id] = quaternion
 
+    def reset_layout_articulation(
+        self,
+        data: mujoco.MjData,
+        body_name: str,
+    ) -> None:
+        """Restore hinge/slide joints inside one fixed layout object.
+
+        Layout editing owns the root XY/yaw, while articulated task state
+        (for example a knob angle or button travel) must return to the model's
+        authored initial value whenever that layout is reapplied.
+        """
+        if body_name not in self._body_ids:
+            raise KeyError(f"Unknown layout body: {body_name}")
+        joint_ids = self._articulated_joint_ids.get(body_name)
+        if joint_ids is None or joint_ids.size == 0:
+            return
+        qpos_ids = self.model.jnt_qposadr[joint_ids].astype(int)
+        dof_ids = self.model.jnt_dofadr[joint_ids].astype(int)
+        data.qpos[qpos_ids] = self.model.qpos0[qpos_ids]
+        data.qvel[dof_ids] = 0.0
+        data.qacc[dof_ids] = 0.0
+        data.qacc_warmstart[dof_ids] = 0.0
+
     def set_workspace_offset(self, data: mujoco.MjData, offset: np.ndarray) -> None:
         """Move all tabletop objects with the randomized work surface."""
         offset = np.asarray(offset, dtype=float)

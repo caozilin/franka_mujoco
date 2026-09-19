@@ -1165,6 +1165,7 @@ class MuJoCoVLABenchmarkEnvironment:
             elapsed_s=len(self._frames) * TELEOP_DT,
             frames=len(self._frames),
             trajectory=self.metrics.summary.actual_1khz,
+            optimized_10hz_trajectory=self.metrics.summary.optimized_10hz,
             instruction=self.case.instruction,
             policy_calls=len(self._policy_latencies_ms),
             mean_policy_latency_ms=mean_latency,
