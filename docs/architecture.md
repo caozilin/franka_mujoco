@@ -33,13 +33,24 @@ At each 10 Hz action step:
    inequalities. If the accepted pose is outside a contracted predicted box,
    only that violated side is enlarged to the current coordinate;
 6. The maintained single-step IPOPT solve optimizes direct joint angles. Its
-   active secondary objective contains exactly three terms: squared joint
-   increment (`Δq²`), the conditioning safeguard (temporarily disabled with
-   weight `0.0`), and the
-   nominal-action EMA scaling of only that cycle's extra release (default
+   active secondary objective contains exactly two terms: squared joint
+   increment (`Δq²`) and the nominal-action EMA scaling of only that cycle's
+   extra release (default
    `0.1`). Acceleration and jerk are evaluation metrics only, not optimization
-   losses;
+   losses. The former conditioning term (`w_c`) is suspended and cannot be
+   enabled through maintained runtime paths;
 7. the resulting joint target is interpolated at the MuJoCo physics rate.
+
+UI execution, counterfactual simulation, dataset collection, and benchmark
+rollouts all call the single public `PresetSimulationBackend` in
+`tasktol.simulation.preset_runtime`. Tasks provide configuration, targets, and
+evaluator implementations; they do not provide execution loops. The backend
+owns interpolation, joint-reference tracking, gripper motion, MuJoCo stepping,
+and evaluator scheduling. Playback speed is an input to that backend; it is not
+a separate execution implementation. All four paths use the same task-specific
+controller joint bounds. Any actual robot/table or robot/self geometry contact
+(`contact.dist <= 0`) is a terminal collision in every path; penetration depth
+is retained only as diagnostic data and is never a failure threshold.
 
 Grasp and Release are rigid and carry no tolerant directions. Frame, bound,
 and mask updates within a semantic stage never recapture the handoff pair.
@@ -67,22 +78,30 @@ benchmark policies. Benchmark aggregation adds completion rate, collision
 rate, elapsed time, joint movement, velocity, acceleration, jerk,
 manipulability, and pose error.
 
+For a recorded sequence `q_0, ..., q_T`, acceleration uses the backward second
+difference
+`(q_t - 2 q_(t-1) + q_(t-2)) / dt^2` and is averaged only over `t = 2, ..., T`.
+Initialization placeholders are not metric samples, so the denominator is
+`T - 1`. Jerk follows the same rule and begins only when four joint samples
+exist. Missing derivative samples are retained as missing in diagnostic traces,
+not converted to zeros.
+
 The standard benchmark reports the full-Jacobian minimum singular value at
 each optimized 10 Hz waypoint. `trajectory_metric_domains.optimized_10hz`
-contains `p5_sigma_min_full`: the linearly interpolated 5th percentile across
-that rollout's waypoint samples. The episode result exposes the same optimized
-trajectory summary, and task aggregation reports its mean across episodes. It
-summarizes the low-conditioning tail without letting one isolated frame
-determine the statistic; higher is better. This evaluation-only metric is
-computed at optimized waypoints, so it adds no high-frequency SVD work to the
-physics feedback loop and is not an optimization loss. The geometric metric
-diagnostic additionally reports its per-seed paired change between strict and
-tolerance conditions.
+contains `minimum_sigma_min_full`, the minimum value across the complete
+rollout. The episode result exposes the same optimized trajectory summary, and
+task aggregation reports the mean of these per-rollout minima across episodes.
+It captures the worst-conditioned waypoint of the trajectory; higher is
+better. This evaluation-only metric is computed at optimized waypoints, so it
+adds no high-frequency SVD work to the physics feedback loop and is not an
+optimization loss. The geometric metric diagnostic additionally reports its
+per-seed paired change between strict and tolerance conditions.
 
 ## Planned extension points
 
-- Counterfactual calibration consumes `PerturbationTrial` records and produces
-  task-level symmetric tolerance estimates.
+- Counterfactual annotation operates independently per episode seed. It
+  searches directional Pre/Post bounds per subtask from last to first and does
+  not aggregate task-level success percentages.
 - Benchmark environments implement the small interface in
   `tasktol.benchmark.runner` and may wrap MuJoCo or a real robot.
 - VLA clients implement `ActionPolicy`; the OpenPI websocket adapter is kept

@@ -91,6 +91,7 @@ def _trajectory_metrics(
     plan: np.ndarray,
 ) -> TrajectoryKinematicMetrics:
     sums = np.zeros(4)
+    counts = np.zeros(4, dtype=int)
     previous_q = None
     previous_velocity = None
     previous_acceleration = None
@@ -101,30 +102,34 @@ def _trajectory_metrics(
             include_link_points=False,
         )
         velocity = (
-            np.zeros_like(q)
-            if previous_q is None
-            else (q - previous_q) / TELEOP_DT
+            None if previous_q is None else (q - previous_q) / TELEOP_DT
         )
         acceleration = (
-            np.zeros_like(q)
-            if previous_velocity is None
+            None
+            if velocity is None or previous_velocity is None
             else (velocity - previous_velocity) / TELEOP_DT
         )
         jerk = (
-            np.zeros_like(q)
-            if previous_acceleration is None
+            None
+            if acceleration is None or previous_acceleration is None
             else (acceleration - previous_acceleration) / TELEOP_DT
         )
-        sums += np.asarray((
-            np.linalg.norm(velocity),
-            np.linalg.norm(acceleration),
-            np.linalg.norm(jerk),
-            state.manipulability or 0.0,
-        ))
+        contributions = (
+            None if velocity is None else float(np.linalg.norm(velocity)),
+            None if acceleration is None else float(np.linalg.norm(acceleration)),
+            None if jerk is None else float(np.linalg.norm(jerk)),
+            float(state.manipulability or 0.0),
+        )
+        for index, value in enumerate(contributions):
+            if value is not None:
+                sums[index] += value
+                counts[index] += 1
         previous_q = q.copy()
-        previous_velocity = velocity
-        previous_acceleration = acceleration
-    means = sums / len(plan)
+        if velocity is not None:
+            previous_velocity = velocity
+        if acceleration is not None:
+            previous_acceleration = acceleration
+    means = np.divide(sums, counts, out=np.zeros(4), where=counts > 0)
     return TrajectoryKinematicMetrics(
         samples=len(plan),
         mean_joint_velocity_rad_s=float(means[0]),

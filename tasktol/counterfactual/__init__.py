@@ -1,4 +1,4 @@
-"""Task-level search with independent per-episode tolerance refinement."""
+"""Independent per-episode rotational-tolerance annotation."""
 
 from .intervention import (
     CounterfactualPlan,
@@ -13,15 +13,19 @@ from .kinematic import (
 from .search import (
     ENVIRONMENT_ROUTING_ANNOTATION_VERSION,
     CounterfactualSearchConfig,
+    EpisodeAnnotationTarget,
+    ToleranceAnnotationError,
     search_task_tolerance,
 )
 
 __all__ = (
     "CounterfactualPlan",
     "CounterfactualSearchConfig",
+    "EpisodeAnnotationTarget",
     "ENVIRONMENT_ROUTING_ANNOTATION_VERSION",
     "KinematicDegradation",
     "TrajectoryKinematicMetrics",
+    "ToleranceAnnotationError",
     "build_counterfactual_plan",
     "build_joint_counterfactual_plan",
     "compare_trajectory_kinematics",

@@ -51,13 +51,15 @@ uv run python main.py
 The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
-secondary objective has exactly three tunable weights: `Δq²` (joint motion),
-`conditioning` (temporarily disabled, weight `0.0`), and `EMA release`
-(default `0.1`), which scales
+secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
+`EMA release` (default `0.1`), which scales
 the loss on only that frame's extra tolerance release. Acceleration and jerk
 are evaluation metrics only, not optimization losses. The whole-stage
 Block optimizer is retained as an archived experimental module and is currently
 disabled in the runtime, UI, benchmarks, and data collection.
+The former conditioning objective (`w_c`) is suspended: it is absent from the
+UI and maintained CLI, and maintained execution paths reject attempts to
+enable it. Its low-level implementation remains only for historical tests.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
@@ -166,6 +168,10 @@ Scripted skills may use absolute Cartesian frames while planning, but those
 frames are compiled once into 10 Hz base-frame 6+1 increments before execution. Live UI,
 dataset collection, headless rollout, counterfactual simulation and controller
 benchmarks all advance one persistent reference pose from those increments.
+Their actuator interpolation, joint-reference tracking, gripper motion,
+MuJoCo step, and evaluator hooks are implemented once in
+`tasktol.simulation.preset_runtime.PresetSimulationBackend`; playback speed is
+only a backend input and task modules do not own rollout loops.
 After each tolerance-aware solve, only legal ranged-axis FK release is merged
 into that reference; position and Specific-axis solver residuals are never fed
 back. Rotation increments are always left-multiplied; tool-frame UI input is

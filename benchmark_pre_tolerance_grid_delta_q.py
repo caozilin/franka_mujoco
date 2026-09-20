@@ -104,7 +104,12 @@ def _pre_cap_grid(
 def _metrics_from_contributions(values: np.ndarray) -> TrajectoryKinematicMetrics:
     if len(values) == 0:
         return TrajectoryKinematicMetrics()
-    means = np.mean(np.asarray(values, dtype=float), axis=0)
+    array = np.asarray(values, dtype=float)
+    means = np.asarray([
+        float(np.mean(column[np.isfinite(column)]))
+        if np.any(np.isfinite(column)) else 0.0
+        for column in array.T
+    ])
     return TrajectoryKinematicMetrics(
         samples=len(values),
         mean_joint_velocity_rad_s=float(means[0]),
@@ -126,26 +131,30 @@ def _continuous_phase_metrics(
         state = kinematics.evaluate(
             q, include_manipulability=True, include_link_points=False,
         )
-        velocity = np.zeros_like(q) if previous_q is None else (q - previous_q) / TELEOP_DT
+        velocity = (
+            None if previous_q is None else (q - previous_q) / TELEOP_DT
+        )
         acceleration = (
-            np.zeros_like(q)
-            if previous_velocity is None
+            None
+            if velocity is None or previous_velocity is None
             else (velocity - previous_velocity) / TELEOP_DT
         )
         jerk = (
-            np.zeros_like(q)
-            if previous_acceleration is None
+            None
+            if acceleration is None or previous_acceleration is None
             else (acceleration - previous_acceleration) / TELEOP_DT
         )
         contributions.append(np.asarray((
-            np.linalg.norm(velocity),
-            np.linalg.norm(acceleration),
-            np.linalg.norm(jerk),
+            np.nan if velocity is None else np.linalg.norm(velocity),
+            np.nan if acceleration is None else np.linalg.norm(acceleration),
+            np.nan if jerk is None else np.linalg.norm(jerk),
             state.manipulability or 0.0,
         )))
         previous_q = q.copy()
-        previous_velocity = velocity
-        previous_acceleration = acceleration
+        if velocity is not None:
+            previous_velocity = velocity
+        if acceleration is not None:
+            previous_acceleration = acceleration
     array = np.asarray(contributions, dtype=float)
     result = {"overall": _metrics_from_contributions(array)}
     for phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):

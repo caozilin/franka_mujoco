@@ -61,3 +61,6 @@ def test_phase_metrics_keep_derivatives_across_stage_boundary() -> None:
     assert result["pregrasp"].mean_joint_velocity_rad_s == 0.0
     assert result["postgrasp"].mean_joint_velocity_rad_s == 20.0
     assert result["postgrasp"].mean_joint_acceleration_rad_s2 == 100.0
+    assert result["overall"].mean_joint_velocity_rad_s == 15.0
+    assert result["overall"].mean_joint_acceleration_rad_s2 == 100.0
+    assert result["overall"].mean_joint_jerk_rad_s3 == 0.0

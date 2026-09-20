@@ -43,7 +43,7 @@ def test_contact_policy_records_table_and_self_collision_categories() -> None:
     assert evaluator.contacts.collision_category(
         _body(model, "link3"), _body(model, "link7"),
     ) == "robot_self_collision"
-    assert np.isclose(evaluator.contacts.penetration_tolerance_m, 0.003)
+    assert not hasattr(evaluator.contacts, "penetration_tolerance_m")
     assert ("Blocks", "Blue block -> plate") in registered_tasks()
     assert isinstance(
         create_task_evaluator("Blocks", "Blue block -> plate", model),
@@ -51,7 +51,7 @@ def test_contact_policy_records_table_and_self_collision_categories() -> None:
     )
 
 
-def test_only_robot_self_collision_aborts_and_table_contact_does_not() -> None:
+def test_table_and_robot_self_collisions_abort() -> None:
     model = load_scene_model("Blocks")
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -65,7 +65,7 @@ def test_only_robot_self_collision_aborts_and_table_contact_does_not() -> None:
         geom_b="work_surface_geom",
         category="robot_table_collision",
     )
-    assert evaluator.should_abort is False
+    assert evaluator.should_abort is True
 
     evaluator = BlockToPlateEvaluator(model, data)
     evaluator.contacts.collision = CollisionEvent(

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import imageio_ffmpeg
 import mujoco
@@ -33,6 +33,10 @@ from ..geometry import (
 from ..policies.base import PolicyStep
 from ..policies.openpi.client import franka_mujoco_observation
 from ..simulation.cameras import set_wrist_camera_calibration
+from ..simulation.preset_runtime import (
+    PresetPhysicsStep,
+    PresetSimulationBackend,
+)
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
@@ -60,12 +64,14 @@ from ..tasks import create_task_evaluator
 from ..tasks.catalog import pot_lid_task_variant_index
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
 from ..tasks.joint_safety import trajectory_controller_handles
+from ..tasks.planning.types import TaskFrame
 from ..tolerance.oracle import (
     PlannedTaskTolerance,
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
     TOLERANCE_MODES,
+    plan_dataset_oracle_tolerance_from_frames,
     precompute_dataset_oracle_tolerance,
 )
 from ..tolerance.runtime import (
@@ -73,7 +79,7 @@ from ..tolerance.runtime import (
     rebase_rotation_subtask,
     solve_stage_relative_target,
 )
-from ..tolerance.annotations import box_tolerance_frame, static_stage_rotation_masks
+from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.frame import heading_code
 from ..tolerance.prediction import (
     DecodedStagePrediction,
@@ -359,10 +365,11 @@ class MuJoCoVLABenchmarkEnvironment:
         lighting = light_randomizer.sample(environment_seed)
         light_randomizer.apply(model, lighting)
         set_gripper_fully_open(model, data, handles)
-        for _ in range(max(1, int(round(_SETTLE_TIME_S / model.opt.timestep)))):
-            mujoco.mj_step(model, data)
+        simulation_backend = PresetSimulationBackend(model, data, handles)
+        simulation_backend.settle(_SETTLE_TIME_S)
 
         self.model, self.data, self.handles = model, data, handles
+        self.simulation_backend = simulation_backend
         self.phase_classifier = PhaseClassifier(model, handles)
         self.evaluator = create_task_evaluator(case.scene, case.task, model, data)
         position, rotation = ee_pose(data, handles)
@@ -394,8 +401,8 @@ class MuJoCoVLABenchmarkEnvironment:
         self.active_dofs = np.ones(6, dtype=bool)
         self.joint_command = data.qpos[handles.qpos_ids].copy()
         self.joint_tracker = JointReferenceTracker(
-            handles.joint_lower,
-            handles.joint_upper,
+            controller_handles.joint_lower,
+            controller_handles.joint_upper,
         )
         self.gripper_ctrl = spec.gripper_open_ctrl
         self.gripper_closed = False
@@ -460,24 +467,13 @@ class MuJoCoVLABenchmarkEnvironment:
             self.config.oracle_tolerance_limit_rad is not None
             or self.config.oracle_stage_tolerance_limits_rad is not None
         ):
-            pre_mask, post_mask = static_stage_rotation_masks(
-                self.case.scene, self.case.task,
-            )
             limits = (
                 (float(self.config.oracle_tolerance_limit_rad),) * 2
                 if self.config.oracle_stage_tolerance_limits_rad is None
                 else tuple(self.config.oracle_stage_tolerance_limits_rad)
             )
-            for phase, mask, limit in (
-                (ManipulationPhase.PREGRASP, pre_mask, limits[0]),
-                (ManipulationPhase.POSTGRASP, post_mask, limits[1]),
-            ):
-                self._ground_truth_tolerance_bounds[phase] = np.where(
-                    np.repeat(np.asarray(mask, dtype=bool), 2),
-                    limit,
-                    0.0,
-                )
         else:
+            limits = None
             try:
                 for phase in (
                     ManipulationPhase.PREGRASP,
@@ -515,7 +511,17 @@ class MuJoCoVLABenchmarkEnvironment:
                 task=self.case.task,
                 profiles_rad=profiles,
                 initial_rotation_vector=home_rotation_vector,
+                stage_tolerance_limits_rad=limits,
             )
+            first = self._ground_truth_stage_plan
+            self._ground_truth_tolerance_bounds = {
+                ManipulationPhase.PREGRASP: (
+                    first.pregrasp.rotation.rotation_tolerance_bounds_rad.copy()
+                ),
+                ManipulationPhase.POSTGRASP: (
+                    first.postgrasp.rotation.rotation_tolerance_bounds_rad.copy()
+                ),
+            }
         except (RuntimeError, ValueError) as error:
             reason = f"{type(error).__name__}: {error}"
             self._ground_truth_unavailable_reason = (
@@ -543,7 +549,10 @@ class MuJoCoVLABenchmarkEnvironment:
         if plan is None:
             return None
         runtime_subtask_index = int(self._active_subtask_index)
-        oracle_subtask_index = 0
+        oracle_subtask_index = (
+            min(runtime_subtask_index, len(plan.subtasks) - 1)
+            if len(plan.subtasks) > 1 else 0
+        )
         stage = plan.stable_stage(phase, oracle_subtask_index)
 
         target_rotation = rotation_matrix(
@@ -553,7 +562,7 @@ class MuJoCoVLABenchmarkEnvironment:
             target_rotation[:, 0], target_rotation[:, 1],
         ))
         frame_code = heading_code(target_rotation)
-        bounds = self._ground_truth_tolerance_bounds.get(phase)
+        bounds = stage.rotation.rotation_tolerance_bounds_rad
         return {
             "phase": phase.key,
             "subtask_index": runtime_subtask_index,
@@ -574,12 +583,51 @@ class MuJoCoVLABenchmarkEnvironment:
                 "stage_target_pose": "seeded_preset_demonstration_endpoint",
                 "tolerance_frame_code": "seeded_preset_demonstration_endpoint",
                 "rotation_tolerance": (
-                    None
-                    if bounds is None
+                    "declared_training_mask_limit"
+                    if (
+                        self.config.oracle_tolerance_limit_rad is not None
+                        or self.config.oracle_stage_tolerance_limits_rad is not None
+                    )
                     else "hard_coded_v1_tolerance_summary_v2"
                 ),
             },
         }
+
+    def refresh_dataset_oracle_segment(
+        self,
+        frames: Sequence[TaskFrame],
+        *,
+        subtask_index: int,
+    ) -> None:
+        """Refresh oracle targets after a dynamically planned task segment."""
+        if self.config.tolerance_mode != TOLERANCE_MODE_DATASET_ORACLE:
+            return
+        assert self.case is not None and self.model is not None
+        limits = (
+            (float(self.config.oracle_tolerance_limit_rad),) * 2
+            if self.config.oracle_stage_tolerance_limits_rad is None
+            and self.config.oracle_tolerance_limit_rad is not None
+            else self.config.oracle_stage_tolerance_limits_rad
+        )
+        if limits is None:
+            raise RuntimeError(
+                "Dynamic oracle refresh currently requires an explicit "
+                "uniform or per-stage tolerance limit",
+            )
+        zero_profiles = {
+            ManipulationPhase.PREGRASP.key: np.zeros(6, dtype=float),
+            ManipulationPhase.POSTGRASP.key: np.zeros(6, dtype=float),
+        }
+        self._ground_truth_stage_plan = plan_dataset_oracle_tolerance_from_frames(
+            self.model,
+            list(frames),
+            scene=self.case.scene,
+            task=self.case.task,
+            profiles_rad=zero_profiles,
+            initial_rotation_vector=rotation_vector(self.target.rotation),
+            stage_tolerance_limits_rad=tuple(limits),
+            subtask_index_offset=int(subtask_index),
+        )
 
     def _decode_policy_prediction(
         self,
@@ -1080,7 +1128,6 @@ class MuJoCoVLABenchmarkEnvironment:
             },
         })
 
-        interpolation_start = self.joint_command.copy()
         self.metrics.begin_control_interval(
             evaluation_start_position,
             evaluation_start_rotation,
@@ -1089,44 +1136,28 @@ class MuJoCoVLABenchmarkEnvironment:
             joint_target,
             interval_index=frame_index,
         )
-        for physics_index in range(self.physics_steps):
-            alpha = (physics_index + 1) / self.physics_steps
-            self.joint_command = (
-                (1.0 - alpha) * interpolation_start + alpha * joint_target
-            )
-            actuator_command, _ = self.joint_tracker.update(
-                self.joint_command,
-                self.data.qpos[self.handles.qpos_ids],
-                float(self.model.opt.timestep),
-                self.data.qvel[self.handles.dof_ids],
-            )
-            self.data.ctrl[self.handles.actuator_ids] = actuator_command
-            spec = self.handles.spec
-            gripper_goal = (
-                spec.gripper_closed_ctrl if self.gripper_closed
-                else spec.gripper_open_ctrl
-            )
-            maximum_step = self.gripper_speed * float(self.model.opt.timestep)
-            self.gripper_ctrl += float(np.clip(
-                gripper_goal - self.gripper_ctrl, -maximum_step, maximum_step,
-            ))
-            self.data.ctrl[self.handles.gripper_id] = self.gripper_ctrl
-            mujoco.mj_step(self.model, self.data)
+        def observe_physics(step: PresetPhysicsStep) -> None:
             self.metrics.sample_physics(
                 self.data,
-                alpha,
+                step.interpolation_alpha,
                 commanded=evaluation_commanded,
             )
-            self.evaluator.observe_contacts(
-                self.data, frame_index,
-                frame_index * TELEOP_DT
-                + (physics_index + 1) * float(self.model.opt.timestep),
-            )
 
-        self.evaluator.observe_frame(
-            self.data, self.gripper_closed,
-            frame_index, (frame_index + 1) * TELEOP_DT,
+        interval = self.simulation_backend.run_control_interval(
+            tracker=self.joint_tracker,
+            joint_command=self.joint_command,
+            joint_target=joint_target,
+            gripper_ctrl=self.gripper_ctrl,
+            gripper_closed=self.gripper_closed,
+            gripper_speed=self.gripper_speed,
+            speed_scale=1.0,
+            physics_steps=self.physics_steps,
+            evaluator=self.evaluator,
+            frame_index=frame_index,
+            physics_observer=observe_physics,
         )
+        self.joint_command = interval.joint_command
+        self.gripper_ctrl = interval.gripper_ctrl
         # Task evaluators own both stable success semantics and the existing
         # early-failure policy (for example prohibited robot collisions).
         # Stop as soon as either terminal condition becomes true so a VLA is

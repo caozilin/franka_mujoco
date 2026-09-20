@@ -104,34 +104,37 @@ uv run python annotate_tolerance.py --list-training-tasks
 # --scene fruit_receptacles --task banana_plate_then_pear_bowl
 # --scene color_block_stack --task stack_colored_blocks
 
-# 搜索 Panda 方块放置任务的旋转容差。scene/task 只接受 training_tasks 注册 ID。
-uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda
+# 直接按整数 seed 测试。每个 seed 独立标注并写入 seed_<N>/。
+uv run python annotate_tolerance.py \
+  --scene geometry_plate_cylinder_lying \
+  --task geometry_plate_cylinder_lying \
+  --robot panda --execution-mode kinematic --seed 4
 
-# 搜索 Panda 扶起水瓶任务的旋转容差。
-# 该任务默认搜索 Pre-grasp 的X、Y轴，以及 Post-grasp 的Z轴。
-# 标注命令默认忽略并清除旧缓存、完整重新计算；仅在明确需要续算时添加 --reuse-cache。
-uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda
+uv run python annotate_tolerance.py \
+  --scene adjust_cylindrical_bottle \
+  --task adjust_cylindrical_bottle \
+  --robot panda --execution-mode kinematic --seed 6
 
-# 方形景田瓶属于训练大类中的另一个独立任务，不再经过通用 Adjust Bottle 筛选。
-uv run python annotate_tolerance.py --scene adjust_rectangular_bottle --task adjust_rectangular_bottle --robot panda
+# 重复 --seed 可在一次命令中标注多个确定 seed。
+uv run python annotate_tolerance.py \
+  --scene geometry_plate_box_upright \
+  --task geometry_plate_box_upright \
+  --seed 4 --seed 6 --restart
 
-uv run python annotate_tolerance.py --scene color_block_stack --task stack_colored_blocks --robot panda
+# 数据集模式：路径必须是单个任务目录。不传 --seed 时逐个标注 manifest
+# 中的所有 episode；传入 --seed 时只处理对应的真实 episode seed。
+# 每份结果写入 episode_XXXX_seed_N/tolerance_annotation.json。
+uv run python annotate_tolerance.py \
+  --scene geometry_plate_cylinder_lying \
+  --task geometry_plate_cylinder_lying \
+  --dataset-dir datasets/v4/panda/geometry_plate_cylinder_lying/geometry_plate_cylinder_lying
 
-# 另外两个长程训练任务。
-uv run python annotate_tolerance.py --scene ball_plate_then_block_paper --task ball_plate_then_block_paper --robot panda
-uv run python annotate_tolerance.py --scene fruit_receptacles --task banana_plate_then_pear_bowl --robot panda
-
-# 快速检查扶瓶容差搜索流程：每个离散候选值只运行1次，单进程执行。
-# 固定候选为 rx/ry/rz={10,20,30} 度；
-# 默认要求完整轨迹加权软损失不超过同 seed 名义轨迹的1.2倍；任务目录已有 episode 时使用全部 episode，否则使用20个确定性随机 seed。
-uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 1 --success-rate 0.5 --max-soft-loss-ratio 1.2 --bs 10
-# 保存优化器容差 rollout：添加 --save-dataset-tolerance-videos
-
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 50 --bs 10
-
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot ur5e --trials 10 --bs 10
-uv run python annotate_tolerance.py --scene adjust_rectangular_bottle  --task adjust_rectangular_bottle  --robot panda --output datasets/v1/panda/adjust_rectangular_bottle/adjust_rectangular_bottle --trials 50 --bs 10 --restart
-uv run python annotate_tolerance.py --output datasets/v1/panda/adjust_cylindrical_bottle/adjust_cylindrical_bottle --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --trials 50 --bs 10 --restart
+# 默认会复用 episode 内相同边界的试验缓存；--restart 清除该 episode 的
+# 新标注和缓存后重算。默认上限30°、步长5°，可显式修改：
+uv run python annotate_tolerance.py \
+  --scene adjust_rectangular_bottle \
+  --task adjust_rectangular_bottle \
+  --seed 6 --max-tolerance-deg 30 --step-deg 5 --restart
 
 # ==================== 无限容差优化模拟 ====================
 

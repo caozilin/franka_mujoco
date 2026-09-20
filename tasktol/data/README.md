@@ -134,20 +134,24 @@ Each non-negative seed controls the table, objects, front camera, lighting, and
 task-height randomization.
 
 The block task also requires the released target block to remain within 15
-degrees of its initial upright axis for the same five stable frames.  Offline
-task-level counterfactual annotation reuses this evaluator:
+degrees of its initial upright axis for the same five stable frames.
+
+Tolerance annotation is seed-local. Direct tests write one directory per
+requested integer seed:
 
 ```powershell
 uv run python annotate_tolerance.py --list-training-tasks
-uv run python annotate_tolerance.py --scene geometry_plate_box_upright --task geometry_plate_box_upright --robot panda --trials 5 --success-rate 0.8 --bs 5
+uv run python annotate_tolerance.py --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying --robot panda --seed 4
+uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --seed 6
 ```
 
-To annotate every registered task that is actually present in a collected
-dataset, pass the collection root and select the robot. The annotation and
-trial cache remain in each source task directory:
+For a collected dataset, pass one task directory. With no `--seed`, every
+manifest episode is annotated. Repeating `--seed` selects exact episode seeds.
+Each result and its resumable trial log are written inside that episode's
+directory; the task directory receives only `tolerance_annotation_index.json`.
 
 ```powershell
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --robot panda --trials 50 --bs 10
+uv run python annotate_tolerance.py --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying --robot panda --dataset-dir datasets/v4/panda/geometry_plate_cylinder_lying/geometry_plate_cylinder_lying
 ```
 
 ## Build the mixed-observation v3 dataset
@@ -205,44 +209,23 @@ The parent process atomically updates `datasets/v4/v4_generation.json` after
 each completed episode. Resume validates both the generation configuration
 and the marker inside every previously completed trajectory before skipping it.
 
-Passing a rollout output root automatically enables final per-episode SQP
-rollout export. The source layout `datasets/v1/panda/<scene>/<task>` is
-mirrored as `datasets/v1_tolerance/panda/<scene>/<task>`; source episodes are
-not modified. `--bs` controls both counterfactual simulation and final video
-rollout rendering; each render worker writes only its own episode directory,
-while the parent process writes the manifest and atomically publishes the
-completed task:
+Annotation reads the task's authored Pre/Post mask and starts every enabled
+axis at symmetric `+/-30` degree limits; masked-out axes remain zero throughout
+the search. Subtasks are processed from last to first. For each subtask,
+Post-grasp is searched with Pre-grasp blocked; the finalized Post bounds are
+then held while Pre-grasp is searched. A failing stage runs axis-isolation
+trials only for enabled axes, with both signs of one axis set to zero. Exactly
+one enabled axis must recover success; zero or multiple recovered axes are an
+annotation error.
 
-```powershell
-uv run python annotate_tolerance.py --dataset-root datasets/v1 --rollout-output datasets/v1_tolerance --robot panda --trials 50 --bs 10
-```
-
-Batch annotation resumes at task granularity. A task is skipped when its final
-`tolerance_annotation.json` exists and, when rollout export was requested, its
-mirrored final `manifest.json` also exists. Hidden `.render-*` directories are
-atomic export staging areas and never count as completion. Incomplete tasks
-automatically reuse every compatible completed rollout in their trial cache;
-`--restart` explicitly forces all tasks to be recomputed. `--reuse-cache` is
-only needed by the legacy single-task interface.
-
-`--scene` and `--task` accept only the canonical IDs from the curated training
-registry. The annotator resolves their runtime scene, runtime task, variants,
-and tolerance mask from that single registration; generic runtime scenes such
-as `Adjust Bottle` are intentionally rejected.
-
-The annotation searches Post-grasp first, testing both directions of each
-tolerance-frame axis. A held-out Post-only optimizer simulation is then logged;
-its correction hook currently defaults to a no-op. The resulting Post-grasp
-bounds are locked and released during every subsequent Pre-grasp single-axis
-trial. Finally, a joint optimizer simulation is logged for the Pre-grasp
-correction hook, which also defaults to a no-op. Every optimizer rollout stores
-task outcome, hard-failure reasons, joint acceleration, joint jerk,
-manipulability, and total joint movement. Position and pose tracking errors are
-not annotation-quality metrics. Raw resumable trials and the final six
-directional task bounds are written beside the robot-specific task dataset.
-Reaching an arm-joint limit is likewise diagnostic only: it does not reject or
-terminate a rollout because later motion may redistribute the pose across the
-remaining joints. Physical joint bounds remain enforced by the controller.
+The selected axis is tightened using its running per-frame release extrema.
+The larger signed peak is rounded down to the nearest 5-degree multiple and
+tested directly. After every failed trial, both signed peaks are measured again
+before choosing the next side. The pure-kinematic backend runs IPOPT at 10 Hz
+over the nominal trajectory and rejects infeasible solves, joint-limit
+violations, robot self-collision, and any actual robot/table geometry contact.
+Penetration depth is diagnostic only and is not used as a failure threshold.
+Failure files retain the exact category and geometry details.
 
 The task root contains all fields shared by episodes:
 

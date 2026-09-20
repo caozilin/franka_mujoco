@@ -114,6 +114,11 @@ for _task, _order in COLOR_BLOCK_STACK_TASK_SPECS.items():
         )
 
 
+def long_task_subtask_labels(task: str) -> tuple[str, ...]:
+    """Return ordered semantic labels without consulting tolerance masks."""
+    return tuple(_LONG_TASK_SUBTASK_LABELS.get(str(task), ()))
+
+
 def long_task_subtask_stage_rotation_masks(
     task: str,
 ) -> tuple[
@@ -367,6 +372,7 @@ __all__ = (
     "ResolvedTaskTolerance",
     "declared_stage_rotation_masks",
     "effective_rotation_specific_axes",
+    "long_task_subtask_labels",
     "long_task_subtask_stage_rotation_masks",
     "resolve_task_tolerance_context",
 )

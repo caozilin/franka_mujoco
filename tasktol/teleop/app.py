@@ -32,6 +32,7 @@ from ..control.joint_tracker import JointReferenceTracker
 from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
 from ..tasks.evaluation.types import TaskEvaluator
+from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.phases import (
     ManipulationPhase,
     PhaseClassifier,
@@ -67,11 +68,7 @@ from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .contact_markers import GripperTableContactMarkers
-from .runtime import (
-    advance_preset_physics_step,
-    observe_preset_frame,
-    observe_preset_physics,
-)
+from ..simulation.preset_runtime import PresetSimulationBackend
 from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.runtime import (
@@ -197,23 +194,14 @@ def _initial_profile_loss_weights(
     args: argparse.Namespace,
     objective_settings: ObjectiveSettings,
 ) -> np.ndarray:
-    """Initialize A/B/C independently of the active objective profile.
+    """Initialize the two maintained single-step loss weights.
 
-    All selectable profiles are defined with a unit ``delta_q`` weight.  The
-    UI keeps that default independent from the legacy objective-weight panel.
+    Conditioning is suspended project-wide and is intentionally absent from
+    both the UI vector and recorded maintained-profile metadata.
     """
-    secondary_weight = (
-        objective_settings.conditioning.weight
-        if objective_settings.conditioning.enabled
-        else (
-            objective_settings.sigma_min_weight
-            if objective_settings.sigma_min_weight != 0.0
-            else args.sqp_conditioning_weight
-        )
-    )
+    del objective_settings
     return np.array((
         args.sqp_motion_weight,
-        secondary_weight,
         args.sqp_ema_release_loss_weight,
     ), dtype=float)
 
@@ -320,6 +308,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     wrist_camera_base_pos = model.cam_pos[wrist_camera_id].copy()
     wrist_camera_base_quat = model.cam_quat[wrist_camera_id].copy()
     handles: RobotHandles = find_handles(model, robot_spec)
+    controller_handles = trajectory_controller_handles(handles, args.scene)
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
     data = mujoco.MjData(model)
@@ -380,27 +369,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         objective_settings = (
             ObjectiveSettings.delta_q_squared_conditioning_safeguard(
                 motion_weight=args.sqp_motion_weight,
-                conditioning_weight=args.sqp_conditioning_weight,
-                eta_low=args.sqp_conditioning_eta_low,
-                eta_high=args.sqp_conditioning_eta_high,
-                sigma_epsilon=args.sqp_conditioning_sigma_epsilon,
-                finite_difference_relative_step=(
-                    args.sqp_conditioning_fd_relative_step
-                ),
+                conditioning_weight=0.0,
                 ema_release_loss_weight=args.sqp_ema_release_loss_weight,
             )
         )
     ipopt_ik = IpoptIK(
         model,
-        handles,
+        controller_handles,
         IpoptSettings(
             max_iterations=args.ipopt_max_iterations,
             max_cpu_time_s=ipopt_time_budget,
         ),
         objective_settings,
-        diagnose_conditioning_gradient=(
-            args.sqp_diagnose_conditioning_gradient
-        ),
+        diagnose_conditioning_gradient=False,
     )
     objective_settings = ipopt_ik.objective_settings
     joint_target = robot_spec.home_q.copy()
@@ -413,9 +394,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     # linearly interpolates the actuator command at every 1 kHz step.
     joint_command = robot_spec.home_q.copy()
     joint_tracker = JointReferenceTracker(
-        handles.joint_lower,
-        handles.joint_upper,
+        controller_handles.joint_lower,
+        controller_handles.joint_upper,
     )
+    simulation_backend = PresetSimulationBackend(model, data, handles)
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
@@ -425,9 +407,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         "delta-q-squared-sigma-min-legacy": (
             "delta_q_squared_sigma_min_legacy"
         ),
-        "delta-q-squared-conditioning-safeguard": (
-            "delta_q_squared_conditioning_safeguard"
-        ),
+        "delta-q-squared-ema-release": "delta_q_squared_ema_release",
     }[args.sqp_loss]
     legacy_objective_settings = ObjectiveSettings.reference_defaults()
     legacy_weights = np.array((
@@ -757,14 +737,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
 
     def active_profile_loss_weights() -> list[float]:
         settings = ipopt_ik.objective_settings
-        secondary = (
-            settings.conditioning.weight
-            if settings.conditioning.enabled
-            else settings.sigma_min_weight
-        )
         return [
             float(settings.squared_delta_q_weight),
-            float(secondary),
             float(settings.ema_release_loss_weight),
         ]
 
@@ -1715,28 +1689,35 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 teleop_accumulator -= TELEOP_DT
 
-        joint_command, gripper_ctrl, interpolation_elapsed = advance_preset_physics_step(
-            model, data, handles, joint_tracker, joint_command,
-            interpolation_start, interpolation_goal, interpolation_elapsed,
-            gripper_ctrl, gripper_closed, gripper_speed, physics_dt,
-            teleop_speed_scale,
+        physics_step = simulation_backend.step_physics(
+            tracker=joint_tracker,
+            joint_command=joint_command,
+            interpolation_start=interpolation_start,
+            joint_target=interpolation_goal,
+            interpolation_elapsed=interpolation_elapsed,
+            gripper_ctrl=gripper_ctrl,
+            gripper_closed=gripper_closed,
+            gripper_speed=gripper_speed,
+            speed_scale=teleop_speed_scale,
+            evaluator=preset_evaluator,
+            frame_index=preset_evaluator_frame,
         )
-        alpha = interpolation_elapsed / TELEOP_DT
+        joint_command = physics_step.joint_command
+        gripper_ctrl = physics_step.gripper_ctrl
+        interpolation_elapsed = physics_step.interpolation_elapsed
+        alpha = physics_step.interpolation_alpha
         if contact_markers is not None:
             contact_markers.observe(data)
-        if preset_evaluator is not None:
-            if observe_preset_physics(
-                preset_evaluator, data, preset_evaluator_frame,
-            ):
-                collision = getattr(preset_evaluator, "collision", None)
-                reason = (
-                    collision.category
-                    if collision is not None
-                    else "robot_safety_collision"
-                )
-                preset_task.cancel(reason)
-                preset_result_status = f"failed: {reason}"
-                stop_preset_evaluation(finalize_task=True)
+        if preset_evaluator is not None and physics_step.aborted:
+            collision = getattr(preset_evaluator, "collision", None)
+            reason = (
+                collision.category
+                if collision is not None
+                else "robot_safety_collision"
+            )
+            preset_task.cancel(reason)
+            preset_result_status = f"failed: {reason}"
+            stop_preset_evaluation(finalize_task=True)
         evaluation_summary = evaluation_recorder.sample_physics(
             data,
             alpha,
@@ -1746,9 +1727,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         if gripper_phase_accumulator + 1e-12 >= TELEOP_DT:
             gripper_phase_accumulator %= TELEOP_DT
             if preset_evaluator is not None:
-                observe_preset_frame(
-                    preset_evaluator, data, gripper_closed,
-                    preset_evaluator_frame,
+                simulation_backend.observe_frame(
+                    preset_evaluator, gripper_closed, preset_evaluator_frame,
                 )
                 preset_evaluator_frame += 1
             phase_observation = gripper_phase_classifier.update_from_data(
@@ -2090,16 +2070,11 @@ def parse_args() -> argparse.Namespace:
         help="Per-update IPOPT CPU-time budget in seconds; set 0 to disable.",
     )
     parser.add_argument(
-        "--sqp-diagnose-conditioning-gradient", action="store_true",
-        help="Compare the C gradient at h/2, h, and 2h after each solve.",
-    )
-    parser.add_argument(
         "--sqp-loss",
-        choices=("delta-q-squared-conditioning-safeguard",),
-        default="delta-q-squared-conditioning-safeguard",
+        choices=("delta-q-squared-ema-release",),
+        default="delta-q-squared-ema-release",
         help=(
-            "Maintained single-step loss: Δq² + EMA release; conditioning "
-            "is temporarily disabled by default."
+            "Maintained single-step loss: Δq² + EMA release."
         ),
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
@@ -2111,24 +2086,5 @@ def parse_args() -> argparse.Namespace:
             "Weight of the per-axis current-cycle extra-release cost scaled "
             "by nominal-action EMA; zero disables it."
         ),
-    )
-    parser.add_argument(
-        "--sqp-conditioning-weight", type=float, default=0.0,
-        help=(
-            "Conditioning safeguard weight. Temporarily disabled by default; "
-            "a positive value is intended only for explicit ablation runs."
-        ),
-    )
-    parser.add_argument(
-        "--sqp-conditioning-eta-low", type=float, default=0.05,
-    )
-    parser.add_argument(
-        "--sqp-conditioning-eta-high", type=float, default=0.10,
-    )
-    parser.add_argument(
-        "--sqp-conditioning-sigma-epsilon", type=float, default=1.0e-12,
-    )
-    parser.add_argument(
-        "--sqp-conditioning-fd-relative-step", type=float, default=1.0e-5,
     )
     return parser.parse_args()

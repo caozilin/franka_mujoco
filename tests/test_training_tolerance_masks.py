@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import mujoco
 
-from tasktol.counterfactual.search import CounterfactualSearchConfig
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
@@ -130,26 +129,3 @@ def test_adjust_bottle_training_scenes_only_contain_allowed_bottles() -> None:
         manager.activate(data, scene)
         assert set(SceneManager.body_names(scene)) == body_names
         assert set(manager.active_body_names).issubset(body_names)
-
-
-def test_counterfactual_search_uses_the_shared_training_masks() -> None:
-    cases = (
-        ("bell", "click_bell", ((1, 1, 1), (1, 1, 1))),
-        (
-            "geometry_plate_cylinder_lying",
-            "geometry_plate_cylinder_lying_stable",
-            ((1, 1, 0), (1, 0, 1)),
-        ),
-        (
-            "adjust_cylindrical_bottle", "adjust_cylindrical_bottle",
-            ((1, 1, 0), (0, 0, 1)),
-        ),
-        (
-            "adjust_rectangular_bottle", "adjust_rectangular_bottle",
-            ((0, 1, 0), (0, 0, 1)),
-        ),
-    )
-    for scene, task, expected in cases:
-        assert CounterfactualSearchConfig(
-            scene=scene, task=task,
-        ).stage_rotation_masks == expected

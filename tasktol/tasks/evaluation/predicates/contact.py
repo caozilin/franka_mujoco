@@ -7,18 +7,12 @@ import mujoco
 from ..types import CollisionEvent
 
 
-ROBOT_COLLISION_PENETRATION_TOLERANCE_M = 0.001
 TABLE_COLLISION_CATEGORY = "robot_table_collision"
 
 
 def is_blocking_collision(collision: CollisionEvent | None) -> bool:
-    """Return whether a recorded collision should terminate a task.
-
-    Table contact remains observable and is still serialized in rollout
-    results, but it is no longer a task-failure condition. Robot self-collision
-    and any future prohibited collision categories remain blocking.
-    """
-    return collision is not None and collision.category != TABLE_COLLISION_CATEGORY
+    """Return whether a prohibited robot collision should terminate a task."""
+    return collision is not None
 
 
 def _required_id(
@@ -44,7 +38,7 @@ def _subtree(model: mujoco.MjModel, root: int) -> set[int]:
 
 
 class RobotSafetyMonitor:
-    """Record robot-table contact and block only prohibited self-collision."""
+    """Block actual robot-table and robot-self geometry contact."""
 
     def __init__(
         self,
@@ -53,7 +47,6 @@ class RobotSafetyMonitor:
         robot_root_name: str | None = None,
         finger_body_names: tuple[str, str] | None = None,
         table_body_name: str = "work_surface",
-        penetration_tolerance_m: float = ROBOT_COLLISION_PENETRATION_TOLERANCE_M,
     ) -> None:
         self.model = model
         choices = (
@@ -87,7 +80,6 @@ class RobotSafetyMonitor:
         self.table_bodies = _subtree(
             model, _required_id(model, mujoco.mjtObj.mjOBJ_BODY, table_body_name),
         )
-        self.penetration_tolerance_m = float(penetration_tolerance_m)
         self.collision: CollisionEvent | None = None
 
     def collision_category(self, body_a: int, body_b: int) -> str | None:
@@ -110,7 +102,7 @@ class RobotSafetyMonitor:
             return
         for contact_index in range(data.ncon):
             contact = data.contact[contact_index]
-            if float(contact.dist) >= -self.penetration_tolerance_m:
+            if float(contact.dist) > 0.0:
                 continue
             geom_a, geom_b = int(contact.geom1), int(contact.geom2)
             body_a = int(self.model.geom_bodyid[geom_a])
@@ -126,6 +118,7 @@ class RobotSafetyMonitor:
                 geom_a=self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_a),
                 geom_b=self._name(mujoco.mjtObj.mjOBJ_GEOM, geom_b),
                 category=category,
+                penetration_m=max(0.0, -float(contact.dist)),
             )
             return
 

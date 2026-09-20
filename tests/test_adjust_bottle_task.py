@@ -40,18 +40,13 @@ from tasktol.tasks.planning.adjust_bottle import (
     _FINAL_BASE_YAWS_RAD,
     _FIXED_GRASP_AXIAL_FRACTION,
     _UNIFIED_RELEASE_OFFSET_M,
-    _select_joint_safe_placement_candidates,
     _select_rotation_efficient_grasp_branches,
     _is_allowed_final_body_rotation,
     _bottle_local_geometry,
 )
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.types import MotionLimits, TaskFrame
-from tasktol.teleop.runtime import (
-    advance_preset_physics_step,
-    observe_preset_frame,
-    observe_preset_physics,
-)
+from tasktol.simulation.preset_runtime import PresetSimulationBackend
 
 
 def test_grasp_ee_rotation_over_100_degrees_forces_opposite_branch() -> None:
@@ -74,30 +69,38 @@ def test_grasp_ee_rotation_over_100_degrees_forces_opposite_branch() -> None:
     ) == [high, both_high]
 
 
-def test_low_joint7_margin_filters_candidate() -> None:
-    near_limit = SimpleNamespace(
-        joint7_margin_rad=math.radians(9.99),
+def test_optimizer_kinematic_selection_falls_back_to_next_candidate(
+    monkeypatch,
+) -> None:
+    planner = object.__new__(StandFallenBottle)
+    candidates = tuple(
+        SimpleNamespace(
+            candidate=SimpleNamespace(serial=serial),
+            pregrasp_cost=float(serial + 1),
+            postgrasp_cost=float(serial + 2),
+        )
+        for serial in (0, 1)
     )
-    safe_turn = SimpleNamespace(
-        joint7_margin_rad=math.radians(10.01),
+    monkeypatch.setattr(
+        planner,
+        "_build_frames",
+        lambda item, _cpu, _limits: (SimpleNamespace(serial=item.candidate.serial),),
     )
-    assert _select_joint_safe_placement_candidates(
-        [near_limit, safe_turn],
-    ) == [safe_turn]
 
-    safer_turn = SimpleNamespace(
-        joint7_margin_rad=math.radians(35.0),
-    )
-    assert _select_joint_safe_placement_candidates(
-        [safe_turn, safer_turn],
-    ) == [safe_turn, safer_turn]
+    def rollout(_data, frames):
+        serial = frames[0].serial
+        return serial == 1, "feasible" if serial == 1 else "infeasible", 7
 
-    also_near_limit = SimpleNamespace(
-        joint7_margin_rad=math.radians(5.0),
+    monkeypatch.setattr(planner, "_kinematic_closed_loop_rollout", rollout)
+    selected, _, attempts = planner._select_kinematically_feasible_candidate(
+        None,
+        None,
+        candidates,
+        MotionLimits(),
     )
-    assert _select_joint_safe_placement_candidates(
-        [near_limit, also_near_limit],
-    ) == []
+    assert selected.candidate.serial == 1
+    assert [attempt["serial"] for attempt in attempts] == [0, 1]
+    assert [attempt["passed"] for attempt in attempts] == [False, True]
 
 
 def check_seeded_bottle_variants() -> None:
@@ -248,6 +251,7 @@ def run_episode(
     joint_command = data.qpos[handles.qpos_ids].copy()
     gripper_ctrl = spec.gripper_open_ctrl
     tracker = JointReferenceTracker(handles.joint_lower, handles.joint_upper)
+    simulation_backend = PresetSimulationBackend(model, data, handles)
     gripper_speed = abs(
         spec.gripper_open_ctrl - spec.gripper_closed_ctrl
     ) / GRIPPER_TRAVEL_TIME
@@ -308,12 +312,22 @@ def run_episode(
         start = joint_command.copy()
         interpolation_elapsed = 0.0
         for physics_index in range(physics_steps):
-            joint_command, gripper_ctrl, interpolation_elapsed = advance_preset_physics_step(
-                model, data, handles, tracker, joint_command, start,
-                joint_target, interpolation_elapsed, gripper_ctrl,
-                frame.gripper_closed, gripper_speed, float(model.opt.timestep),
-                1.0,
+            physics_step = simulation_backend.step_physics(
+                tracker=tracker,
+                joint_command=joint_command,
+                interpolation_start=start,
+                joint_target=joint_target,
+                interpolation_elapsed=interpolation_elapsed,
+                gripper_ctrl=gripper_ctrl,
+                gripper_closed=frame.gripper_closed,
+                gripper_speed=gripper_speed,
+                speed_scale=1.0,
+                evaluator=evaluator,
+                frame_index=frame_index,
             )
+            joint_command = physics_step.joint_command
+            gripper_ctrl = physics_step.gripper_ctrl
+            interpolation_elapsed = physics_step.interpolation_elapsed
             if first_self_collision is None:
                 for contact_index in range(data.ncon):
                     contact = data.contact[contact_index]
@@ -361,8 +375,9 @@ def run_episode(
                                 ),
                             }
                             break
-            observe_preset_physics(evaluator, data, frame_index)
-        observe_preset_frame(evaluator, data, frame.gripper_closed, frame_index)
+        simulation_backend.observe_frame(
+            evaluator, frame.gripper_closed, frame_index,
+        )
         if (
             frame.phase != previous_phase
             or frame_index == len(actions) - 1
@@ -437,23 +452,23 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         24,
         stats["filtered_candidates"],
     )
-    assert "closed_loop_candidates_tested" not in stats
-    assert "closed_loop_candidate_attempts" not in stats
     assert np.isfinite(stats["selected_cost"])
-    excursions = stats["planned_postgrasp_max_normalized_joint_excursion"]
-    assert excursions
-    assert stats["selected_postgrasp_max_normalized_joint_excursion"] == min(
-        excursions
+    assert stats["planned_pregrasp_costs"]
+    assert stats["planned_postgrasp_costs"]
+    attempts = stats["optimizer_kinematic_candidate_attempts"]
+    assert stats["optimizer_kinematic_candidates_tested"] == len(attempts)
+    assert attempts
+    assert attempts[-1]["passed"]
+    assert all(not attempt["passed"] for attempt in attempts[:-1])
+    assert stats["selected_candidate_serial"] == attempts[-1]["serial"]
+    assert np.isclose(
+        stats["selected_pregrasp_cost"], attempts[-1]["pregrasp_cost"],
     )
-    assert stats["selected_candidate_serial"] == stats[
-        "planned_candidate_serials"
-    ][0]
+    assert np.isclose(
+        stats["selected_postgrasp_cost"], attempts[-1]["postgrasp_cost"],
+    )
     if stats["reachable_grasp_branches"] == 1:
         assert stats["selected_grasp_ee_rotation_deg"] <= 100.0 + 1e-8
-    assert all(
-        margin >= 10.0
-        for margin in stats["candidate_joint7_margin_deg"]
-    )
     assert abs(stats["selected_final_base_yaw_deg"]) == 90.0
     np.testing.assert_allclose(
         (stats["selected_placement_x"], stats["selected_placement_y"]),
@@ -585,8 +600,8 @@ def test_rectangular_bottle_seed_prefers_low_rotation_grasp_branch() -> None:
     assert stats["rotation_preferred_grasp_branches"] == 1
     assert stats["reachable_grasp_branches"] == 2
     assert stats["selected_grasp_ee_rotation_deg"] <= 100.0
-    assert stats["selected_min_joint_margin_deg"] < 15.0
-    assert stats["selected_joint7_margin_deg"] >= 10.0
+    assert stats["selected_min_joint_margin_deg"] > 0.0
+    assert stats["selected_joint7_margin_deg"] > 0.0
     assert stats["rrt_candidates_attempted"] > 0
 
 

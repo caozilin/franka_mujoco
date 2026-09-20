@@ -19,6 +19,7 @@ class CollisionEvent:
     geom_a: str
     geom_b: str
     category: str
+    penetration_m: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

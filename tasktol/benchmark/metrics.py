@@ -16,25 +16,6 @@ POSITION_TOLERANCE_M = 0.01
 ROTATION_TOLERANCE_RAD = 0.10
 
 
-def trajectory_percentile(values: np.ndarray, percentile: float) -> float:
-    """Return a linearly interpolated percentile over one trajectory's samples.
-
-    Empty trajectories map to ``0.0``, matching the benchmark's other empty
-    metric summaries. Non-finite or multidimensional inputs are rejected so a
-    caller cannot accidentally mix trajectories or silently hide invalid FK.
-    """
-    samples = np.asarray(values, dtype=float)
-    if samples.ndim != 1:
-        raise ValueError("Trajectory metric samples must be one-dimensional")
-    if not np.isfinite(percentile) or not 0.0 <= percentile <= 100.0:
-        raise ValueError("percentile must be finite and in [0, 100]")
-    if not np.all(np.isfinite(samples)):
-        raise ValueError("Trajectory metric samples must be finite")
-    if not len(samples):
-        return 0.0
-    return float(np.percentile(samples, percentile, method="linear"))
-
-
 def interpolate_pose_reference(
     start_position: np.ndarray,
     start_rotation: np.ndarray,
@@ -62,7 +43,9 @@ class EvaluationSummary:
     mean_manipulability: float = 0.0
     exceed_tolerances: int = 0
     mean_joint_movement_rad: float = 0.0
-    p5_sigma_min_full: float | None = None
+    minimum_sigma_min_full: float | None = None
+    joint_acceleration_samples: int = 0
+    joint_jerk_samples: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -108,7 +91,7 @@ class BenchmarkSummary:
     mean_joint_jerk_rad_s3: float
     mean_manipulability: float
     mean_policy_latency_ms: float
-    mean_p5_sigma_min_full: float = 0.0
+    mean_minimum_sigma_min_full: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -132,15 +115,15 @@ def aggregate_episode_results(
             mean_joint_jerk_rad_s3=0.0,
             mean_manipulability=0.0,
             mean_policy_latency_ms=0.0,
-            mean_p5_sigma_min_full=0.0,
+            mean_minimum_sigma_min_full=0.0,
         )
     count = len(results)
     successes = sum(result.success for result in results)
     collisions = sum(result.collision_count > 0 for result in results)
-    p5_sigma_min_values = [
-        result.optimized_10hz_trajectory.p5_sigma_min_full
+    minimum_sigma_min_values = [
+        result.optimized_10hz_trajectory.minimum_sigma_min_full
         for result in results
-        if result.optimized_10hz_trajectory.p5_sigma_min_full is not None
+        if result.optimized_10hz_trajectory.minimum_sigma_min_full is not None
     ]
     return BenchmarkSummary(
         episodes=count,
@@ -170,8 +153,9 @@ def aggregate_episode_results(
         mean_policy_latency_ms=float(np.mean([
             result.mean_policy_latency_ms for result in results
         ])),
-        mean_p5_sigma_min_full=(
-            float(np.mean(p5_sigma_min_values)) if p5_sigma_min_values else 0.0
+        mean_minimum_sigma_min_full=(
+            float(np.mean(minimum_sigma_min_values))
+            if minimum_sigma_min_values else 0.0
         ),
     )
 
@@ -189,10 +173,12 @@ class EvaluationRecorder:
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
         self._sums = np.zeros(6)
-        self._sigma_min_full_samples: list[float] = []
+        self._acceleration_samples = 0
+        self._jerk_samples = 0
+        self._minimum_sigma_min_full: float | None = None
         self._exceeded = 0
-        self.last_acceleration_norm = 0.0
-        self.last_jerk_norm = 0.0
+        self.last_acceleration_norm = float("nan")
+        self.last_jerk_norm = float("nan")
 
     def toggle(self) -> bool:
         if self.recording:
@@ -207,10 +193,12 @@ class EvaluationRecorder:
         self.summary = EvaluationSummary()
         self._previous_q = self._previous_velocity = self._previous_acceleration = None
         self._sums.fill(0.0)
-        self._sigma_min_full_samples.clear()
+        self._acceleration_samples = 0
+        self._jerk_samples = 0
+        self._minimum_sigma_min_full = None
         self._exceeded = 0
-        self.last_acceleration_norm = 0.0
-        self.last_jerk_norm = 0.0
+        self.last_acceleration_norm = float("nan")
+        self.last_jerk_norm = float("nan")
 
     def stop(self) -> None:
         """Freeze the current summary without clearing it."""
@@ -235,17 +223,41 @@ class EvaluationRecorder:
             sigma_min_full = float(sigma_min_full)
             if not np.isfinite(sigma_min_full) or sigma_min_full < 0.0:
                 raise ValueError("sigma_min_full must be finite and non-negative")
-            self._sigma_min_full_samples.append(sigma_min_full)
+            self._minimum_sigma_min_full = (
+                sigma_min_full
+                if self._minimum_sigma_min_full is None
+                else min(self._minimum_sigma_min_full, sigma_min_full)
+            )
         # ``commanded`` is retained for call-site compatibility and metadata;
         # measurement is deliberately controller-independent, so every frame
         # inside the recording window contributes to the statistics.
         position_error = float(np.linalg.norm(target_position - actual_position))
         rotation_error = float(np.linalg.norm(rotation_vector(target_rotation.T @ actual_rotation)))
-        velocity = np.zeros_like(q) if self._previous_q is None else (q - self._previous_q) / dt
-        acceleration = np.zeros_like(q) if self._previous_velocity is None else (velocity - self._previous_velocity) / dt
-        jerk = np.zeros_like(q) if self._previous_acceleration is None else (acceleration - self._previous_acceleration) / dt
-        self.last_acceleration_norm = float(np.linalg.norm(acceleration))
-        self.last_jerk_norm = float(np.linalg.norm(jerk))
+        # Do not manufacture zero-valued derivative samples at startup.  A
+        # backward second difference is valid only after three q samples, and
+        # a backward third difference only after four.  Each metric therefore
+        # owns its denominator instead of dividing by the state-sample count.
+        velocity = (
+            None if self._previous_q is None
+            else (q - self._previous_q) / dt
+        )
+        acceleration = (
+            None
+            if velocity is None or self._previous_velocity is None
+            else (velocity - self._previous_velocity) / dt
+        )
+        jerk = (
+            None
+            if acceleration is None or self._previous_acceleration is None
+            else (acceleration - self._previous_acceleration) / dt
+        )
+        self.last_acceleration_norm = (
+            float("nan")
+            if acceleration is None else float(np.linalg.norm(acceleration))
+        )
+        self.last_jerk_norm = (
+            float("nan") if jerk is None else float(np.linalg.norm(jerk))
+        )
         movement = 0.0 if self._previous_q is None else float(np.linalg.norm(q - self._previous_q))
         normalized_movement = (
             movement
@@ -253,23 +265,35 @@ class EvaluationRecorder:
             else movement * self._movement_time_scale_s / dt
         )
         self._previous_q = q.copy()
-        self._previous_velocity = velocity
-        self._previous_acceleration = acceleration
+        if velocity is not None:
+            self._previous_velocity = velocity
+        if acceleration is not None:
+            self._previous_acceleration = acceleration
         values = np.array((
             position_error,
             rotation_error,
-            np.linalg.norm(acceleration),
-            np.linalg.norm(jerk),
+            0.0 if acceleration is None else np.linalg.norm(acceleration),
+            0.0 if jerk is None else np.linalg.norm(jerk),
             manipulability or 0.0,
             normalized_movement,
         ))
         self._sums += np.abs(values)
+        self._acceleration_samples += int(acceleration is not None)
+        self._jerk_samples += int(jerk is not None)
         self._exceeded += int(
             position_error > POSITION_TOLERANCE_M
             or rotation_error > ROTATION_TOLERANCE_RAD
         )
         count = self.summary.samples + 1
         means = self._sums / count
+        means[2] = (
+            self._sums[2] / self._acceleration_samples
+            if self._acceleration_samples else 0.0
+        )
+        means[3] = (
+            self._sums[3] / self._jerk_samples
+            if self._jerk_samples else 0.0
+        )
         # Joint movement is defined over intervals, not state samples.  Divide
         # by N-1 so its common 0.1 s time scale is invariant to 10/100/1000 Hz
         # sampling instead of being biased by the initial zero-delta sample.
@@ -282,12 +306,9 @@ class EvaluationRecorder:
             *means[:5],
             self._exceeded,
             means[5],
-            p5_sigma_min_full=(
-                trajectory_percentile(
-                    np.asarray(self._sigma_min_full_samples), 5.0,
-                )
-                if self._sigma_min_full_samples else None
-            ),
+            minimum_sigma_min_full=self._minimum_sigma_min_full,
+            joint_acceleration_samples=self._acceleration_samples,
+            joint_jerk_samples=self._jerk_samples,
         )
         return self.summary
 
@@ -497,13 +518,23 @@ class MultiRateEvaluationRecorder:
             selected = values[
                 (values[:, 0] >= lower) & (values[:, 0] <= upper)
             ] if values.size else values
+            acceleration = (
+                selected[np.isfinite(selected[:, 1]), 1]
+                if selected.size else np.empty(0)
+            )
+            jerk = (
+                selected[np.isfinite(selected[:, 2]), 2]
+                if selected.size else np.empty(0)
+            )
             result[domain] = {
                 "samples": int(len(selected)),
+                "acceleration_samples": int(len(acceleration)),
+                "jerk_samples": int(len(jerk)),
                 "max_joint_acceleration_norm_rad_s2": (
-                    float(np.max(selected[:, 1])) if len(selected) else 0.0
+                    float(np.max(acceleration)) if len(acceleration) else 0.0
                 ),
                 "max_joint_jerk_norm_rad_s3": (
-                    float(np.max(selected[:, 2])) if len(selected) else 0.0
+                    float(np.max(jerk)) if len(jerk) else 0.0
                 ),
             }
         return result

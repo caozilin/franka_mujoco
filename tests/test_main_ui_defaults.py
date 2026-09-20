@@ -29,12 +29,10 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     args = parse_args()
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
-    assert args.sqp_loss == "delta-q-squared-conditioning-safeguard"
-    assert args.sqp_conditioning_weight == 0.0
+    assert args.sqp_loss == "delta-q-squared-ema-release"
+    assert not hasattr(args, "sqp_conditioning_weight")
     assert KeyboardPanel.LOSS_CHOICES == {
-        "Δq² + EMA release (conditioning off)": (
-            "delta_q_squared_conditioning_safeguard"
-        ),
+        "Δq² + EMA release": "delta_q_squared_ema_release",
     }
 
     defaults = inspect.signature(KeyboardPanel).parameters
@@ -49,7 +47,7 @@ def test_main_camera_defaults() -> None:
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG == -4.0
 
 
-def test_conditioning_start_exposes_motion_secondary_and_ema_weights(monkeypatch) -> None:
+def test_maintained_start_exposes_only_motion_and_ema_weights(monkeypatch) -> None:
     monkeypatch.setattr(sys, "argv", ["main.py"])
     args = parse_args()
 
@@ -58,7 +56,7 @@ def test_conditioning_start_exposes_motion_secondary_and_ema_weights(monkeypatch
             args,
             ObjectiveSettings.reference_defaults(),
         ),
-        (1.0, 0.0, 0.1),
+        (1.0, 0.1),
     )
 
 

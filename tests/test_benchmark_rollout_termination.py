@@ -166,7 +166,7 @@ class _EarlyTableCollisionPolicy:
         return np.array([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]])
 
 
-def test_table_collision_does_not_abort_rollout(tmp_path) -> None:
+def test_table_collision_aborts_rollout(tmp_path) -> None:
     maximum_steps = 2
     environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
         output_dir=tmp_path / "table_collision_episode",
@@ -190,6 +190,7 @@ def test_table_collision_does_not_abort_rollout(tmp_path) -> None:
     finally:
         environment.close()
 
-    assert result.termination_reason == "timeout"
-    assert result.frames == maximum_steps
+    assert result.termination_reason == "robot_table_collision"
+    assert result.frames == 1
+    assert result.frames < maximum_steps
     assert result.collision_count == 1

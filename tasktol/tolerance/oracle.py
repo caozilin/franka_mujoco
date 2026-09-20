@@ -162,6 +162,91 @@ def _stage(
     )
 
 
+def plan_dataset_oracle_tolerance_from_frames(
+    model: mujoco.MjModel,
+    frames: tuple[TaskFrame, ...] | list[TaskFrame],
+    *,
+    scene: str,
+    task: str,
+    profiles_rad: Mapping[str, object],
+    initial_rotation_vector: np.ndarray,
+    stage_tolerance_limits_rad: tuple[float, float] | None = None,
+    subtask_index_offset: int = 0,
+) -> PlannedTaskTolerance:
+    """Resolve stable-stage oracle targets for one planned task segment."""
+    if not frames:
+        raise RuntimeError("Scripted task produced no reference frames")
+    spans = identify_pick_place_subtasks(frames)
+    semantic_grasp = bool(spans)
+    if spans and spans[0].pregrasp_index == spans[0].postgrasp_index:
+        raise RuntimeError("Scripted task has no valid Pre-grasp/Post-grasp transition")
+    stage_indices = (
+        tuple(
+            (
+                subtask_index_offset + span.index,
+                span.label,
+                span.pregrasp_index,
+                span.postgrasp_index,
+            )
+            for span in spans
+        )
+        if spans else ((subtask_index_offset, "Subtask 1", len(frames) - 1, len(frames) - 1),)
+    )
+    limits: tuple[float, float] | None = None
+    if stage_tolerance_limits_rad is not None:
+        limits = tuple(float(value) for value in stage_tolerance_limits_rad)
+        if (
+            len(limits) != 2
+            or any(not np.isfinite(value) or value < 0.0 for value in limits)
+        ):
+            raise ValueError(
+                "stage_tolerance_limits_rad must contain two finite "
+                "non-negative values",
+            )
+        from .context import declared_stage_rotation_masks
+
+    target_reference = _vector3(
+        initial_rotation_vector, "initial rotation-vector reference",
+    )
+    tolerance_reference = target_reference
+    resolved_subtasks: list[PlannedSubtaskTolerance] = []
+    for index, label, pregrasp_index, postgrasp_index in stage_indices:
+        pre_limits = profiles_rad["pregrasp"]
+        post_limits = profiles_rad["postgrasp"]
+        if limits is not None:
+            pre_mask, post_mask = declared_stage_rotation_masks(
+                model,
+                scene,
+                task,
+                has_grasp=semantic_grasp,
+                subtask_label=label,
+                subtask_index=index,
+            )
+            pre_limits = np.repeat(np.asarray(pre_mask, dtype=float), 2) * limits[0]
+            post_limits = np.repeat(np.asarray(post_mask, dtype=float), 2) * limits[1]
+        pregrasp, target_reference, tolerance_reference = _stage(
+            ManipulationPhase.PREGRASP,
+            frames[pregrasp_index],
+            pre_limits,
+            target_reference,
+            tolerance_reference,
+        )
+        postgrasp, target_reference, tolerance_reference = _stage(
+            ManipulationPhase.POSTGRASP,
+            frames[postgrasp_index],
+            post_limits,
+            target_reference,
+            tolerance_reference,
+        )
+        resolved_subtasks.append(PlannedSubtaskTolerance(
+            index, label, pregrasp, postgrasp,
+        ))
+    first = resolved_subtasks[0]
+    return PlannedTaskTolerance(
+        first.pregrasp, first.postgrasp, tuple(resolved_subtasks),
+    )
+
+
 def precompute_dataset_oracle_tolerance(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -171,6 +256,7 @@ def precompute_dataset_oracle_tolerance(
     task: str,
     profiles_rad: Mapping[str, object],
     initial_rotation_vector: np.ndarray | None = None,
+    stage_tolerance_limits_rad: tuple[float, float] | None = None,
 ) -> PlannedTaskTolerance:
     """Recreate dataset endpoint annotations before a policy rollout.
 
@@ -192,31 +278,12 @@ def precompute_dataset_oracle_tolerance(
     planner = PresetTaskExecutor(model, handles)
     planner.start(task, scene, data, position, rotation)
     frames = planner.frames
-    spans = identify_pick_place_subtasks(frames)
-    if not spans or spans[0].pregrasp_index == spans[0].postgrasp_index:
-        raise RuntimeError("Scripted task has no valid Pre-grasp/Post-grasp transition")
-    target_reference = home_rotation_vector
-    tolerance_reference = home_rotation_vector
-    resolved_subtasks: list[PlannedSubtaskTolerance] = []
-    for span in spans:
-        pregrasp, target_reference, tolerance_reference = _stage(
-            ManipulationPhase.PREGRASP,
-            frames[span.pregrasp_index],
-            profiles_rad["pregrasp"],
-            target_reference,
-            tolerance_reference,
-        )
-        postgrasp, target_reference, tolerance_reference = _stage(
-            ManipulationPhase.POSTGRASP,
-            frames[span.postgrasp_index],
-            profiles_rad["postgrasp"],
-            target_reference,
-            tolerance_reference,
-        )
-        resolved_subtasks.append(PlannedSubtaskTolerance(
-            span.index, span.label, pregrasp, postgrasp,
-        ))
-    first = resolved_subtasks[0]
-    return PlannedTaskTolerance(
-        first.pregrasp, first.postgrasp, tuple(resolved_subtasks),
+    return plan_dataset_oracle_tolerance_from_frames(
+        model,
+        frames,
+        scene=scene,
+        task=task,
+        profiles_rad=profiles_rad,
+        initial_rotation_vector=home_rotation_vector,
+        stage_tolerance_limits_rad=stage_tolerance_limits_rad,
     )

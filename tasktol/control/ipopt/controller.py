@@ -258,9 +258,10 @@ class IpoptIK:
 
         Legacy weights are kept in a separate snapshot, so changing profiles
         in the UI does not destroy the user's previous reference settings.
-        ``weights`` are ordered as ``(delta_q_squared, secondary,
-        ema_release)``. The third entry is independent of the
-        Cartesian rotation weight and is zero by default.
+        Maintained-profile ``weights`` are ordered as
+        ``(delta_q_squared, ema_release)``. Conditioning is suspended and a
+        nonzero legacy conditioning entry is rejected instead of silently
+        changing the optimization problem.
         """
         if profile == "delta_q_squared_sigma_min":
             profile = "delta_q_squared_sigma_min_legacy"
@@ -268,6 +269,7 @@ class IpoptIK:
             "reference",
             "delta_q_squared_only",
             "delta_q_squared_sigma_min_legacy",
+            "delta_q_squared_ema_release",
             "delta_q_squared_conditioning_safeguard",
         )
         if profile not in profiles:
@@ -276,46 +278,65 @@ class IpoptIK:
             updated = self._reference_objective_settings
         else:
             if weights is None:
-                weights = np.array((
-                    1.0,
-                    1.0,
-                    0.1,
-                ), dtype=float)
+                weights = np.array((1.0, 0.1), dtype=float)
             values = np.asarray(weights, dtype=float)
-            if values.shape != (3,) or not np.all(np.isfinite(values)):
-                raise ValueError("New loss weights must contain three finite values")
+            if values.shape == (3,):
+                if (
+                    profile in (
+                        "delta_q_squared_ema_release",
+                        "delta_q_squared_conditioning_safeguard",
+                    )
+                    and abs(float(values[1])) > 0.0
+                ):
+                    raise ValueError(
+                        "The conditioning (w_c) objective is suspended and "
+                        "cannot be enabled",
+                    )
+                motion_weight, secondary_weight, ema_weight = values
+            elif values.shape == (2,):
+                motion_weight, ema_weight = values
+                secondary_weight = 0.0
+            else:
+                raise ValueError(
+                    "Maintained loss weights must contain two finite values",
+                )
+            if not np.all(np.isfinite(values)):
+                raise ValueError("Loss weights must be finite")
             values = np.clip(values, 0.0, 1000.0)
+            motion_weight = float(np.clip(motion_weight, 0.0, 1000.0))
+            secondary_weight = float(np.clip(secondary_weight, 0.0, 1000.0))
+            ema_weight = float(np.clip(ema_weight, 0.0, 1000.0))
             if self._loss_profile == "reference":
                 self._reference_objective_settings = self.objective_settings
             if profile == "delta_q_squared_only":
                 updated = replace(
                     ObjectiveSettings.delta_q_squared_only(),
-                    squared_delta_q_weight=float(values[0]),
-                    ema_release_loss_weight=float(values[2]),
+                    squared_delta_q_weight=motion_weight,
+                    ema_release_loss_weight=ema_weight,
                 )
             elif profile == "delta_q_squared_sigma_min_legacy":
                 updated = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
-                    motion_weight=float(values[0]),
-                    sigma_min_weight=float(values[1]),
+                    motion_weight=motion_weight,
+                    sigma_min_weight=secondary_weight,
                     length_scale_m=(
                         self.objective_settings.sigma_min_length_scale_m
                     ),
-                    ema_release_loss_weight=float(values[2]),
+                    ema_release_loss_weight=ema_weight,
                 )
             else:
                 config = self._conditioning_config
                 updated = (
                     ObjectiveSettings
                     .delta_q_squared_conditioning_safeguard(
-                        motion_weight=float(values[0]),
-                        conditioning_weight=float(values[1]),
+                        motion_weight=motion_weight,
+                        conditioning_weight=0.0,
                         eta_low=config.eta_low,
                         eta_high=config.eta_high,
                         sigma_epsilon=config.sigma_epsilon,
                         finite_difference_relative_step=(
                             config.finite_difference_relative_step
                         ),
-                        ema_release_loss_weight=float(values[2]),
+                        ema_release_loss_weight=ema_weight,
                     )
                 )
                 self._conditioning_config = updated.conditioning

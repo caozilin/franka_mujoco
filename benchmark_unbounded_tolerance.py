@@ -35,10 +35,19 @@ from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
     run_counterfactual_trial,
 )
-from tasktol.counterfactual.search import CounterfactualSearchConfig
 from tasktol.counterfactual.video import VIDEO_VIEWS
 from tasktol.data.task_sets import TRAINING_DATASET_SCENES
 from tasktol.simulation.robots import ROBOT_CHOICES
+from tasktol.tasks.catalog import POT_LID_TASKS, pot_lid_task_spec
+from tasktol.tolerance.annotations import (
+    LYING_CYLINDER_STAGE_ROTATION_MASKS,
+    UPRIGHT_CYLINDER_SCENES,
+    UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS,
+    lying_cylinder_stage_rotation_masks,
+    pot_lid_stage_rotation_masks,
+    static_stage_rotation_masks,
+)
+from tasktol.tolerance.context import long_task_subtask_stage_rotation_masks
 
 
 _STABLE_PHASES = ("pregrasp", "postgrasp")
@@ -89,13 +98,23 @@ def training_tasks() -> tuple[ExperimentTask, ...]:
 def task_rotation_masks(
     task: ExperimentTask,
 ) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-    """Return the existing search/annotation masks for a training task."""
-    config = CounterfactualSearchConfig(
-        scene=task.scene_id,
-        task=task.task_id,
-    )
-    assert config.stage_rotation_masks is not None
-    return config.stage_rotation_masks
+    """Return the task-declared masks for this legacy benchmark only."""
+    long_subtasks = long_task_subtask_stage_rotation_masks(task.runtime_task)
+    if long_subtasks:
+        return long_subtasks[0][1]
+    static = static_stage_rotation_masks(task.runtime_scene, task.runtime_task)
+    if static is not None:
+        return static
+    if task.runtime_task in POT_LID_TASKS:
+        lid_kind, _ = pot_lid_task_spec(task.runtime_task)
+        return pot_lid_stage_rotation_masks(lid_kind)
+    if task.runtime_scene in LYING_CYLINDER_STAGE_ROTATION_MASKS:
+        return lying_cylinder_stage_rotation_masks(task.runtime_scene)
+    if task.runtime_scene in UPRIGHT_CYLINDER_SCENES:
+        return UPRIGHT_CYLINDER_STAGE_ROTATION_MASKS
+    if task.task_id == "adjust_rectangular_bottle":
+        return ((0, 1, 0), (0, 0, 1))
+    return ((0, 1, 0), (0, 0, 1))
 
 
 def select_tasks(
@@ -183,10 +202,7 @@ def build_case(
                 (tolerance, tolerance, tolerance),
                 (tolerance, tolerance, tolerance),
             ),
-            sqp_objective_weights=(
-                50.0, 10.0, 0.7, 0.5, 0.3, 0.1, 1.0, 0.01,
-                release_loss_weight,
-            ),
+            sqp_loss_weights=(1.0, 0.0, release_loss_weight),
         ),
     )
 

@@ -225,12 +225,20 @@ all six Cartesian axes are Specific. The client still executes all ten actions
 in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
 each 10 Hz row.
 
-The active single-step secondary objective has three weights: `Δq²`,
-conditioning (temporarily disabled, default `0.0`), and nominal-action EMA
-scaling of only that
+The active single-step secondary objective has two weights: `Δq²` and
+nominal-action EMA scaling of only that
 cycle's extra tolerance release (default `0.1`).
 Acceleration and jerk are recorded for evaluation only. Whole-stage Block
 optimization is currently disabled.
+The former conditioning objective (`w_c`) is suspended and maintained runtime
+and benchmark paths reject attempts to enable it.
+
+Derivative metrics exclude initialization placeholders. Given joint samples
+`q_0, ..., q_T`, acceleration is the mean magnitude of the `T - 1` valid
+backward second differences for `t = 2, ..., T`; the first two joint samples do
+not contribute to either its numerator or denominator. Jerk begins after four
+joint samples. Diagnostic RMS and phase-boundary extrema independently ignore
+missing acceleration and jerk entries.
 
 Every joint15 action row remains paired with its raw 2D `tolerance_frame_code`
 and six directional `rotation_tolerance` values. In Pre-grasp and Post-grasp,
@@ -375,12 +383,12 @@ offset is always `B with-tolerance frame - A no-tolerance frame`.
 
 The standard multi-rate evaluator records the full-Jacobian minimum singular
 value at optimized 10 Hz waypoints. The `optimized_10hz` trajectory summary
-contains `p5_sigma_min_full`, the linearly interpolated 5th percentile of that
-rollout's per-waypoint `sigma_min_full` samples. The benchmark episode exposes
-this as `optimized_10hz_trajectory.p5_sigma_min_full`, and task aggregation
-reports `mean_p5_sigma_min_full` across episodes. This is a per-rollout low-tail
-statistic, not the 5th percentile over seeds; higher is better. The specialized
-`benchmark_geometry_metric_diagnostics.py` also includes it in each condition
-and reports strict-versus-release seed-paired changes. P5 is computed only at
-optimized waypoints (no SVD on the high-frequency feedback path) and adds no
-solver loss term.
+contains `minimum_sigma_min_full`, the minimum of all per-waypoint
+`sigma_min_full` values in the complete rollout. The benchmark episode exposes
+this as `optimized_10hz_trajectory.minimum_sigma_min_full`, and task
+aggregation reports `mean_minimum_sigma_min_full`, the mean of the per-rollout
+minima across episodes. This is the worst waypoint within each rollout; higher
+is better. The specialized `benchmark_geometry_metric_diagnostics.py` reports
+the same metric for each condition and includes strict-versus-release
+seed-paired changes. It is computed only at optimized waypoints (no SVD on the
+high-frequency feedback path) and adds no solver loss term.

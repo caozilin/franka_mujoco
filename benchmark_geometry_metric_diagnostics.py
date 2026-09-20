@@ -1,4 +1,4 @@
-"""Diagnose jerk and Jacobian metrics on all 15 geometric basis tasks.
+"""Compare strict and 30-degree tolerance rollouts on registered tasks.
 
 Each seed replays the same registered preset trajectory through the maintained
 benchmark backend twice: strict orientation and dataset-oracle release.  The
@@ -25,17 +25,18 @@ from tasktol.benchmark.environment import (
     BenchmarkEnvironmentConfig,
     MuJoCoVLABenchmarkEnvironment,
 )
-from tasktol.benchmark.metrics import trajectory_percentile
 from tasktol.benchmark.runner import BenchmarkCase
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.data.task_sets import (
     GEOMETRIC_BASIS_SUBCATEGORY,
+    training_tasks,
     training_tasks_for_subcategory,
 )
 from tasktol.policies.base import PolicyStep
 from tasktol.simulation.robot import ee_pose
 from tasktol.simulation.robots import ROBOT_CHOICES
 from tasktol.tasks.planning.presets import PresetTaskExecutor
+from tasktol.tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
@@ -75,9 +76,13 @@ def _objective_settings(
             ema_release_loss_weight=ema_release_loss_weight,
         )
     if profile == "delta_q_conditioning":
+        if secondary_weight != 0.0:
+            raise ValueError(
+                "The conditioning (w_c) objective is suspended and cannot be enabled",
+            )
         return ObjectiveSettings.delta_q_squared_conditioning_safeguard(
             motion_weight=motion_weight,
-            conditioning_weight=secondary_weight,
+            conditioning_weight=0.0,
             ema_release_loss_weight=ema_release_loss_weight,
         )
     raise ValueError(f"Unknown objective profile: {profile!r}")
@@ -122,13 +127,18 @@ def _spearman(left: np.ndarray, right: np.ndarray) -> float | None:
 
 def _rms_derivatives(trace: np.ndarray) -> dict[str, float | int]:
     values = np.asarray(trace, dtype=float).reshape(-1, 3)
+    acceleration = values[np.isfinite(values[:, 1]), 1]
+    jerk = values[np.isfinite(values[:, 2]), 2]
     return {
         "samples": int(len(values)),
+        "acceleration_samples": int(len(acceleration)),
+        "jerk_samples": int(len(jerk)),
         "joint_acceleration_rms_rad_s2": (
-            float(np.sqrt(np.mean(values[:, 1] ** 2))) if len(values) else 0.0
+            float(np.sqrt(np.mean(acceleration ** 2)))
+            if len(acceleration) else 0.0
         ),
         "joint_jerk_rms_rad_s3": (
-            float(np.sqrt(np.mean(values[:, 2] ** 2))) if len(values) else 0.0
+            float(np.sqrt(np.mean(jerk ** 2))) if len(jerk) else 0.0
         ),
     }
 
@@ -354,7 +364,6 @@ def _jacobian_diagnostics(
         "mean_yoshikawa": float(np.mean(y_clip)) if len(y_clip) else 0.0,
         "mean_sigma_min_full": float(np.mean(sigma_full)) if len(sigma_full) else 0.0,
         "minimum_sigma_min_full": float(np.min(sigma_full)) if len(sigma_full) else 0.0,
-        "p5_sigma_min_full": trajectory_percentile(sigma_full, 5.0),
         "mean_sigma_min_task_conditioned": (
             float(np.mean(sigma_strict)) if len(sigma_strict) else 0.0
         ),
@@ -387,6 +396,8 @@ def _run_condition(
     objective_sigma_min_weight: float = 1.0,
     objective_sigma_min_length_scale_m: float = 1.0,
     objective_ema_release_loss_weight: float = 0.0,
+    environment_randomization: bool = False,
+    preset_speed_scale: float = 1.0,
     record_media: bool = False,
     media_width: int = 64,
     media_height: int = 48,
@@ -408,7 +419,7 @@ def _run_condition(
             TOLERANCE_MODE_DATASET_ORACLE if tolerance else TOLERANCE_MODE_OFF
         ),
         dataset_task_id=task_id,
-        environment_randomization=False,
+        environment_randomization=environment_randomization,
         terminate_on_evaluation=False,
         record_media=record_media,
         write_rollout=record_media,
@@ -449,17 +460,40 @@ def _run_condition(
         executor.start(
             runtime_task, runtime_scene, environment.data, position, rotation,
         )
-        actions = tuple(executor.actions)
-        release_starts = [
-            index for index in range(1, len(actions))
-            if actions[index - 1].gripper_closed and not actions[index].gripper_closed
-        ]
-        final_release_start = release_starts[-1] if release_starts else len(actions)
-        for index, action in enumerate(actions):
-            environment.step(PolicyStep(
-                action.value,
-                phase_override=("release" if index >= final_release_start else None),
-            ))
+        planning_stats = dict(executor.last_planning_stats)
+        scripted_phase = ManipulationPhase.PREGRASP
+        while executor.active:
+            environment.refresh_dataset_oracle_segment(
+                executor.frames,
+                subtask_index=executor.subtask_index,
+            )
+            while executor.active and not executor.needs_subtask_plan:
+                action = executor.rate_scaled_trajectory_action(
+                    preset_speed_scale,
+                )
+                if action is None:
+                    break
+                scripted_phase = scripted_manipulation_phase(
+                    action.phase,
+                    action.gripper_closed,
+                    scripted_phase,
+                    has_future_grasp=any(
+                        future.gripper_closed
+                        for future in executor.actions[executor.index:]
+                    ),
+                )
+                environment.step(PolicyStep(
+                    action.value,
+                    phase_override=scripted_phase.key,
+                ))
+            if executor.needs_subtask_plan:
+                executor.plan_next_subtask(
+                    environment.data,
+                    environment.target.position,
+                    environment.target.rotation,
+                )
+            elif not executor.active:
+                break
         result = environment.result()
         frames = environment._frames
         boundaries = _phase_boundaries(frames)
@@ -507,6 +541,7 @@ def _run_condition(
         return {
             "condition": condition,
             "frames": len(frames),
+            "preset_planning_stats": planning_stats,
             "task_success": bool(result.success),
             "termination_reason": result.termination_reason,
             "optimizer_status_counts": {
@@ -527,6 +562,7 @@ def _run_condition(
             "workspace_boundary": environment._domain_randomization.get(
                 "reachability_guided_layout"
             ),
+            "domain_randomization": environment._domain_randomization,
         }
     finally:
         environment.close()
@@ -543,11 +579,18 @@ def _run_episode(
     objective_sigma_min_length_scale_m: float,
     release_only: bool,
     robot_uid: str,
+    all_training_tasks: bool = False,
+    environment_randomization: bool = False,
+    objective_ema_release_loss_weight: float = 0.0,
+    preset_speed_scale: float = 1.0,
 ) -> dict[str, Any]:
     os.environ.update(_THREAD_ENV)
-    scene, task = training_tasks_for_subcategory(
-        GEOMETRIC_BASIS_SUBCATEGORY,
-    )[task_index]
+    tasks = (
+        training_tasks()
+        if all_training_tasks
+        else training_tasks_for_subcategory(GEOMETRIC_BASIS_SUBCATEGORY)
+    )
+    scene, task = tasks[task_index]
     root = Path(output_root) / task.task_id / f"seed_{seed:02d}"
     conditions = {}
     condition_names = ("release_30deg",) if release_only else CONDITIONS
@@ -569,6 +612,11 @@ def _run_episode(
             objective_sigma_min_length_scale_m=(
                 objective_sigma_min_length_scale_m
             ),
+            objective_ema_release_loss_weight=(
+                objective_ema_release_loss_weight
+            ),
+            environment_randomization=environment_randomization,
+            preset_speed_scale=preset_speed_scale,
         )
     episode = {
         "dataset_scene_id": scene.scene_id,
@@ -592,14 +640,14 @@ def _median(values: list[float | None]) -> float | None:
     return float(np.median(valid)) if valid else None
 
 
-def _p5_sigma_min_summary(episodes: list[dict[str, Any]]) -> dict[str, Any]:
+def _minimum_sigma_min_summary(episodes: list[dict[str, Any]]) -> dict[str, Any]:
     strict = np.asarray([
-        episode["conditions"]["strict"]["jacobian"]["p5_sigma_min_full"]
+        episode["conditions"]["strict"]["jacobian"]["minimum_sigma_min_full"]
         for episode in episodes
     ], dtype=float)
     released = np.asarray([
         episode["conditions"]["release_30deg"]["jacobian"][
-            "p5_sigma_min_full"
+            "minimum_sigma_min_full"
         ]
         for episode in episodes
     ], dtype=float)
@@ -666,6 +714,65 @@ def _aggregate_boundaries(
     return result
 
 
+def _condition_metric(condition: dict[str, Any], metric: str) -> float:
+    if metric in {
+        "mean_joint_movement_rad",
+        "mean_joint_acceleration_rad_s2",
+        "mean_joint_jerk_rad_s3",
+    }:
+        return float(condition["trajectory_metric_domains"]["optimized_10hz"][metric])
+    return float(condition["jacobian"][metric])
+
+
+def _kinematic_metric_comparison(
+    episodes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Aggregate absolute values and paired improvements per task."""
+    directions = {
+        "mean_joint_movement_rad": "lower_is_better",
+        "mean_joint_acceleration_rad_s2": "lower_is_better",
+        "mean_joint_jerk_rad_s3": "lower_is_better",
+        "mean_yoshikawa": "higher_is_better",
+        "mean_sigma_min_full": "higher_is_better",
+        "minimum_sigma_min_full": "higher_is_better",
+        "mean_sigma_min_task_conditioned": "higher_is_better",
+        "minimum_sigma_min_task_conditioned": "higher_is_better",
+    }
+    result: dict[str, Any] = {}
+    for metric, direction in directions.items():
+        strict = np.asarray([
+            _condition_metric(episode["conditions"]["strict"], metric)
+            for episode in episodes
+        ], dtype=float)
+        release = np.asarray([
+            _condition_metric(episode["conditions"]["release_30deg"], metric)
+            for episode in episodes
+        ], dtype=float)
+        sign = -1.0 if direction == "lower_is_better" else 1.0
+        paired_improvement = sign * (release - strict)
+        paired_percent = 100.0 * paired_improvement / np.maximum(
+            np.abs(strict), 1.0e-12,
+        )
+        strict_mean = float(np.mean(strict))
+        release_mean = float(np.mean(release))
+        result[metric] = {
+            "direction": direction,
+            "strict_mean": strict_mean,
+            "release_30deg_mean": release_mean,
+            "absolute_change_release_minus_strict": release_mean - strict_mean,
+            "improvement_percent_from_means": (
+                100.0 * sign * (release_mean - strict_mean)
+                / max(abs(strict_mean), 1.0e-12)
+            ),
+            "mean_seed_paired_improvement_percent": float(np.mean(paired_percent)),
+            "median_seed_paired_improvement_percent": float(np.median(paired_percent)),
+            "improved_seed_count": int(np.count_nonzero(paired_improvement > 0.0)),
+            "unchanged_seed_count": int(np.count_nonzero(np.abs(paired_improvement) <= 1.0e-12)),
+            "seeds": len(episodes),
+        }
+    return result
+
+
 def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     task_ids = sorted({episode["dataset_task_id"] for episode in episodes})
@@ -679,9 +786,9 @@ def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     e["conditions"]["release_30deg"]["task_success"]
                     for e in selected
                 ])),
-                "p5_sigma_min_full_mean": float(np.mean([
+                "minimum_sigma_min_full_mean": float(np.mean([
                     e["conditions"]["release_30deg"]["jacobian"][
-                        "p5_sigma_min_full"
+                        "minimum_sigma_min_full"
                     ]
                     for e in selected
                 ])),
@@ -735,6 +842,7 @@ def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "release_task_success_rate": float(np.mean([
                 e["conditions"]["release_30deg"]["task_success"] for e in selected
             ])),
+            "kinematic_metrics": _kinematic_metric_comparison(selected),
             "jerk": {
                 "median_seed_rank_spearman_a_j": _median([
                     pair["seed_rank_spearman"] for pair in pairs
@@ -769,7 +877,7 @@ def _aggregate(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 },
             },
             "jacobian": {
-                "p5_sigma_min_full": _p5_sigma_min_summary(selected),
+                "minimum_sigma_min_full": _minimum_sigma_min_summary(selected),
                 "median_frame_spearman_yoshikawa_sigma_min_full": _median([
                     condition["jacobian"]["frame_spearman_yoshikawa_sigma_min_full"]
                     for e in selected for condition in e["conditions"].values()
@@ -857,6 +965,10 @@ def _write_plots(output_dir: Path, episodes: list[dict[str, Any]]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=int, default=20)
+    parser.add_argument(
+        "--seed-start", type=int, default=0,
+        help="First deterministic domain-randomization seed.",
+    )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument(
         "--robot", choices=ROBOT_CHOICES, default="panda",
@@ -877,7 +989,10 @@ def main() -> None:
         default="legacy",
     )
     parser.add_argument("--objective-motion-weight", type=float, default=1.0)
-    parser.add_argument("--objective-sigma-min-weight", type=float, default=1.0)
+    parser.add_argument("--objective-sigma-min-weight", type=float, default=0.0)
+    parser.add_argument(
+        "--objective-ema-release-loss-weight", type=float, default=0.0,
+    )
     parser.add_argument(
         "--objective-sigma-min-length-scale-m", type=float, default=1.0,
     )
@@ -890,27 +1005,41 @@ def main() -> None:
         help="Run only the 30 degree release condition; skip strict replay.",
     )
     parser.add_argument(
+        "--all-training-tasks", action="store_true",
+        help="Run every registered training task instead of only geometry tasks.",
+    )
+    parser.add_argument(
+        "--randomize-environment", action="store_true",
+        help="Enable the shared backend's seeded domain randomization.",
+    )
+    parser.add_argument(
         "--task-id", dest="task_ids", action="append", default=None,
         help="Restrict the run to this dataset task id; may be repeated.",
     )
     args = parser.parse_args()
-    if args.seeds <= 0 or args.workers <= 0:
+    if args.seeds <= 0 or args.workers <= 0 or args.seed_start < 0:
         raise ValueError("--seeds and --workers must be positive")
     if (
         args.workspace_boundary_factor is not None
         and not 0.0 <= args.workspace_boundary_factor <= 2.0
     ):
         raise ValueError("--workspace-boundary-factor must be in [0, 2]")
-    tasks = training_tasks_for_subcategory(GEOMETRIC_BASIS_SUBCATEGORY)
+    tasks = (
+        training_tasks()
+        if args.all_training_tasks
+        else training_tasks_for_subcategory(GEOMETRIC_BASIS_SUBCATEGORY)
+    )
     selected_indices = [
         index for index, (_, task) in enumerate(tasks)
         if args.task_ids is None or task.task_id in set(args.task_ids)
     ]
     if not selected_indices:
-        raise ValueError("No requested --task-id matches the geometric task set")
+        raise ValueError("No requested --task-id matches the selected task set")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     work = [
-        (index, seed) for index in selected_indices for seed in range(args.seeds)
+        (index, seed)
+        for index in selected_indices
+        for seed in range(args.seed_start, args.seed_start + args.seeds)
     ]
     episodes: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
@@ -928,6 +1057,9 @@ def main() -> None:
                 args.objective_sigma_min_length_scale_m,
                 args.release_only,
                 args.robot,
+                args.all_training_tasks,
+                args.randomize_environment,
+                args.objective_ema_release_loss_weight,
             ): (index, seed)
             for index, seed in work
         }
@@ -950,23 +1082,26 @@ def main() -> None:
                 status = errors[-1]["error"]
             print(f"[{completed}/{len(work)}] {task_id} seed={seed} {status}", flush=True)
             payload = {
-                "experiment": "all_geometry_legacy_single_sqp_metric_diagnostics",
+                "experiment": "training_task_strict_vs_30deg_randomized",
                 "configuration": {
                     "tasks": len(selected_indices),
                     "robot_uid": args.robot,
                     "seeds_per_task": args.seeds,
+                    "seed_start": args.seed_start,
                     "conditions": (
                         ["release_30deg"] if args.release_only
                         else list(CONDITIONS)
                     ),
                     "tolerance_limit_deg_on_annotated_mask": 30.0,
                     "tolerance_release_loss_weight": 0.0,
+                    "environment_randomization": args.randomize_environment,
                     "objective_profile": args.objective_profile,
                     "objective": asdict(_objective_settings(
                         args.objective_profile,
                         args.objective_motion_weight,
                         args.objective_sigma_min_weight,
                         args.objective_sigma_min_length_scale_m,
+                        args.objective_ema_release_loss_weight,
                     )),
                     "controller": "single-step constrained IPOPT",
                     "control_hz": 10.0,

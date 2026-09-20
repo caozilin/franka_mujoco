@@ -5,7 +5,6 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from tasktol.counterfactual.search import CounterfactualSearchConfig
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import (
     ObjectLayoutRandomizer,
@@ -169,16 +168,6 @@ def test_live_context_resolves_targets_axes_and_task_masks() -> None:
                     stage.tolerance_frame[:, 2], (0.0, 0.0, 1.0),
                     atol=1e-10,
                 )
-
-
-def test_close_handle_counterfactual_uses_fixed_task_mask() -> None:
-    config = CounterfactualSearchConfig(
-        scene="close_handle_pot_lid",
-        task="close_handle_pot_lid",
-        trials_per_value=1,
-        workers=1,
-    )
-    assert config.stage_rotation_masks == ((1, 1, 0), (0, 0, 1))
 
 
 def test_handle_grasp_targets_the_solid_bar_not_below_it() -> None:

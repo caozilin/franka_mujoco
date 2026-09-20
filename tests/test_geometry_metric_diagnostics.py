@@ -5,7 +5,7 @@ import mujoco
 
 from benchmark_geometry_metric_diagnostics import (
     _objective_settings,
-    _p5_sigma_min_summary,
+    _minimum_sigma_min_summary,
     _rankdata,
     _release_statistics,
     _rms_derivatives,
@@ -18,14 +18,16 @@ from tasktol.benchmark.metrics import (
 from tasktol.simulation.robot import RobotHandles
 
 
-def test_conditioning_profile_uses_new_safeguard_not_legacy_sigma_min() -> None:
+def test_conditioning_profile_is_suspended() -> None:
+    with np.testing.assert_raises_regex(ValueError, r"w_c.*suspended"):
+        _objective_settings("delta_q_conditioning", 1.0, 0.3, 1.0)
     settings = _objective_settings(
-        "delta_q_conditioning", 1.0, 0.3, 1.0,
+        "delta_q_conditioning", 1.0, 0.0, 1.0,
     )
     assert settings.squared_delta_q_weight == 1.0
     assert settings.sigma_min_weight == 0.0
-    assert settings.conditioning.enabled
-    assert settings.conditioning.weight == 0.3
+    assert not settings.conditioning.enabled
+    assert settings.conditioning.weight == 0.0
 
 
 def test_legacy_sigma_min_profile_remains_explicit() -> None:
@@ -45,10 +47,19 @@ def test_spearman_uses_average_tie_ranks() -> None:
 
 
 def test_derivative_rms_is_not_mean_norm() -> None:
-    trace = np.array(((0.0, 0.0, 0.0), (1.0, 3.0, 4.0)))
+    trace = np.array((
+        (0.0, np.nan, np.nan),
+        (1.0, 3.0, np.nan),
+        (2.0, 4.0, 5.0),
+    ))
     result = _rms_derivatives(trace)
-    assert np.isclose(result["joint_acceleration_rms_rad_s2"], 3.0 / np.sqrt(2.0))
-    assert np.isclose(result["joint_jerk_rms_rad_s3"], 4.0 / np.sqrt(2.0))
+    assert result["samples"] == 3
+    assert result["acceleration_samples"] == 2
+    assert result["jerk_samples"] == 1
+    assert np.isclose(
+        result["joint_acceleration_rms_rad_s2"], np.sqrt(12.5),
+    )
+    assert np.isclose(result["joint_jerk_rms_rad_s3"], 5.0)
 
 
 def test_evaluation_recorder_exposes_latest_derivative_norms() -> None:
@@ -57,8 +68,18 @@ def test_evaluation_recorder_exposes_latest_derivative_norms() -> None:
     common = (np.zeros(3), np.eye(3), np.zeros(3), np.eye(3))
     recorder.sample(*common, np.zeros(2), 0.5, 0.1, commanded=True)
     recorder.sample(*common, np.array((0.1, 0.0)), 0.5, 0.1, commanded=True)
+    assert np.isnan(recorder.last_acceleration_norm)
+    assert np.isnan(recorder.last_jerk_norm)
+    recorder.sample(*common, np.array((0.3, 0.0)), 0.5, 0.1, commanded=True)
     assert np.isclose(recorder.last_acceleration_norm, 10.0)
+    assert np.isnan(recorder.last_jerk_norm)
+    recorder.sample(*common, np.array((0.7, 0.0)), 0.5, 0.1, commanded=True)
+    assert np.isclose(recorder.last_acceleration_norm, 20.0)
     assert np.isclose(recorder.last_jerk_norm, 100.0)
+    assert np.isclose(recorder.summary.mean_joint_acceleration_rad_s2, 15.0)
+    assert np.isclose(recorder.summary.mean_joint_jerk_rad_s3, 100.0)
+    assert recorder.summary.joint_acceleration_samples == 2
+    assert recorder.summary.joint_jerk_samples == 1
 
 
 def test_release_statistics_preserve_axes_and_avoid_signed_cancellation() -> None:
@@ -84,7 +105,7 @@ def test_release_statistics_preserve_axes_and_avoid_signed_cancellation() -> Non
     )
 
 
-def test_multirate_evaluator_records_p5_for_optimized_waypoint_only() -> None:
+def test_multirate_evaluator_records_minimum_for_optimized_waypoint_only() -> None:
     xml = """
     <mujoco>
       <option timestep="0.01"/>
@@ -144,20 +165,20 @@ def test_multirate_evaluator_records_p5_for_optimized_waypoint_only() -> None:
     )
     summary = recorder.sample_physics(data, 1.0, commanded=True)
 
-    p5 = summary.optimized_10hz.p5_sigma_min_full
-    assert p5 is not None and np.isfinite(p5)
-    assert summary.actual_1khz.p5_sigma_min_full is None
+    minimum = summary.optimized_10hz.minimum_sigma_min_full
+    assert minimum is not None and np.isfinite(minimum)
+    assert summary.actual_1khz.minimum_sigma_min_full is None
 
 
-def test_p5_summary_uses_seed_paired_changes() -> None:
+def test_minimum_sigma_summary_uses_seed_paired_changes() -> None:
     def condition(value: float) -> dict[str, object]:
-        return {"jacobian": {"p5_sigma_min_full": value}}
+        return {"jacobian": {"minimum_sigma_min_full": value}}
 
     episodes = [
         {"conditions": {"strict": condition(0.1), "release_30deg": condition(0.2)}},
         {"conditions": {"strict": condition(0.2), "release_30deg": condition(0.1)}},
     ]
-    summary = _p5_sigma_min_summary(episodes)
+    summary = _minimum_sigma_min_summary(episodes)
 
     assert np.isclose(summary["strict_mean"], 0.15)
     assert np.isclose(summary["release_30deg_mean"], 0.15)

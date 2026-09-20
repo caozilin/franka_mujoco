@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import mujoco
 import numpy as np
+import pytest
 
 from benchmark_single_sqp_delta_q import (
     _conditions,
@@ -77,6 +78,25 @@ def test_squared_delta_q_objective_and_gradient_are_exact() -> None:
     assert np.isclose(parts["delta_q_squared"], delta @ delta)
     assert np.isclose(cost, delta @ delta)
     np.testing.assert_allclose(gradient, 2.0 * delta, atol=1e-12)
+
+
+def test_maintained_ipopt_profile_rejects_nonzero_conditioning_weight() -> None:
+    model = load_scene_model("Blocks", "panda")
+    handles = find_handles(model)
+    controller = IpoptIK(model, handles)
+
+    with pytest.raises(ValueError, match=r"conditioning \(w_c\).*suspended"):
+        controller.set_loss_profile(
+            "delta_q_squared_ema_release",
+            np.array((1.0, 0.5, 0.1)),
+        )
+
+    controller.set_loss_profile(
+        "delta_q_squared_ema_release",
+        np.array((1.0, 0.1)),
+    )
+    assert not controller.objective_settings.conditioning.enabled
+    assert controller.objective_settings.conditioning.weight == 0.0
 
 
 def test_delta_q_squared_sigma_min_is_an_independent_loss_profile() -> None:

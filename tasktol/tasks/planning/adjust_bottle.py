@@ -34,9 +34,6 @@ _PREGRASP_CLEARANCE_M = 0.095
 _LIFT_CLEARANCE_M = 0.115
 _TURN_CLEARANCE_M = 0.140
 _TABLE_EDGE_MARGIN_M = 0.035
-_IK_MAX_ITERATIONS = 100
-_IK_POSITION_TOLERANCE_M = 0.004
-_IK_ROTATION_TOLERANCE_RAD = math.radians(3.0)
 _IK_MIN_JOINT_MARGIN_RAD = math.radians(3.0)
 _RRT_TOP_K = 24
 _RRT_STEP_RAD = 0.12
@@ -44,7 +41,6 @@ _RRT_EDGE_RESOLUTION_RAD = 0.045
 _RRT_MAX_ITERATIONS = 320
 _TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
 _GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
-_CANDIDATE_MIN_JOINT7_MARGIN_RAD = math.radians(10.0)
 _BOTTLE_TRANSFER_SPEED_M_S = 0.100
 _BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
 _BOTTLE_ACCELERATION_TIME_S = 0.500
@@ -133,21 +129,12 @@ class _PlacementCandidate:
     serial: int
 
 
-def _select_joint_safe_placement_candidates(
-    candidates: list[_PlacementCandidate],
-) -> list[_PlacementCandidate]:
-    """Keep candidates with at least ten degrees of Joint 7 margin."""
-    return [
-        candidate for candidate in candidates
-        if candidate.joint7_margin_rad
-        >= _CANDIDATE_MIN_JOINT7_MARGIN_RAD
-    ]
-
-
 @dataclass(frozen=True)
 class _PlannedCandidate:
     candidate: _PlacementCandidate
     approach_path: tuple[np.ndarray, ...]
+    pregrasp_cost: float
+    postgrasp_cost: float
     cost: float
 
 
@@ -341,21 +328,6 @@ class _CpuMotionPlanner:
             .reshape(3, 3).copy(),
         )
 
-    def _jacobian(self) -> np.ndarray:
-        jac_pos = np.zeros((3, self.model.nv))
-        jac_rot = np.zeros((3, self.model.nv))
-        mujoco.mj_jacSite(
-            self.model,
-            self.data,
-            jac_pos,
-            jac_rot,
-            self.handles.ee_site_id,
-        )
-        return np.vstack((
-            jac_pos[:, self.handles.dof_ids],
-            jac_rot[:, self.handles.dof_ids],
-        ))
-
     def configuration_valid(
         self,
         q: np.ndarray,
@@ -365,14 +337,20 @@ class _CpuMotionPlanner:
         allow_bottle_support: bool = False,
         allow_low_carried_pose: bool = False,
     ) -> bool:
+        planner_margin = np.full(q.shape, math.radians(1.0), dtype=float)
+        if q.size >= 7:
+            # q7 uses only the robot's physical hard bounds. Candidate
+            # selection no longer reserves an artificial wrist margin; the
+            # optimizer rollout below decides whether the branch is usable.
+            planner_margin[6] = 0.0
         attached = bool(
             carried
             and self.carried_body_rotation_in_gripper is not None
             and self.carried_body_offset_in_gripper is not None
         )
-        if np.any(q <= self.handles.joint_lower + math.radians(1.0)):
+        if np.any(q < self.handles.joint_lower + planner_margin):
             return False
-        if np.any(q >= self.handles.joint_upper - math.radians(1.0)):
+        if np.any(q > self.handles.joint_upper - planner_margin):
             return False
         self._set_q(q, carried=attached)
         if carried and not allow_low_carried_pose and float(
@@ -430,51 +408,36 @@ class _CpuMotionPlanner:
         allow_bottle_support: bool = False,
         allow_low_carried_pose: bool = False,
     ) -> _IKSolution | None:
+        """Solve strict key poses with the maintained IPOPT backend."""
+        from ...control.dls import TargetPose
+        from ...control.ipopt import IpoptIK, IpoptSettings
+
         best: _IKSolution | None = None
         for seed in seeds:
-            q = np.clip(
+            initial = np.clip(
                 np.asarray(seed, dtype=float),
                 self.handles.joint_lower,
                 self.handles.joint_upper,
             ).copy()
-            converged = False
-            for _ in range(_IK_MAX_ITERATIONS):
-                self._set_q(q)
-                actual_position = self.data.site_xpos[
-                    self.handles.ee_site_id
-                ]
-                actual_rotation = self.data.site_xmat[
-                    self.handles.ee_site_id
-                ].reshape(3, 3)
-                position_error = position - actual_position
-                rotation_error = rotation_vector(
-                    rotation @ actual_rotation.T
-                )
-                if (
-                    np.linalg.norm(position_error)
-                    <= _IK_POSITION_TOLERANCE_M
-                    and np.linalg.norm(rotation_error)
-                    <= _IK_ROTATION_TOLERANCE_RAD
-                ):
-                    converged = True
-                    break
-                jacobian = self._jacobian()
-                error = np.concatenate((position_error, rotation_error))
-                damping = 0.025 + 0.075 * min(1.0, np.linalg.norm(error))
-                delta = jacobian.T @ np.linalg.solve(
-                    jacobian @ jacobian.T
-                    + damping * damping * np.eye(6),
-                    error,
-                )
-                largest = float(np.max(np.abs(delta)))
-                if largest > 0.10:
-                    delta *= 0.10 / largest
-                q = np.clip(
-                    q + delta,
-                    self.handles.joint_lower,
-                    self.handles.joint_upper,
-                )
-            if not converged or not self.configuration_valid(
+            self._set_q(initial)
+            controller = IpoptIK(
+                self.model,
+                self.handles,
+                IpoptSettings(
+                    max_iterations=100,
+                    max_cpu_time_s=1.0e6,
+                ),
+            )
+            controller.set_warm_start(initial)
+            q, diagnostics = controller.solve(
+                self.data,
+                TargetPose(
+                    np.asarray(position, dtype=float).copy(),
+                    np.asarray(rotation, dtype=float).copy(),
+                ),
+                np.ones(6, dtype=bool),
+            )
+            if not diagnostics.feasible or not self.configuration_valid(
                 q,
                 ignore_bottle=ignore_bottle,
                 carried=carried,
@@ -482,15 +445,21 @@ class _CpuMotionPlanner:
                 allow_low_carried_pose=allow_low_carried_pose,
             ):
                 continue
-            self._set_q(q)
-            jacobian = self._jacobian()
-            determinant = float(np.linalg.det(jacobian @ jacobian.T))
-            manipulability = float(np.sqrt(max(0.0, determinant)))
-            joint_margin = float(np.min(np.minimum(
+            manipulability = float(diagnostics.manipulability or 0.0)
+            margin_vector = np.minimum(
                 q - self.handles.joint_lower,
                 self.handles.joint_upper - q,
-            )))
-            if joint_margin < _IK_MIN_JOINT_MARGIN_RAD:
+            )
+            joint_margin = float(np.min(margin_vector))
+            protected_margins = (
+                np.delete(margin_vector, 6)
+                if margin_vector.size >= 7 else margin_vector
+            )
+            if (
+                protected_margins.size
+                and float(np.min(protected_margins))
+                < _IK_MIN_JOINT_MARGIN_RAD
+            ):
                 continue
             solution = _IKSolution(q.copy(), manipulability, joint_margin)
             if best is None or (
@@ -714,36 +683,6 @@ class StandFallenBottle:
         )
         return length + 0.25 * smoothness
 
-    def _postgrasp_joint_excursion(
-        self,
-        item: _PlannedCandidate,
-    ) -> tuple[float, int, float]:
-        """Return the planned post-grasp joint excursion and its joint delta."""
-        candidate = item.candidate
-        q_points = np.asarray((
-            candidate.branch.grasp_ik.q,
-            candidate.branch.lifted_ik.q,
-            *candidate.transfer_path,
-            *candidate.rotation_path,
-            candidate.place_ik.q,
-        ), dtype=float)
-        q_ref = q_points[0]
-        joint_range = self.handles.joint_upper - self.handles.joint_lower
-        normalized_delta = (q_points - q_ref) / joint_range
-        max_index = np.unravel_index(
-            int(np.argmax(np.abs(normalized_delta))),
-            normalized_delta.shape,
-        )
-        joint_index = int(max_index[1])
-        joint_delta_deg = math.degrees(
-            float(q_points[max_index[0], joint_index] - q_ref[joint_index]),
-        )
-        return (
-            float(np.max(np.abs(normalized_delta))),
-            joint_index,
-            joint_delta_deg,
-        )
-
     def _redundant_ik_seeds(
         self,
         *references: np.ndarray,
@@ -957,6 +896,13 @@ class StandFallenBottle:
                     carried=True,
                 )
                 if rotated_ik is None:
+                    if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_REJECTIONS"):
+                        print(
+                            "Adjust Bottle candidate rejected: "
+                            f"branch={branch.index} serial={serial} "
+                            f"yaw_deg={math.degrees(final_base_yaw):.1f} "
+                            "stage=rotated_ik"
+                        )
                     serial += 1
                     continue
                 translation_path = (branch.lifted_ik.q, rotated_ik.q)
@@ -979,14 +925,14 @@ class StandFallenBottle:
                     allow_bottle_support=True,
                     allow_low_carried_pose=True,
                 )
-                if place_ik is None or not planner.edge_valid(
-                    rotated_ik.q,
-                    place_ik.q,
-                    ignore_bottle=True,
-                    carried=True,
-                    allow_bottle_support=True,
-                    allow_low_carried_pose=True,
-                ):
+                if place_ik is None:
+                    if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_REJECTIONS"):
+                        print(
+                            "Adjust Bottle candidate rejected: "
+                            f"branch={branch.index} serial={serial} "
+                            f"yaw_deg={math.degrees(final_base_yaw):.1f} "
+                            "stage=place_ik"
+                        )
                     serial += 1
                     continue
                 translation_motion = self._path_cost(tuple(translation_path))
@@ -1058,11 +1004,6 @@ class StandFallenBottle:
                         f"all_margin_deg={[round(math.degrees(float(x)), 6) for x in margin_vec]}"
                     )
                 serial += 1
-        # Debug experiment: keep all placement candidates so RRT can evaluate
-        # each trajectory; the formal selector remains unchanged when this
-        # diagnostic override is disabled.
-        if not os.environ.get("FRANKA_DEBUG_KEEP_ALL_CANDIDATES"):
-            candidates = _select_joint_safe_placement_candidates(candidates)
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
 
@@ -1091,25 +1032,37 @@ class StandFallenBottle:
             )
             if approach is None:
                 continue
-            cost = (
-                self._path_cost(approach)
-                + candidate.prescore
+            pregrasp_path = (*approach, candidate.branch.grasp_ik.q)
+            postgrasp_path = (
+                candidate.branch.grasp_ik.q,
+                candidate.branch.lifted_ik.q,
+                candidate.rotation_path[-1],
+                candidate.place_ik.q,
             )
+            pregrasp_cost = self._path_cost(pregrasp_path)
+            postgrasp_cost = self._path_cost(postgrasp_path)
+            cost = pregrasp_cost + postgrasp_cost
             solved.append(_PlannedCandidate(
                 candidate,
                 approach,
+                pregrasp_cost,
+                postgrasp_cost,
                 cost,
             ))
         if not solved:
             raise RuntimeError(
                 "CPU RRTConnect found no collision-free Adjust Bottle path",
             )
-        solved.sort(key=lambda item: (item.cost, item.candidate.serial))
+        solved.sort(key=lambda item: (
+            item.pregrasp_cost,
+            item.postgrasp_cost,
+            item.candidate.serial,
+        ))
         if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SELECTION"):
             print(
-                "Adjust Bottle RRT cost debug: "
-                f"candidates={[(int(item.candidate.serial), int(item.candidate.branch.index), float(item.cost)) for item in solved]} "
-                f"cost_ranked_serial={int(solved[0].candidate.serial)} "
+                "Adjust Bottle stage cost debug: "
+                f"candidates={[(int(item.candidate.serial), int(item.candidate.branch.index), float(item.pregrasp_cost), float(item.postgrasp_cost)) for item in solved]} "
+                f"stage_ranked_serial={int(solved[0].candidate.serial)} "
                 f"start_q_deg={np.degrees(current_q).round(3).tolist()}"
             )
         return tuple(solved), attempted
@@ -1229,6 +1182,103 @@ class StandFallenBottle:
             gripper_release_frames,
         )
         return tuple(frames)
+
+    @staticmethod
+    def _copy_kinematic_data(
+        model: mujoco.MjModel,
+        source: mujoco.MjData,
+    ) -> mujoco.MjData:
+        """Copy state for an isolated optimizer rollout without physics."""
+        data = mujoco.MjData(model)
+        data.qpos[:] = source.qpos
+        data.qvel[:] = source.qvel
+        if data.act.size:
+            data.act[:] = source.act
+        if data.ctrl.size:
+            data.ctrl[:] = source.ctrl
+        mujoco.mj_forward(model, data)
+        return data
+
+    def _kinematic_closed_loop_rollout(
+        self,
+        data: mujoco.MjData,
+        frames: tuple[TaskFrame, ...],
+    ) -> tuple[bool, str, int]:
+        """Validate nominal frames through the maintained one-step optimizer.
+
+        Each accepted optimizer command becomes the measured joint state for
+        the next 10 Hz frame.  This intentionally performs no actuator,
+        contact, gripper, or object-dynamics simulation: it answers only
+        whether the selected nominal branch remains kinematically executable
+        under the same closed-loop one-step solver used by the runtime.
+        """
+        from ...control.dls import TargetPose
+        from ...control.ipopt import IpoptIK
+
+        if not frames:
+            return False, "empty_trajectory", 0
+        rollout = self._copy_kinematic_data(self.model, data)
+        controller = IpoptIK(self.model, self.handles)
+        active_dofs = np.ones(6, dtype=bool)
+        for frame_index, frame in enumerate(frames):
+            target = TargetPose(
+                frame.position.copy(),
+                frame.rotation.copy(),
+            )
+            try:
+                command, diagnostics = controller.solve(
+                    rollout,
+                    target,
+                    active_dofs,
+                )
+            except Exception as error:  # pragma: no cover - backend guard
+                return (
+                    False,
+                    f"optimizer_exception:{type(error).__name__}",
+                    frame_index,
+                )
+            if not diagnostics.feasible or not np.all(np.isfinite(command)):
+                return False, diagnostics.status, frame_index
+            rollout.qvel[self.handles.dof_ids] = (
+                command - rollout.qpos[self.handles.qpos_ids]
+            ) * 10.0
+            rollout.qpos[self.handles.qpos_ids] = command
+            mujoco.mj_forward(self.model, rollout)
+        return True, "feasible", len(frames)
+
+    def _select_kinematically_feasible_candidate(
+        self,
+        data: mujoco.MjData,
+        planner: _CpuMotionPlanner,
+        planned: tuple[_PlannedCandidate, ...],
+        limits: MotionLimits,
+    ) -> tuple[
+        _PlannedCandidate,
+        tuple[TaskFrame, ...],
+        list[dict[str, object]],
+    ]:
+        """Try stage-cost-ranked candidates until optimizer rollout passes."""
+        attempts: list[dict[str, object]] = []
+        for item in planned:
+            frames = self._build_frames(item, planner, limits)
+            passed, reason, frame_count = self._kinematic_closed_loop_rollout(
+                data,
+                frames,
+            )
+            attempts.append({
+                "serial": int(item.candidate.serial),
+                "pregrasp_cost": float(item.pregrasp_cost),
+                "postgrasp_cost": float(item.postgrasp_cost),
+                "passed": bool(passed),
+                "reason": reason,
+                "validated_frames": int(frame_count),
+            })
+            if passed:
+                return item, frames, attempts
+        raise RuntimeError(
+            "All Adjust Bottle candidates failed optimizer kinematic rollout: "
+            f"{attempts}",
+        )
 
     @staticmethod
     def _append_joint_path(
@@ -1473,46 +1523,35 @@ class StandFallenBottle:
                 raise RuntimeError(
                     f"forced candidate serial {forced_serial} has no planned candidate"
                 )
-        rotation_preferred_planned = tuple(
-            item for item in planned
-            if item.candidate.branch.index
-            in rotation_preferred_branch_indices
-        )
-        used_rotation_fallback = False
-        if forced_branch_env is None and forced_serial_env is None:
-            if rotation_preferred_planned:
-                planned = rotation_preferred_planned
-            else:
-                # A small end-effector rotation is a preference, not a
-                # feasibility condition.  Retain a larger-rotation branch
-                # when every preferred branch fails the joint-safety filters
-                # or RRTConnect, rather than reporting a false no-solution.
-                used_rotation_fallback = True
-        postgrasp_metrics = {
-            int(item.candidate.serial): self._postgrasp_joint_excursion(item)
-            for item in planned
-        }
+        # Rank by the path cost of each planning stage, rather than by one
+        # whole-trajectory score or an extreme single-joint excursion.  The
+        # pre-grasp stage selects the grasp branch; the post-grasp stage then
+        # orders its equivalent left/right placement choices.
         planned = tuple(sorted(
             planned,
             key=lambda item: (
-                postgrasp_metrics[int(item.candidate.serial)][0],
-                item.cost,
+                item.pregrasp_cost,
+                item.postgrasp_cost,
                 item.candidate.serial,
             ),
         ))
         if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SELECTION"):
             print(
                 "Adjust Bottle configuration selection debug: "
-                f"candidates={[(int(item.candidate.serial), *postgrasp_metrics[int(item.candidate.serial)]) for item in planned]} "
-                f"selected_serial={int(planned[0].candidate.serial)}"
+                f"candidates={[(int(item.candidate.serial), float(item.pregrasp_cost), float(item.postgrasp_cost)) for item in planned]}"
             )
-        # Physical execution belongs to the preset runtime used by the UI.
-        # The planner only ranks collision-free candidates and compiles the
-        # lowest-excursion one into TaskFrames; it must not run a second
-        # controller and evaluator implementation as a preflight.
-        selected = planned[0]
-        frames_tuple = self._build_frames(selected, planner, limits)
+        selected, frames_tuple, kinematic_attempts = (
+            self._select_kinematically_feasible_candidate(
+                data,
+                planner,
+                planned,
+                limits,
+            )
+        )
         candidate = selected.candidate
+        used_rotation_fallback = bool(
+            candidate.branch.index not in rotation_preferred_branch_indices
+        )
         if not _is_allowed_final_body_rotation(
             candidate.body_rotation,
         ):
@@ -1564,29 +1603,18 @@ class StandFallenBottle:
             "planned_candidate_costs": [
                 float(item.cost) for item in planned
             ],
-            "planned_postgrasp_max_normalized_joint_excursion": [
-                postgrasp_metrics[int(item.candidate.serial)][0]
-                for item in planned
+            "planned_pregrasp_costs": [
+                float(item.pregrasp_cost) for item in planned
             ],
-            "planned_postgrasp_max_excursion_joint": [
-                postgrasp_metrics[int(item.candidate.serial)][1]
-                for item in planned
+            "planned_postgrasp_costs": [
+                float(item.postgrasp_cost) for item in planned
             ],
-            "planned_postgrasp_joint_delta_deg": [
-                postgrasp_metrics[int(item.candidate.serial)][2]
-                for item in planned
-            ],
+            "optimizer_kinematic_candidate_attempts": kinematic_attempts,
+            "optimizer_kinematic_candidates_tested": len(kinematic_attempts),
             "selected_candidate_serial": int(candidate.serial),
             "selected_cost": selected.cost,
-            "selected_postgrasp_max_normalized_joint_excursion": (
-                postgrasp_metrics[int(candidate.serial)][0]
-            ),
-            "selected_postgrasp_max_excursion_joint": (
-                postgrasp_metrics[int(candidate.serial)][1]
-            ),
-            "selected_postgrasp_joint_delta_deg": (
-                postgrasp_metrics[int(candidate.serial)][2]
-            ),
+            "selected_pregrasp_cost": selected.pregrasp_cost,
+            "selected_postgrasp_cost": selected.postgrasp_cost,
             "selected_grasp_wrist_deg": math.degrees(float(
                 candidate.branch.grasp_ik.q[-1]
             )),

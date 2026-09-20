@@ -183,8 +183,8 @@ def _summary(
                         record["result"]["jacobian"]["mean_sigma_min_full"]
                         for record in completed
                     ])),
-                    "mean_p5_sigma_min_full": float(np.mean([
-                        record["result"]["jacobian"]["p5_sigma_min_full"]
+                    "mean_minimum_sigma_min_full": float(np.mean([
+                        record["result"]["jacobian"]["minimum_sigma_min_full"]
                         for record in completed
                     ])),
                     "mean_elapsed_s": float(np.mean([

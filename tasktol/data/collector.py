@@ -21,6 +21,7 @@ from ..control.ipopt import IpoptIK, IpoptSettings
 from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
+from ..simulation.preset_runtime import PresetSimulationBackend
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
@@ -597,7 +598,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "robot_table_collision",
                 "robot_self_collision",
             ],
-            "collision_penetration_tolerance_m": 0.003,
+            "collision_condition": "actual_geometry_contact_distance_m <= 0",
             **(
                 {
                     "placement": (
@@ -812,9 +813,8 @@ def _collect_episode(
 
     # Let randomized objects and the robot settle before any video or state is
     # recorded. The scripted plan is built afterwards from the settled poses.
-    settle_steps = max(1, int(round(_PRE_RECORD_SETTLE_TIME_S / model.opt.timestep)))
-    for _ in range(settle_steps):
-        mujoco.mj_step(model, data)
+    simulation_backend = PresetSimulationBackend(model, data, handles)
+    simulation_backend.settle(_PRE_RECORD_SETTLE_TIME_S)
 
     executor = PresetTaskExecutor(model, handles)
     phase_classifier = PhaseClassifier(model, handles)
@@ -987,39 +987,20 @@ def _collect_episode(
                 frames.append(retained_frame)
 
             evaluation_frame_index = max(0, len(frames) - 1)
-            interpolation_start = joint_command.copy()
-            for physics_index in range(physics_steps):
-                alpha = (physics_index + 1) / physics_steps
-                joint_command = (1.0 - alpha) * interpolation_start + alpha * joint_target
-                actuator_command, _ = joint_tracker.update(
-                    joint_command,
-                    data.qpos[handles.qpos_ids],
-                    float(model.opt.timestep),
-                    data.qvel[handles.dof_ids],
-                )
-                data.ctrl[handles.actuator_ids] = actuator_command
-                gripper_goal = (
-                    spec.gripper_closed_ctrl if gripper_closed
-                    else spec.gripper_open_ctrl
-                )
-                maximum_step = gripper_speed * float(model.opt.timestep)
-                gripper_ctrl += float(np.clip(gripper_goal - gripper_ctrl, -maximum_step, maximum_step))
-                data.ctrl[handles.gripper_id] = gripper_ctrl
-                mujoco.mj_step(model, data)
-                contact_time_s = (
-                    evaluation_frame_index * TELEOP_DT
-                    + (physics_index + 1) * float(model.opt.timestep)
-                )
-                evaluator.observe_contacts(
-                    data, evaluation_frame_index, contact_time_s,
-                )
-
-            evaluator.observe_frame(
-                data,
-                gripper_closed,
-                evaluation_frame_index,
-                (evaluation_frame_index + 1) * TELEOP_DT,
+            interval = simulation_backend.run_control_interval(
+                tracker=joint_tracker,
+                joint_command=joint_command,
+                joint_target=joint_target,
+                gripper_ctrl=gripper_ctrl,
+                gripper_closed=gripper_closed,
+                gripper_speed=gripper_speed,
+                speed_scale=1.0,
+                physics_steps=physics_steps,
+                evaluator=evaluator,
+                frame_index=evaluation_frame_index,
             )
+            joint_command = interval.joint_command
+            gripper_ctrl = interval.gripper_ctrl
             if progress is not None:
                 plan_total = len(executor.frames)
                 plan_current = plan_total if not executor.active else min(executor.index + 1, plan_total)

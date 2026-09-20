@@ -54,7 +54,7 @@ def test_case_keeps_task_mask_and_makes_only_masked_axes_unbounded() -> None:
         randomize_environment=False,
         release_loss_weight=0.0,
     )
-    assert zero_weight.spec.sqp_objective_weights[-1] == 0.0
+    assert zero_weight.spec.sqp_loss_weights[-1] == 0.0
 
 
 def test_release_rows_include_strict_zero_stages_and_observation_counts() -> None:

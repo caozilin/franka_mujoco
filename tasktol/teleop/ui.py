@@ -151,9 +151,7 @@ class KeyboardPanel:
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
     LOSS_CHOICES = {
-        "Δq² + EMA release (conditioning off)": (
-            "delta_q_squared_conditioning_safeguard"
-        ),
+        "Δq² + EMA release": "delta_q_squared_ema_release",
     }
     def __init__(
         self,
@@ -166,7 +164,7 @@ class KeyboardPanel:
         initial_tolerance_frame_rotvec_deg: np.ndarray | None = None,
         initial_target_rotvec_deg: np.ndarray | None = None,
         initial_target_position: np.ndarray | None = None,
-        initial_loss_profile: str = "delta_q_squared_conditioning_safeguard",
+        initial_loss_profile: str = "delta_q_squared_ema_release",
         initial_sqp_loss_weights: np.ndarray | None = None,
     ) -> None:
         self._pressed: set[str] = set()
@@ -182,14 +180,13 @@ class KeyboardPanel:
             raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
         self._initial_loss_profile = initial_loss_profile
         new_weights = (
-            np.array((1.0, 0.0, 0.1), dtype=float)
+            np.array((1.0, 0.1), dtype=float)
             if initial_sqp_loss_weights is None
             else np.asarray(initial_sqp_loss_weights, dtype=float)
         )
-        if new_weights.shape != (3,) or not np.all(np.isfinite(new_weights)):
-            raise ValueError("Expected three finite new SQP loss weights.")
+        if new_weights.shape != (2,) or not np.all(np.isfinite(new_weights)):
+            raise ValueError("Expected two finite maintained SQP loss weights.")
         self._sqp_loss_weights = np.clip(new_weights, 0.0, 1000.0)
-        self._sqp_loss_weights[1] = 0.0
         self.active_dofs = np.ones(6, dtype=bool)
         self.active_stage = 0
         self._transition_source_stage = 0
@@ -669,7 +666,7 @@ class KeyboardPanel:
         ]
         self._sqp_loss_weight_entries = []
         for label, variable in zip(
-            ("Δq²", "conditioning (off)", "EMA release"),
+            ("Δq²", "EMA release"),
             self._sqp_loss_weight_vars,
             strict=True,
         ):
@@ -1510,13 +1507,6 @@ class KeyboardPanel:
             except ValueError:
                 pass
         for index, variable in enumerate(self._sqp_loss_weight_vars):
-            if index == 1:
-                # The maintained UI path temporarily excludes conditioning
-                # from the optimizer. Keep snapshots and recorded metadata at
-                # zero even if an older saved/default value reaches the panel.
-                self._sqp_loss_weights[index] = 0.0
-                variable.set("0")
-                continue
             try:
                 value = float(variable.get())
                 if np.isfinite(value):
@@ -1675,41 +1665,8 @@ class KeyboardPanel:
             self._draw_penalty_chart({})
         elif diagnostics is not None:
             feasibility = "feasible" if diagnostics.feasible else "INFEASIBLE"
-            conditioning_enabled = bool(
-                diagnostics.conditioning_enabled
-            )
-            if not diagnostics.feasible:
-                status_color = "#ec7063"
-            elif conditioning_enabled:
-                status_color = {
-                    "healthy": "#58d68d",
-                    "transition": "#f5b041",
-                    "critical": "#ec7063",
-                }[diagnostics.conditioning_region]
-            else:
-                status_color = "#d7dee7"
+            status_color = "#ec7063" if not diagnostics.feasible else "#d7dee7"
             self._ik_state_label.configure(fg=status_color)
-            conditioning_status = (
-                (
-                    "conditioning safeguard: inactive for this profile   "
-                    f"eta={diagnostics.inverse_condition_index:.5f} "
-                    "(diagnostic only)"
-                )
-                if not conditioning_enabled
-                else (
-                    "conditioning region="
-                    f"{diagnostics.conditioning_region.upper()}   "
-                    f"eta={diagnostics.inverse_condition_index:.5f}   "
-                    f"activation={diagnostics.conditioning_activation:.3f}   "
-                    f"L_dex={diagnostics.conditioning_penalty:.3e}\n"
-                    f"sigma_min,N={diagnostics.sigma_min_normalized:.5f}   "
-                    f"sigma_max,N={diagnostics.sigma_max_normalized:.5f}   "
-                    "bands: critical<="
-                    f"{diagnostics.conditioning_eta_low:.2f} | "
-                    "transition | healthy>="
-                    f"{diagnostics.conditioning_eta_high:.2f}"
-                )
-            )
             self.ik_state.set(
                 f"IPOPT  {feasibility}  cost={diagnostics.cost:.3f}   "
                 f"iter={diagnostics.iterations:02d}   {diagnostics.elapsed_ms:.1f} ms   "
@@ -1717,19 +1674,7 @@ class KeyboardPanel:
                 f"|eR|={diagnostics.strict_rotation_residual:.2e}\n"
                 f"status={diagnostics.status}   "
                 f"dmin={diagnostics.sigma_min_gap_normalized:.3e}\n"
-                f"{conditioning_status}"
-                + (
-                    ""
-                    if diagnostics.conditioning_gradient_norm is None
-                    else (
-                        "   "
-                        f"|gC|={diagnostics.conditioning_gradient_norm:.3e}   "
-                        "dh/2="
-                        f"{diagnostics.conditioning_gradient_relative_error_half_step:.3e}   "
-                        "cos="
-                        f"{diagnostics.conditioning_gradient_cosine_half_step:.6f}"
-                    )
-                )
+                f"sigma_min,N={diagnostics.sigma_min_normalized:.5f}"
             )
             self._draw_penalty_chart(diagnostics.task_penalties)
     def close(self) -> None:
