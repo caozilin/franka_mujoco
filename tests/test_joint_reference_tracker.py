@@ -6,10 +6,7 @@ from tasktol.control.joint_tracker import JointReferenceTracker
 
 
 def test_zero_error_does_not_modify_reference() -> None:
-    tracker = JointReferenceTracker(
-        np.full(2, -2.0),
-        np.full(2, 2.0),
-    )
+    tracker = JointReferenceTracker(2)
     reference = np.array((0.4, -0.7))
     command, diagnostics = tracker.update(reference, reference, 0.001)
     np.testing.assert_allclose(command, reference)
@@ -18,10 +15,7 @@ def test_zero_error_does_not_modify_reference() -> None:
 
 
 def test_leaky_integral_reduces_but_does_not_erase_constant_servo_offset() -> None:
-    tracker = JointReferenceTracker(
-        np.array((-2.0,)),
-        np.array((2.0,)),
-    )
+    tracker = JointReferenceTracker(1)
     reference = np.array((0.6,))
     actual = np.array((0.0,))
     constant_servo_offset = 0.04
@@ -41,10 +35,7 @@ def test_leaky_integral_reduces_but_does_not_erase_constant_servo_offset() -> No
 
 
 def test_velocity_feedback_brakes_a_moving_joint_at_reference_stop() -> None:
-    tracker = JointReferenceTracker(
-        np.array((-2.0,)),
-        np.array((2.0,)),
-    )
+    tracker = JointReferenceTracker(1)
     reference = np.array((0.5,))
     tracker.update(reference, reference, 0.001, np.array((0.0,)))
     command, _ = tracker.update(
@@ -58,10 +49,7 @@ def test_velocity_feedback_brakes_a_moving_joint_at_reference_stop() -> None:
 
 
 def test_stationary_integral_correction_leaks_away() -> None:
-    tracker = JointReferenceTracker(
-        np.array((-2.0,)),
-        np.array((2.0,)),
-    )
+    tracker = JointReferenceTracker(1)
     reference = np.array((0.5,))
     for _ in range(500):
         tracker.update(reference, np.array((0.4,)), 0.001, np.array((0.0,)))
@@ -73,11 +61,8 @@ def test_stationary_integral_correction_leaks_away() -> None:
     assert float(tracker.integral_error[0]) < 0.03 * stored
 
 
-def test_reference_is_not_mutated_and_command_respects_joint_limits() -> None:
-    tracker = JointReferenceTracker(
-        np.array((-1.0,)),
-        np.array((1.0,)),
-    )
+def test_reference_is_not_mutated_and_correction_is_bounded() -> None:
+    tracker = JointReferenceTracker(1)
     reference = np.array((0.99,))
     original = reference.copy()
     command, diagnostics = tracker.update(
@@ -86,5 +71,5 @@ def test_reference_is_not_mutated_and_command_respects_joint_limits() -> None:
         0.1,
     )
     np.testing.assert_array_equal(reference, original)
-    assert float(command[0]) == 1.0
+    assert float(command[0]) > 1.0
     assert diagnostics.saturated

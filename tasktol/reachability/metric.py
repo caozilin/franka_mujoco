@@ -19,9 +19,7 @@ class BadnessSettings:
     rotation_tolerance_rad: float = math.radians(1.0)
     characteristic_length_m: float = 0.20
     safe_minimum_singular_value: float = 0.035
-    safe_joint_margin_fraction: float = 0.10
     safe_self_collision_clearance_m: float = 0.020
-    joint_margin_weight: float = 1.0
     self_collision_weight: float = 1.0
     maximum_iterations: int = 120
     restart_count: int = 9
@@ -34,7 +32,6 @@ class BadnessSettings:
             self.rotation_tolerance_rad,
             self.characteristic_length_m,
             self.safe_minimum_singular_value,
-            self.safe_joint_margin_fraction,
             self.safe_self_collision_clearance_m,
             self.maximum_iterations,
             self.restart_count,
@@ -103,7 +100,7 @@ def _segment_distance(
 
 
 class ReachabilityProbe:
-    """Find the safest IK solution for a fixed-orientation Cartesian target."""
+    """Find a feasible IK solution for a fixed-orientation Cartesian target."""
 
     _HALTON_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29)
 
@@ -140,15 +137,12 @@ class ReachabilityProbe:
             seeds.append(self.home.copy())
         if not use_restarts:
             return tuple(seeds)
-        margin = 0.04 * self._span
-        interior_lower = self.lower + margin
-        interior_upper = self.upper - margin
         for restart in range(1, self.settings.restart_count + 1):
             unit = np.array([
                 _halton(restart, self._HALTON_BASES[index])
                 for index in range(self.home.size)
             ])
-            seeds.append(interior_lower + unit * (interior_upper - interior_lower))
+            seeds.append(self.lower + unit * self._span)
         return tuple(seeds)
 
     def _errors(self, q: np.ndarray, target_position: np.ndarray):
@@ -259,9 +253,6 @@ class ReachabilityProbe:
         )
         badness += self._log_barrier(
             self.settings.safe_minimum_singular_value, minimum_singular,
-        )
-        badness += self.settings.joint_margin_weight * self._log_barrier(
-            self.settings.safe_joint_margin_fraction, joint_margin,
         )
         badness += self.settings.self_collision_weight * self._log_barrier(
             self.settings.safe_self_collision_clearance_m, collision_clearance,

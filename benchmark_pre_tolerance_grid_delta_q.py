@@ -25,7 +25,7 @@ from benchmark_full_trajectory_block_sqp_delta_q import _full_targets_and_phases
 from benchmark_pre_block_sqp import TASKS, ExperimentTask, _write_json
 from tasktol.config import TELEOP_DT
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (
     KINEMATIC_METRIC_NAMES,
@@ -55,6 +55,7 @@ from tasktol.tolerance.runtime import (
     solve_stage_relative_target,
 )
 from tasktol.tolerance.state import RotationalToleranceState
+from tasktol.tolerance.grid import descending_aligned_caps
 
 
 GRID_STEP_DEG = 1.0
@@ -68,16 +69,8 @@ _THREAD_ENV = {
 
 
 def _descending_axis_caps(start_deg: float) -> tuple[float, ...]:
-    """Return ``start, start-1, ...`` with an exact zero endpoint."""
-    start = max(float(start_deg), 0.0)
-    values = [start]
-    decrement = 1
-    while start - decrement * GRID_STEP_DEG > 0.0:
-        values.append(round(start - decrement * GRID_STEP_DEG, 12))
-        decrement += 1
-    if values[-1] != 0.0:
-        values.append(0.0)
-    return tuple(values)
+    """Align the first cap down to the grid, then continue to zero."""
+    return descending_aligned_caps(max(float(start_deg), 0.0), GRID_STEP_DEG)
 
 
 def _pre_cap_grid(

@@ -28,6 +28,7 @@ from benchmark_upright_cylinder_pre_tolerance_greedy_velocity import (
     velocity_only_objective,
 )
 from benchmark_white_region_pre_tolerance_velocity_search import _task
+from tasktol.tolerance.grid import aligned_reduction_values
 
 
 _THREAD_ENV = {
@@ -39,13 +40,8 @@ _THREAD_ENV = {
 
 
 def _reduction_values(maximum_deg: float, step_deg: float) -> list[float]:
-    """Return 0, step, ... and the exact maximum without duplicates."""
-    if maximum_deg <= 0.0:
-        return [0.0]
-    values = np.arange(0.0, maximum_deg, step_deg, dtype=float).tolist()
-    if not values or not np.isclose(values[-1], maximum_deg, atol=1.0e-12):
-        values.append(float(maximum_deg))
-    return values
+    """Align the first cap down to the step, then continue to zero."""
+    return list(aligned_reduction_values(maximum_deg, step_deg))
 
 
 def _run_point(

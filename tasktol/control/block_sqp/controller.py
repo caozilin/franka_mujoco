@@ -11,7 +11,7 @@ from ..ipopt import (
     IpoptAdapter,
     validate_candidate,
 )
-from ..dls import TargetPose
+from ..pose import TargetPose
 from ..task_space.kinematics import RobotKinematics
 from ..task_space.objective import ObjectiveSettings
 from ..task_space.types import AxisTask, TaskKind, resolve_axis_tasks, validate_axis_task

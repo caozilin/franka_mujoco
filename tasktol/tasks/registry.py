@@ -331,6 +331,8 @@ def create_task_evaluator(
     task_name: str,
     model: mujoco.MjModel,
     data: mujoco.MjData | None = None,
+    *,
+    robot_table_clearance_m: float = 0.0,
 ) -> TaskEvaluator:
     """Construct the authoritative evaluator for one registered task."""
     try:
@@ -339,7 +341,14 @@ def create_task_evaluator(
         raise ValueError(
             f"No evaluator registered for scene={scene_name!r}, task={task_name!r}"
         ) from error
-    return factory(model, data)
+    evaluator = factory(model, data)
+    from .evaluation.predicates.contact import (
+        configure_robot_table_clearance_threshold,
+    )
+    configure_robot_table_clearance_threshold(
+        evaluator, robot_table_clearance_m,
+    )
+    return evaluator
 
 
 def registered_tasks() -> tuple[tuple[str, str], ...]:

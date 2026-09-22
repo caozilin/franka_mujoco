@@ -35,7 +35,7 @@ from ..tasks.phases import (
     PhaseClassifier,
     scripted_manipulation_phase,
 )
-from ..control.dls import TargetPose
+from ..control.pose import TargetPose
 from ..control.joint_tracker import (
     JointReferenceTracker,
     JointReferenceTrackerSettings,
@@ -62,7 +62,6 @@ from ..tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
-from ..tasks.joint_safety import trajectory_controller_handles
 from ..tolerance.runtime import advance_reference_pose
 from ..tolerance.specification import (
     ROTATION_TOLERANCE_COMPOSITION,
@@ -499,7 +498,6 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "rotation": weights.rotation_weight,
                 "velocity": weights.velocity_weight,
                 "jerk": weights.jerk_weight,
-                "joint_limits": weights.joint_limit_weight,
                 "manipulability": weights.manipulability_weight,
                 "self_collision": weights.self_collision_weight,
                 "release_loss": weights.release_loss_weight,
@@ -832,7 +830,7 @@ def _collect_episode(
     previous_nominal_rotvec = home_rotation_vector.copy()
     previous_actual_rotvec = home_rotation_vector.copy()
     # Every newly collected demonstration uses the maintained IPOPT backend.
-    controller_handles = trajectory_controller_handles(handles, config.scene)
+    controller_handles = handles
     ik = IpoptIK(
         model,
         controller_handles,
@@ -841,10 +839,7 @@ def _collect_episode(
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
-    joint_tracker = JointReferenceTracker(
-        controller_handles.joint_lower,
-        controller_handles.joint_upper,
-    )
+    joint_tracker = JointReferenceTracker(controller_handles.spec.arm_dof)
     gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
     scripted_phase = ManipulationPhase.PREGRASP

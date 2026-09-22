@@ -16,8 +16,15 @@ from tasktol.tasks.evaluation import (
     BlockToPlateEvaluator,
     CollisionEvent,
 )
+from tasktol.tasks.evaluation.predicates import (
+    ROBOT_TABLE_CLEARANCE_M,
+    RobotSafetyMonitor,
+    RobotTableClearanceRecorder,
+)
 from tasktol.tasks.registry import create_task_evaluator, registered_tasks
 from tasktol.simulation.loader import load_scene_model
+from tasktol.simulation.robot import find_handles, set_home
+from tasktol.simulation.robots import get_robot_spec
 
 
 def _body(model: mujoco.MjModel, name: str) -> int:
@@ -116,6 +123,87 @@ def test_target_orientation_is_not_an_independent_success_gate() -> None:
     assert evaluator.should_abort is False
     assert result["success"] is False
     assert "target_upright" not in result["final_conditions"]
+
+
+def test_robot_table_clearance_uses_collision_geometry() -> None:
+    model = load_scene_model("Blocks")
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    recorder = RobotTableClearanceRecorder(model)
+
+    clearance = recorder.sample(data, phase="pregrasp", frame_index=3)
+    summary = recorder.summary()
+
+    assert clearance > 0.0
+    assert summary["distribution"]["samples"] == 1
+    assert summary["minimum"]["distance_m"] == clearance
+    assert summary["minimum"]["phase"] == "pregrasp"
+    assert summary["minimum"]["frame_index"] == 3
+    assert summary["minimum"]["robot_body"].startswith("link")
+    assert summary["minimum"]["table_body"] == "work_surface"
+
+
+def test_robot_table_clearance_below_five_millimetres_only_aborts_when_enabled() -> None:
+    for robot_uid in ("panda", "xarm7", "ur5e"):
+        model = load_scene_model("Blocks", robot_uid)
+        data = mujoco.MjData(model)
+        set_home(model, data, find_handles(model, get_robot_spec(robot_uid)))
+        mujoco.mj_forward(model, data)
+        monitor = RobotSafetyMonitor(model)
+        initial, robot_geom, table_geom = monitor.table_clearance.minimum(data)
+        fromto = np.empty(6)
+        measured = mujoco.mj_geomDistance(
+            model, data, robot_geom, table_geom, 2.0, fromto,
+        )
+        assert np.isclose(measured, initial)
+        table = _body(model, "work_surface")
+        model.body_pos[table] += (
+            fromto[:3] - fromto[3:]
+        ) * ((initial - 0.004) / initial)
+        mujoco.mj_forward(model, data)
+
+        monitor.observe(data, frame_index=7, time_s=0.25)
+        assert monitor.collision is None
+
+        annotation_monitor = RobotSafetyMonitor(
+            model, clearance_threshold_m=ROBOT_TABLE_CLEARANCE_M,
+        )
+        annotation_monitor.observe(data, frame_index=7, time_s=0.25)
+
+        assert annotation_monitor.collision is not None
+        assert annotation_monitor.collision.category == "robot_table_collision"
+        assert annotation_monitor.collision.clearance_m is not None
+        assert annotation_monitor.collision.clearance_m < ROBOT_TABLE_CLEARANCE_M
+        assert (
+            annotation_monitor.collision.clearance_threshold_m
+            == ROBOT_TABLE_CLEARANCE_M
+        )
+        assert annotation_monitor.collision.penetration_m == 0.0
+
+
+def test_default_robot_table_rule_still_aborts_on_contact() -> None:
+    model = load_scene_model("Blocks", "panda")
+    data = mujoco.MjData(model)
+    set_home(model, data, find_handles(model, get_robot_spec("panda")))
+    mujoco.mj_forward(model, data)
+    monitor = RobotSafetyMonitor(model)
+    initial, robot_geom, table_geom = monitor.table_clearance.minimum(data)
+    fromto = np.empty(6)
+    mujoco.mj_geomDistance(
+        model, data, robot_geom, table_geom, 2.0, fromto,
+    )
+    table = _body(model, "work_surface")
+    model.body_pos[table] += (
+        fromto[:3] - fromto[3:]
+    ) * ((initial + 0.001) / initial)
+    mujoco.mj_forward(model, data)
+    mujoco.mj_collision(model, data)
+
+    monitor.observe(data, frame_index=8, time_s=0.3)
+
+    assert monitor.collision is not None
+    assert monitor.collision.category == "robot_table_collision"
+    assert monitor.collision.clearance_threshold_m == 0.0
 
 
 def test_ball_uses_high_friction_without_stability_requirement() -> None:

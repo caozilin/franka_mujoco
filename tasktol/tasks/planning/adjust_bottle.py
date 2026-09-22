@@ -34,7 +34,6 @@ _PREGRASP_CLEARANCE_M = 0.095
 _LIFT_CLEARANCE_M = 0.115
 _TURN_CLEARANCE_M = 0.140
 _TABLE_EDGE_MARGIN_M = 0.035
-_IK_MIN_JOINT_MARGIN_RAD = math.radians(3.0)
 _RRT_TOP_K = 24
 _RRT_STEP_RAD = 0.12
 _RRT_EDGE_RESOLUTION_RAD = 0.045
@@ -72,7 +71,6 @@ def _is_allowed_final_body_rotation(
 class _IKSolution:
     q: np.ndarray
     manipulability: float
-    joint_margin: float
 
 
 @dataclass(frozen=True)
@@ -123,8 +121,6 @@ class _PlacementCandidate:
     place_position: np.ndarray
     place_rotation: np.ndarray
     place_ik: _IKSolution
-    minimum_joint_margin_rad: float
-    joint7_margin_rad: float
     prescore: float
     serial: int
 
@@ -337,21 +333,11 @@ class _CpuMotionPlanner:
         allow_bottle_support: bool = False,
         allow_low_carried_pose: bool = False,
     ) -> bool:
-        planner_margin = np.full(q.shape, math.radians(1.0), dtype=float)
-        if q.size >= 7:
-            # q7 uses only the robot's physical hard bounds. Candidate
-            # selection no longer reserves an artificial wrist margin; the
-            # optimizer rollout below decides whether the branch is usable.
-            planner_margin[6] = 0.0
         attached = bool(
             carried
             and self.carried_body_rotation_in_gripper is not None
             and self.carried_body_offset_in_gripper is not None
         )
-        if np.any(q < self.handles.joint_lower + planner_margin):
-            return False
-        if np.any(q > self.handles.joint_upper - planner_margin):
-            return False
         self._set_q(q, carried=attached)
         if carried and not allow_low_carried_pose and float(
             self.data.site_xpos[self.handles.ee_site_id, 2]
@@ -409,7 +395,7 @@ class _CpuMotionPlanner:
         allow_low_carried_pose: bool = False,
     ) -> _IKSolution | None:
         """Solve strict key poses with the maintained IPOPT backend."""
-        from ...control.dls import TargetPose
+        from ...control.pose import TargetPose
         from ...control.ipopt import IpoptIK, IpoptSettings
 
         best: _IKSolution | None = None
@@ -446,26 +432,11 @@ class _CpuMotionPlanner:
             ):
                 continue
             manipulability = float(diagnostics.manipulability or 0.0)
-            margin_vector = np.minimum(
-                q - self.handles.joint_lower,
-                self.handles.joint_upper - q,
-            )
-            joint_margin = float(np.min(margin_vector))
-            protected_margins = (
-                np.delete(margin_vector, 6)
-                if margin_vector.size >= 7 else margin_vector
-            )
-            if (
-                protected_margins.size
-                and float(np.min(protected_margins))
-                < _IK_MIN_JOINT_MARGIN_RAD
-            ):
-                continue
-            solution = _IKSolution(q.copy(), manipulability, joint_margin)
-            if best is None or (
-                solution.manipulability + 0.2 * solution.joint_margin
-                > best.manipulability + 0.2 * best.joint_margin
-            ):
+            solution = _IKSolution(q.copy(), manipulability)
+            # Seeds are ordered by continuity preference. The optimizer
+            # already enforces physical bounds, so accept the first feasible
+            # branch instead of re-ranking solutions by limit clearance.
+            if best is None:
                 best = solution
         return best
 
@@ -944,32 +915,11 @@ class StandFallenBottle:
                     rotated_ik.manipulability,
                     place_ik.manipulability,
                 )
-                joint_margin = min(
-                    branch.pregrasp_ik.joint_margin,
-                    branch.grasp_ik.joint_margin,
-                    branch.lifted_ik.joint_margin,
-                    rotated_ik.joint_margin,
-                    place_ik.joint_margin,
-                )
-                joint7_margin = min(
-                    min(
-                        float(solution.q[-1] - self.handles.joint_lower[-1]),
-                        float(self.handles.joint_upper[-1] - solution.q[-1]),
-                    )
-                    for solution in (
-                        branch.pregrasp_ik,
-                        branch.grasp_ik,
-                        branch.lifted_ik,
-                        rotated_ik,
-                        place_ik,
-                    )
-                )
                 prescore = (
                     1.2 * translation_motion
                     + 0.8 * rotation_motion
                     + 0.35 * descent_motion
                     + 0.08 / max(manipulability, 1e-4)
-                    + 0.06 / max(joint_margin, math.radians(1.0))
                 )
                 candidates.append(_PlacementCandidate(
                     branch,
@@ -986,23 +936,9 @@ class StandFallenBottle:
                     place_position,
                     place_rotation,
                     place_ik,
-                    joint_margin,
-                    joint7_margin,
                     prescore,
                     serial,
                 ))
-                if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_MARGINS"):
-                    margin_vec = np.minimum(
-                        place_ik.q - self.handles.joint_lower,
-                        self.handles.joint_upper - place_ik.q,
-                    )
-                    mi = int(np.argmin(margin_vec))
-                    print(
-                        "Adjust Bottle margin debug: "
-                        f"branch={branch.index} serial={serial} "
-                        f"min_joint={mi} margin_deg={math.degrees(float(margin_vec[mi])):.6f} "
-                        f"all_margin_deg={[round(math.degrees(float(x)), 6) for x in margin_vec]}"
-                    )
                 serial += 1
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
@@ -1212,7 +1148,7 @@ class StandFallenBottle:
         whether the selected nominal branch remains kinematically executable
         under the same closed-loop one-step solver used by the runtime.
         """
-        from ...control.dls import TargetPose
+        from ...control.pose import TargetPose
         from ...control.ipopt import IpoptIK
 
         if not frames:
@@ -1587,14 +1523,6 @@ class StandFallenBottle:
                 math.degrees(float(item.place_ik.q[-1]))
                 for item in candidates
             ],
-            "candidate_min_joint_margin_deg": [
-                math.degrees(item.minimum_joint_margin_rad)
-                for item in candidates
-            ],
-            "candidate_joint7_margin_deg": [
-                math.degrees(item.joint7_margin_rad)
-                for item in candidates
-            ],
             "candidate_prescore": [item.prescore for item in candidates],
             "rrt_candidates_attempted": rrt_attempted,
             "planned_candidate_serials": [
@@ -1626,12 +1554,6 @@ class StandFallenBottle:
             "selected_final_wrist_deg": math.degrees(float(
                 candidate.place_ik.q[-1]
             )),
-            "selected_min_joint_margin_deg": math.degrees(
-                candidate.minimum_joint_margin_rad,
-            ),
-            "selected_joint7_margin_deg": math.degrees(
-                candidate.joint7_margin_rad,
-            ),
             "selected_placement_x": float(candidate.placement_xy[0]),
             "selected_placement_y": float(candidate.placement_xy[1]),
             "selected_final_base_yaw_deg": math.degrees(

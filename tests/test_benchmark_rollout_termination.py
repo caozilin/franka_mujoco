@@ -9,7 +9,7 @@ from tasktol.benchmark.environment import (
     MuJoCoVLABenchmarkEnvironment,
 )
 from tasktol.benchmark.runner import BenchmarkCase, BenchmarkRunner
-from tasktol.control.dls import ee_pose
+from tasktol.simulation.robot import ee_pose
 from tasktol.tasks.catalog import CLICK_BELL_TASK
 from tasktol.tasks.evaluation.types import CollisionEvent
 from tasktol.tasks.planning.presets import PresetTaskExecutor

@@ -15,7 +15,30 @@ from tasktol.benchmark.metrics import (
     EvaluationRecorder,
     MultiRateEvaluationRecorder,
 )
+from tasktol.benchmark.environment import BenchmarkEnvironmentConfig
 from tasktol.simulation.robot import RobotHandles
+
+
+def test_directional_oracle_bounds_are_validated_and_exclusive(tmp_path) -> None:
+    bounds = (
+        (0.0, 0.1, 0.2, 0.0, 0.0, 0.0),
+        (0.3, 0.0, 0.0, 0.0, 0.0, 0.0),
+    )
+    config = BenchmarkEnvironmentConfig(
+        output_dir=tmp_path / "valid",
+        width=64,
+        height=48,
+        oracle_stage_tolerance_bounds_rad=bounds,
+    )
+    assert config.oracle_stage_tolerance_bounds_rad == bounds
+    with np.testing.assert_raises_regex(ValueError, "mutually exclusive"):
+        BenchmarkEnvironmentConfig(
+            output_dir=tmp_path / "invalid",
+            width=64,
+            height=48,
+            oracle_tolerance_limit_rad=0.1,
+            oracle_stage_tolerance_bounds_rad=bounds,
+        )
 
 
 def test_conditioning_profile_is_suspended() -> None:
@@ -102,6 +125,17 @@ def test_release_statistics_preserve_axes_and_avoid_signed_cancellation() -> Non
     np.testing.assert_allclose(
         result["pregrasp"]["final_signed_deg_xyz"],
         (-3.0, 4.0, 0.0),
+    )
+    assert result["pregrasp"]["direction_order"] == [
+        "Rx-", "Rx+", "Ry-", "Ry+", "Rz-", "Rz+",
+    ]
+    np.testing.assert_allclose(
+        result["pregrasp"]["cumulative_directional_deg"],
+        (3.0, 1.0, 2.0, 4.0, 0.0, 0.0),
+    )
+    np.testing.assert_allclose(
+        result["pregrasp"]["peak_directional_deg"],
+        (3.0, 1.0, 2.0, 4.0, 0.0, 0.0),
     )
 
 

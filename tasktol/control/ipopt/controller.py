@@ -6,7 +6,7 @@ from typing import Callable
 import mujoco
 import numpy as np
 
-from ..dls import TargetPose
+from ..pose import TargetPose
 from ..task_space.kinematics import RobotKinematics
 from ..task_space.objective import (
     MotionState,
@@ -217,18 +217,17 @@ class IpoptIK:
 
     def set_objective_weights(self, weights: np.ndarray) -> None:
         weights = np.clip(np.asarray(weights, dtype=float), 0.0, 1000.0)
-        if weights.shape != (8,):
-            raise ValueError("Expected eight objective weights.")
+        if weights.shape != (7,):
+            raise ValueError("Expected seven objective weights.")
         updated = replace(
             self.objective_settings,
             position_weight=weights[0],
             rotation_weight=weights[1],
             velocity_weight=weights[2],
             jerk_weight=weights[3],
-            joint_limit_weight=weights[4],
-            manipulability_weight=weights[5],
-            self_collision_weight=weights[6],
-            release_loss_weight=weights[7],
+            manipulability_weight=weights[4],
+            self_collision_weight=weights[5],
+            release_loss_weight=weights[6],
         )
         if updated != self.objective_settings:
             self.objective_settings = updated

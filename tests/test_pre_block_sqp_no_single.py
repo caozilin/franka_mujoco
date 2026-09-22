@@ -6,7 +6,7 @@ import pytest
 
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
 from tasktol.control.ipopt import IpoptSettings, IpoptUnavailableError
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 

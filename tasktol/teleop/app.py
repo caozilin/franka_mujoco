@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import time
+from typing import Hashable
 
 import mujoco
 import mujoco.viewer
@@ -27,12 +28,11 @@ from ..control.ipopt import (
     IpoptIK,
     IpoptSettings,
 )
-from ..control.dls import TargetPose
+from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
 from ..tasks.evaluation.types import TaskEvaluator
-from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.phases import (
     ManipulationPhase,
     PhaseClassifier,
@@ -76,7 +76,16 @@ from ..tolerance.runtime import (
     rebase_rotation_subtask,
     solve_stage_relative_target,
 )
-from ..tolerance.context import resolve_task_tolerance_context
+from ..tolerance.frame import (
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+)
+from ..tolerance.context import (
+    ResolvedSubtaskTolerance,
+    effective_rotation_specific_axes,
+    long_task_subtask_labels,
+    resolve_planned_subtask_tolerances,
+    resolve_task_tolerance_context,
+)
 from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
 from ..simulation.layouts import (
     CustomLayout,
@@ -267,6 +276,37 @@ def _apply_target_action(
     )
 
 
+def _activate_runtime_subtask_tolerance(
+    rotational_tolerance: RotationalToleranceState,
+    active_dofs: np.ndarray,
+    resolved_subtask: ResolvedSubtaskTolerance,
+    limits_rad: np.ndarray,
+    *,
+    tolerance_enabled: bool,
+    stage_key: Hashable,
+) -> None:
+    """Atomically enter a newly planned subtask's Pre-grasp descriptor."""
+    pregrasp = resolved_subtask.pregrasp
+    active_dofs[3:] = effective_rotation_specific_axes(
+        tolerance_enabled,
+        int(ManipulationPhase.PREGRASP),
+        pregrasp.ranged_axes,
+    )
+    rotational_tolerance.configure_stage(
+        int(ManipulationPhase.PREGRASP),
+        pregrasp.target_rotation,
+        pregrasp.tolerance_frame,
+        limits_rad,
+        stage_key=stage_key,
+        update_prediction=False,
+    )
+    rotational_tolerance.ranged = (
+        pregrasp.ranged_axes.copy()
+        if tolerance_enabled
+        else np.zeros(3, dtype=bool)
+    )
+
+
 def run(args: argparse.Namespace) -> dict[str, str] | None:
     """Run one isolated scene and return the next scene requested by the UI."""
     robot_spec = get_robot_spec(args.robot)
@@ -308,7 +348,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     wrist_camera_base_pos = model.cam_pos[wrist_camera_id].copy()
     wrist_camera_base_quat = model.cam_quat[wrist_camera_id].copy()
     handles: RobotHandles = find_handles(model, robot_spec)
-    controller_handles = trajectory_controller_handles(handles, args.scene)
+    controller_handles = handles
     configure_contact_solver(model, args.physics_timestep)
     configure_gripper(model, handles, args.gripper_force_scale, args.max_gripper_force, args.finger_friction)
     data = mujoco.MjData(model)
@@ -393,10 +433,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     # A 10 Hz planner produces joint-space waypoints.  The physics loop
     # linearly interpolates the actuator command at every 1 kHz step.
     joint_command = robot_spec.home_q.copy()
-    joint_tracker = JointReferenceTracker(
-        controller_handles.joint_lower,
-        controller_handles.joint_upper,
-    )
+    joint_tracker = JointReferenceTracker(robot_spec.arm_dof)
     simulation_backend = PresetSimulationBackend(model, data, handles)
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
@@ -415,7 +452,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         legacy_objective_settings.rotation_weight,
         legacy_objective_settings.velocity_weight,
         legacy_objective_settings.jerk_weight,
-        legacy_objective_settings.joint_limit_weight,
         legacy_objective_settings.manipulability_weight,
         legacy_objective_settings.self_collision_weight,
         legacy_objective_settings.release_loss_weight,
@@ -493,6 +529,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     preset_evaluator: TaskEvaluator | None = None
     preset_evaluator_frame = 0
     preset_result_status: str | None = None
+    active_tolerance_frame_mode = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
     active_scene_name = scene_manager.current_name
@@ -838,6 +875,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal evaluation_summary
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
         nonlocal preset_evaluator, preset_evaluator_frame
+        nonlocal active_tolerance_frame_mode
         nonlocal preset_result_status
         nonlocal active_subtask_index
         nonlocal live_release_loss_multipliers
@@ -881,6 +919,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot = cached_snapshot
             if not panel.running:
                 return False
+            task_execution_locked = (
+                preset_task.active or preset_evaluation_active
+            )
+            if not task_execution_locked:
+                # The operator may select the branch only before execution.
+                # Once EXECUTE starts, this latched value owns every subtask
+                # and every optimizer cycle through final evaluation.
+                active_tolerance_frame_mode = snapshot.tolerance_frame_mode
             pressed = snapshot.pressed
             gripper_closed = snapshot.gripper_closed
             reset = snapshot.home_requested
@@ -1106,6 +1152,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             panel.set_creation_locked(
                 preset_task.active or preset_evaluation_active,
             )
+            panel.set_tolerance_frame_mode_locked(task_execution_locked)
             if (
                 snapshot.scene_name != active_scene_name
                 or snapshot.scene_choice != active_scene_choice
@@ -1257,6 +1304,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     start_evaluation()
                     preset_evaluation_active = True
                     preset_evaluation_remaining_s = None
+                    panel.set_tolerance_frame_mode_locked(True)
                 except (RuntimeError, ValueError) as error:
                     cancel_preset(str(error))
             if preset_task.active and any(key in pressed for key in "wasdikqejuol"):
@@ -1425,6 +1473,47 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             target.position,
                             target.rotation,
                         )
+                        task_name = snapshot.preset_task_name
+                        planned_tolerances = resolve_planned_subtask_tolerances(
+                            model,
+                            preset_task.frames,
+                            scene=active_scene_name,
+                            task=task_name,
+                            subtask_index_offset=active_subtask_index,
+                        )
+                        if (
+                            len(planned_tolerances) != 1
+                            or planned_tolerances[0].index
+                            != active_subtask_index
+                        ):
+                            raise RuntimeError(
+                                "Deferred preset segment must resolve exactly "
+                                "one task-wide tolerance subtask"
+                            )
+                        resolved_subtask = planned_tolerances[0]
+                        pregrasp_limits = snapshot.rotation_tolerance_rad
+                        if panel is not None:
+                            pregrasp_limits = (
+                                panel.apply_runtime_tolerance_subtask(
+                                    resolved_subtask,
+                                    total_subtasks=max(
+                                        active_subtask_index + 1,
+                                        len(long_task_subtask_labels(task_name)),
+                                    ),
+                                )
+                            )
+                            # The cached snapshot still describes the previous
+                            # Release stage. Force the next physics step to
+                            # read the newly activated Pre-grasp descriptor.
+                            cached_snapshot = None
+                        _activate_runtime_subtask_tolerance(
+                            rotational_tolerance,
+                            active_dofs,
+                            resolved_subtask,
+                            pregrasp_limits,
+                            tolerance_enabled=snapshot.tolerance_enabled,
+                            stage_key=boundary_key,
+                        )
                     # Scripted plans are sampled at 10 Hz already. Stream one
                     # frame per controller tick; feedback-gating each frame
                     # can repeat it for up to 0.6 s under grasp load and turn
@@ -1547,10 +1636,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # and the tolerance-release condition.
                 cycle_position_target = target.position.copy()
                 cycle_rotation_target = target.rotation.copy()
-                rotational_tolerance.update_tolerance_frame(
-                    rotational_tolerance.raw_tolerance_frame,
-                    stage_key=release_key,
-                )
+                if (
+                    active_tolerance_frame_mode
+                    == TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
+                ):
+                    rotational_tolerance.update_tolerance_frame(
+                        rotational_tolerance.raw_tolerance_frame,
+                        stage_key=release_key,
+                    )
                 rotational_tolerance.update_tolerance_limits(
                     rotational_tolerance.raw_negative_limits,
                     rotational_tolerance.raw_positive_limits,
@@ -1569,6 +1662,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     rotational_tolerance,
                     release_state,
                     active_dofs,
+                    tolerance_frame_mode=active_tolerance_frame_mode,
                 )
                 if args.diagnostics_output is not None:
                     diagnostic_trace.append({
@@ -1579,6 +1673,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         "phase": int(scripted_phase),
                         "phase_name": scripted_phase.key,
                         "preset_active": bool(preset_task.active),
+                        "tolerance_frame_mode": active_tolerance_frame_mode,
                         "status": str(diagnostics.status),
                         "publishable": bool(diagnostics.feasible),
                         "consecutive_failures": int(

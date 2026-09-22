@@ -4,7 +4,7 @@ import numpy as np
 import mujoco
 
 from tasktol.control.ipopt import IpoptIK
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space.conditioning import (
     ConditioningMetrics,
     ConditioningSafeguardConfig,

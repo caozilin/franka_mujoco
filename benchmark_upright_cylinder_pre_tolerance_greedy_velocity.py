@@ -51,7 +51,6 @@ def velocity_only_objective() -> ObjectiveSettings:
         velocity_weight=1.0,
         jerk_weight=0.0,
         squared_delta_q_weight=0.0,
-        joint_limit_weight=0.0,
         manipulability_weight=0.0,
         self_collision_weight=0.0,
         release_loss_weight=0.0,

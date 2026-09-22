@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.geometry import rotation_matrix
 from tasktol.tasks.planning.presets import compile_task_actions, PresetTaskExecutor
 from tasktol.tasks.planning.types import TaskAction, TaskFrame

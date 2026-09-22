@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.counterfactual.runner import _TrajectoryRecorder
 
 

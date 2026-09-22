@@ -31,9 +31,9 @@ from ..data.task_sets import resolve_training_task
 
 
 DEFAULT_OBJECTIVE_WEIGHTS = (
-    50.0, 10.0, 0.7, 0.3, 0.1, 1.0, 0.01, 1.0,
+    50.0, 10.0, 0.7, 0.3, 1.0, 0.01, 1.0,
 )
-TUNED_WEIGHT_INDICES = (3, 5, 7)
+TUNED_WEIGHT_INDICES = (3, 4, 6)
 TUNED_WEIGHT_NAMES = (
     "jerk_weight",
     "manipulability_weight",
@@ -717,8 +717,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     _write_json(args.output / "sqp_weight_report.json", report)
     _write_json(args.output / "best_sqp_weights.json", {
         "weights_order": [
-            "position", "rotation", "velocity", "acceleration", "jerk",
-            "joint_limit", "manipulability", "self_collision", "tolerance",
+            "position", "rotation", "velocity", "jerk",
+            "manipulability", "self_collision", "tolerance",
         ],
         **best,
     })

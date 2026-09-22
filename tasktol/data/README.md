@@ -222,8 +222,9 @@ The selected axis is tightened using its running per-frame release extrema.
 The larger signed peak is rounded down to the nearest 5-degree multiple and
 tested directly. After every failed trial, both signed peaks are measured again
 before choosing the next side. The pure-kinematic backend runs IPOPT at 10 Hz
-over the nominal trajectory and rejects infeasible solves, joint-limit
-violations, robot self-collision, and any actual robot/table geometry contact.
+over the nominal trajectory and rejects infeasible solves, robot
+self-collision, and any actual robot/table geometry contact. Joint bounds are
+owned exclusively by the optimizer's hard constraints.
 Penetration depth is diagnostic only and is not used as a failure threshold.
 Failure files retain the exact category and geometry details.
 

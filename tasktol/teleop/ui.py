@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
@@ -18,9 +18,15 @@ from ..tasks.catalog import BLOCK_TO_PLATE_TASK
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..benchmark.metrics import MultiRateEvaluationSummary
 from ..tolerance.state import DEFAULT_STAGE_LIMITS_DEG, DEFAULT_STAGE_RANGED, ROTATION_STAGE_COUNT
+from ..tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+)
 from ..tolerance.context import (
+    ResolvedSubtaskTolerance,
     ResolvedTaskTolerance,
     effective_rotation_specific_axes,
+    long_task_subtask_labels,
 )
 from ..simulation.scenes import (
     GEOMETRY_PLATE_BOX_UPRIGHT_SCENE,
@@ -71,6 +77,7 @@ class InputSnapshot:
     active_dofs: np.ndarray
     active_stage: int
     tolerance_enabled: bool
+    tolerance_frame_mode: str
     tolerance_target_position: np.ndarray
     rotation_tolerance_rad: np.ndarray
     rotation_tolerance_target: np.ndarray
@@ -132,9 +139,9 @@ class KeyboardPanel:
         "semicolon": ("z", -0.002), "apostrophe": ("z", 0.002),
         "comma": ("pitch", -1.0), "period": ("pitch", 1.0),
     }
-    PENALTY_TERMS = ("Pose tracking", "Incremental release", "Motion smoothness", "Joint limits", "Manipulability", "Self collision")
-    PENALTY_COLORS = ("#5dade2", "#48c9b0", "#f5b041", "#58d68d", "#bb8fce", "#ec7063")
-    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 7),), (("V", 2), ("J", 3)), (("W", 4),), (("W", 5),), (("W", 6),))
+    PENALTY_TERMS = ("Pose tracking", "Incremental release", "Motion smoothness", "Manipulability", "Self collision")
+    PENALTY_COLORS = ("#5dade2", "#48c9b0", "#f5b041", "#bb8fce", "#ec7063")
+    WEIGHT_FIELDS = ((("P", 0), ("R", 1)), (("W", 6),), (("V", 2), ("J", 3)), (("W", 4),), (("W", 5),))
     EVALUATION_METRICS = (
         ("mean_position_error_m", "Pos", "m", 0.010),
         ("mean_rotation_error_rad", "Rot", "rad", 0.100),
@@ -152,6 +159,10 @@ class KeyboardPanel:
     )
     LOSS_CHOICES = {
         "Δq² + EMA release": "delta_q_squared_ema_release",
+    }
+    TOLERANCE_FRAME_MODE_LABELS = {
+        "Stage-end frame": TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+        "Real-time nominal frame": TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
     }
     def __init__(
         self,
@@ -174,8 +185,8 @@ class KeyboardPanel:
         self._reset_scene_requested = False
         self._layout_edit_commands: list[LayoutEditCommand] = []
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
-        if self._objective_weights.shape != (8,):
-            raise ValueError("Expected eight objective weights.")
+        if self._objective_weights.shape != (7,):
+            raise ValueError("Expected seven objective weights.")
         if initial_loss_profile not in self.LOSS_CHOICES.values():
             raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
         self._initial_loss_profile = initial_loss_profile
@@ -247,6 +258,10 @@ class KeyboardPanel:
         )
         self._tolerance_enabled = tk.BooleanVar(
             master=self.root, value=True,
+        )
+        self._tolerance_frame_mode = tk.StringVar(
+            master=self.root,
+            value=TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
         )
         self.root.title(MAIN_WINDOW_TITLE)
         robot_spec = initial_robot_spec
@@ -632,6 +647,33 @@ class KeyboardPanel:
             entry.bind("<KeyPress>", self._weight_entry_keypress)
             tk.Label(limits_row, text="deg", font=("Segoe UI", 8), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(2, 8))
 
+        frame_mode_row = tk.Frame(stage_row, bg="#24313f")
+        frame_mode_row.pack(anchor="w", pady=(3, 0))
+        tk.Label(
+            frame_mode_row,
+            text="Tolerance frame during release:",
+            font=("Segoe UI", 8),
+            fg="#aab7c4",
+            bg="#24313f",
+        ).pack(side="left", padx=(0, 8))
+        self._tolerance_frame_mode_buttons: list[tk.Radiobutton] = []
+        for label, mode in self.TOLERANCE_FRAME_MODE_LABELS.items():
+            button = tk.Radiobutton(
+                frame_mode_row,
+                text=label,
+                variable=self._tolerance_frame_mode,
+                value=mode,
+                command=self._refresh_task_state,
+                bg="#24313f",
+                fg="#e8edf2",
+                selectcolor="#18202a",
+                activebackground="#24313f",
+                activeforeground="#e8edf2",
+                font=("Segoe UI", 8),
+            )
+            button.pack(side="left", padx=(0, 8))
+            self._tolerance_frame_mode_buttons.append(button)
+
         summary = tk.Frame(self.root, bg="#203042", padx=9, pady=5)
         summary.grid(row=4, column=0, sticky="ew", padx=12)
         summary.columnconfigure(0, weight=1)
@@ -1001,8 +1043,8 @@ class KeyboardPanel:
         legacy = False
         for entry in self._weight_entries:
             entry.configure(state="normal" if legacy else "disabled")
-        for index, entry in enumerate(self._sqp_loss_weight_entries):
-            entry.configure(state="disabled" if index == 1 else "normal")
+        for entry in self._sqp_loss_weight_entries:
+            entry.configure(state="normal")
 
     def _draw_goal_error(self, error: np.ndarray) -> None:
         """Draw position and axis-angle errors as two compact 3-row columns."""
@@ -1340,8 +1382,49 @@ class KeyboardPanel:
     ) -> None:
         """Store a task context and activate its first pick-place subtask."""
         self._task_tolerance_context = context
-        self._tolerance_subtask_count = max(1, len(context.subtasks))
+        self._tolerance_subtask_count = max(
+            1,
+            len(context.subtasks),
+            len(long_task_subtask_labels(context.task)),
+        )
         self._apply_tolerance_subtask(0)
+
+    def apply_runtime_tolerance_subtask(
+        self,
+        subtask: ResolvedSubtaskTolerance,
+        *,
+        total_subtasks: int,
+    ) -> np.ndarray:
+        """Install a deferred segment before its first preset waypoint.
+
+        Dynamic long tasks do not know later endpoint poses until the previous
+        placement is complete.  Merge the newly planned descriptor into the
+        cached task context so the subsequent gripper-phase observation cannot
+        restore an older subtask's mask.
+        """
+        context = self._task_tolerance_context
+        if context is None:
+            raise RuntimeError("Task tolerance context is not initialized")
+        subtasks = list(context.subtasks)
+        if subtask.index < len(subtasks):
+            subtasks[subtask.index] = subtask
+        elif subtask.index == len(subtasks):
+            subtasks.append(subtask)
+        else:
+            raise ValueError("Runtime tolerance subtasks must arrive in order")
+        self._task_tolerance_context = replace(
+            context,
+            subtasks=tuple(subtasks),
+        )
+        self._tolerance_subtask_count = max(
+            1,
+            int(total_subtasks),
+            len(subtasks),
+        )
+        self.active_stage = 0
+        self._transition_source_stage = 0
+        self._apply_tolerance_subtask(subtask.index)
+        return np.radians(self._stage_limits_deg[0].copy())
 
     def _apply_tolerance_subtask(self, subtask_index: int) -> None:
         """Replace Pre/Post goal, axes and mask for one detected subtask."""
@@ -1460,8 +1543,14 @@ class KeyboardPanel:
         target_rotvec = self._stage_target_rotvec_deg[config_stage]
         target_position = self._stage_target_position_m[config_stage]
         frame_rotvec = self._stage_frame_rotvec_deg[config_stage]
+        frame_mode_label = next(
+            label
+            for label, mode in self.TOLERANCE_FRAME_MODE_LABELS.items()
+            if mode == self._tolerance_frame_mode.get()
+        )
         self.task_state.set(
             f"Tolerance {'ON' if self._tolerance_enabled.get() else 'OFF'} | "
+            f"Frame {frame_mode_label} | "
             f"Subtask {self._tolerance_subtask_index + 1}/{self._tolerance_subtask_count} "
             f"{self._tolerance_subtask_label} | {self.STAGE_NAMES[self.active_stage]} | "
             f"Specific: {specific} | Ranged: {ranged_rotation}\n"
@@ -1558,7 +1647,7 @@ class KeyboardPanel:
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
         loss_profile = self._loss_profile.get()
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), self._tolerance_frame_mode.get(), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -1570,6 +1659,12 @@ class KeyboardPanel:
             self._layout_apply_button.configure(state=state)
             for entry in self._layout_entries:
                 entry.configure(state=state)
+
+    def set_tolerance_frame_mode_locked(self, locked: bool) -> None:
+        """Prevent branch changes while one complete preset task is active."""
+        state = "disabled" if locked else "normal"
+        for button in self._tolerance_frame_mode_buttons:
+            button.configure(state=state)
 
     def reachability_status(self, status: str) -> None:
         self._reachability_status.set(status)

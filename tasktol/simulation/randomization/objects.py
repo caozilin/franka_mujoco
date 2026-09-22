@@ -1016,10 +1016,7 @@ class ObjectLayoutRandomizer:
             "fruit_task_strawberry": np.array(((0.27, 0.34), (0.15, 0.22))),
         }
         training_yaw_limits = {
-            # Keeping the long curved banana's initial yaw within 60 degrees
-            # avoids a wrist-wrap joint limit while retaining substantial
-            # seeded direction variation.
-            "fruit_task_banana": np.deg2rad(60.0),
+            "fruit_task_banana": np.pi,
             "fruit_task_strawberry": np.pi,
         }
         if self.scene_manager.current_name == UNSEEN_FRUIT_RECEPTACLES_SCENE:

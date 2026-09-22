@@ -1,14 +1,23 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.geometry import (
     rotation_from_tolerance_coordinates,
     rotation_matrix,
     rotation_tolerance_coordinates,
 )
 from tasktol.tolerance.release_state import RotationReleaseState
-from tasktol.tolerance.runtime import rebase_rotation_subtask
+from tasktol.tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    box_tolerance_frame,
+)
+from tasktol.tolerance.runtime import (
+    rebase_rotation_subtask,
+    solve_stage_relative_target,
+)
 from tasktol.tolerance.state import RotationalToleranceState
 
 
@@ -303,6 +312,45 @@ def test_commit_is_the_only_operation_that_updates_accepted_rotation() -> None:
     np.testing.assert_allclose(
         state.accepted_nominal_rotation, step.nominal_rotation,
     )
+
+
+def test_shared_backend_freezes_exact_realtime_nominal_frame() -> None:
+    captured: dict[str, object] = {}
+
+    class Controller:
+        def set_axis_task(self, _axis: int, _task: object) -> None:
+            return None
+
+        def solve(
+            self,
+            *_args: object,
+            rotation_release_step=None,
+            **_kwargs: object,
+        ):
+            captured["step"] = rotation_release_step
+            return np.zeros(7), SimpleNamespace(feasible=False)
+
+    nominal = rotation_matrix(np.radians((14.0, -9.0, 33.0)))
+    tolerance = RotationalToleranceState(
+        frame=rotation_matrix(np.radians((-4.0, 2.0, -48.0))),
+        ranged=np.array((True, False, True)),
+    )
+    release_state = RotationReleaseState()
+
+    result = solve_stage_relative_target(
+        Controller(),
+        object(),
+        TargetPose(np.zeros(3), nominal),
+        tolerance,
+        release_state,
+        np.ones(6, dtype=bool),
+        tolerance_frame_mode=TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    )
+
+    expected = box_tolerance_frame(nominal)
+    np.testing.assert_allclose(tolerance.frame, expected)
+    np.testing.assert_allclose(result[-1].tolerance_frame, expected)
+    assert captured["step"] is result[-1]
 
 
 def test_carrying_existing_release_with_nominal_motion_has_zero_cycle_loss() -> None:

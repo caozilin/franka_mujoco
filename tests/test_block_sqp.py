@@ -14,7 +14,7 @@ from tasktol.control.block_sqp import (
     BlockStageReference,
 )
 from tasktol.control.ipopt import IpoptIK, IpoptSettings, IpoptUnavailableError
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.control.task_space import AxisTask, TaskKind
 from tasktol.simulation.loader import load_scene_model
@@ -66,7 +66,6 @@ def test_kinematic_only_profile_zeros_every_other_soft_loss() -> None:
         "jerk_weight": 0.30,
         "squared_delta_q_weight": 0.0,
         "sigma_min_weight": 0.0,
-        "joint_limit_weight": 0.0,
         "manipulability_weight": 0.25,
         "self_collision_weight": 0.0,
         "release_loss_weight": 0.0,

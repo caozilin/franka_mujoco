@@ -9,6 +9,10 @@ from benchmark_pre_tolerance_grid_delta_q import (
     _release_statistics,
 )
 from tasktol.tasks.phases import ManipulationPhase
+from tasktol.tolerance.grid import (
+    aligned_reduction_values,
+    descending_aligned_caps,
+)
 
 
 def test_pre_cap_grid_uses_seed_specific_one_degree_decay() -> None:
@@ -17,15 +21,26 @@ def test_pre_cap_grid_uses_seed_specific_one_degree_decay() -> None:
         np.array((99.0, 2.4, -1.2)),
     )
 
-    assert len(grid) == 12
-    assert grid[0] == (0.0, 2.4, 1.2)
+    assert len(grid) == 6
+    assert grid[0] == (0.0, 2.0, 1.0)
     assert grid[-1] == (0.0, 0.0, 0.0)
     assert all(value[0] == 0.0 for value in grid)
 
 
 def test_axis_caps_preserve_exact_start_and_zero_endpoint() -> None:
-    assert _descending_axis_caps(2.4) == (2.4, 1.4, 0.4, 0.0)
+    assert _descending_axis_caps(2.4) == (2.0, 1.0, 0.0)
     assert _descending_axis_caps(0.0) == (0.0,)
+
+
+def test_axis_caps_first_align_to_configurable_step_multiple() -> None:
+    assert descending_aligned_caps(26.14, 2.0) == (
+        26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 14.0,
+        12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0,
+    )
+    assert aligned_reduction_values(26.14, 2.0) == (
+        0.14, 2.14, 4.14, 6.14, 8.14, 10.14, 12.14,
+        14.14, 16.14, 18.14, 20.14, 22.14, 24.14, 26.14,
+    )
 
 
 def test_release_statistics_record_sum_peak_and_variation() -> None:

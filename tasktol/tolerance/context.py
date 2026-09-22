@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Sequence
 
 import mujoco
 import numpy as np
@@ -31,6 +32,7 @@ from ..tasks.catalog import (
     ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tasks.planning.types import TaskFrame
 from ..tasks.subtasks import identify_pick_place_subtasks
 from .annotations import (
     LYING_CYLINDER_STAGE_ROTATION_MASKS,
@@ -275,6 +277,81 @@ def declared_stage_rotation_masks(
     return ((0, 1, 0), (0, 0, 1))
 
 
+def resolve_planned_subtask_tolerances(
+    model: mujoco.MjModel,
+    frames: Sequence[TaskFrame],
+    *,
+    scene: str,
+    task: str,
+    subtask_index_offset: int = 0,
+) -> tuple[ResolvedSubtaskTolerance, ...]:
+    """Resolve masks and endpoints for one already-planned task segment.
+
+    Long tasks plan later segments only after the previous placement has
+    completed.  Their local frame list therefore starts again at subtask zero;
+    ``subtask_index_offset`` maps that segment back to the task-wide semantic
+    index used by masks, telemetry, and the UI.
+    """
+    if not frames:
+        raise RuntimeError("Selected task produced no reference frames")
+    offset = int(subtask_index_offset)
+    if offset < 0:
+        raise ValueError("Subtask index offset must be non-negative")
+    spans = identify_pick_place_subtasks(frames)
+    semantic_grasp = bool(spans) and task not in _NON_GRASP_TASKS
+    if semantic_grasp:
+        stage_indices = tuple(
+            (
+                offset + span.index,
+                span.pregrasp_index,
+                span.postgrasp_index,
+                span.label,
+            )
+            for span in spans
+        )
+    else:
+        stage_indices = ((
+            offset,
+            len(frames) - 1,
+            len(frames) - 1,
+            "Subtask 1",
+        ),)
+
+    semantic_labels = long_task_subtask_labels(task)
+
+    def stage(index: int, mask: tuple[int, int, int]) -> ResolvedStageTolerance:
+        frame = frames[index]
+        return ResolvedStageTolerance(
+            frame.position,
+            frame.rotation,
+            box_tolerance_frame(frame.rotation),
+            np.asarray(mask, dtype=bool),
+        )
+
+    resolved: list[ResolvedSubtaskTolerance] = []
+    for index, pre_index, post_index, inferred_label in stage_indices:
+        label = (
+            semantic_labels[index].capitalize()
+            if index < len(semantic_labels)
+            else inferred_label
+        )
+        pre_mask, post_mask = declared_stage_rotation_masks(
+            model,
+            scene,
+            task,
+            has_grasp=semantic_grasp,
+            subtask_label=label,
+            subtask_index=index,
+        )
+        resolved.append(ResolvedSubtaskTolerance(
+            index,
+            label,
+            stage(pre_index, pre_mask),
+            stage(post_index, post_mask),
+        ))
+    return tuple(resolved)
+
+
 def resolve_task_tolerance_context(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -294,29 +371,6 @@ def resolve_task_tolerance_context(
         np.asarray(current_rotation, dtype=float),
     )
     frames = executor.frames
-    if not frames:
-        raise RuntimeError("Selected task produced no reference frames")
-    spans = identify_pick_place_subtasks(frames)
-    semantic_grasp = bool(spans) and task not in _NON_GRASP_TASKS
-    if semantic_grasp:
-        stage_indices = tuple(
-            (span.pregrasp_index, span.postgrasp_index, span.label)
-            for span in spans
-        )
-    else:
-        # Non-grasp tasks have no Post-grasp phase. Keep both stable stages
-        # Specific at their final task orientation so switching tasks still
-        # updates the displayed goal and axes deterministically.
-        stage_indices = ((len(frames) - 1, len(frames) - 1, "Subtask 1"),)
-    def stage(index: int, mask: tuple[int, int, int]) -> ResolvedStageTolerance:
-        frame = frames[index]
-        return ResolvedStageTolerance(
-            frame.position,
-            frame.rotation,
-            box_tolerance_frame(frame.rotation),
-            np.asarray(mask, dtype=bool),
-        )
-
     variant = None
     if scene in (
         "Adjust Bottle",
@@ -326,34 +380,11 @@ def resolve_task_tolerance_context(
         variant = _active_adjust_bottle_variant(model)
     if task in POT_LID_TASKS:
         variant = pot_lid_task_spec(task)[0]
-    resolved_subtasks = tuple(
-        ResolvedSubtaskTolerance(
-            index,
-            label,
-            stage(
-                pre_index,
-                declared_stage_rotation_masks(
-                    model,
-                    scene,
-                    task,
-                    has_grasp=semantic_grasp,
-                    subtask_label=label,
-                    subtask_index=index,
-                )[0],
-            ),
-            stage(
-                post_index,
-                declared_stage_rotation_masks(
-                    model,
-                    scene,
-                    task,
-                    has_grasp=semantic_grasp,
-                    subtask_label=label,
-                    subtask_index=index,
-                )[1],
-            ),
-        )
-        for index, (pre_index, post_index, label) in enumerate(stage_indices)
+    resolved_subtasks = resolve_planned_subtask_tolerances(
+        model,
+        frames,
+        scene=scene,
+        task=task,
     )
     first = resolved_subtasks[0]
     return ResolvedTaskTolerance(
@@ -374,5 +405,6 @@ __all__ = (
     "effective_rotation_specific_axes",
     "long_task_subtask_labels",
     "long_task_subtask_stage_rotation_masks",
+    "resolve_planned_subtask_tolerances",
     "resolve_task_tolerance_context",
 )

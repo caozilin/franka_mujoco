@@ -19,7 +19,7 @@ from ..config import (
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
-from ..control.dls import TargetPose
+from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ipopt import IpoptIK, IpoptSettings
 from ..control.task_space.objective import ObjectiveSettings
@@ -38,6 +38,7 @@ from ..simulation.preset_runtime import (
     PresetSimulationBackend,
 )
 from ..simulation.loader import load_scene_model
+from ..simulation.layouts import apply_custom_layout, load_custom_layout
 from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
 from ..simulation.randomization.light import LightRandomizer
@@ -61,9 +62,9 @@ from ..simulation.robot import (
 )
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator
+from ..tasks.evaluation.predicates import RobotTableClearanceRecorder
 from ..tasks.catalog import pot_lid_task_variant_index
 from ..tasks.phases import ManipulationPhase, PhaseClassifier
-from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.planning.types import TaskFrame
 from ..tolerance.oracle import (
     PlannedTaskTolerance,
@@ -80,7 +81,11 @@ from ..tolerance.runtime import (
     solve_stage_relative_target,
 )
 from ..tolerance.annotations import box_tolerance_frame
-from ..tolerance.frame import heading_code
+from ..tolerance.frame import (
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    TOLERANCE_FRAME_MODES,
+    heading_code,
+)
 from ..tolerance.prediction import (
     DecodedStagePrediction,
     StagePredictionDecoder,
@@ -144,8 +149,10 @@ class BenchmarkEnvironmentConfig:
     height: int = 480
     object_clearance_m: float = 0.05
     tolerance_mode: str = TOLERANCE_MODE_OFF
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
     dataset_task_id: str | None = None
     scene_variant_index: int | None = None
+    custom_layout_path: Path | None = None
     environment_randomization: bool = False
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     placement_difficulty: float = 0.0
@@ -156,9 +163,15 @@ class BenchmarkEnvironmentConfig:
     terminate_on_evaluation: bool = True
     record_media: bool = True
     write_rollout: bool = True
+    record_robot_table_clearance: bool = False
+    robot_table_clearance_failure_m: float = 0.0
     objective_settings: ObjectiveSettings | None = None
     oracle_tolerance_limit_rad: float | None = None
     oracle_stage_tolerance_limits_rad: tuple[float, float] | None = None
+    oracle_stage_tolerance_bounds_rad: tuple[
+        tuple[float, float, float, float, float, float],
+        tuple[float, float, float, float, float, float],
+    ] | None = None
     ipopt_settings: IpoptSettings = IpoptSettings()
 
     def __post_init__(self) -> None:
@@ -169,8 +182,19 @@ class BenchmarkEnvironmentConfig:
             raise ValueError("H.264 yuv420p requires even image dimensions")
         if self.tolerance_mode not in TOLERANCE_MODES:
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
+        if self.tolerance_frame_mode not in TOLERANCE_FRAME_MODES:
+            raise ValueError(
+                f"Unknown tolerance-frame mode: {self.tolerance_frame_mode}",
+            )
         if self.scene_variant_index is not None and self.scene_variant_index < 0:
             raise ValueError("scene_variant_index must be non-negative")
+        if (
+            not math.isfinite(self.robot_table_clearance_failure_m)
+            or self.robot_table_clearance_failure_m < 0.0
+        ):
+            raise ValueError(
+                "robot_table_clearance_failure_m must be finite and non-negative"
+            )
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
                 "Stage-relative release is the sole maintained benchmark "
@@ -209,10 +233,12 @@ class BenchmarkEnvironmentConfig:
             and not 0.0 <= self.oracle_tolerance_limit_rad <= math.pi
         ):
             raise ValueError("oracle_tolerance_limit_rad must be in [0, pi]")
+        explicitly_bounded = self.oracle_stage_tolerance_bounds_rad is not None
         if self.oracle_stage_tolerance_limits_rad is not None:
-            if self.oracle_tolerance_limit_rad is not None:
+            if self.oracle_tolerance_limit_rad is not None or explicitly_bounded:
                 raise ValueError(
-                    "oracle scalar and stage-specific tolerance limits are mutually exclusive"
+                    "oracle scalar, stage-specific limits, and directional bounds "
+                    "are mutually exclusive"
                 )
             limits = tuple(float(value) for value in self.oracle_stage_tolerance_limits_rad)
             if len(limits) != 2 or any(
@@ -220,6 +246,19 @@ class BenchmarkEnvironmentConfig:
             ):
                 raise ValueError(
                     "oracle_stage_tolerance_limits_rad must contain PRE/POST limits in [0, pi]"
+                )
+        if explicitly_bounded:
+            if self.oracle_tolerance_limit_rad is not None:
+                raise ValueError(
+                    "oracle scalar and directional tolerance bounds are mutually exclusive"
+                )
+            bounds = np.asarray(self.oracle_stage_tolerance_bounds_rad, dtype=float)
+            if bounds.shape != (2, 6) or not np.all(np.isfinite(bounds)) or np.any(
+                (bounds < 0.0) | (bounds > math.pi)
+            ):
+                raise ValueError(
+                    "oracle_stage_tolerance_bounds_rad must contain finite PRE/POST "
+                    "directional bounds in [0, pi]"
                 )
 
 
@@ -255,6 +294,7 @@ class MuJoCoVLABenchmarkEnvironment:
             ManipulationPhase, np.ndarray
         ] = {}
         self._ground_truth_unavailable_reason: str | None = None
+        self.robot_table_clearance: RobotTableClearanceRecorder | None = None
 
     def reset(self, case: BenchmarkCase) -> dict[str, Any]:
         if self.case is not None:
@@ -274,10 +314,18 @@ class MuJoCoVLABenchmarkEnvironment:
         set_home(model, data, handles)
         home_rotation_vector = rotation_vector(ee_pose(data, handles)[1])
         scene_manager = SceneManager(model, loaded_scene=case.scene)
+        custom_layout = (
+            load_custom_layout(self.config.custom_layout_path)
+            if self.config.custom_layout_path is not None else None
+        )
         fixed_variant_index = (
             self.config.scene_variant_index
             if self.config.scene_variant_index is not None
-            else pot_lid_task_variant_index(case.task)
+            else (
+                custom_layout.variant_index
+                if custom_layout is not None
+                else pot_lid_task_variant_index(case.task)
+            )
         )
         if fixed_variant_index is None:
             scene_manager.select_seeded_variant(case.seed)
@@ -342,6 +390,14 @@ class MuJoCoVLABenchmarkEnvironment:
                 map_directory=self.config.reachability_map_dir,
             )
         )
+        if custom_layout is not None:
+            apply_custom_layout(
+                scene_manager,
+                data,
+                custom_layout,
+                robot=self.config.robot_uid,
+                restore_variant=False,
+            )
 
         front_position = model.cam_pos[front_id].copy()
         front_quaternion = model.cam_quat[front_id].copy()
@@ -371,7 +427,17 @@ class MuJoCoVLABenchmarkEnvironment:
         self.model, self.data, self.handles = model, data, handles
         self.simulation_backend = simulation_backend
         self.phase_classifier = PhaseClassifier(model, handles)
-        self.evaluator = create_task_evaluator(case.scene, case.task, model, data)
+        self.evaluator = create_task_evaluator(
+            case.scene,
+            case.task,
+            model,
+            data,
+            robot_table_clearance_m=(
+                self.config.robot_table_clearance_failure_m
+            ),
+        )
+        if self.config.record_robot_table_clearance:
+            self.robot_table_clearance = RobotTableClearanceRecorder(model)
         position, rotation = ee_pose(data, handles)
         self._prepare_task_tolerance_ground_truth(
             home_rotation_vector=home_rotation_vector,
@@ -383,9 +449,7 @@ class MuJoCoVLABenchmarkEnvironment:
             self._rotational_tolerance = RotationalToleranceState()
         self.target = TargetPose(position.copy(), rotation.copy())
         self._instantaneous_rotation_target = rotation.copy()
-        controller_handles = trajectory_controller_handles(
-            handles, case.scene,
-        )
+        controller_handles = handles
         self.ik = IpoptIK(
             model, controller_handles,
             self.config.ipopt_settings,
@@ -401,8 +465,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self.active_dofs = np.ones(6, dtype=bool)
         self.joint_command = data.qpos[handles.qpos_ids].copy()
         self.joint_tracker = JointReferenceTracker(
-            controller_handles.joint_lower,
-            controller_handles.joint_upper,
+            controller_handles.spec.arm_dof,
         )
         self.gripper_ctrl = spec.gripper_open_ctrl
         self.gripper_closed = False
@@ -442,6 +505,11 @@ class MuJoCoVLABenchmarkEnvironment:
             "front_camera_local_angles_deg": _array(camera_pose.local_angles_deg),
             "lighting_brightness": _array(lighting.brightness),
             "object_layout": _layout_json(layout),
+            "custom_layout_path": (
+                None
+                if self.config.custom_layout_path is None
+                else str(self.config.custom_layout_path)
+            ),
             "reachability_guided_layout": difficult_layout,
         }
         return self._make_observation()
@@ -463,7 +531,16 @@ class MuJoCoVLABenchmarkEnvironment:
         if not dataset_task_id:
             self._ground_truth_unavailable_reason = "dataset_task_id is unavailable"
             return
-        if (
+        if self.config.oracle_stage_tolerance_bounds_rad is not None:
+            bounds = np.asarray(
+                self.config.oracle_stage_tolerance_bounds_rad, dtype=float,
+            )
+            self._ground_truth_tolerance_bounds = {
+                ManipulationPhase.PREGRASP: bounds[0].copy(),
+                ManipulationPhase.POSTGRASP: bounds[1].copy(),
+            }
+            limits = None
+        elif (
             self.config.oracle_tolerance_limit_rad is not None
             or self.config.oracle_stage_tolerance_limits_rad is not None
         ):
@@ -587,6 +664,7 @@ class MuJoCoVLABenchmarkEnvironment:
                     if (
                         self.config.oracle_tolerance_limit_rad is not None
                         or self.config.oracle_stage_tolerance_limits_rad is not None
+                        or self.config.oracle_stage_tolerance_bounds_rad is not None
                     )
                     else "hard_coded_v1_tolerance_summary_v2"
                 ),
@@ -603,29 +681,45 @@ class MuJoCoVLABenchmarkEnvironment:
         if self.config.tolerance_mode != TOLERANCE_MODE_DATASET_ORACLE:
             return
         assert self.case is not None and self.model is not None
-        limits = (
-            (float(self.config.oracle_tolerance_limit_rad),) * 2
-            if self.config.oracle_stage_tolerance_limits_rad is None
-            and self.config.oracle_tolerance_limit_rad is not None
-            else self.config.oracle_stage_tolerance_limits_rad
-        )
-        if limits is None:
+        explicit_bounds = self.config.oracle_stage_tolerance_bounds_rad
+        limits = None
+        profiles = None
+        if explicit_bounds is not None:
+            profiles = {
+                ManipulationPhase.PREGRASP.key: np.asarray(
+                    explicit_bounds[0], dtype=float,
+                ),
+                ManipulationPhase.POSTGRASP.key: np.asarray(
+                    explicit_bounds[1], dtype=float,
+                ),
+            }
+        else:
+            limits = (
+                (float(self.config.oracle_tolerance_limit_rad),) * 2
+                if self.config.oracle_stage_tolerance_limits_rad is None
+                and self.config.oracle_tolerance_limit_rad is not None
+                else self.config.oracle_stage_tolerance_limits_rad
+            )
+        if limits is None and profiles is None:
             raise RuntimeError(
                 "Dynamic oracle refresh currently requires an explicit "
-                "uniform or per-stage tolerance limit",
+                "uniform, per-stage, or directional tolerance limit",
             )
-        zero_profiles = {
-            ManipulationPhase.PREGRASP.key: np.zeros(6, dtype=float),
-            ManipulationPhase.POSTGRASP.key: np.zeros(6, dtype=float),
-        }
+        if profiles is None:
+            profiles = {
+                ManipulationPhase.PREGRASP.key: np.zeros(6, dtype=float),
+                ManipulationPhase.POSTGRASP.key: np.zeros(6, dtype=float),
+            }
         self._ground_truth_stage_plan = plan_dataset_oracle_tolerance_from_frames(
             self.model,
             list(frames),
             scene=self.case.scene,
             task=self.case.task,
-            profiles_rad=zero_profiles,
+            profiles_rad=profiles,
             initial_rotation_vector=rotation_vector(self.target.rotation),
-            stage_tolerance_limits_rad=tuple(limits),
+            stage_tolerance_limits_rad=(
+                None if limits is None else tuple(limits)
+            ),
             subtask_index_offset=int(subtask_index),
         )
 
@@ -783,6 +877,7 @@ class MuJoCoVLABenchmarkEnvironment:
         state = self._rotational_tolerance
         return {
             "mode": self.config.tolerance_mode,
+            "frame_mode": self.config.tolerance_frame_mode,
             "parameter_source": (
                 "joint15_descriptor_ema"
                 if self.config.tolerance_mode
@@ -946,6 +1041,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 self._rotational_tolerance,
                 self._rotation_release_state,
                 self.active_dofs,
+                tolerance_frame_mode=self.config.tolerance_frame_mode,
             )
         optimized_pose = self.ik.kinematics.evaluate(
             joint_target,
@@ -1142,6 +1238,12 @@ class MuJoCoVLABenchmarkEnvironment:
                 step.interpolation_alpha,
                 commanded=evaluation_commanded,
             )
+            if self.robot_table_clearance is not None:
+                self.robot_table_clearance.sample(
+                    self.data,
+                    phase=phase.key,
+                    frame_index=frame_index,
+                )
 
         interval = self.simulation_backend.run_control_interval(
             tracker=self.joint_tracker,
@@ -1230,6 +1332,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 "controller": "TaskTol stage-relative constrained IPOPT",
                 "optimizer_backend": "ipopt",
                 "tolerance_mode": self.config.tolerance_mode,
+                "tolerance_frame_mode": self.config.tolerance_frame_mode,
                 "rotation_tolerance_coordinate_convention": (
                     "fixed_axis_xyz_rpy"
                 ),

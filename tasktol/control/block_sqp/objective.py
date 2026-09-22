@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..dls import TargetPose
+from ..pose import TargetPose
 from ..task_space.kinematics import RobotKinematics
 from ..task_space.losses import groove, groove_derivative
 from ..task_space.objective import MotionState, ObjectiveSettings, TaskObjective

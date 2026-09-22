@@ -18,7 +18,7 @@ from ..config import (
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
-from ..control.dls import TargetPose
+from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.ipopt import (
     MAX_CONSECUTIVE_SOLVER_FAILURES,
@@ -65,7 +65,6 @@ from ..tasks.phases import (
     PhaseClassifier,
     scripted_manipulation_phase,
 )
-from ..tasks.joint_safety import trajectory_controller_handles
 from ..tasks.planning.presets import (
     compile_task_actions,
     PresetTaskExecutor,
@@ -99,7 +98,6 @@ from .video import CounterfactualDatasetVideoRecorder, CounterfactualVideoRecord
 _SETTLE_TIME_S = 1.0
 _FINAL_EVALUATION_HOLD_FRAMES = 2
 _OFFLINE_EXECUTION_SPEED_SCALE = 1.0
-_JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD = 1.0e-5
 _STAGNATION_WINDOW_FRAMES = 15
 _STAGNATION_JOINT_MOVEMENT_RAD = 1.0e-4
 _STAGNATION_POSITION_ERROR_M = 0.01
@@ -117,7 +115,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 56
+COUNTERFACTUAL_CACHE_VERSION = 57
 
 
 @dataclass(frozen=True)
@@ -682,7 +680,7 @@ def _run_kinematic_only_trial(
         )
     controller = IpoptIK(
         model,
-        trajectory_controller_handles(handles, spec.scene),
+        handles,
         replace(
             _COUNTERFACTUAL_SQP_SETTINGS,
             max_iterations=int(spec.ipopt_max_iterations),
@@ -975,16 +973,7 @@ def _run_kinematic_only_trial(
             hard_failures.append("optimizer_non_finite")
             failure_details.append({"frame": frame_index})
             break
-        below = q_next < handles.joint_lower - _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
-        above = q_next > handles.joint_upper + _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
-        if np.any(below | above):
-            hard_failures.append("joint_limit_violation")
-            failure_details.append({
-                "frame": frame_index,
-                "joint_indices": np.flatnonzero(below | above).tolist(),
-            })
-            break
-        q = np.clip(q_next, handles.joint_lower, handles.joint_upper)
+        q = q_next
         data.qpos[handles.qpos_ids] = q
         set_kinematic_gripper(frame_index, commanded_closed)
         mujoco.mj_forward(model, data)
@@ -1351,9 +1340,7 @@ def run_counterfactual_trial(
             else None
         )
         phase_classifier = PhaseClassifier(model, handles)
-        controller_handles = trajectory_controller_handles(
-            handles, spec.scene,
-        )
+        controller_handles = handles
         if spec.sqp_loss_profile == "delta_q_squared_only":
             sqp_settings = replace(
                 ObjectiveSettings.delta_q_squared_only(),
@@ -1433,8 +1420,7 @@ def run_counterfactual_trial(
             ),
         )
         joint_tracker = JointReferenceTracker(
-            controller_handles.joint_lower,
-            controller_handles.joint_upper,
+            controller_handles.spec.arm_dof,
         )
         simulation_backend = PresetSimulationBackend(model, data, handles)
         maximum_joint_tracking_error_rad = 0.0
@@ -1475,7 +1461,6 @@ def run_counterfactual_trial(
         hard_failure_reasons: list[str] = []
         hard_failure_details: list[dict[str, Any]] = []
         phase_upright_angles: dict[str, list[float]] = {}
-        joint_limit_diagnostics: dict[tuple[int, str], dict[str, Any]] = {}
         active_dofs = np.ones(6, dtype=bool)
         target_errors_deg = {
             intervention.stage: float("inf")
@@ -2194,59 +2179,6 @@ def run_counterfactual_trial(
                     actual_kinematic_state.manipulability,
                     rotation_error_rad=tolerance_aware_rotation_error,
                 )
-                below_lower = (
-                    q < handles.joint_lower
-                    - _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
-                )
-                above_upper = (
-                    q > handles.joint_upper
-                    + _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
-                )
-                if np.any(below_lower) or np.any(above_upper):
-                    for joint_index in np.flatnonzero(
-                        below_lower | above_upper,
-                    ):
-                        side = "lower" if below_lower[joint_index] else "upper"
-                        bound = (
-                            handles.joint_lower[joint_index]
-                            if side == "lower"
-                            else handles.joint_upper[joint_index]
-                        )
-                        distance_rad = float(abs(q[joint_index] - bound))
-                        key = (int(joint_index), side)
-                        existing = joint_limit_diagnostics.get(key)
-                        observation = {
-                            "diagnostic": "joint_limit_reached",
-                            "joint_index": int(joint_index),
-                            "joint_number": int(joint_index + 1),
-                            "side": side,
-                            "limit_rad": float(bound),
-                            "limit_deg": float(np.degrees(bound)),
-                            "diagnostic_margin_rad": (
-                                _JOINT_LIMIT_DIAGNOSTIC_MARGIN_RAD
-                            ),
-                            "first_frame_index": (
-                                frame_index
-                                if existing is None
-                                else existing["first_frame_index"]
-                            ),
-                            "last_frame_index": frame_index,
-                            "last_position_rad": float(q[joint_index]),
-                            "last_position_deg": float(np.degrees(q[joint_index])),
-                            "maximum_distance_beyond_limit_rad": max(
-                                distance_rad,
-                                0.0 if existing is None else float(
-                                    existing["maximum_distance_beyond_limit_rad"]
-                                ),
-                            ),
-                        }
-                        observation["maximum_distance_beyond_limit_deg"] = (
-                            float(np.degrees(
-                                observation["maximum_distance_beyond_limit_rad"]
-                            ))
-                        )
-                        joint_limit_diagnostics[key] = observation
-
                 position_error = float(np.linalg.norm(
                     target.position - actual_position,
                 ))
@@ -2576,14 +2508,6 @@ def run_counterfactual_trial(
             phase: [float(np.degrees(value)) for value in values]
             for phase, values in phase_upright_angles.items()
         }
-        evaluation["joint_limit_policy"] = (
-            "diagnostic_only; reaching or slightly exceeding a joint limit "
-            "does not fail or terminate the rollout"
-        )
-        evaluation["joint_limit_diagnostics"] = [
-            joint_limit_diagnostics[key]
-            for key in sorted(joint_limit_diagnostics)
-        ]
         evaluation["hard_failure_thresholds"] = {
             "robot_collision_maximum_contact_distance_m": 0.0,
         }

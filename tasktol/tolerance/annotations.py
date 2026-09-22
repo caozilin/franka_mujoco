@@ -29,7 +29,7 @@ from ..tasks.catalog import (
 )
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from .specification import symmetric_rotation_tolerance_bounds
-from .frame import frame_from_heading, heading_code
+from .frame import box_tolerance_frame, heading_code
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
@@ -193,11 +193,6 @@ def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
         else BOX_ROTATION_TOLERANCE_BOUNDS_RAD
     )
     return {name: value.copy() for name, value in profiles.items()}
-
-
-def box_tolerance_frame(target_rotation: np.ndarray) -> np.ndarray:
-    """Build the annotated box frame: world Z and target-aligned horizontal Y."""
-    return frame_from_heading(heading_code(target_rotation))
 
 
 def _pose(position: np.ndarray, rotvec: np.ndarray) -> dict[str, Any]:

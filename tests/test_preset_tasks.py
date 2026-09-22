@@ -14,7 +14,8 @@ from tasktol.config import (
     GRIPPER_TRAVEL_TIME,
     SCENE_PATH,
 )
-from tasktol.control.dls import NullspaceIK, TargetPose
+from tasktol.control.ipopt import IpoptIK
+from tasktol.control.pose import TargetPose
 from tasktol.tasks.catalog import BALL_TO_PLATE_TASK, BLOCK_TO_PLATE_TASK, CYLINDER_TO_PLATE_TASK
 from tasktol.tasks.phases import ManipulationPhase, PhaseClassifier
 from tasktol.geometry import rotation_matrix, rotation_vector
@@ -487,7 +488,7 @@ def _object_to_plate_executes_in_physics(
     phase_classifier = PhaseClassifier(model)
     observed_phases: set[ManipulationPhase] = set()
     executor.start(task_name, "Blocks", data, position, rotation)
-    ik = NullspaceIK(model, handles)
+    ik = IpoptIK(model, handles)
     active = np.ones(6, dtype=bool)
     joint_target = data.qpos[handles.qpos_ids].copy()
     joint_command = joint_target.copy()
@@ -505,8 +506,8 @@ def _object_to_plate_executes_in_physics(
             assert command is not None
             target.position, target.rotation = command.position, command.rotation
             gripper_closed = command.gripper_closed
-            qdot, _ = ik.solve(data, target, active)
-            joint_target = np.clip(joint_target + 0.1 * qdot, handles.joint_lower, handles.joint_upper)
+            joint_target, diagnostics = ik.solve(data, target, active)
+            assert diagnostics.feasible
             interpolation_start = joint_command.copy()
             interpolation_goal = joint_target.copy()
             interpolation_elapsed = 0.0

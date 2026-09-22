@@ -10,7 +10,7 @@ import mujoco
 
 @dataclass(frozen=True)
 class CollisionEvent:
-    """First observed prohibited contact between two physical bodies."""
+    """First observed prohibited contact or safety-clearance violation."""
 
     frame_index: int
     time_s: float
@@ -20,6 +20,8 @@ class CollisionEvent:
     geom_b: str
     category: str
     penetration_m: float = 0.0
+    clearance_m: float | None = None
+    clearance_threshold_m: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

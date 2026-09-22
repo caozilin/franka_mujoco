@@ -23,11 +23,6 @@ from ...simulation.robot import RobotHandles
 
 
 _SMALLEST_CUBE_GRASP_Z_ADJUSTMENT_M = -0.010
-_OTHER_Q7_MIN_PLACEMENT_MARGIN_RAD = math.radians(15.0)
-_Q7_SELECTION_BAND_RAD = math.radians(5.0)
-_PANDA_Q7_MIN_TRAJECTORY_MARGIN_RAD = math.radians(18.0)
-
-
 def _required_id(
     model: mujoco.MjModel,
     object_type: mujoco.mjtObj,
@@ -269,8 +264,8 @@ class PlaceBlockOnPaper:
                 seed = home.copy()
                 seed[6] = np.clip(
                     seed[6] + offset,
-                    self.handles.joint_lower[6] + math.radians(2.0),
-                    self.handles.joint_upper[6] - math.radians(2.0),
+                    self.handles.joint_lower[6],
+                    self.handles.joint_upper[6],
                 )
                 seeds.append(seed)
         return tuple(seeds)
@@ -295,19 +290,6 @@ class PlaceBlockOnPaper:
             solutions.append(solution)
         return tuple(solutions)
 
-    def _q7_margin(self, q: np.ndarray) -> float:
-        if q.size < 7:
-            return math.inf
-        return float(min(
-            q[6] - self.handles.joint_lower[6],
-            self.handles.joint_upper[6] - q[6],
-        ))
-
-    def _q7_trajectory_safe(self, q: np.ndarray) -> bool:
-        if self.handles.spec.uid != "panda" or q.size < 7:
-            return True
-        return self._q7_margin(q) >= _PANDA_Q7_MIN_TRAJECTORY_MARGIN_RAD
-
     def _trace_pick_trajectory(
         self,
         data: mujoco.MjData,
@@ -317,14 +299,9 @@ class PlaceBlockOnPaper:
     ) -> tuple[_IKSolution, _IKSolution, float] | None:
         """Follow every commanded pick frame on one continuous IK branch."""
         current_q = data.qpos[self.handles.qpos_ids].copy()
-        if not self._q7_trajectory_safe(current_q):
-            return None
-        previous = _IKSolution(current_q, 0.0, float(np.min(np.minimum(
-            current_q - self.handles.joint_lower,
-            self.handles.joint_upper - current_q,
-        ))))
+        previous = _IKSolution(current_q, 0.0)
         grasp_solution: _IKSolution | None = None
-        minimum_q7_margin = self._q7_margin(current_q)
+        minimum_manipulability = math.inf
         body_rotation_in_gripper = pick.grasp_rotation.T @ object_rotation
         body_offset_in_gripper = pick.grasp_rotation.T @ (
             data.xpos[pick.object_body_id] - pick.grasp_position
@@ -353,7 +330,7 @@ class PlaceBlockOnPaper:
                 carried=carried,
                 allow_low_carried_pose=carried,
             )
-            if solution is None or not self._q7_trajectory_safe(solution.q):
+            if solution is None:
                 return None
             if not planner.edge_valid(
                 previous.q,
@@ -363,8 +340,8 @@ class PlaceBlockOnPaper:
                 allow_low_carried_pose=carried,
             ):
                 return None
-            minimum_q7_margin = min(
-                minimum_q7_margin, self._q7_margin(solution.q),
+            minimum_manipulability = min(
+                minimum_manipulability, solution.manipulability,
             )
             if not carried:
                 grasp_solution = solution
@@ -372,7 +349,7 @@ class PlaceBlockOnPaper:
             previous_frame = frame
         if grasp_solution is None:
             return None
-        return grasp_solution, previous, minimum_q7_margin
+        return grasp_solution, previous, minimum_manipulability
 
     def select_lying_pick_for_suffix(
         self,
@@ -380,7 +357,7 @@ class PlaceBlockOnPaper:
         picks: tuple,
         suffix_factory,
     ) -> tuple[object, tuple[TaskFrame, ...]]:
-        """Choose a grasp whose complete pick/place command stays q7-safe."""
+        """Choose a grasp whose complete pick/place command is feasible."""
         table_body = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
         )
@@ -390,10 +367,9 @@ class PlaceBlockOnPaper:
             + self.model.geom_size[table_geom, 2]
         )
         home = np.asarray(self.handles.spec.home_q, dtype=float)
-        joint_span = np.maximum(
-            self.handles.joint_upper - self.handles.joint_lower, 1e-6,
-        )
-        candidates: list[tuple[float, float, int, object, tuple[TaskFrame, ...]]] = []
+        candidates: list[
+            tuple[float, float, int, object, tuple[TaskFrame, ...]]
+        ] = []
         for serial, pick in enumerate(picks):
             planner = _CpuMotionPlanner(
                 self.model,
@@ -409,7 +385,7 @@ class PlaceBlockOnPaper:
             )
             if trace is None:
                 continue
-            grasp_ik, previous, minimum_margin = trace
+            grasp_ik, previous, minimum_manipulability = trace
             suffix = tuple(suffix_factory(pick))
             carried = True
             previous_frame = pick.frames[-1] if pick.frames else None
@@ -433,7 +409,7 @@ class PlaceBlockOnPaper:
                     allow_bottle_support=carried,
                     allow_low_carried_pose=carried,
                 )
-                if solution is None or not self._q7_trajectory_safe(solution.q):
+                if solution is None:
                     valid = False
                     break
                 if not planner.edge_valid(
@@ -446,32 +422,22 @@ class PlaceBlockOnPaper:
                 ):
                     valid = False
                     break
-                minimum_margin = min(
-                    minimum_margin, self._q7_margin(solution.q),
+                minimum_manipulability = min(
+                    minimum_manipulability, solution.manipulability,
                 )
                 previous = solution
                 previous_frame = frame
             if not valid:
                 continue
-            home_distance = float(np.linalg.norm(
-                (grasp_ik.q - home) / joint_span,
-            ))
+            home_distance = float(np.linalg.norm(grasp_ik.q - home))
             candidates.append((
-                home_distance, -minimum_margin, serial, pick, suffix,
+                home_distance, -minimum_manipulability, serial, pick, suffix,
             ))
         if not candidates:
             raise RuntimeError(
-                "No lying-object grasp keeps the complete trajectory at least "
-                "15 degrees away from Panda q7 limits"
+                "No lying-object grasp keeps the complete trajectory feasible"
             )
-        best_home = min(item[0] for item in candidates)
-        near_home = [
-            item for item in candidates
-            if item[0] <= best_home + _Q7_SELECTION_BAND_RAD / max(
-                float(np.mean(joint_span)), 1e-6,
-            )
-        ]
-        selected = min(near_home, key=lambda item: item[:3])
+        selected = min(candidates, key=lambda item: item[:3])
         return selected[3], selected[4]
 
     def _select_lying_plan(
@@ -486,11 +452,8 @@ class PlaceBlockOnPaper:
         object_center: np.ndarray,
         transfer_height: float,
     ) -> tuple[object, np.ndarray, np.ndarray]:
-        """Prefer a Home-near grasp, subject to a hard q7 placement margin."""
+        """Prefer a Home-near grasp among feasible placement branches."""
         home = np.asarray(self.handles.spec.home_q, dtype=float)
-        joint_span = np.maximum(
-            self.handles.joint_upper - self.handles.joint_lower, 1e-6,
-        )
         candidates: list[
             tuple[
                 float, float, float, float, int,
@@ -504,10 +467,8 @@ class PlaceBlockOnPaper:
             )
             if pick_trace is None:
                 continue
-            grasp_ik, lifted_ik, pick_q7_margin = pick_trace
-            home_distance = float(np.linalg.norm(
-                (grasp_ik.q - home) / joint_span,
-            ))
+            grasp_ik, lifted_ik, minimum_manipulability = pick_trace
+            home_distance = float(np.linalg.norm(grasp_ik.q - home))
             body_rotation_in_gripper = pick.grasp_rotation.T @ object_rotation
             body_offset_in_gripper = pick.grasp_rotation.T @ (
                 data.xpos[pick.object_body_id] - pick.grasp_position
@@ -531,8 +492,9 @@ class PlaceBlockOnPaper:
             if not raised_solutions:
                 continue
             raised_ik = raised_solutions[0]
-            if not self._q7_trajectory_safe(raised_ik.q):
-                continue
+            raised_minimum_manipulability = min(
+                minimum_manipulability, raised_ik.manipulability,
+            )
             if not planner.edge_valid(
                 lifted_ik.q,
                 raised_ik.q,
@@ -541,9 +503,6 @@ class PlaceBlockOnPaper:
                 allow_low_carried_pose=True,
             ):
                 continue
-            raised_q7_margin = min(
-                pick_q7_margin, self._q7_margin(raised_ik.q),
-            )
             base_delta = self._alignment_delta(reference_axis, decal_axis, np.pi)
             for extra_yaw in (0.0, np.pi):
                 yaw = base_delta + extra_yaw
@@ -572,11 +531,11 @@ class PlaceBlockOnPaper:
                 )
                 previous_ik = raised_ik
                 transfer_valid = True
-                trajectory_q7_margin = raised_q7_margin
+                trajectory_minimum_manipulability = (
+                    raised_minimum_manipulability
+                )
                 # Validate the whole simultaneous translation/rotation, not
-                # merely its endpoints. This catches the redundant q7 branch
-                # that can touch 166 deg halfway through an otherwise safe
-                # start and final pose.
+                # merely its endpoints, for IK and collision feasibility.
                 for step in range(1, 13):
                     fraction = step / 12.0
                     sample_position = raised_position + fraction * (
@@ -609,14 +568,11 @@ class PlaceBlockOnPaper:
                     ):
                         transfer_valid = False
                         break
-                    trajectory_q7_margin = min(
-                        trajectory_q7_margin,
-                        self._q7_margin(sample_ik.q),
-                    )
-                    if not self._q7_trajectory_safe(sample_ik.q):
-                        transfer_valid = False
-                        break
                     previous_ik = sample_ik
+                    trajectory_minimum_manipulability = min(
+                        trajectory_minimum_manipulability,
+                        sample_ik.manipulability,
+                    )
                 if not transfer_valid:
                     continue
                 above_ik = previous_ik
@@ -641,18 +597,6 @@ class PlaceBlockOnPaper:
                             allow_low_carried_pose=True,
                         ):
                             continue
-                        q7_margin = min(
-                            trajectory_q7_margin,
-                            self._q7_margin(place_ik.q),
-                        )
-                        if self.handles.spec.uid == "panda":
-                            if not self._q7_trajectory_safe(place_ik.q):
-                                continue
-                        elif (
-                            place_ik.q.size >= 7
-                            and q7_margin < _OTHER_Q7_MIN_PLACEMENT_MARGIN_RAD
-                        ):
-                            continue
                         retreat_position = place_position.copy()
                         retreat_position[2] += 0.100
                         retreat_solutions = self._solve_all_ik(
@@ -666,8 +610,6 @@ class PlaceBlockOnPaper:
                         if not retreat_solutions:
                             continue
                         retreat_ik = retreat_solutions[0]
-                        if not self._q7_trajectory_safe(retreat_ik.q):
-                            continue
                         if not planner.edge_valid(
                             place_ik.q,
                             retreat_ik.q,
@@ -675,16 +617,18 @@ class PlaceBlockOnPaper:
                             carried=False,
                         ):
                             continue
-                        q7_margin = min(
-                            q7_margin, self._q7_margin(retreat_ik.q),
-                        )
                         placement_motion = float(np.linalg.norm(
                             place_ik.q - grasp_ik.q,
                         ))
+                        branch_minimum_manipulability = min(
+                            trajectory_minimum_manipulability,
+                            place_ik.manipulability,
+                            retreat_ik.manipulability,
+                        )
                         candidates.append((
                             home_distance,
                             rotation_travel,
-                            -float(q7_margin),
+                            -branch_minimum_manipulability,
                             placement_motion,
                             serial,
                             pick,
@@ -694,18 +638,12 @@ class PlaceBlockOnPaper:
                         serial += 1
         if not candidates:
             raise RuntimeError(
-                "No lying-object grasp/placement branch preserves the required q7 margin"
+                "No feasible lying-object grasp/placement branch"
             )
-        # Home proximity is primary. Within a small equivalence band, retain
-        # the branch with the most q7 room before considering path length.
-        best_home = min(item[0] for item in candidates)
-        near_home = [
-            item for item in candidates
-            if item[0] <= best_home + _Q7_SELECTION_BAND_RAD / max(
-                float(np.mean(joint_span)), 1e-6,
-            )
-        ]
-        selected = min(near_home, key=lambda item: item[:5])
+        selected = min(
+            candidates,
+            key=lambda item: (item[2], item[0], item[1], item[3], item[4]),
+        )
         return selected[5], selected[6], selected[7]
 
     @staticmethod

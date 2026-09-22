@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from tasktol.control.task_space.kinematics import KinematicState, PandaKinematics
 from tasktol.geometry import (
@@ -11,6 +12,12 @@ from tasktol.geometry import (
     rotation_matrix,
     rotation_tolerance_coordinate_jacobian,
     rotation_tolerance_coordinates,
+)
+from tasktol.tolerance.annotations import box_tolerance_frame
+from tasktol.tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    cycle_tolerance_frame,
 )
 
 
@@ -103,6 +110,39 @@ def test_fixed_xyz_coordinate_jacobian_matches_world_rate_difference() -> None:
             - coordinates
         ) / epsilon
     np.testing.assert_allclose(analytic, numeric, atol=5e-8)
+
+
+def test_stage_endpoint_mode_keeps_the_configured_frame() -> None:
+    nominal = rotation_matrix(np.radians((12.0, -8.0, 31.0)))
+    endpoint = rotation_matrix(np.radians((-5.0, 4.0, -42.0)))
+
+    resolved = cycle_tolerance_frame(
+        TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+        nominal,
+        endpoint,
+    )
+
+    np.testing.assert_allclose(resolved, endpoint)
+    assert resolved is not endpoint
+
+
+def test_realtime_mode_builds_directly_from_current_nominal_pose() -> None:
+    nominal = rotation_matrix(np.radians((18.0, -11.0, 37.0)))
+    unrelated_endpoint = rotation_matrix(np.radians((-7.0, 3.0, -51.0)))
+
+    resolved = cycle_tolerance_frame(
+        TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+        nominal,
+        unrelated_endpoint,
+    )
+
+    np.testing.assert_allclose(resolved, box_tolerance_frame(nominal))
+    assert not np.allclose(resolved, unrelated_endpoint)
+
+
+def test_cycle_tolerance_frame_rejects_unknown_mode() -> None:
+    with pytest.raises(ValueError, match="Unknown tolerance-frame mode"):
+        cycle_tolerance_frame("switch_mid_task", np.eye(3), np.eye(3))
 
 
 if __name__ == "__main__":

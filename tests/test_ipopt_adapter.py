@@ -4,7 +4,7 @@ import mujoco
 import numpy as np
 import pytest
 
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.ipopt import (
     ConstraintValues,
     IpoptAdapter,

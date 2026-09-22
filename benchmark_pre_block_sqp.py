@@ -14,7 +14,7 @@ import numpy as np
 from tasktol.config import TELEOP_DT
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space import AxisTask, TaskKind
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.counterfactual.kinematic import (

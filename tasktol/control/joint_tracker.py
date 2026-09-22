@@ -59,24 +59,16 @@ class JointReferenceTracker:
 
     def __init__(
         self,
-        joint_lower: np.ndarray,
-        joint_upper: np.ndarray,
+        joint_count: int,
         settings: JointReferenceTrackerSettings = (
             JointReferenceTrackerSettings()
         ),
     ) -> None:
-        self.joint_lower = np.asarray(joint_lower, dtype=float).copy()
-        self.joint_upper = np.asarray(joint_upper, dtype=float).copy()
-        if (
-            self.joint_lower.ndim != 1
-            or self.joint_upper.shape != self.joint_lower.shape
-            or not np.all(np.isfinite(self.joint_lower))
-            or not np.all(np.isfinite(self.joint_upper))
-            or np.any(self.joint_lower >= self.joint_upper)
-        ):
-            raise ValueError("Joint tracker limits must be finite ordered vectors")
+        if not isinstance(joint_count, int) or joint_count <= 0:
+            raise ValueError("joint_count must be a positive integer")
+        self.joint_count = joint_count
         self.settings = settings
-        self._integral_error = np.zeros_like(self.joint_lower)
+        self._integral_error = np.zeros(self.joint_count, dtype=float)
         self._previous_reference: np.ndarray | None = None
         self._previous_actual: np.ndarray | None = None
 
@@ -104,8 +96,8 @@ class JointReferenceTracker:
             else np.asarray(actual_velocity_q, dtype=float)
         )
         if (
-            reference.shape != self.joint_lower.shape
-            or actual.shape != self.joint_lower.shape
+            reference.shape != (self.joint_count,)
+            or actual.shape != (self.joint_count,)
             or not np.all(np.isfinite(reference))
             or not np.all(np.isfinite(actual))
             or not np.isfinite(dt)
@@ -113,7 +105,7 @@ class JointReferenceTracker:
             or (
                 actual_velocity is not None
                 and (
-                    actual_velocity.shape != self.joint_lower.shape
+                    actual_velocity.shape != (self.joint_count,)
                     or not np.all(np.isfinite(actual_velocity))
                 )
             )
@@ -170,13 +162,8 @@ class JointReferenceTracker:
             -self.settings.maximum_correction_rad,
             self.settings.maximum_correction_rad,
         )
-        unclipped_command = reference + correction
-        command = np.clip(
-            unclipped_command, self.joint_lower, self.joint_upper,
-        )
-        saturated_axes = (
-            np.abs(raw_correction - correction) > 1.0e-12
-        ) | (np.abs(unclipped_command - command) > 1.0e-12)
+        command = reference + correction
+        saturated_axes = np.abs(raw_correction - correction) > 1.0e-12
 
         # Conditional integration prevents windup when the requested
         # correction or the actuator command is already saturated and the

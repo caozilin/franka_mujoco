@@ -5,7 +5,8 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from tasktol.control.dls import NullspaceIK, TargetPose
+from tasktol.control.ipopt import IpoptIK
+from tasktol.control.pose import TargetPose
 from tasktol.geometry import continuous_rotation_vector, rotation_vector
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.robot import ee_pose, find_handles, set_gripper_fully_open, set_home
@@ -154,7 +155,7 @@ def run_checks() -> None:
             atol=1e-10,
         )
         target = TargetPose(position, rotation)
-        assert NullspaceIK(model, handles).solve(data, target, np.ones(6))[0].shape == (
+        assert IpoptIK(model, handles).solve(data, target, np.ones(6))[0].shape == (
             spec.arm_dof,
         )
         planner = PresetTaskExecutor(model, handles)

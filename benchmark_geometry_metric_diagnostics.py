@@ -41,6 +41,7 @@ from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
 )
+from tasktol.tolerance.frame import TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
 
 
 DOMAINS = ("optimized_10hz", "filtered_100hz", "actual_1khz")
@@ -173,6 +174,16 @@ def _release_statistics(
         ], dtype=float).reshape(-1, 3)
         degrees = np.degrees(values)
         absolute = np.abs(degrees)
+        negative = np.maximum(-degrees, 0.0)
+        positive = np.maximum(degrees, 0.0)
+        cumulative_directional = np.column_stack((
+            np.sum(negative, axis=0) if len(values) else np.zeros(3),
+            np.sum(positive, axis=0) if len(values) else np.zeros(3),
+        )).reshape(6)
+        peak_directional = np.column_stack((
+            np.max(negative, axis=0) if len(values) else np.zeros(3),
+            np.max(positive, axis=0) if len(values) else np.zeros(3),
+        )).reshape(6)
         result[phase] = {
             "samples": int(len(values)),
             "cumulative_absolute_deg_xyz": (
@@ -193,6 +204,9 @@ def _release_statistics(
             "final_absolute_deg_xyz": (
                 absolute[-1].tolist() if len(values) else [0.0, 0.0, 0.0]
             ),
+            "direction_order": ["Rx-", "Rx+", "Ry-", "Ry+", "Rz-", "Rz+"],
+            "cumulative_directional_deg": cumulative_directional.tolist(),
+            "peak_directional_deg": peak_directional.tolist(),
         }
     return result
 
@@ -390,6 +404,12 @@ def _run_condition(
     *,
     robot_uid: str = "panda",
     oracle_stage_tolerance_limits_rad: tuple[float, float] | None = None,
+    oracle_stage_tolerance_bounds_rad: tuple[
+        tuple[float, float, float, float, float, float],
+        tuple[float, float, float, float, float, float],
+    ] | None = None,
+    custom_layout_path: str | Path | None = None,
+    objective_settings_override: ObjectiveSettings | None = None,
     workspace_boundary_factor: float | None = None,
     objective_profile: str = "legacy",
     objective_motion_weight: float = 1.0,
@@ -401,14 +421,21 @@ def _run_condition(
     record_media: bool = False,
     media_width: int = 64,
     media_height: int = 48,
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    record_robot_table_clearance: bool = False,
+    robot_table_clearance_failure_m: float = 0.0,
 ) -> dict[str, Any]:
     tolerance = condition != "strict"
-    objective_settings = _objective_settings(
-        objective_profile,
-        objective_motion_weight,
-        objective_sigma_min_weight,
-        objective_sigma_min_length_scale_m,
-        objective_ema_release_loss_weight,
+    objective_settings = (
+        objective_settings_override
+        if objective_settings_override is not None
+        else _objective_settings(
+            objective_profile,
+            objective_motion_weight,
+            objective_sigma_min_weight,
+            objective_sigma_min_length_scale_m,
+            objective_ema_release_loss_weight,
+        )
     )
     environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
         output_dir=output_dir,
@@ -418,11 +445,17 @@ def _run_condition(
         tolerance_mode=(
             TOLERANCE_MODE_DATASET_ORACLE if tolerance else TOLERANCE_MODE_OFF
         ),
+        tolerance_frame_mode=tolerance_frame_mode,
         dataset_task_id=task_id,
+        custom_layout_path=(
+            None if custom_layout_path is None else Path(custom_layout_path)
+        ),
         environment_randomization=environment_randomization,
         terminate_on_evaluation=False,
         record_media=record_media,
         write_rollout=record_media,
+        record_robot_table_clearance=record_robot_table_clearance,
+        robot_table_clearance_failure_m=robot_table_clearance_failure_m,
         objective_settings=objective_settings,
         workspace_boundary_mode=(
             "pre_boundary" if workspace_boundary_factor is not None else None
@@ -437,11 +470,16 @@ def _run_condition(
         ),
         oracle_tolerance_limit_rad=(
             math.radians(30.0)
-            if tolerance and oracle_stage_tolerance_limits_rad is None
+            if tolerance
+            and oracle_stage_tolerance_limits_rad is None
+            and oracle_stage_tolerance_bounds_rad is None
             else None
         ),
         oracle_stage_tolerance_limits_rad=(
             oracle_stage_tolerance_limits_rad if tolerance else None
+        ),
+        oracle_stage_tolerance_bounds_rad=(
+            oracle_stage_tolerance_bounds_rad if tolerance else None
         ),
     ))
     case = BenchmarkCase(
@@ -552,6 +590,10 @@ def _run_condition(
             "derivative_rms": derivative_metrics,
             "phase_boundaries": boundary_metrics,
             "release_statistics": _release_statistics(frames),
+            "stage_tolerance_bounds_deg": {
+                phase.key: np.degrees(bounds).tolist()
+                for phase, bounds in environment._ground_truth_tolerance_bounds.items()
+            },
             "nominal_action_ema": nominal_action_ema,
             "ema_release_cost_sum": ema_release_cost,
             "objective_ema_release_loss_weight": float(
@@ -563,6 +605,10 @@ def _run_condition(
                 "reachability_guided_layout"
             ),
             "domain_randomization": environment._domain_randomization,
+            "robot_table_clearance": (
+                environment.robot_table_clearance.summary()
+                if environment.robot_table_clearance is not None else None
+            ),
         }
     finally:
         environment.close()

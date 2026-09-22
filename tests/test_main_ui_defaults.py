@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from pathlib import Path
 import sys
 from types import SimpleNamespace
 
@@ -22,6 +23,10 @@ from tasktol.teleop.app import (
 )
 from tasktol.teleop import ui as teleop_ui
 from tasktol.teleop.ui import KeyboardPanel
+from tasktol.tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+)
 
 
 def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
@@ -41,10 +46,40 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     assert "initial_optimizer_backend" not in defaults
 
 
+def test_dls_and_soft_joint_limit_policy_are_absent() -> None:
+    project_root = Path(__file__).resolve().parents[1]
+    assert not (project_root / "tasktol/control/dls.py").exists()
+    settings = ObjectiveSettings.reference_defaults()
+    assert not hasattr(settings, "joint_limit_weight")
+    assert "Joint limits" not in KeyboardPanel.PENALTY_TERMS
+    assert len(KeyboardPanel.WEIGHT_FIELDS) == 5
+
+
 def test_main_camera_defaults() -> None:
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_X_OFFSET_M == -0.020
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_Z_OFFSET_M == 0.008
     assert KeyboardPanel.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG == -4.0
+
+
+def test_ui_exposes_both_tolerance_frame_release_branches() -> None:
+    assert tuple(KeyboardPanel.TOLERANCE_FRAME_MODE_LABELS.values()) == (
+        TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+        TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    )
+
+
+def test_tolerance_frame_branch_buttons_lock_for_whole_task() -> None:
+    states: list[str] = []
+    panel = KeyboardPanel.__new__(KeyboardPanel)
+    panel._tolerance_frame_mode_buttons = [
+        SimpleNamespace(configure=lambda *, state: states.append(state)),
+        SimpleNamespace(configure=lambda *, state: states.append(state)),
+    ]
+
+    panel.set_tolerance_frame_mode_locked(True)
+    panel.set_tolerance_frame_mode_locked(False)
+
+    assert states == ["disabled", "disabled", "normal", "normal"]
 
 
 def test_maintained_start_exposes_only_motion_and_ema_weights(monkeypatch) -> None:
@@ -58,6 +93,29 @@ def test_maintained_start_exposes_only_motion_and_ema_weights(monkeypatch) -> No
         ),
         (1.0, 0.1),
     )
+
+
+def test_motion_and_ema_release_weights_are_editable() -> None:
+    states: list[str] = []
+    panel = KeyboardPanel.__new__(KeyboardPanel)
+    panel._loss_profile_label = SimpleNamespace(
+        get=lambda: "Δq² + EMA release",
+    )
+    panel._loss_profile = SimpleNamespace(
+        get=lambda: "delta_q_squared_ema_release",
+        set=lambda _value: None,
+    )
+    panel._weight_entries = [
+        SimpleNamespace(configure=lambda **_kwargs: None),
+    ]
+    panel._sqp_loss_weight_entries = [
+        SimpleNamespace(configure=lambda *, state: states.append(state)),
+        SimpleNamespace(configure=lambda *, state: states.append(state)),
+    ]
+
+    panel._update_loss_profile_widget_state()
+
+    assert states == ["normal", "normal"]
 
 
 def test_supervisor_defaults_do_not_override_training_task_selection() -> None:

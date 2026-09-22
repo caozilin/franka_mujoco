@@ -18,7 +18,7 @@ def test_log_latin_hypercube_candidates_are_bounded_and_reproducible() -> None:
     second = latin_hypercube_candidates(8, 17)
     assert first == second
     assert first[0].candidate_id == "default"
-    assert first[0].multipliers == (1.0, 1.0, 1.0, 1.0)
+    assert first[0].multipliers == (1.0, 1.0, 1.0)
     assert len(first) == 9
     for candidate in first[1:]:
         for multiplier, (lower, upper) in zip(

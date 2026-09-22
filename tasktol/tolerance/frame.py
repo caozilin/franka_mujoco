@@ -11,6 +11,12 @@ from ..geometry import rotation_matrix, rotation_vector, project_to_rotation_mat
 
 CANONICAL_HEADING_CODE = np.array((1.0, 0.0))
 HEADING_CODE_EPSILON = 1e-8
+TOLERANCE_FRAME_MODE_STAGE_ENDPOINT = "stage_endpoint"
+TOLERANCE_FRAME_MODE_REALTIME_NOMINAL = "realtime_nominal"
+TOLERANCE_FRAME_MODES = frozenset((
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+))
 
 
 def heading_code(stage_rotation: np.ndarray) -> np.ndarray:
@@ -46,6 +52,39 @@ def frame_from_heading(code: np.ndarray) -> np.ndarray:
     x_axis /= np.linalg.norm(x_axis)
     y_axis = np.cross(z_axis, x_axis)
     return np.column_stack((x_axis, y_axis, z_axis))
+
+
+def box_tolerance_frame(target_rotation: np.ndarray) -> np.ndarray:
+    """Build the gravity-aligned frame used by stage and live release."""
+    return frame_from_heading(heading_code(target_rotation))
+
+
+def cycle_tolerance_frame(
+    mode: str,
+    nominal_rotation: np.ndarray,
+    stage_endpoint_frame: np.ndarray,
+) -> np.ndarray:
+    """Resolve the frozen tolerance frame for one outer control cycle.
+
+    The legacy branch keeps the frame constructed from the nominal stage
+    endpoint.  The real-time branch applies the same gravity-aligned heading
+    construction directly to this cycle's action-integrated nominal EE pose.
+    It is intentionally unfiltered so it represents that pose exactly.
+    """
+    if mode not in TOLERANCE_FRAME_MODES:
+        raise ValueError(f"Unknown tolerance-frame mode: {mode!r}")
+    nominal = np.asarray(nominal_rotation, dtype=float)
+    endpoint = np.asarray(stage_endpoint_frame, dtype=float)
+    if (
+        nominal.shape != (3, 3)
+        or endpoint.shape != (3, 3)
+        or not np.all(np.isfinite(nominal))
+        or not np.all(np.isfinite(endpoint))
+    ):
+        raise ValueError("Tolerance-frame rotations must be finite 3x3 matrices")
+    if mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL:
+        return box_tolerance_frame(nominal)
+    return endpoint.copy()
 
 
 class ToleranceFrameEMA:
@@ -180,8 +219,13 @@ class ToleranceLimitsEMA:
 __all__ = (
     "CANONICAL_HEADING_CODE",
     "HEADING_CODE_EPSILON",
+    "TOLERANCE_FRAME_MODE_REALTIME_NOMINAL",
+    "TOLERANCE_FRAME_MODE_STAGE_ENDPOINT",
+    "TOLERANCE_FRAME_MODES",
     "ToleranceFrameEMA",
     "ToleranceLimitsEMA",
+    "box_tolerance_frame",
+    "cycle_tolerance_frame",
     "frame_from_heading",
     "heading_code",
 )

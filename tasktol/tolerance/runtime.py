@@ -7,11 +7,18 @@ from typing import Hashable
 import numpy as np
 
 from ..control.ipopt import IpoptIK
-from ..control.dls import TargetPose
+from ..control.pose import TargetPose
 from ..control.task_space.types import AxisTask, TaskKind
 from ..geometry import rotation_matrix
-from .release_state import RotationReleaseState, RotationReleaseStep
+from .frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
+    TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    TOLERANCE_FRAME_MODES,
+    cycle_tolerance_frame,
+)
+from .release_state import RotationReleaseState
 from .state import RotationalToleranceState
+
 
 def advance_reference_pose(
     position: np.ndarray,
@@ -104,13 +111,27 @@ def solve_stage_relative_target(
     tolerance: RotationalToleranceState,
     release_state: RotationReleaseState,
     active_dofs: np.ndarray,
+    *,
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
 ):
     """Execute one canonical stage-relative rotational IPOPT cycle.
 
     This is the single backend used by interactive, benchmark, and
-    counterfactual simulation. It owns task installation, the frozen release
-    snapshot, the solve, and the feasible-state commit.
+    counterfactual simulation. It owns tolerance-frame branch resolution,
+    task installation, the frozen release snapshot, the solve, and the
+    feasible-state commit. Real-time mode constructs the frame directly from
+    the current nominal target without descriptor EMA.
     """
+    if tolerance_frame_mode not in TOLERANCE_FRAME_MODES:
+        raise ValueError(
+            f"Unknown tolerance-frame mode: {tolerance_frame_mode!r}",
+        )
+    if tolerance_frame_mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL:
+        tolerance.frame = cycle_tolerance_frame(
+            tolerance_frame_mode,
+            target.rotation,
+            tolerance.raw_tolerance_frame,
+        )
     rotation_tasks, release_mask = configure_rotation_axis_tasks(
         tolerance, (controller,),
     )

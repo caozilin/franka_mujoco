@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from .dls import TargetPose
+from .pose import TargetPose
 from ..geometry import (
     rotation_tolerance_coordinate_jacobian,
     rotation_tolerance_coordinates,

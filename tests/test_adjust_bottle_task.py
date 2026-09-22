@@ -15,7 +15,7 @@ from tasktol.config import (
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
 )
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.geometry import rotation_matrix, rotation_vector
 from tasktol.control.task_space.objective import ObjectiveSettings
 from tasktol.control.joint_tracker import JointReferenceTracker
@@ -250,7 +250,7 @@ def run_episode(
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
     gripper_ctrl = spec.gripper_open_ctrl
-    tracker = JointReferenceTracker(handles.joint_lower, handles.joint_upper)
+    tracker = JointReferenceTracker(handles.spec.arm_dof)
     simulation_backend = PresetSimulationBackend(model, data, handles)
     gripper_speed = abs(
         spec.gripper_open_ctrl - spec.gripper_closed_ctrl
@@ -275,7 +275,6 @@ def run_episode(
         )])
         for name in handles.spec.finger_joint_names
     }
-    minimum_joint_margin_rad = float("inf")
     maximum_self_collision_penalty = 0.0
     trace: list[dict] = []
     previous_phase = ""
@@ -298,13 +297,6 @@ def run_episode(
         )
         target = TargetPose(frame.position.copy(), frame.rotation.copy())
         joint_target, diagnostics = ik.solve(data, target, active_dofs)
-        minimum_joint_margin_rad = min(
-            minimum_joint_margin_rad,
-            float(np.min(np.minimum(
-                joint_target - handles.joint_lower,
-                handles.joint_upper - joint_target,
-            ))),
-        )
         maximum_self_collision_penalty = max(
             maximum_self_collision_penalty,
             float(diagnostics.task_penalties.get("Self collision", 0.0)),
@@ -406,7 +398,6 @@ def run_episode(
     result["trace"] = trace
     result["self_collision"] = first_self_collision
     result["robot_bottle_collision"] = first_robot_bottle_collision
-    result["minimum_joint_margin_rad"] = minimum_joint_margin_rad
     result["maximum_self_collision_penalty"] = (
         maximum_self_collision_penalty
     )
@@ -600,8 +591,6 @@ def test_rectangular_bottle_seed_prefers_low_rotation_grasp_branch() -> None:
     assert stats["rotation_preferred_grasp_branches"] == 1
     assert stats["reachable_grasp_branches"] == 2
     assert stats["selected_grasp_ee_rotation_deg"] <= 100.0
-    assert stats["selected_min_joint_margin_deg"] > 0.0
-    assert stats["selected_joint7_margin_deg"] > 0.0
     assert stats["rrt_candidates_attempted"] > 0
 
 
@@ -664,7 +653,6 @@ def main() -> None:
         assert result["final_conditions"]["table_contact"], result
         assert result["self_collision"] is None, result
         assert result["robot_bottle_collision"] is None, result
-        assert result["minimum_joint_margin_rad"] >= np.deg2rad(5.0), result
     print("Adjust Bottle Panda task passed for all five bottle variants")
 
 

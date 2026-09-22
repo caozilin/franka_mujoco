@@ -186,7 +186,7 @@ tasktol/
     ipopt/                   maintained single-step direct-joint optimizer
     block_sqp/               archived whole-stage optimizer (currently disabled)
     task_space/               solver-independent kinematics, tasks, and objectives
-    dls.py, impedance.py     archived controller-comparison implementations
+    impedance.py             archived controller-comparison implementation
   tolerance/
     projection.py            generic fixed-chart 8-mask projection
     state.py                 stage constraints and intent state

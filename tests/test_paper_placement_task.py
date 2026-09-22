@@ -260,7 +260,7 @@ def test_small_cube_does_not_stick_to_open_panda_finger() -> None:
     assert final["support_contact"] is True
 
 
-def test_lying_cylinder_trajectory_keeps_q7_fifteen_degrees_from_limits() -> None:
+def test_lying_cylinder_trajectory_executes_without_q7_margin_rule() -> None:
     result = run_counterfactual_trial(CounterfactualTrialSpec(
         scene=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
         task=PLACE_OBJECT_ON_PAPER_TASK,
@@ -272,13 +272,6 @@ def test_lying_cylinder_trajectory_keeps_q7_fifteen_degrees_from_limits() -> Non
     ))
 
     assert result.success, result.as_dict()
-    extrema = result.evaluation["joint_position_extrema_deg"]
-    model = load_scene_model(GEOMETRY_REGION_CYLINDER_LYING_SCENE, "panda")
-    handles = find_handles(model, get_robot_spec("panda"))
-    lower_deg = float(np.degrees(handles.joint_lower[6]))
-    upper_deg = float(np.degrees(handles.joint_upper[6]))
-    assert extrema["minimum"][6] >= lower_deg + 15.0
-    assert extrema["maximum"][6] <= upper_deg - 15.0
 
 
 @pytest.mark.parametrize("seed", REPRESENTATIVE_SEEDS)

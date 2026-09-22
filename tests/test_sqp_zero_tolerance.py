@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space.types import TaskKind
 from tasktol.geometry import rotation_matrix
 from tasktol.simulation.loader import load_scene_model
@@ -85,7 +85,7 @@ def test_sqp_user_mask_intact_after_zero_collapse() -> None:
         positive_limits=np.zeros(3),
     )
     # The user-supplied mask must be preserved so downstream telemetry
-    # (DLS active_dofs, projection, release) keeps its meaning.
+    # The active-DOF and release projection convention keeps its meaning.
     assert state.ranged[0] and state.ranged[1] and state.ranged[2]
     print("[OK] ranged mask preserved when tolerance collapses")
 

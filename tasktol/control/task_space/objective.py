@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from ..dls import TargetPose
+from ..pose import TargetPose
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
     rotation_tolerance_coordinates,
@@ -47,8 +47,7 @@ def joint_jerk_step(
 
 @dataclass(frozen=True)
 class ObjectiveSettings:
-    # Full source-reference objective. Hard joint bounds in the PANOC
-    # projection remain enabled independently of these soft-task weights.
+    # Hard joint bounds remain optimizer constraints, not soft losses.
     position_weight: float = 50.0
     rotation_weight: float = 10.0
     velocity_weight: float = 0.7
@@ -56,7 +55,6 @@ class ObjectiveSettings:
     # Optional exact quadratic one-step motion loss. Unlike ``velocity_weight``,
     # this does not pass the joint increment through the groove function.
     squared_delta_q_weight: float = 0.0
-    joint_limit_weight: float = 0.1
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
     # Current-cycle incremental-release penalty. ``a`` is the current
@@ -183,7 +181,6 @@ class ObjectiveSettings:
             rotation_weight=10.0,
             velocity_weight=0.7,
             jerk_weight=0.3,
-            joint_limit_weight=0.1,
             manipulability_weight=1.0,
             self_collision_weight=0.01,
         )
@@ -197,7 +194,6 @@ class ObjectiveSettings:
             velocity_weight=0.15,
             jerk_weight=0.30,
             squared_delta_q_weight=0.0,
-            joint_limit_weight=0.0,
             manipulability_weight=0.25,
             self_collision_weight=0.0,
             release_loss_weight=0.0,
@@ -214,7 +210,6 @@ class ObjectiveSettings:
             velocity_weight=0.0,
             jerk_weight=0.0,
             squared_delta_q_weight=1.0,
-            joint_limit_weight=0.0,
             manipulability_weight=0.0,
             self_collision_weight=0.0,
             release_loss_weight=0.0,
@@ -289,7 +284,6 @@ class TaskObjective:
             raise ValueError("TaskObjective requires exactly six Cartesian axis tasks.")
         self.groove_loss = LossParameters(c=0.1, a2=10.0)
         self.range_loss = LossParameters(c=0.02, a1=1.0, a2=0.01, a3=100.0, n=20)
-        self.limit_loss = LossParameters(a1=10.0, a2=10.0, n=20)
         self.manip_loss = LossParameters(c=0.5, a2=0.1)
         self.self_collision_loss = LossParameters(a1=60.0, a2=0.0001, n=30)
         # Task functions are shared by all maintained task-space backends, but each task
@@ -587,8 +581,6 @@ class TaskObjective:
             )
         if self.settings.conditioning.enabled:
             parts["conditioning"] = self.conditioning_penalty(state)
-        if self.settings.joint_limit_weight != 0.0:
-            parts["joint_limits"] = self.settings.joint_limit_weight * (float(np.sum(swamp(q, self.kinematics.handles.joint_lower, self.kinematics.handles.joint_upper, self.limit_loss))) + q.size)
         if use_manipulability:
             assert state.manipulability is not None
             # Constant diagnostic baseline; it leaves the objective gradient
@@ -735,8 +727,8 @@ class TaskObjective:
     ) -> np.ndarray:
         """Hybrid analytic gradient for real-time constrained optimization.
 
-        Pose, motion-history and joint-limit terms are differentiated
-        analytically. Manipulability and self-collision retain the original
+        Pose and motion-history terms are differentiated analytically.
+        Manipulability and self-collision retain the original
         forward-difference semantics because they depend on derivatives of
         MuJoCo Jacobians and link geometry.
         """
@@ -920,17 +912,6 @@ class TaskObjective:
                 upper,
                 current_metrics=self.conditioning_metrics(state),
             )
-        if self.settings.joint_limit_weight != 0.0:
-            gradient += (
-                self.settings.joint_limit_weight
-                * swamp_derivative(
-                    q,
-                    self.kinematics.handles.joint_lower,
-                    self.kinematics.handles.joint_upper,
-                    self.limit_loss,
-                )
-            )
-
         def expensive_cost(kinematic_state) -> float:
             value = 0.0
             if use_manipulability:
@@ -1106,7 +1087,6 @@ class TaskObjective:
                 "delta_q_squared",
             )
         )
-        joint_limits = max(0.0, parts.get("joint_limits", 0.0))
         # ``-sigma_min`` can make the raw optimizer objective negative. For
         # the non-negative percentage chart, report its improvement magnitude.
         manipulability = max(0.0, parts.get("manipulability", 0.0)) + max(
@@ -1117,7 +1097,6 @@ class TaskObjective:
             "Pose tracking": max(0.0, pose),
             "Incremental release": tolerance,
             "Motion smoothness": smooth,
-            "Joint limits": joint_limits,
             "Manipulability": manipulability,
             "Self collision": self_collision,
         }

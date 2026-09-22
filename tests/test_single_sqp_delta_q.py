@@ -9,7 +9,7 @@ from benchmark_single_sqp_delta_q import (
     _masked_symmetric_bounds,
 )
 from tasktol.control.ipopt import IpoptIK
-from tasktol.control.dls import TargetPose
+from tasktol.control.pose import TargetPose
 from tasktol.control.task_space import AxisTask, TaskKind
 from tasktol.control.task_space.objective import (
     MotionState,
