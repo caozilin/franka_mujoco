@@ -25,7 +25,7 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     assert all(job.output_dir.parts[:2] == ("datasets", "panda") for job in jobs)
 
     counts = {job.task.task_id: job.episode_count for job in jobs}
-    assert counts["click_bell"] == 10
+    assert counts["press_button"] == 10
     assert counts["adjust_cylindrical_bottle"] == 20
     assert counts["adjust_rectangular_bottle"] == 10
     assert counts["rotate_knob"] == 15

@@ -46,7 +46,16 @@ def test_scene_has_three_fixed_upright_hinge_knobs() -> None:
         root = model.body(f"rotate_knob_{size}")
         knob = model.body(f"rotate_knob_{size}_knob")
         joint = model.joint(f"rotate_knob_{size}_joint")
-        base = model.geom(f"rotate_knob_{size}_base_geom")
+        removed_base_id = mujoco.mj_name2id(
+            model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"rotate_knob_{size}_base_geom",
+        )
+        removed_neck_id = mujoco.mj_name2id(
+            model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            f"rotate_knob_{size}_neck_geom",
+        )
         bezel = model.geom(f"rotate_knob_{size}_bezel_geom")
         paddle = model.geom(f"rotate_knob_{size}_geom")
         paddle_visual = model.geom(
@@ -56,15 +65,14 @@ def test_scene_has_three_fixed_upright_hinge_knobs() -> None:
         assert int(knob.jntnum[0]) == 1
         assert int(joint.type[0]) == int(mujoco.mjtJoint.mjJNT_HINGE)
         assert np.allclose(joint.axis, (0.0, 0.0, 1.0))
-        assert int(base.type[0]) == int(mujoco.mjtGeom.mjGEOM_BOX)
-        assert float(base.pos[2]) == pytest.approx(0.050)
-        assert float(base.size[2]) == pytest.approx(0.050)
-        assert np.allclose(
-            model.mat_rgba[int(base.matid[0])],
-            (0.32, 0.34, 0.37, 1.0),
-        )
+        assert removed_base_id == -1
+        assert removed_neck_id == -1
         assert int(bezel.type[0]) == int(mujoco.mjtGeom.mjGEOM_CYLINDER)
         assert float(bezel.size[0]) == pytest.approx(bezel_radius)
+        assert int(bezel.contype[0]) == 1
+        assert int(bezel.conaffinity[0]) == 1
+        assert float(bezel.pos[2] - bezel.size[1]) == pytest.approx(0.0)
+        assert float(knob.pos[2]) == pytest.approx(0.008)
         assert int(paddle.type[0]) == int(mujoco.mjtGeom.mjGEOM_BOX)
         assert int(paddle_visual.type[0]) == int(
             mujoco.mjtGeom.mjGEOM_MESH

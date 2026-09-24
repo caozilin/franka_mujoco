@@ -29,6 +29,7 @@ from tasktol.tasks.catalog import (
     CYLINDER_TO_PLATE_STABLE_TASK,
     CYLINDER_TO_NARROW_BOX_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
+    PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
 )
@@ -91,6 +92,9 @@ def test_requested_training_masks() -> None:
     )
 
     assert static_stage_rotation_masks("Click Bell", CLICK_BELL_TASK) == (
+        (1, 1, 1), (1, 1, 1),
+    )
+    assert static_stage_rotation_masks("Press Button", PRESS_BUTTON_TASK) == (
         (1, 1, 1), (1, 1, 1),
     )
     assert static_stage_rotation_masks(

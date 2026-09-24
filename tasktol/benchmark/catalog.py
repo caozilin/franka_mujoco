@@ -368,7 +368,7 @@ _UNSEEN_REFERENCE_TASKS = {
     "unseen_sports_ball_to_plate": ("geometry_plate_ball",),
     "unseen_upright_box_to_plate": ("geometry_plate_box_upright",),
     "unseen_upright_box_to_region": ("geometry_region_box_upright",),
-    "unseen_press_button": ("click_bell",),
+    "unseen_press_button": ("press_button",),
     "unseen_press_four_slot_power_strip": ("press_power_strip",),
 }
 

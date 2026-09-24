@@ -109,7 +109,7 @@ another robot's matching metadata, and finally the built-in registration. For
 example:
 
 ```powershell
-uv run python benchmark_openpi.py click_bell 2 --robot xarm7 --tolerance off
+uv run python benchmark_openpi.py press_button 2 --robot xarm7 --tolerance off
 uv run python benchmark_openpi.py adjust_cylindrical_bottle 2 --robot ur5e --tolerance off
 ```
 
@@ -125,17 +125,17 @@ single-step constrained IPOPT controller with a stage-relative rotation referenc
 until the requested number of frames before its first gripper-close command,
 then continues in the same simulation episode with closed-loop OpenPI actions.
 
-For 20 Panda click-bell episodes, handing control to the VLA 10 frames before
+For 20 Panda button-press episodes, handing control to the VLA 10 frames before
 the preset close event:
 
 ```bash
-uv run python benchmark_preset_handoff.py click_bell 20 \
+uv run python benchmark_preset_handoff.py press_button 20 \
   --handoff-before-grasp 10 \
   --seed -1 \
   --replan-steps 10 \
   --host 127.0.0.1 \
   --port 8000 \
-  --run-name v3_click_bell_tol_handoff_pregrasp10 \
+  --run-name v3_press_button_tol_handoff_pregrasp10 \
   --model-name pi05_franka_mujoco_v3_joint15_30000
 ```
 

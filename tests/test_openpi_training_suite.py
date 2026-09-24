@@ -275,12 +275,12 @@ def test_single_task_uses_builtin_fallback_when_real_catalogue_lacks_it(tmp_path
     dataset_root = tmp_path / "datasets" / "v1"
     _write_task(dataset_root, "custom", "custom_task")
 
-    task = resolve_dataset_task(dataset_root, "click_bell", "panda")
+    task = resolve_dataset_task(dataset_root, "press_button", "panda")
 
-    assert task.directory.name == "click_bell"
-    assert task.scene == "Click Bell"
-    assert task.instructions == ("Press the bell",)
+    assert task.directory.name == "press_button"
+    assert task.scene == "Press Button"
+    assert task.instructions == ("Press the button.",)
 
-    cross_robot = resolve_dataset_task(dataset_root, "click_bell", "xarm7")
+    cross_robot = resolve_dataset_task(dataset_root, "press_button", "xarm7")
     assert cross_robot.robot_uid == "panda"
-    assert cross_robot.scene == "Click Bell"
+    assert cross_robot.scene == "Press Button"

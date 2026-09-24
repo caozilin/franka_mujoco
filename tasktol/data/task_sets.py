@@ -51,7 +51,6 @@ from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
     BLOCK_TO_PLATE_STABLE_TASK,
     BOX_TO_NARROW_BOX_TASK,
-    CLICK_BELL_TASK,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
     CYLINDER_TO_PLATE_TASK,
@@ -315,13 +314,14 @@ TRAINING_DATASET_SCENES = (
         subcategory=CONTEXTUAL_SUBCATEGORY,
     ),
     DatasetScene(
-        "bell", TRAINING_TASK_GROUP, "Click Bell",
+        "button", TRAINING_TASK_GROUP, "Press Button",
         (DatasetTask(
-            "click_bell", CLICK_BELL_TASK, 2, ("Press the bell",),
-            VariantContract(
-                object_names=("click_bell_base0", "click_bell_base1"),
-                colors=("white", "blue"),
-            ),
+            "press_button", PRESS_BUTTON_TASK, 2, ("Press the button.",),
+            VariantContract(object_names=(
+                "press_button_yellow_red",
+                "press_button_white_red",
+                "press_button_white_green",
+            )),
         ),),
         subcategory=CONTEXTUAL_SUBCATEGORY,
     ),

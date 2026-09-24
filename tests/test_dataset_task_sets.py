@@ -58,7 +58,7 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert len(training_tasks_for_subcategory(MULTI_SUBTASK_SUBCATEGORY)) == 3
 
     weights = {task.task_id: task.weight for _, task in registrations}
-    assert weights["click_bell"] == 2
+    assert weights["press_button"] == 2
     assert weights["adjust_cylindrical_bottle"] == 4
     assert weights["adjust_rectangular_bottle"] == 2
     assert weights["rotate_knob"] == 3
@@ -71,6 +71,18 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert "banana_then_strawberry_to_tray" not in weights
     assert "apple_then_banana_to_tray" in weights
     assert "round_handle_pot_pear_sequence" in weights
+
+    button_scene, button_task = resolve_training_task(
+        "button", "press_button",
+    )
+    assert button_scene.runtime_scene == "Press Button"
+    assert button_task.runtime_task == "Press the button"
+    assert button_task.instructions == ("Press the button.",)
+    assert button_task.variants.object_names == (
+        "press_button_yellow_red",
+        "press_button_white_red",
+        "press_button_white_green",
+    )
 
 
 def test_scene_and_task_registry_has_one_ascii_naming_system() -> None:

@@ -45,11 +45,11 @@ The previous direct scene/task workflow remains available explicitly:
 uv run python collect_dataset.py --single-task --robot panda --scene Blocks --task "Blue block -> plate" --episodes 15
 ```
 
-To collect only the gray Click Bell model (`click_bell_base0`, variant 0),
-without sampling the blue model, use:
+To collect only the first industrial-button model
+(`press_button_yellow_red`, variant 0), use:
 
 ```powershell
-uv run python collect_dataset.py --single-task --robot panda --scene "Click Bell" --task "Click the bell" --episodes 200 --variant-index 0 --output datasets/panda/bell/click_bell
+uv run python collect_dataset.py --single-task --robot panda --scene "Press Button" --task "Press the button" --episodes 200 --variant-index 0 --output datasets/panda/button/press_button
 ```
 
 完整的 schema 7.0 中文字段、坐标系、时序对齐和训练读取说明见

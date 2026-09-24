@@ -14,14 +14,10 @@
   </default>
 
   <asset>
-    <material name="rotate_knob_base_mat" rgba="0.32 0.34 0.37 1"
-              specular="0.28" shininess="0.45"/>
-    <material name="rotate_knob_neck_mat" rgba="0.055 0.060 0.068 1"
-              specular="0.35" shininess="0.55"/>
     <material name="rotate_knob_metal_mat" rgba="0.62 0.65 0.69 1"
               specular="0.9" shininess="0.92"/>
-    <material name="rotate_knob_terminal_mat" rgba="0.95 0.50 0.04 1"
-              specular="0.25" shininess="0.35"/>
+    <material name="rotate_knob_hub_mat" rgba="0.055 0.060 0.068 1"
+              specular="0.35" shininess="0.55"/>
     <material name="rotate_knob_paddle_mat" rgba="0.88 0.12 0.10 1"
               specular="0.5" shininess="0.65"/>
     <mesh name="rotate_knob_small_paddle_mesh"
@@ -37,28 +33,18 @@
 
   <worldbody>
     <!--
-      三个固定式工业选择开关。每个黑色方盒底座从桌面 z=0 延伸到
-      z=0.050 m，严格为 5 cm 高；银色圆环直径分别为 3/4/5 cm。
+      三个固定式桌面旋钮。银色圆形底座直接固定在桌面上；
+      根 body 无自由关节，只有上方旋钮绕 Z 轴转动。
     -->
     <body name="rotate_knob_small" pos="0.52 0 0.275">
-      <geom name="rotate_knob_small_base_geom" class="rotate_knob_collision"
-            type="box" pos="0 0 0.050" size="0.064 0.060 0.050"
-            material="rotate_knob_base_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 -0.062 0.040"
-            size="0.026 0.004 0.016" material="rotate_knob_terminal_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 0.062 0.040"
-            size="0.026 0.004 0.016" material="rotate_knob_terminal_mat"/>
-      <geom name="rotate_knob_small_neck_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.108" size="0.024 0.008"
-            material="rotate_knob_neck_mat"/>
-      <geom name="rotate_knob_small_bezel_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.120" size="0.030 0.008"
+      <geom name="rotate_knob_small_bezel_geom" class="rotate_knob_collision"
+            type="cylinder" pos="0 0 0.008" size="0.030 0.008"
             material="rotate_knob_metal_mat"/>
-      <body name="rotate_knob_small_knob" pos="0 0 0.120">
+      <body name="rotate_knob_small_knob" pos="0 0 0.008">
         <joint name="rotate_knob_small_joint" class="rotate_knob_hinge"/>
         <geom name="rotate_knob_small_hub_geom" class="rotate_knob_visual"
               type="cylinder" pos="0 0 0.008" size="0.022 0.012"
-              material="rotate_knob_neck_mat"/>
+              material="rotate_knob_hub_mat"/>
         <geom name="rotate_knob_small_paddle_visual_geom"
               class="rotate_knob_visual" type="mesh" pos="0 0 0.034"
               mesh="rotate_knob_small_paddle_mesh"
@@ -70,24 +56,14 @@
     </body>
 
     <body name="rotate_knob_medium" pos="0.52 0 0.275">
-      <geom name="rotate_knob_medium_base_geom" class="rotate_knob_collision"
-            type="box" pos="0 0 0.050" size="0.072 0.068 0.050"
-            material="rotate_knob_base_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 -0.070 0.040"
-            size="0.030 0.004 0.018" material="rotate_knob_terminal_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 0.070 0.040"
-            size="0.030 0.004 0.018" material="rotate_knob_terminal_mat"/>
-      <geom name="rotate_knob_medium_neck_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.108" size="0.034 0.008"
-            material="rotate_knob_neck_mat"/>
-      <geom name="rotate_knob_medium_bezel_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.120" size="0.040 0.008"
+      <geom name="rotate_knob_medium_bezel_geom" class="rotate_knob_collision"
+            type="cylinder" pos="0 0 0.008" size="0.040 0.008"
             material="rotate_knob_metal_mat"/>
-      <body name="rotate_knob_medium_knob" pos="0 0 0.120">
+      <body name="rotate_knob_medium_knob" pos="0 0 0.008">
         <joint name="rotate_knob_medium_joint" class="rotate_knob_hinge"/>
         <geom name="rotate_knob_medium_hub_geom" class="rotate_knob_visual"
               type="cylinder" pos="0 0 0.008" size="0.032 0.012"
-              material="rotate_knob_neck_mat"/>
+              material="rotate_knob_hub_mat"/>
         <geom name="rotate_knob_medium_paddle_visual_geom"
               class="rotate_knob_visual" type="mesh" pos="0 0 0.037"
               mesh="rotate_knob_medium_paddle_mesh"
@@ -99,24 +75,14 @@
     </body>
 
     <body name="rotate_knob_large" pos="0.52 0 0.275">
-      <geom name="rotate_knob_large_base_geom" class="rotate_knob_collision"
-            type="box" pos="0 0 0.050" size="0.080 0.076 0.050"
-            material="rotate_knob_base_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 -0.078 0.040"
-            size="0.034 0.004 0.020" material="rotate_knob_terminal_mat"/>
-      <geom class="rotate_knob_visual" type="box" pos="0 0.078 0.040"
-            size="0.034 0.004 0.020" material="rotate_knob_terminal_mat"/>
-      <geom name="rotate_knob_large_neck_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.108" size="0.044 0.008"
-            material="rotate_knob_neck_mat"/>
-      <geom name="rotate_knob_large_bezel_geom" class="rotate_knob_visual"
-            type="cylinder" pos="0 0 0.120" size="0.050 0.008"
+      <geom name="rotate_knob_large_bezel_geom" class="rotate_knob_collision"
+            type="cylinder" pos="0 0 0.008" size="0.050 0.008"
             material="rotate_knob_metal_mat"/>
-      <body name="rotate_knob_large_knob" pos="0 0 0.120">
+      <body name="rotate_knob_large_knob" pos="0 0 0.008">
         <joint name="rotate_knob_large_joint" class="rotate_knob_hinge"/>
         <geom name="rotate_knob_large_hub_geom" class="rotate_knob_visual"
               type="cylinder" pos="0 0 0.008" size="0.042 0.012"
-              material="rotate_knob_neck_mat"/>
+              material="rotate_knob_hub_mat"/>
         <geom name="rotate_knob_large_paddle_visual_geom"
               class="rotate_knob_visual" type="mesh" pos="0 0 0.040"
               mesh="rotate_knob_large_paddle_mesh"

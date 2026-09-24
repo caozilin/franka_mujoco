@@ -15,17 +15,17 @@ from benchmark_unbounded_tolerance import (
 
 def test_task_selection_and_seed_generation_are_deterministic() -> None:
     selected = select_tasks((
-        "geometry_plate_box_upright_stable", "click_bell",
+        "geometry_plate_box_upright_stable", "press_button",
     ))
     assert tuple(task.task_id for task in selected) == (
-        "geometry_plate_box_upright_stable", "click_bell",
+        "geometry_plate_box_upright_stable", "press_button",
     )
     assert episode_seeds(42, 4) == episode_seeds(42, 4)
     assert len(set(episode_seeds(42, 4))) == 4
     assert len(training_tasks()) == 24
     assert {task.task_id for task in training_tasks()} >= {
         "geometry_plate_box_upright_stable",
-        "click_bell",
+        "press_button",
         "apple_then_banana_to_tray",
     }
 
