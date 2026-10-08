@@ -10,6 +10,7 @@ import numpy as np
 
 from ..config import TELEOP_DT
 from ..control.joint_tracker import JointReferenceTracker, JointTrackingDiagnostics
+from ..control.ipopt import MAX_CONSECUTIVE_SOLVER_FAILURES
 from ..tasks.evaluation.types import TaskEvaluator
 from .robot import RobotHandles
 
@@ -56,6 +57,14 @@ class PresetSimulationBackend:
         self.model = model
         self.data = data
         self.handles = handles
+
+    @staticmethod
+    def optimizer_should_abort(diagnostics) -> bool:
+        """Use one failure rule for interactive and offline presets."""
+        return bool(
+            (diagnostics.controller_mode == "ipopt_block" and not diagnostics.feasible)
+            or diagnostics.consecutive_failures >= MAX_CONSECUTIVE_SOLVER_FAILURES
+        )
 
     def settle(self, duration_s: float) -> None:
         """Advance an uncontrolled scene-settling interval."""

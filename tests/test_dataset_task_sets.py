@@ -42,9 +42,9 @@ import mujoco
 
 def test_training_catalog_has_requested_tasks_and_weights() -> None:
     registrations = training_tasks()
-    assert len(TRAINING_DATASET_SCENES) == 20
-    assert len(registrations) == 24
-    assert sum(count for _, _, count in weighted_training_plan()) == 31
+    assert len(TRAINING_DATASET_SCENES) == 21
+    assert len(registrations) == 25
+    assert sum(count for _, _, count in weighted_training_plan()) == 32
 
     geometry = [
         task for _, task in training_tasks_for_subcategory(
@@ -54,7 +54,7 @@ def test_training_catalog_has_requested_tasks_and_weights() -> None:
     assert len(geometry) == 15
     assert all(task.weight == 1 for task in geometry)
     assert sum("ball" in task.task_id for task in geometry) == 1
-    assert len(training_tasks_for_subcategory(CONTEXTUAL_SUBCATEGORY)) == 6
+    assert len(training_tasks_for_subcategory(CONTEXTUAL_SUBCATEGORY)) == 7
     assert len(training_tasks_for_subcategory(MULTI_SUBTASK_SUBCATEGORY)) == 3
 
     weights = {task.task_id: task.weight for _, task in registrations}

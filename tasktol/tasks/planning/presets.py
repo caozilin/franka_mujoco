@@ -39,8 +39,10 @@ from ...simulation.scenes import (
     CLOSE_HANDLE_POT_LID_SCENE,
     ROUND_HANDLE_POT_PEAR_SCENE,
     SceneManager,
+    WHITEBOARD_SCENE,
 )
-from ...simulation.robot import RobotHandles
+from ...simulation.robot import RobotHandles, find_handles
+from .perturbations import EpisodePerturbations, grasp_height_floor, perturb_task_frames
 from ..catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
@@ -63,6 +65,7 @@ from ..catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
     COLOR_BLOCK_STACK_TASKS,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
     CLOSE_HANDLE_POT_LID_TASK,
@@ -79,6 +82,7 @@ from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
 from .ball_paper_sequence import PlaceBallThenBlockOnPaper
 from .paper_placement import PlaceBlockOnPaper
 from .rotate_knob import RotateKnobClockwise
+from .wipe_whiteboard import WipeWhiteboard
 from .color_block_stack import StackColoredBlocks
 from .pick_place import (
     PickBox,
@@ -180,6 +184,7 @@ class PresetTaskExecutor:
         "Ball + Paper Placement": (BALL_PLATE_THEN_BLOCK_PAPER_TASK,),
         "Color Block Stack": COLOR_BLOCK_STACK_TASKS,
         "Rotate Knob": (ROTATE_KNOB_TASK,),
+        WHITEBOARD_SCENE: (WIPE_WHITEBOARD_TASK,),
         "Open Pot Lid": (
             OPEN_CYLINDRICAL_POT_LID_TASK,
             OPEN_HANDLE_POT_LID_TASK,
@@ -252,6 +257,9 @@ class PresetTaskExecutor:
         ]] = []
         self.subtask_index = 0
         self.last_planning_stats: dict[str, object] = {}
+        self.perturbations = EpisodePerturbations(-1)
+        self._perturbation_task = ""
+        self._grasp_floor = lambda rotation: -math.inf
         self.active = False
         self.status = "Preset task: idle"
 
@@ -271,6 +279,7 @@ class PresetTaskExecutor:
         self._pending_subtask_planners.clear()
         self.subtask_index = 0
         self.last_planning_stats = {}
+        self.perturbations = EpisodePerturbations(-1)
         self.active = False
         self.status = f"Preset task: {reason}"
 
@@ -281,10 +290,20 @@ class PresetTaskExecutor:
         data: mujoco.MjData,
         current_position: np.ndarray,
         current_rotation: np.ndarray,
+        *,
+        episode_seed: int = -1,
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
         self.last_planning_stats = {}
+        self.perturbations = EpisodePerturbations(episode_seed)
+        self._perturbation_task = task_name
+        mujoco.mj_forward(self.model, data)
+        self._grasp_floor = (
+            grasp_height_floor(self.model, data, self.handles or find_handles(self.model))
+            if episode_seed != -1
+            else lambda rotation: -math.inf
+        )
         self._pending_subtask_planners.clear()
         self.subtask_index = 0
         self._end_at_release = (
@@ -503,6 +522,24 @@ class PresetTaskExecutor:
             )
             self.frames = list(first_subtask)
             self._pending_subtask_planners = [planner.plan_second_subtask]
+            self._compile_actions(current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = (
+                f"Preset task: running 1/{len(self.frames)}"
+                f" - {self.frames[0].phase}"
+            )
+            return
+        if task_name == WIPE_WHITEBOARD_TASK:
+            if self.handles is None:
+                raise RuntimeError("Whiteboard task requires explicit robot handles")
+            self.frames = list(WipeWhiteboard(self.model, self.handles).plan(
+                data, current_position, current_rotation, motion_limits,
+            ))
             self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
@@ -781,6 +818,13 @@ class PresetTaskExecutor:
         """Drop the opening dwell and compile base-frame 6+1 actions."""
         initial_position = np.asarray(initial_position, dtype=float)
         initial_rotation = np.asarray(initial_rotation, dtype=float)
+        noise = getattr(self, "perturbations", None)
+        if noise is not None:
+            self.frames = perturb_task_frames(
+                self.frames, initial_position, initial_rotation, noise,
+                task=self._perturbation_task, subtask_index=self.subtask_index,
+                grasp_floor=self._grasp_floor,
+            )
         while self.frames:
             frame = self.frames[0]
             stationary = (
@@ -829,12 +873,12 @@ class PresetTaskExecutor:
             np.asarray(current_rotation, dtype=float).copy(),
             self._LIMITS,
         ))
+        self.subtask_index += 1
         self._compile_actions(current_position, current_rotation)
         self.index = 0
         self._gate_ticks = 0
         self._trajectory_credit = 0.0
         self._last_trajectory_command = None
-        self.subtask_index += 1
         self.status = (
             f"Preset task: subtask {self.subtask_index + 1}, "
             f"running 1/{len(self.frames)} - {self.frames[0].phase}"

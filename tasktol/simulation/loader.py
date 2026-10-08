@@ -108,6 +108,7 @@ _SCENE_INCLUDES = {
     "Ball + Paper Placement": "assets/objects/paper_placement/model.xml",
     "Color Block Stack": "assets/objects/color_block_stack/model.xml",
     "Rotate Knob": "assets/objects/rotate_knob/model.xml",
+    "Whiteboard": "assets/objects/whiteboard/model.xml",
     CYLINDER_TO_NARROW_BOX_SCENE: (
         "assets/objects/cylinder_narrow_box/model.xml",
     ),

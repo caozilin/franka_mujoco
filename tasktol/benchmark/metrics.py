@@ -8,6 +8,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from ..config import TELEOP_DT
 from ..geometry import rotation_matrix, rotation_vector
 from ..simulation.robot import RobotHandles, ee_pose
 
@@ -49,6 +50,21 @@ class EvaluationSummary:
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def standard_kinematic_metrics(summary: EvaluationSummary) -> dict[str, float | None]:
+    """The standard four metrics, evaluated on optimized 10 Hz commands.
+
+    Movement uses the common TELEOP_DT time scale, so dividing by it yields
+    mean joint speed. sigma_min is the full-trajectory minimum, not a mean
+    or a singular value from a task-conditioned/normalized Jacobian.
+    """
+    return {
+        "velocity_rad_s": summary.mean_joint_movement_rad / TELEOP_DT,
+        "acceleration_rad_s2": summary.mean_joint_acceleration_rad_s2,
+        "mY": summary.mean_manipulability,
+        "sigma_min": summary.minimum_sigma_min_full,
+    }
 
 
 @dataclass(frozen=True)

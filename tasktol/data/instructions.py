@@ -32,6 +32,7 @@ from ..tasks.catalog import (
     STRAWBERRY_TO_TRAY_TASK,
     PLACE_OBJECT_ON_PAPER_TASK,
     ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
     STACK_COLORED_BLOCKS_TASK,
     COLOR_BLOCK_STACK_TASK_SPECS,
     FRUIT_TRAY_SEQUENCE_TASK_SPECS,
@@ -79,6 +80,7 @@ TASK_LANGUAGE = {
     PEAR_TO_BOWL_TASK: "Place the pear in the bowl",
     PLACE_OBJECT_ON_PAPER_TASK: "Place the object in the white target area",
     ROTATE_KNOB_TASK: "Rotate the knob 90 degrees clockwise",
+    WIPE_WHITEBOARD_TASK: "Wipe the whiteboard",
     STACK_COLORED_BLOCKS_TASK: "Stack the red, green, and purple blocks in order on the white paper target",
     OPEN_CYLINDRICAL_POT_LID_TASK: "Remove the cylindrical lid from the pot and place it on the table beside the pot",
     OPEN_HANDLE_POT_LID_TASK: "Remove the handle lid from the pot and place it on the table beside the pot",
@@ -184,6 +186,11 @@ TASK_INSTRUCTION_VARIANTS = {
         "Place the object inside the matching white paper region",
         "Pick up the colored object and align it with the white shape",
         "Move the object completely within the matching paper outline",
+    ),
+    WIPE_WHITEBOARD_TASK: (
+        "Wipe the whiteboard",
+        "Erase the black scribbles from the whiteboard",
+        "Pick up the eraser and wipe the whiteboard clean",
     ),
     ROTATE_KNOB_TASK: (
         "Rotate the knob clockwise by 90 degrees",

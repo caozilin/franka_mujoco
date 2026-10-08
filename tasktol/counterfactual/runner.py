@@ -519,7 +519,7 @@ def _setup_trial(
 
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
-    executor.start(spec.task, spec.scene, data, position, rotation)
+    executor.start(spec.task, spec.scene, data, position, rotation, episode_seed=spec.seed)
     stage_vectors = {
         "pregrasp": np.radians(
             np.asarray(spec.pregrasp_rotation_vector_deg, dtype=float),
@@ -558,7 +558,9 @@ def _setup_trial(
             "front_camera_seed": int(spec.environment_seed),
             "lighting_seed": int(spec.environment_seed),
             "object_layout_seed": int(spec.seed),
+            "semantic_goal_seed": int(spec.seed),
         },
+        "semantic_goal_perturbations": executor.perturbations.samples,
         "table_offset_m": table_pose.offset.tolist(),
         "front_camera_local_translation_m": (
             [0.0, 0.0, 0.0]

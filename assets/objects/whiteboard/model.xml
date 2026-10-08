@@ -1,0 +1,218 @@
+<mujoco model="Tabletop whiteboard and cloth eraser">
+  <worldbody>
+    <!-- 35 x 50 cm board, flat on the work table. Coordinates precede the
+         shared 0.40 m workcell elevation applied by SceneManager. -->
+    <body name="wipe_board" pos="0.50 0 0.277">
+      <geom name="wipe_board_surface" type="box" size="0.175 0.250 0.002"
+            mass="1" rgba="0.97 0.97 0.96 1" friction="0.15 0.001 0.0001" contype="2" conaffinity="2"/>
+      <geom name="wipe_board_frame_left" type="box" pos="-0.172 0 0.003"
+            size="0.003 0.250 0.002" rgba="0.75 0.78 0.80 1" contype="0" conaffinity="0"/>
+      <geom name="wipe_board_frame_right" type="box" pos="0.172 0 0.003"
+            size="0.003 0.250 0.002" rgba="0.75 0.78 0.80 1" contype="0" conaffinity="0"/>
+      <geom name="wipe_board_frame_near" type="box" pos="0 -0.247 0.003"
+            size="0.175 0.003 0.002" rgba="0.75 0.78 0.80 1" contype="0" conaffinity="0"/>
+      <geom name="wipe_board_frame_far" type="box" pos="0 0.247 0.003"
+            size="0.175 0.003 0.002" rgba="0.75 0.78 0.80 1" contype="0" conaffinity="0"/>
+      <geom name="wipe_mark_0_00" type="sphere" pos="-0.025000 -0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_01" type="sphere" pos="-0.023455 -0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_02" type="sphere" pos="-0.022061 -0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_03" type="sphere" pos="-0.020955 -0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_04" type="sphere" pos="-0.020245 -0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_05" type="sphere" pos="-0.020000 -0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_06" type="sphere" pos="-0.020245 -0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_07" type="sphere" pos="-0.020955 -0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_08" type="sphere" pos="-0.022061 -0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_09" type="sphere" pos="-0.023455 -0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_10" type="sphere" pos="-0.025000 -0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_11" type="sphere" pos="-0.026545 -0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_12" type="sphere" pos="-0.027939 -0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_13" type="sphere" pos="-0.029045 -0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_14" type="sphere" pos="-0.029755 -0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_15" type="sphere" pos="-0.030000 -0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_16" type="sphere" pos="-0.029755 -0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_17" type="sphere" pos="-0.029045 -0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_18" type="sphere" pos="-0.027939 -0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_19" type="sphere" pos="-0.026545 -0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_20" type="sphere" pos="-0.025000 -0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_21" type="sphere" pos="-0.023455 -0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_22" type="sphere" pos="-0.022061 -0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_23" type="sphere" pos="-0.020955 -0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_24" type="sphere" pos="-0.020245 -0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_25" type="sphere" pos="-0.020000 -0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_26" type="sphere" pos="-0.020245 -0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_27" type="sphere" pos="-0.020955 -0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_28" type="sphere" pos="-0.022061 -0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_29" type="sphere" pos="-0.023455 -0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_30" type="sphere" pos="-0.025000 0.000000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_31" type="sphere" pos="-0.026545 0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_32" type="sphere" pos="-0.027939 0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_33" type="sphere" pos="-0.029045 0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_34" type="sphere" pos="-0.029755 0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_35" type="sphere" pos="-0.030000 0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_36" type="sphere" pos="-0.029755 0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_37" type="sphere" pos="-0.029045 0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_38" type="sphere" pos="-0.027939 0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_39" type="sphere" pos="-0.026545 0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_40" type="sphere" pos="-0.025000 0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_41" type="sphere" pos="-0.023455 0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_42" type="sphere" pos="-0.022061 0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_43" type="sphere" pos="-0.020955 0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_44" type="sphere" pos="-0.020245 0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_45" type="sphere" pos="-0.020000 0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_46" type="sphere" pos="-0.020245 0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_47" type="sphere" pos="-0.020955 0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_48" type="sphere" pos="-0.022061 0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_49" type="sphere" pos="-0.023455 0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_50" type="sphere" pos="-0.025000 0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_51" type="sphere" pos="-0.026545 0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_52" type="sphere" pos="-0.027939 0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_53" type="sphere" pos="-0.029045 0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_54" type="sphere" pos="-0.029755 0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_55" type="sphere" pos="-0.030000 0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_56" type="sphere" pos="-0.029755 0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_57" type="sphere" pos="-0.029045 0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_58" type="sphere" pos="-0.027939 0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_59" type="sphere" pos="-0.026545 0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_0_60" type="sphere" pos="-0.025000 0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_00" type="sphere" pos="0.004660 -0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_01" type="sphere" pos="0.004992 -0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_02" type="sphere" pos="0.004835 -0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_03" type="sphere" pos="0.004205 -0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_04" type="sphere" pos="0.003163 -0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_05" type="sphere" pos="0.001812 -0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_06" type="sphere" pos="0.000283 -0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_07" type="sphere" pos="-0.001273 -0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_08" type="sphere" pos="-0.002705 -0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_09" type="sphere" pos="-0.003872 -0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_10" type="sphere" pos="-0.004660 -0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_11" type="sphere" pos="-0.004992 -0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_12" type="sphere" pos="-0.004835 -0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_13" type="sphere" pos="-0.004205 -0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_14" type="sphere" pos="-0.003163 -0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_15" type="sphere" pos="-0.001812 -0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_16" type="sphere" pos="-0.000283 -0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_17" type="sphere" pos="0.001273 -0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_18" type="sphere" pos="0.002705 -0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_19" type="sphere" pos="0.003872 -0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_20" type="sphere" pos="0.004660 -0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_21" type="sphere" pos="0.004992 -0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_22" type="sphere" pos="0.004835 -0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_23" type="sphere" pos="0.004205 -0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_24" type="sphere" pos="0.003163 -0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_25" type="sphere" pos="0.001812 -0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_26" type="sphere" pos="0.000283 -0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_27" type="sphere" pos="-0.001273 -0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_28" type="sphere" pos="-0.002705 -0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_29" type="sphere" pos="-0.003872 -0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_30" type="sphere" pos="-0.004660 0.000000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_31" type="sphere" pos="-0.004992 0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_32" type="sphere" pos="-0.004835 0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_33" type="sphere" pos="-0.004205 0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_34" type="sphere" pos="-0.003163 0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_35" type="sphere" pos="-0.001812 0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_36" type="sphere" pos="-0.000283 0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_37" type="sphere" pos="0.001273 0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_38" type="sphere" pos="0.002705 0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_39" type="sphere" pos="0.003872 0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_40" type="sphere" pos="0.004660 0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_41" type="sphere" pos="0.004992 0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_42" type="sphere" pos="0.004835 0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_43" type="sphere" pos="0.004205 0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_44" type="sphere" pos="0.003163 0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_45" type="sphere" pos="0.001812 0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_46" type="sphere" pos="0.000283 0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_47" type="sphere" pos="-0.001273 0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_48" type="sphere" pos="-0.002705 0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_49" type="sphere" pos="-0.003872 0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_50" type="sphere" pos="-0.004660 0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_51" type="sphere" pos="-0.004992 0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_52" type="sphere" pos="-0.004835 0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_53" type="sphere" pos="-0.004205 0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_54" type="sphere" pos="-0.003163 0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_55" type="sphere" pos="-0.001812 0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_56" type="sphere" pos="-0.000283 0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_57" type="sphere" pos="0.001273 0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_58" type="sphere" pos="0.002705 0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_59" type="sphere" pos="0.003872 0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_1_60" type="sphere" pos="0.004660 0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_00" type="sphere" pos="0.028377 -0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_01" type="sphere" pos="0.027073 -0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_02" type="sphere" pos="0.025565 -0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_03" type="sphere" pos="0.024002 -0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_04" type="sphere" pos="0.022537 -0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_05" type="sphere" pos="0.021313 -0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_06" type="sphere" pos="0.020450 -0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_07" type="sphere" pos="0.020032 -0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_08" type="sphere" pos="0.020101 -0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_09" type="sphere" pos="0.020649 -0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_10" type="sphere" pos="0.021623 -0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_11" type="sphere" pos="0.022927 -0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_12" type="sphere" pos="0.024435 -0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_13" type="sphere" pos="0.025998 -0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_14" type="sphere" pos="0.027463 -0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_15" type="sphere" pos="0.028687 -0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_16" type="sphere" pos="0.029550 -0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_17" type="sphere" pos="0.029968 -0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_18" type="sphere" pos="0.029899 -0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_19" type="sphere" pos="0.029351 -0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_20" type="sphere" pos="0.028377 -0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_21" type="sphere" pos="0.027073 -0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_22" type="sphere" pos="0.025565 -0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_23" type="sphere" pos="0.024002 -0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_24" type="sphere" pos="0.022537 -0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_25" type="sphere" pos="0.021313 -0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_26" type="sphere" pos="0.020450 -0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_27" type="sphere" pos="0.020032 -0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_28" type="sphere" pos="0.020101 -0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_29" type="sphere" pos="0.020649 -0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_30" type="sphere" pos="0.021623 0.000000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_31" type="sphere" pos="0.022927 0.003500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_32" type="sphere" pos="0.024435 0.007000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_33" type="sphere" pos="0.025998 0.010500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_34" type="sphere" pos="0.027463 0.014000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_35" type="sphere" pos="0.028687 0.017500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_36" type="sphere" pos="0.029550 0.021000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_37" type="sphere" pos="0.029968 0.024500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_38" type="sphere" pos="0.029899 0.028000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_39" type="sphere" pos="0.029351 0.031500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_40" type="sphere" pos="0.028377 0.035000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_41" type="sphere" pos="0.027073 0.038500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_42" type="sphere" pos="0.025565 0.042000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_43" type="sphere" pos="0.024002 0.045500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_44" type="sphere" pos="0.022537 0.049000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_45" type="sphere" pos="0.021313 0.052500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_46" type="sphere" pos="0.020450 0.056000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_47" type="sphere" pos="0.020032 0.059500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_48" type="sphere" pos="0.020101 0.063000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_49" type="sphere" pos="0.020649 0.066500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_50" type="sphere" pos="0.021623 0.070000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_51" type="sphere" pos="0.022927 0.073500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_52" type="sphere" pos="0.024435 0.077000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_53" type="sphere" pos="0.025998 0.080500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_54" type="sphere" pos="0.027463 0.084000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_55" type="sphere" pos="0.028687 0.087500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_56" type="sphere" pos="0.029550 0.091000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_57" type="sphere" pos="0.029968 0.094500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_58" type="sphere" pos="0.029899 0.098000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_59" type="sphere" pos="0.029351 0.101500 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+      <geom name="wipe_mark_2_60" type="sphere" pos="0.028377 0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
+    </body>
+    <!-- 4 x 10 cm eraser. The cloth faces the table initially. The central
+         8 mm pile is slightly taller than the 7.5 mm edge strips. -->
+    <body name="board_eraser" pos="0.45 0.45 0.283">
+      <freejoint/>
+      <geom name="board_eraser_plastic" type="box" pos="0 0 0.0075"
+            size="0.020 0.050 0.0075" mass="0.080"
+            rgba="0.14 0.16 0.19 1" condim="6" friction="2.5 0.01 0.001" priority="2" contype="1" conaffinity="1"/>
+      <geom name="board_eraser_cloth_center" type="box" pos="0 0 -0.004"
+            size="0.012 0.050 0.004" mass="0.012"
+            rgba="0.24 0.25 0.27 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
+      <geom name="board_eraser_cloth_left" type="box" pos="-0.016 0 -0.00375"
+            size="0.004 0.050 0.00375" mass="0.004"
+            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
+      <geom name="board_eraser_cloth_right" type="box" pos="0.016 0 -0.00375"
+            size="0.004 0.050 0.00375" mass="0.004"
+            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
+    </body>
+  </worldbody>
+</mujoco>

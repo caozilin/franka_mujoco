@@ -143,11 +143,13 @@ class RobotSafetyMonitor:
                 ),
             )
             return
-        clearance, robot_geom, table_geom = self.table_clearance.minimum(data)
+        # Ordinary task failure is contact-only. Distance-query CCD can return
+        # an invalid zero with zero witness points for separated mesh/box pairs;
+        # it must not manufacture a contact absent from MuJoCo's contact list.
         if self.clearance_threshold_m <= 0.0:
-            if clearance > 0.0:
-                return
-        elif clearance >= self.clearance_threshold_m:
+            return
+        clearance, robot_geom, table_geom = self.table_clearance.minimum(data)
+        if clearance >= self.clearance_threshold_m:
             return
         robot_body = int(self.model.geom_bodyid[robot_geom])
         table_body = int(self.model.geom_bodyid[table_geom])
@@ -298,6 +300,16 @@ class RobotTableClearanceRecorder:
         """Return the valid minimum distance and responsible geometry pair."""
         minimum = self.distance_limit_m
         minimum_pair: tuple[int, int] | None = None
+        # Each local geom AABB contains the complete collision geometry. Its
+        # transformed world AABB gives a conservative separation lower bound,
+        # not a replacement for the actual geometric distance.
+        world_bounds = {}
+        for geom in (*self.robot_geoms, *self.table_geoms):
+            rotation = data.geom_xmat[geom].reshape(3, 3)
+            local = self.model.geom_aabb[geom]
+            center = data.geom_xpos[geom] + rotation @ local[:3]
+            extent = np.abs(rotation) @ local[3:]
+            world_bounds[geom] = (center - extent, center + extent)
         for robot_geom in self.robot_geoms:
             for table_geom in self.table_geoms:
                 distance = float(mujoco.mj_geomDistance(
@@ -311,11 +323,23 @@ class RobotTableClearanceRecorder:
                 segment_length = float(np.linalg.norm(
                     self._fromto[3:] - self._fromto[:3]
                 ))
+                robot_min, robot_max = world_bounds[robot_geom]
+                table_min, table_max = world_bounds[table_geom]
+                gap = np.maximum(np.maximum(robot_min-table_max, table_min-robot_max), 0.0)
+                lower_bound = float(np.linalg.norm(gap))
+                if (
+                    not np.isfinite(distance)
+                    or not np.all(np.isfinite(self._fromto))
+                    or (lower_bound > 1.0e-7 and distance < lower_bound - 1.0e-7)
+                ):
+                    self._invalid_pair_queries += 1
+                    continue
                 # Some tiny box pairs in MuJoCo return a zero scalar while
                 # leaving a clearly nonzero closest-point segment.  Such a
                 # pair did not produce a valid distance and must not masquerade
-                # as tabletop contact.  Genuine separation has |segment|=d;
-                # genuine touching has both equal to zero.
+                # as tabletop contact. Genuine separation has |segment|=d.
+                # Both zero is not sufficient: the AABB check above must also
+                # permit touching (regression: upright cylinder seed 63).
                 if distance >= 0.0 and not np.isclose(
                     segment_length, distance, atol=1.0e-7, rtol=1.0e-6,
                 ):

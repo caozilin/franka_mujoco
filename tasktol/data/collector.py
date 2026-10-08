@@ -542,7 +542,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "seed_groups": {
                 "environment": ["table", "front_camera", "lighting"],
-                "task": ["object_layout"],
+                "task": ["object_layout", "semantic_goal_perturbations"],
             },
         },
         "annotation": {
@@ -818,7 +818,7 @@ def _collect_episode(
     phase_classifier = PhaseClassifier(model, handles)
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
-    executor.start(config.task, config.scene, data, position, rotation)
+    executor.start(config.task, config.scene, data, position, rotation, episode_seed=seed)
     # A long task may legitimately contain several complete pick-place cycles.
     # Never truncate a generated expert plan merely because the legacy
     # single-cycle default frame budget is shorter than that plan.
@@ -1046,6 +1046,7 @@ def _collect_episode(
             "preset_planning": dict(executor.last_planning_stats),
             "domain_randomization": {
                 "seed_routing": seed_routing.as_dict(),
+                "semantic_goal_perturbations": dict(executor.perturbations.samples),
                 "table_offset_m": _json_array(table_pose.offset),
                 "front_camera_local_translation_m": _json_array(camera_pose.local_translation),
                 "front_camera_local_angles_deg": _json_array(camera_pose.local_angles_deg),

@@ -177,6 +177,7 @@ class KeyboardPanel:
         initial_target_position: np.ndarray | None = None,
         initial_loss_profile: str = "delta_q_squared_ema_release",
         initial_sqp_loss_weights: np.ndarray | None = None,
+        initial_playback_scale: float = 5.0,
     ) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
@@ -261,7 +262,7 @@ class KeyboardPanel:
         )
         self._tolerance_frame_mode = tk.StringVar(
             master=self.root,
-            value=TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+            value=TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
         )
         self.root.title(MAIN_WINDOW_TITLE)
         robot_spec = initial_robot_spec
@@ -325,8 +326,10 @@ class KeyboardPanel:
         self._layout_y = tk.StringVar(master=self.root, value="0.0000")
         self._layout_yaw = tk.StringVar(master=self.root, value="0.00")
         self._layout_library_name = tk.StringVar(master=self.root, value="")
-        self._teleop_speed_scale = tk.StringVar(master=self.root, value="5.00")
-        self._teleop_speed_scale_value = 5.0
+        self._teleop_speed_scale = tk.StringVar(
+            master=self.root, value=f"{float(initial_playback_scale):g}",
+        )
+        self._teleop_speed_scale_value = float(initial_playback_scale)
         self._stage_editor_name = tk.StringVar(master=self.root, value=self.STAGE_NAMES[0])
         self._gripper_phase_detail = "waiting for first 10 Hz observation"
         self._task_tolerance_context: ResolvedTaskTolerance | None = None
@@ -399,7 +402,7 @@ class KeyboardPanel:
         self._domain_seed_entry.bind("<Return>", lambda _event: self.root.focus_force())
         tk.Label(
             scene_controls,
-            text="Motion speed ×:",
+            text="Simulation speed ×:",
             font=("Segoe UI", 9),
             fg="#aab7c4",
             bg="#24313f",
@@ -1469,6 +1472,16 @@ class KeyboardPanel:
             f"{resolved_subtask.label}"
         )
         self._refresh_task_state()
+
+    def reset_episode_tolerance(self) -> np.ndarray:
+        """Start a reset episode at Pre-grasp and retain edited limits."""
+        self._commit_stage_editor()
+        self.active_stage = 0
+        self._transition_source_stage = 0
+        self._tolerance_subtask_index = 0
+        self._apply_active_stage()
+        self._refresh_task_state()
+        return np.radians(self._stage_limits_deg[0].copy())
 
     def reset_tolerance_subtask(self) -> None:
         """No-op: keep the operator's manual tolerance edits across EXECUTE.

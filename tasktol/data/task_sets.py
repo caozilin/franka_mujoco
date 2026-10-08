@@ -32,6 +32,7 @@ from ..simulation.scenes import (
     GEOMETRY_TRAINING_SCENES,
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     ROUND_HANDLE_POT_PEAR_SCENE,
+    WHITEBOARD_SCENE,
     UNSEEN_BOX_PLATE_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_BUTTON_SCENE,
@@ -64,6 +65,7 @@ from ..tasks.catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
     COLOR_BLOCK_STACK_TASK_SPECS,
     ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
     SPORTS_BALL_TO_PLATE_TASK,
@@ -323,6 +325,12 @@ TRAINING_DATASET_SCENES = (
                 "press_button_white_green",
             )),
         ),),
+        subcategory=CONTEXTUAL_SUBCATEGORY,
+    ),
+    DatasetScene(
+        "whiteboard", TRAINING_TASK_GROUP, WHITEBOARD_SCENE,
+        (DatasetTask("wipe_whiteboard", WIPE_WHITEBOARD_TASK, 1,
+                     ("Wipe the whiteboard",)),),
         subcategory=CONTEXTUAL_SUBCATEGORY,
     ),
     DatasetScene(

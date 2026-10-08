@@ -262,6 +262,7 @@ def _run_episode(
         handles,
         scene=task.scene,
         task=task.task,
+        episode_seed=seed,
         # The annotation oracle only supplies the stable coordinate frame.
         # Experimental SQP bounds are the requested +/-45 degrees below.
         profiles_rad={"pregrasp": ground_truth, "postgrasp": np.zeros(6)},
@@ -272,7 +273,7 @@ def _run_episode(
     )
 
     executor = PresetTaskExecutor(model, handles)
-    executor.start(task.task, task.scene, data, position, rotation)
+    executor.start(task.task, task.scene, data, position, rotation, episode_seed=seed)
     targets = _pre_targets(executor, position, rotation)
     active = np.concatenate((np.ones(3, dtype=bool), ~mask))
     active_sequence = tuple(active.copy() for _ in targets)

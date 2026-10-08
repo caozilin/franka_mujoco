@@ -16,6 +16,7 @@ from tasktol.simulation.scenes import (
     GEOMETRY_REGION_BOX_UPRIGHT_SCENE,
     GEOMETRY_REGION_CYLINDER_LYING_SCENE,
     GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    WHITEBOARD_SCENE,
     SceneManager,
 )
 from tasktol.tasks.catalog import (
@@ -32,6 +33,7 @@ from tasktol.tasks.catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+    WIPE_WHITEBOARD_TASK,
 )
 from tasktol.tolerance.annotations import static_stage_rotation_masks
 from tasktol.tolerance.context import long_task_subtask_stage_rotation_masks
@@ -84,6 +86,9 @@ def test_requested_training_masks() -> None:
         ),
         (BOX_TO_NARROW_BOX_SCENE, BOX_TO_NARROW_BOX_TASK): (
             (0, 1, 0), (0, 1, 0),
+        ),
+        (WHITEBOARD_SCENE, WIPE_WHITEBOARD_TASK): (
+            (0, 1, 0), (0, 0, 1),
         ),
     }
     assert all(

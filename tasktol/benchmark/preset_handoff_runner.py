@@ -111,7 +111,8 @@ def _preset_actions(
     assert environment.model is not None and environment.data is not None
     position, rotation = ee_pose(environment.data, environment.handles)
     executor = PresetTaskExecutor(environment.model, environment.handles)
-    executor.start(task_id, scene, environment.data, position, rotation)
+    executor.start(task_id, scene, environment.data, position, rotation,
+                   episode_seed=environment.case.seed)
     result: list[PolicyStep] = []
     previous = ManipulationPhase.PREGRASP
     for index, action in enumerate(executor.actions):

@@ -203,6 +203,11 @@ def test_press_plan_ends_on_press_and_uses_faster_descent(
     assert executor.frames[-1].gripper_closed
     assert executor.actions[-1].gripper_closed
     assert sum(phase == "Close gripper" for phase in phases) == 12
+    if scene == "Press Button":
+        approach = next(f for f in executor.frames if f.phase == "Close gripper")
+        hover = next(f for f in reversed(executor.frames)
+                     if f.phase == "Descend above button")
+        assert np.linalg.norm(approach.position - hover.position) + 0.018 == pytest.approx(0.05)
 
 
 @pytest.mark.parametrize(

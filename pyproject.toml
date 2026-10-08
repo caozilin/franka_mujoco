@@ -20,6 +20,10 @@ dependencies = [
 ipopt = [
     "cyipopt>=1.7.0",
 ]
+research = [
+    "fissix>=24.4.24",
+    "scipy>=1.14,<2",
+]
 
 [dependency-groups]
 dev = [

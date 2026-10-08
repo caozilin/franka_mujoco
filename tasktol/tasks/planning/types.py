@@ -8,6 +8,10 @@ import math
 import numpy as np
 
 
+# Shared stand-off before the final grasp or press approach.
+PREGRASP_CLEARANCE_M = 0.050
+
+
 @dataclass(frozen=True)
 class MotionLimits:
     linear_speed_m_s: float = 0.200

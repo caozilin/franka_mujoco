@@ -33,6 +33,7 @@ from .catalog import (
     PRESS_BUTTON_TASK,
     PRESS_POWER_STRIP_TASK,
     ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
     SPORTS_BALL_TO_PLATE_TASK,
     COLOR_BLOCK_STACK_TASK_SPECS,
     CLOSE_CYLINDRICAL_POT_LID_TASK,
@@ -89,9 +90,11 @@ from ..simulation.scenes import (
     UNSEEN_FRUIT_RECEPTACLES_SCENE,
     UNSEEN_POWER_STRIP_SCENE,
     UNSEEN_SPORTS_BALL_PLATE_SCENE,
+    WHITEBOARD_SCENE,
 )
 from .evaluation.paper_placement import PaperPlacementEvaluator
 from .evaluation.rotate_knob import RotateKnobEvaluator
+from .evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
 from .evaluation.color_block_stack import ColorBlockStackEvaluator
 from .evaluation.press_device import PressDeviceEvaluator
 from .evaluation.pot_lid import PotLidEvaluator
@@ -109,6 +112,7 @@ _EVALUATOR_FACTORIES: dict[
     tuple[str, str],
     Callable[[mujoco.MjModel, mujoco.MjData | None], TaskEvaluator],
 ] = {
+    (WHITEBOARD_SCENE, WIPE_WHITEBOARD_TASK): WipeWhiteboardEvaluator,
     ("Blocks", BLOCK_TO_PLATE_TASK): BlockToPlateEvaluator,
     ("Blocks", CUBE_TO_PLATE_TASK): CubeToPlateEvaluator,
     ("Blocks", BALL_TO_PLATE_TASK): BallToPlateEvaluator,

@@ -187,7 +187,17 @@ def test_default_robot_table_rule_still_aborts_on_contact() -> None:
     set_home(model, data, find_handles(model, get_robot_spec("panda")))
     mujoco.mj_forward(model, data)
     monitor = RobotSafetyMonitor(model)
-    initial, robot_geom, table_geom = monitor.table_clearance.minimum(data)
+    # Move the table into a dynamic finger, not the world-fixed robot base.
+    # MuJoCo does not generate native contacts between two world-fixed bodies.
+    candidates = []
+    for robot_geom in monitor.table_clearance.robot_geoms:
+        if int(model.geom_bodyid[robot_geom]) not in monitor.finger_bodies:
+            continue
+        for table_geom in monitor.table_clearance.table_geoms:
+            distance = mujoco.mj_geomDistance(model, data, robot_geom, table_geom, 2.0, None)
+            if distance > 0.0:
+                candidates.append((distance, robot_geom, table_geom))
+    initial, robot_geom, table_geom = min(candidates)
     fromto = np.empty(6)
     mujoco.mj_geomDistance(
         model, data, robot_geom, table_geom, 2.0, fromto,
@@ -204,6 +214,42 @@ def test_default_robot_table_rule_still_aborts_on_contact() -> None:
     assert monitor.collision is not None
     assert monitor.collision.category == "robot_table_collision"
     assert monitor.collision.clearance_threshold_m == 0.0
+
+
+def test_contact_only_monitor_never_uses_distance_queries() -> None:
+    model = load_scene_model("Blocks", "panda")
+    data = mujoco.MjData(model)
+    set_home(model, data, find_handles(model, get_robot_spec("panda")))
+    mujoco.mj_forward(model, data)
+    monitor = RobotSafetyMonitor(model)
+    with patch.object(monitor.table_clearance, "minimum", side_effect=AssertionError("not contact")):
+        monitor.observe(data, frame_index=58, time_s=6.867)
+    assert monitor.collision is None
+
+
+def test_clearance_rejects_zero_distance_and_zero_witnesses_for_separated_geoms() -> None:
+    model = load_scene_model("Blocks", "panda")
+    data = mujoco.MjData(model)
+    set_home(model, data, find_handles(model, get_robot_spec("panda")))
+    mujoco.mj_forward(model, data)
+    recorder = RobotTableClearanceRecorder(model)
+    expected, _, _ = recorder.minimum(data)
+    bad_geom = next(g for g in recorder.robot_geoms
+                    if int(model.geom_bodyid[g]) == _body(model, "link5"))
+    real_distance = mujoco.mj_geomDistance
+
+    def query(model_arg, data_arg, g1, g2, limit, fromto):
+        if g1 == bad_geom:
+            fromto[:] = 0.0
+            return 0.0
+        return real_distance(model_arg, data_arg, g1, g2, limit, fromto)
+
+    with patch("tasktol.tasks.evaluation.predicates.contact.mujoco.mj_geomDistance", side_effect=query):
+        actual, robot_geom, _ = recorder.minimum(data)
+    assert actual > 0.005
+    assert np.isclose(actual, expected)
+    assert robot_geom != bad_geom
+    assert recorder._invalid_pair_queries > 0
 
 
 def test_ball_uses_high_friction_without_stability_requirement() -> None:

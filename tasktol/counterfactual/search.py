@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 import json
 import math
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
@@ -318,6 +318,7 @@ def _cache_record(
         "executed_frames": result.evaluation.get("executed_frames", 0),
         "expected_frames": result.evaluation.get("expected_frames"),
         "backend": result.evaluation.get("backend"),
+        "trajectory_kinematics": getattr(result, "trajectory_kinematics", {}),
     }
 
 
@@ -375,6 +376,7 @@ def _trial_summary(
             "declared_subtask_stage_rotation_masks", [],
         ),
         "bounds_deg": _copy_bounds(bounds),
+        "trajectory_kinematics": record.get("trajectory_kinematics", {}),
     }
 
 
@@ -391,15 +393,22 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def _annotate_target(
     config: CounterfactualSearchConfig,
     target: EpisodeAnnotationTarget,
+    trial_runner: Callable[..., CounterfactualTrialResult] | None = None,
+    trial_context: dict[str, Any] | None = None,
 ) -> Path:
     target.output_dir.mkdir(parents=True, exist_ok=True)
     annotation_path = target.output_dir / config.annotation_filename
     failure_path = target.output_dir / "tolerance_annotation_failure.json"
     cache_path = target.output_dir / "tolerance_trials.jsonl"
+    progress_path = target.output_dir / "search_progress.jsonl"
     if annotation_path.is_file() and not config.restart:
+        if trial_context is not None:
+            existing = json.loads(annotation_path.read_text(encoding="utf-8"))
+            if existing.get("trial_context") != trial_context:
+                raise ValueError("Existing annotation has a different trial context")
         return annotation_path
     if config.restart:
-        for path in (annotation_path, failure_path, cache_path):
+        for path in (annotation_path, failure_path, cache_path, progress_path):
             if path.is_file():
                 path.unlink()
 
@@ -427,9 +436,12 @@ def _annotate_target(
     ) -> dict[str, Any]:
         spec = _spec_for_bounds(config, target, candidate)
         key = _trial_key(spec)
+        if trial_context:
+            key += json.dumps(trial_context, sort_keys=True)
         record = cache.get(key)
+        cache_hit = record is not None
         if record is None:
-            result = run_counterfactual_trial(
+            result = (trial_runner or run_counterfactual_trial)(
                 spec,
                 dataset_nominal_frames=source_frames,
             )
@@ -437,9 +449,13 @@ def _annotate_target(
             cache[key] = record
             with cache_path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-        history.append(_trial_summary(
+        summary = _trial_summary(
             record, candidate, purpose=purpose,
-        ))
+        )
+        summary["cache_hit"] = cache_hit
+        history.append(summary)
+        with progress_path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(summary, ensure_ascii=False) + "\n")
         return record
 
     def fail(message: str, context: dict[str, Any]) -> None:
@@ -456,6 +472,7 @@ def _annotate_target(
                 else str(target.trajectory_path)
             ),
             "search_history": history,
+            "trial_context": trial_context or {},
         }
         _write_json(failure_path, payload)
         raise ToleranceAnnotationError(message)
@@ -671,7 +688,7 @@ def _annotate_target(
     payload = {
         "schema_version": ANNOTATION_SCHEMA_VERSION,
         "status": "complete",
-        "method": "per_episode_peak_guided_5deg_search",
+        "method": f"per_episode_peak_guided_{config.tolerance_step_deg}deg_search",
         "definition": (
             "Process subtasks from last to first. For each subtask, search "
             "Post-grasp with Pre-grasp blocked, then search Pre-grasp while "
@@ -694,6 +711,7 @@ def _annotate_target(
             else str(target.trajectory_path)
         ),
         "search": _search_config_record(config),
+        "trial_context": trial_context or {},
         "rotation_tolerance_bounds_order": [
             "rx_negative", "rx_positive",
             "ry_negative", "ry_positive",
@@ -744,10 +762,14 @@ def _index_root(targets: Iterable[EpisodeAnnotationTarget]) -> Path:
 
 def search_task_tolerance(
     config: CounterfactualSearchConfig,
+    *,
+    trial_runner: Callable[..., CounterfactualTrialResult] | None = None,
+    trial_context: dict[str, Any] | None = None,
 ) -> tuple[Path, ...]:
     """Annotate every requested seed independently and return result paths."""
     results = tuple(
-        _annotate_target(config, target) for target in config.targets
+        _annotate_target(config, target, trial_runner, trial_context)
+        for target in config.targets
     )
     root = _index_root(config.targets)
     index = {

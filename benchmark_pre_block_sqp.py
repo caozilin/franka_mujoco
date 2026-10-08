@@ -266,6 +266,7 @@ def _run_episode(
         handles,
         scene=experiment_task.scene,
         task=experiment_task.task,
+        episode_seed=seed,
         profiles_rad=profiles,
     )
     stage = oracle.stable_stage(ManipulationPhase.PREGRASP)
@@ -283,6 +284,7 @@ def _run_episode(
         data,
         position,
         rotation,
+        episode_seed=seed,
     )
     targets = _pre_targets(executor, position, rotation)
     horizon = len(targets)

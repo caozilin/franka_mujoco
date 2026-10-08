@@ -98,8 +98,8 @@ def test_single_sqp_warm_start_validates_shape_and_joint_limits() -> None:
 def test_block_sqp_is_maintained() -> None:
     model, _, handles, _, _ = _home()
 
-    assert not BLOCK_SQP_MAINTAINED
-    assert not BlockSQPIK.MAINTAINED
+    assert BLOCK_SQP_MAINTAINED
+    assert BlockSQPIK.MAINTAINED
     controller = BlockSQPIK(
         model,
         handles,

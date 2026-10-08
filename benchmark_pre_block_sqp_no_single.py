@@ -237,6 +237,7 @@ def _run_episode(
         handles,
         scene=task.scene,
         task=task.task,
+        episode_seed=seed,
         profiles_rad={"pregrasp": ground_truth, "postgrasp": np.zeros(6)},
     )
     stage = oracle.stable_stage(ManipulationPhase.PREGRASP)
@@ -244,7 +245,7 @@ def _run_episode(
         stage.rotation.tolerance_frame_rotation_vector_base_rad,
     )
     executor = PresetTaskExecutor(model, handles)
-    executor.start(task.task, task.scene, data, position, rotation)
+    executor.start(task.task, task.scene, data, position, rotation, episode_seed=seed)
     targets = _pre_targets(executor, position, rotation)
     active = np.concatenate((np.ones(3, dtype=bool), ~mask))
     active_sequence = tuple(active.copy() for _ in targets)

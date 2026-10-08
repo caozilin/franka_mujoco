@@ -23,6 +23,7 @@ from ..tasks.catalog import (
     PEAR_TO_TRAY_TASK,
     PRESS_BUTTON_TASK,
     ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
     STRAWBERRY_TO_TRAY_TASK,
     PRESS_POWER_STRIP_TASK,
     COLOR_BLOCK_STACK_TASKS,
@@ -122,6 +123,7 @@ _STATIC_TASK_STAGE_ROTATION_MASKS = {
     PEAR_TO_BOWL_TASK: ((1, 1, 1), (1, 1, 1)),
     STRAWBERRY_TO_TRAY_TASK: ((1, 1, 1), (1, 1, 1)),
     ROTATE_KNOB_TASK: ((0, 1, 0), (0, 0, 0)),
+    WIPE_WHITEBOARD_TASK: ((0, 1, 0), (0, 0, 1)),
     # These two instructions share exactly the same visual scene.  Their
     # different Post-grasp masks are the tolerance-discrimination signal:
     # the plate accepts arbitrary final rotation while the matching white

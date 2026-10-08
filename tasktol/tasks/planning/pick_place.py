@@ -10,7 +10,7 @@ import numpy as np
 
 from ...geometry import axis_angle_matrix, rotation_vector
 from ...simulation.robot import RobotHandles
-from .types import MotionLimits, TaskFrame
+from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
 
 
 _COARSE_LINEAR_SPEED_M_S = 0.150
@@ -23,7 +23,7 @@ _CARTESIAN_AXIS_SPEED_LIMIT_M_S = 0.100
 _CARTESIAN_ACCELERATION_TIME_S = 0.500
 _CARTESIAN_DECELERATION_TIME_S = 0.500
 _DESCENT_DECELERATION_TIME_S = 1.000
-_PREGRASP_HEIGHT_M = 0.050
+_PREGRASP_HEIGHT_M = PREGRASP_CLEARANCE_M
 _PREGRASP_VERTICAL_RAMP_TIME_S = 1.000
 _FINAL_GRASP_DESCENT_SPEED_M_S = 0.040
 _FINAL_GRASP_DESCENT_DURATION_S = 2.000

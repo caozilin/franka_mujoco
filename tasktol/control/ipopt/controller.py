@@ -35,7 +35,7 @@ from .adapter import (
     IpoptAdapter,
     IpoptSettings,
 )
-from .validation import ConstraintValues
+from .validation import ConstraintValues, validate_candidate
 
 
 MAX_CONSECUTIVE_SOLVER_FAILURES = 3
@@ -109,6 +109,13 @@ class IpoptDiagnostics:
     conditioning_diagnostic_inverse_condition_index: float | None = None
     conditioning_diagnostic_sigma_min_gap_normalized: float | None = None
     controller_mode: str = "ipopt"
+    solver_called: bool = True
+    block_knot_index: int | None = None
+    block_horizon: int = 1
+    block_window_feasible: bool | None = None
+    block_first_knot_feasible: bool | None = None
+    block_warm_start_used: bool = False
+    block_seed_source: str | None = None
     release_loss_multiplier: float = 0.05
     stage_relative_tolerance_release_rad: np.ndarray | None = None
     stage_relative_rotation_error_rad: np.ndarray | None = None
@@ -162,7 +169,10 @@ class IpoptIK:
         objective_settings: ObjectiveSettings | None = None,
         *,
         diagnose_conditioning_gradient: bool = False,
+        block_warm_start: bool = True,
     ) -> None:
+        self.block_warm_start = bool(block_warm_start)
+        self.model = model
         self.handles = handles
         self.kinematics = RobotKinematics(model, handles)
         self.settings = settings
@@ -195,6 +205,11 @@ class IpoptIK:
         self._previous_state2: np.ndarray | None = None
         self._warm_start: np.ndarray | None = None
         self._consecutive_failures = 0
+        self._block_plan = None
+        self._pending_block_plan = None
+        self._pending_block_targets = ()
+        self._pending_block_index = 0
+        self._pending_block_diagnostics = None
 
     def reset(self) -> None:
         self._xopt = None
@@ -202,6 +217,25 @@ class IpoptIK:
         self._previous_state2 = None
         self._warm_start = None
         self._consecutive_failures = 0
+        self._block_plan = None
+        self._pending_block_plan = None
+        self._pending_block_targets = ()
+        self._pending_block_index = 0
+        self._pending_block_diagnostics = None
+
+    @property
+    def has_pending_block(self) -> bool:
+        """A solved block still has commands waiting for execution."""
+        return (self._pending_block_plan is not None
+                and self._pending_block_index < len(self._pending_block_plan))
+
+    def discard_block_plan(self) -> None:
+        """Cancel unexecuted knots while preserving physical command history."""
+        self._block_plan = None
+        self._pending_block_plan = None
+        self._pending_block_targets = ()
+        self._pending_block_index = 0
+        self._pending_block_diagnostics = None
 
     def set_warm_start(self, q: np.ndarray) -> None:
         """Replace the next IPOPT seed while preserving accepted history."""
@@ -628,6 +662,10 @@ class IpoptIK:
         active_dofs: np.ndarray,
         tolerance_rotation: np.ndarray | None = None,
         rotation_release_step: RotationReleaseStep | None = None,
+        *,
+        horizon_targets: tuple[TargetPose, ...] | None = None,
+        horizon_tasks: tuple[tuple[AxisTask, ...], ...] | None = None,
+        horizon_release_steps: tuple[RotationReleaseStep, ...] | None = None,
     ) -> tuple[np.ndarray, IpoptDiagnostics]:
         """Solve one constrained command with IPOPT and publish if feasible."""
         problem = self._prepare_single_step_nlp(
@@ -653,36 +691,140 @@ class IpoptIK:
             self.handles.joint_upper,
             self.settings.expensive_gradient_refresh_rad,
         )
-        ipopt_result = IpoptAdapter(self.settings).solve(
-            lambda q: float(objective.evaluate(q)),
-            objective_gradient,
-            lambda q: constraint_evaluation(q)[0],
-            lambda q, _values: constraint_evaluation(q)[1],
-            seed,
-            self.handles.joint_lower,
-            self.handles.joint_upper,
-            position_tolerance=self.settings.position_tolerance,
-            rotation_tolerance=self.settings.rotation_tolerance,
-            inequality_tolerance=self.settings.inequality_tolerance,
-        )
-        ipopt_cost, ipopt_parts = objective.evaluate(
-            ipopt_result.q, include_breakdown=True,
-        )
-        result = _PublishedResult(
-            q=ipopt_result.q,
-            cost=float(ipopt_cost),
-            iterations=ipopt_result.iterations,
-            optimality=ipopt_result.optimality,
-            elapsed_ms=ipopt_result.elapsed_ms,
-            converged=ipopt_result.solver_succeeded,
-            status=f"ipopt: {ipopt_result.status}",
-            constraints=ipopt_result.constraints,
-            task_costs=ipopt_parts,
-        )
-        publishable = bool(
-            ipopt_result.status_code in ACCEPTABLE_IPOPT_STATUS_CODES
-            and ipopt_result.validation.feasible
-        )
+        solver_called = True
+        controller_mode = "ipopt"
+        block_knot_index = None
+        block_horizon = 1
+        block_window_feasible = None
+        block_first_knot_feasible = None
+        block_warm_start_used = False
+        block_seed_source = None
+        if self.has_pending_block:
+            expected = self._pending_block_targets[self._pending_block_index]
+            if not (np.allclose(target.position, expected.position, atol=1e-10, rtol=0)
+                    and np.allclose(target.rotation, expected.rotation, atol=1e-10, rtol=0)):
+                raise ValueError("Pending Block target changed; reset before replanning")
+            solver_called = False
+            controller_mode = "ipopt_block"
+            block_knot_index = self._pending_block_index
+            block_horizon = len(self._pending_block_plan)
+            command_q = self._pending_block_plan[block_knot_index].copy()
+            cached = self._pending_block_diagnostics
+            current_constraints = constraint_evaluation(command_q)[0]
+            current_validation = validate_candidate(
+                command_q, self.handles.joint_lower, self.handles.joint_upper,
+                current_constraints, position_tolerance=self.settings.position_tolerance,
+                rotation_tolerance=self.settings.rotation_tolerance,
+                inequality_tolerance=self.settings.inequality_tolerance,
+            )
+            current_cost, current_parts = objective.evaluate(command_q, include_breakdown=True)
+            result = _PublishedResult(
+                q=command_q, cost=float(current_cost), task_costs=current_parts,
+                iterations=0, optimality=cached.optimality, elapsed_ms=0.0,
+                converged=cached.converged,
+                status=f"block execution: knot {block_knot_index + 1}/{block_horizon}",
+                constraints=current_constraints,
+            )
+            block_window_feasible = True
+            block_first_knot_feasible = current_validation.feasible
+            publishable = current_validation.feasible
+            self._pending_block_index += 1
+            if not publishable:
+                self._pending_block_plan = None
+                self._block_plan = None
+        elif horizon_targets is not None and len(horizon_targets) > 1:
+            from ..block_sqp import BlockSQPIK, BlockSQPSettings
+            horizon = len(horizon_targets)
+            controller_mode = "ipopt_block"
+            block_knot_index = 0
+            block_horizon = horizon
+            if horizon_tasks is None or horizon_release_steps is None:
+                raise ValueError("Block execution requires tasks and release steps for every knot")
+            block = BlockSQPIK(
+                self.model, self.handles, BlockSQPSettings(horizon, self.settings),
+                self.objective_settings,
+            )
+            block.kinematics = self.kinematics
+            block_data = mujoco.MjData(self.model)
+            block_data.qpos[self.handles.qpos_ids] = last_command
+            plan_seed = np.repeat(last_command[None, :], horizon, axis=0)
+            block_seed_source = "last_accepted_command"
+            if self.block_warm_start and self._block_plan is not None:
+                block_warm_start_used = True
+                block_seed_source = "extrapolated_previous_block"
+                delta = self._block_plan[-1] - self._block_plan[-2]
+                plan_seed = np.clip(
+                    last_command[None, :] + np.arange(1, horizon + 1)[:, None] * delta,
+                    self.handles.joint_lower, self.handles.joint_upper,
+                )
+            plan, block_diagnostics = block.solve_epoch(
+                block_data, horizon_targets,
+                tuple(active_dofs.copy() for _ in range(horizon)),
+                tuple(step.tolerance_frame for step in horizon_release_steps),
+                plan_seed, previous_q=previous, previous_q2=previous2,
+                axis_tasks=horizon_tasks, rotation_release_steps=horizon_release_steps,
+            )
+            first_constraints = constraint_evaluation(plan[0])[0]
+            first_cost, first_parts = objective.evaluate(plan[0], include_breakdown=True)
+            result = _PublishedResult(
+                q=plan[0], cost=float(first_cost), task_costs=first_parts,
+                iterations=block_diagnostics.iterations, optimality=block_diagnostics.optimality,
+                elapsed_ms=block_diagnostics.elapsed_ms, converged=block_diagnostics.converged,
+                status=block_diagnostics.status, constraints=first_constraints,
+            )
+            # All H commands will execute: require a feasible complete block.
+            first_validation = validate_candidate(
+                plan[0], self.handles.joint_lower, self.handles.joint_upper,
+                first_constraints,
+                position_tolerance=self.settings.position_tolerance,
+                rotation_tolerance=self.settings.rotation_tolerance,
+                inequality_tolerance=self.settings.inequality_tolerance,
+            )
+            block_window_feasible = block_diagnostics.feasible
+            block_first_knot_feasible = first_validation.feasible
+            publishable = bool(block_diagnostics.step_succeeded and first_validation.feasible)
+            self._block_plan = plan.copy() if publishable and self.block_warm_start else None
+            if publishable:
+                self._pending_block_plan = plan.copy()
+                self._pending_block_targets = tuple(
+                    TargetPose(t.position.copy(), t.rotation.copy()) for t in horizon_targets
+                )
+                self._pending_block_index = 1
+                self._pending_block_diagnostics = block_diagnostics
+            else:
+                self._pending_block_plan = None
+        else:
+            self._block_plan = None
+            ipopt_result = IpoptAdapter(self.settings).solve(
+                lambda q: float(objective.evaluate(q)),
+                objective_gradient,
+                lambda q: constraint_evaluation(q)[0],
+                lambda q, _values: constraint_evaluation(q)[1],
+                seed,
+                self.handles.joint_lower,
+                self.handles.joint_upper,
+                position_tolerance=self.settings.position_tolerance,
+                rotation_tolerance=self.settings.rotation_tolerance,
+                inequality_tolerance=self.settings.inequality_tolerance,
+            )
+            ipopt_cost, ipopt_parts = objective.evaluate(
+                ipopt_result.q, include_breakdown=True,
+            )
+            result = _PublishedResult(
+                q=ipopt_result.q,
+                cost=float(ipopt_cost),
+                iterations=ipopt_result.iterations,
+                optimality=ipopt_result.optimality,
+                elapsed_ms=ipopt_result.elapsed_ms,
+                converged=ipopt_result.solver_succeeded,
+                status=f"ipopt: {ipopt_result.status}",
+                constraints=ipopt_result.constraints,
+                task_costs=ipopt_parts,
+            )
+            publishable = bool(
+                ipopt_result.status_code in ACCEPTABLE_IPOPT_STATUS_CODES
+                and ipopt_result.validation.feasible
+            )
         # Commit only a nonlinear-feasible result with an explicitly accepted
         # termination. Algorithmic, numerical, and unknown failures may leave
         # a feasible intermediate iterate, but never publish it.
@@ -869,11 +1011,18 @@ class IpoptIK:
                 None if diagnostic_condition is None
                 else diagnostic_condition.sigma_min_gap_normalized
             ),
+            solver_called=solver_called,
+            block_knot_index=block_knot_index,
+            block_horizon=block_horizon,
+            block_window_feasible=block_window_feasible,
+            block_first_knot_feasible=block_first_knot_feasible,
+            block_warm_start_used=block_warm_start_used,
+            block_seed_source=block_seed_source,
             release_loss_multiplier=objective.release_loss_multiplier,
             stage_relative_tolerance_release_rad=None if release_candidate is None else release_candidate.stage_relative_tolerance_release_rad,
             stage_relative_rotation_error_rad=None if release_candidate is None else release_candidate.stage_relative_error_fixed_xyz_rad,
             incremental_release_rad=None if release_candidate is None else release_candidate.incremental_release_rad,
             predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,
-            controller_mode="ipopt",
+            controller_mode=controller_mode,
         )
         return command, diagnostics

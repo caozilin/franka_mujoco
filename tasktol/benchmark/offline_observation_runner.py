@@ -203,6 +203,7 @@ def _preset_actions(
     executor = PresetTaskExecutor(environment.model, environment.handles)
     executor.start(
         task_id, scene, environment.data, position, rotation,
+        episode_seed=environment.case.seed,
     )
     result: list[PolicyStep] = []
     previous = ManipulationPhase.PREGRASP

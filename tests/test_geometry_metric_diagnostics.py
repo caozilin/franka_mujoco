@@ -8,6 +8,7 @@ from benchmark_geometry_metric_diagnostics import (
     _minimum_sigma_min_summary,
     _rankdata,
     _release_statistics,
+    _subtask_release_statistics,
     _rms_derivatives,
     _spearman,
 )
@@ -137,6 +138,27 @@ def test_release_statistics_preserve_axes_and_avoid_signed_cancellation() -> Non
         result["pregrasp"]["peak_directional_deg"],
         (3.0, 1.0, 2.0, 4.0, 0.0, 0.0),
     )
+
+
+def test_subtask_release_statistics_do_not_merge_or_zero_fill_missing_pre() -> None:
+    from tasktol.tasks.catalog import ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK
+    frames = [
+        {"subtask_index": 0, "phase": "pregrasp", "tolerance": {
+            "optimizer_release_error_rad": np.radians((0, 20, 0)), "ranged_axes": [False, True, False],
+        }},
+        {"subtask_index": 0, "phase": "grasp", "tolerance": {}},
+        {"subtask_index": 1, "phase": "pregrasp", "tolerance": {
+            "optimizer_release_error_rad": np.radians((10, 0, 0)), "ranged_axes": [True, False, False],
+        }},
+    ]
+    rows = _subtask_release_statistics(frames, ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK)
+    assert len(rows) == 3
+    np.testing.assert_allclose(rows[0]["release_statistics"]["pregrasp"]["peak_directional_deg"], [0, 0, 0, 20, 0, 0])
+    np.testing.assert_allclose(rows[1]["release_statistics"]["pregrasp"]["peak_directional_deg"], [0, 10, 0, 0, 0, 0])
+    assert rows[0]["completed_stages"]["pregrasp"]
+    assert not rows[1]["completed_stages"]["pregrasp"]
+    assert rows[2]["observed"] is False
+    assert rows[2]["release_statistics"] is None
 
 
 def test_multirate_evaluator_records_minimum_for_optimized_waypoint_only() -> None:

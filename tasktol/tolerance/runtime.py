@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from copy import deepcopy
 from typing import Hashable
 import numpy as np
 
@@ -104,6 +105,23 @@ def rebase_rotation_subtask(
     return anchor.copy()
 
 
+def preset_stage_lookahead(executor, speed_scale: float, phase, horizon: int):
+    """Preview remaining actions in the current manipulation stage only."""
+    from ..tasks.phases import scripted_manipulation_phase
+    preview = executor.peek_rate_scaled_trajectory_actions(speed_scale, limit=horizon - 1)
+    actions = []
+    for index, action in enumerate(preview):
+        next_phase = scripted_manipulation_phase(
+            action.phase, action.gripper_closed, phase,
+            has_future_grasp=any(item.gripper_closed for item in preview[index + 1:])
+            or any(item.gripper_closed for item in executor.actions[executor.index:]),
+        )
+        if next_phase != phase:
+            break
+        actions.append(action.value)
+    return tuple(actions)
+
+
 def solve_stage_relative_target(
     controller: IpoptIK,
     data: object,
@@ -113,6 +131,7 @@ def solve_stage_relative_target(
     active_dofs: np.ndarray,
     *,
     tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    future_actions: tuple[np.ndarray, ...] = (),
 ):
     """Execute one canonical stage-relative rotational IPOPT cycle.
 
@@ -144,12 +163,38 @@ def solve_stage_relative_target(
         -tolerance.negative_limits,
         tolerance.positive_limits,
     )
+    solve_options = {}
+    if future_actions and not controller.has_pending_block:
+        from ..config import TELEOP_DT
+        preview_tolerance = deepcopy(tolerance)
+        targets = [TargetPose(target.position.copy(), target.rotation.copy())]
+        tasks = [tuple(controller._resolve_axis_tasks(active_dofs))]
+        steps = [release_step]
+        position, rotation = target.position.copy(), target.rotation.copy()
+        for action in future_actions:
+            position, rotation = advance_reference_pose(
+                position, rotation, action, tolerance=preview_tolerance, dt=TELEOP_DT,
+            )
+            frame = cycle_tolerance_frame(
+                tolerance_frame_mode, rotation, preview_tolerance.frame,
+            )
+            preview_tolerance.frame = frame
+            _, mask = configure_rotation_axis_tasks(preview_tolerance, ())
+            targets.append(TargetPose(position.copy(), rotation.copy()))
+            tasks.append(tuple(controller._resolve_axis_tasks(active_dofs)[:3]) + tuple(
+                preview_tolerance.task(axis) for axis in range(3)
+            ))
+            steps.append(release_state.prepare_cycle(
+                rotation, frame, mask, -preview_tolerance.negative_limits,
+                preview_tolerance.positive_limits,
+            ))
+        solve_options = dict(
+            horizon_targets=tuple(targets), horizon_tasks=tuple(tasks),
+            horizon_release_steps=tuple(steps),
+        )
     joint_target, diagnostics = controller.solve(
-        data,
-        target,
-        active_dofs,
-        tolerance.frame,
-        rotation_release_step=release_step,
+        data, target, active_dofs, tolerance.frame,
+        rotation_release_step=release_step, **solve_options,
     )
     if diagnostics.feasible:
         release_state.commit(joint_target, release_step)
@@ -167,4 +212,5 @@ __all__ = (
     "configure_rotation_axis_tasks",
     "rebase_rotation_subtask",
     "solve_stage_relative_target",
+    "preset_stage_lookahead",
 )

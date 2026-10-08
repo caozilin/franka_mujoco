@@ -20,7 +20,7 @@ from .pick_place import (
     gripper_preclose_dwell_ticks,
     gripper_vertical_envelope,
 )
-from .types import MotionLimits, TaskFrame
+from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
 
 
 _BOTTLE_BODY_PREFIX = "adjust_bottle_"
@@ -30,7 +30,7 @@ _GRASP_AXIAL_FRACTIONS = (_FIXED_GRASP_AXIAL_FRACTION,)
 # this single table-relative point feasible for every tested bottle pose.
 _UNIFIED_RELEASE_OFFSET_M = np.array((-0.100, 0.0))
 _FINAL_BASE_YAWS_RAD = (-0.5 * math.pi, 0.5 * math.pi)
-_PREGRASP_CLEARANCE_M = 0.095
+_PREGRASP_CLEARANCE_M = PREGRASP_CLEARANCE_M
 _LIFT_CLEARANCE_M = 0.115
 _TURN_CLEARANCE_M = 0.140
 _TABLE_EDGE_MARGIN_M = 0.035

@@ -18,6 +18,7 @@ from ..scenes import (
     TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE,
     UNSEEN_BOX_REGION_SCENE,
     UNSEEN_FRUIT_RECEPTACLES_SCENE,
+    WHITEBOARD_SCENE,
     LayoutObject,
     SceneManager,
 )
@@ -126,9 +127,6 @@ _BOUND_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         (f"robocasa_saucepan_{suffix}", f"robocasa_lid_{suffix}")
         for suffix in ("002", "003", "004", "006", "008", "013")
     ),
-}
-
-_SCENE_YAW_LIMIT_RAD = {
 }
 
 
@@ -1169,6 +1167,98 @@ class ObjectLayoutRandomizer:
             self.limits.minimum_clearance_m,
         )
 
+    def _apply_whiteboard_layout(
+        self, data: mujoco.MjData, seed: int, table_bounds: np.ndarray,
+        outer_reach: float, preferred_center: np.ndarray,
+        position_std: np.ndarray,
+    ) -> RandomizedObjectLayout:
+        """Sample the board, its local ink, then an independent tabletop eraser."""
+        rng = np.random.default_rng(np.random.SeedSequence((
+            int(seed), self._RNG_STREAM_ID, zlib.crc32(b"Whiteboard layout"),
+        )))
+        groups = {
+            group.members[0].body_name: group for group in self._groups(data)
+        }
+        board_group = groups["wipe_board"]
+        eraser_group = groups["board_eraser"]
+        for _ in range(self.limits.maximum_group_attempts):
+            board_anchor = board_group.anchor_xy + rng.uniform(
+                (-0.060, -0.120), (0.060, 0.120), size=2,
+            )
+            board_yaw = float(rng.uniform(-math.pi / 12.0, math.pi / 12.0))
+            board_footprint = (
+                self._rotate(board_group.footprint_local, board_yaw)
+                + board_anchor
+            )
+            if self._valid_footprint(
+                board_footprint, table_bounds, outer_reach, [],
+            ):
+                break
+        else:
+            raise RuntimeError("Unable to sample a valid whiteboard pose")
+        self._apply_group(data, board_group, board_anchor, board_yaw)
+
+        # Ink is authored in board-local coordinates, so the board pose is
+        # sampled first and every mark retains its margin as the board turns.
+        half_length = float(rng.uniform(0.075, 0.115))
+        width = float(rng.uniform(0.060, 0.080))
+        phase = rng.uniform(-0.6, 0.6, size=3)
+        angle = float(rng.uniform(-math.pi / 6.0, math.pi / 6.0))
+        cosine, sine = math.cos(angle), math.sin(angle)
+        for row in range(3):
+            for point in range(61):
+                geom_id = mujoco.mj_name2id(
+                    self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                    f"wipe_mark_{row}_{point:02d}",
+                )
+                t = point / 60.0
+                across = ((row - 1) * (width - 0.010) / 2.0
+                          + 0.005 * math.sin(
+                              6.0 * math.pi * t + row * 1.2 + phase[row]
+                          ))
+                along = (2.0 * t - 1.0) * half_length
+                self.model.geom_pos[geom_id, :2] = (
+                    cosine * across - sine * along,
+                    sine * across + cosine * along,
+                )
+
+        # The cloth stays down on the table for a usable grasp, while XY and
+        # the complete tabletop yaw range are independent of the board pose.
+        for _ in range(self.limits.maximum_group_attempts):
+            eraser_anchor = self._sample_uniform_anchor(
+                rng, preferred_center, position_std,
+            )
+            eraser_yaw = float(rng.uniform(-math.pi, math.pi))
+            eraser_footprint = (
+                self._rotate(eraser_group.footprint_local, eraser_yaw)
+                + eraser_anchor
+            )
+            if self._valid_footprint(
+                eraser_footprint, table_bounds, outer_reach,
+                [board_footprint],
+            ):
+                break
+        else:
+            raise RuntimeError("Unable to sample a separated board eraser pose")
+        self._apply_group(data, eraser_group, eraser_anchor, eraser_yaw)
+        mujoco.mj_forward(self.model, data)
+        return RandomizedObjectLayout(
+            seed, table_bounds,
+            (self.workspace.minimum_planar_reach_m, outer_reach),
+            preferred_center, position_std,
+            (
+                LayoutPlacement(
+                    ("wipe_board",), board_anchor.copy(), board_yaw,
+                    board_footprint.copy(),
+                ),
+                LayoutPlacement(
+                    ("board_eraser",), eraser_anchor.copy(), eraser_yaw,
+                    eraser_footprint.copy(),
+                ),
+            ),
+            polygon_distance(board_footprint, eraser_footprint),
+        )
+
     def _apply_rotate_knob_layout(
         self,
         data: mujoco.MjData,
@@ -1520,6 +1610,20 @@ class ObjectLayoutRandomizer:
         outer_reach = self.workspace.planar_outer_radius(table_height)
         sampling_center, sampling_half_span = self._uniform_distribution(table_bounds)
         if seed == -1:
+            if self.scene_manager.current_name == WHITEBOARD_SCENE:
+                for row in range(3):
+                    for point in range(61):
+                        geom_id = mujoco.mj_name2id(
+                            self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                            f"wipe_mark_{row}_{point:02d}",
+                        )
+                        t = point / 60.0
+                        self.model.geom_pos[geom_id, :2] = (
+                            (row - 1) * 0.025
+                            + 0.005 * math.sin(6.0 * math.pi * t + row * 1.2),
+                            -0.105 + 0.210 * t,
+                        )
+                mujoco.mj_forward(self.model, data)
             if self.scene_manager.current_name == "Insert Object":
                 self._set_nominal_insert_object_upright(data)
             # Authored asset-gallery scenes can intentionally be denser than
@@ -1579,6 +1683,13 @@ class ObjectLayoutRandomizer:
                     sampling_center, sampling_half_span,
                 ),
             )
+        if self.scene_manager.current_name == WHITEBOARD_SCENE:
+            return self._validate_initial_clearance(
+                data, self._apply_whiteboard_layout(
+                    data, seed, table_bounds, outer_reach,
+                    sampling_center, sampling_half_span,
+                ),
+            )
         if self.scene_manager.current_name == "Rotate Knob":
             return self._validate_initial_clearance(
                 data,
@@ -1600,10 +1711,7 @@ class ObjectLayoutRandomizer:
                     anchor = self._sample_uniform_anchor(
                         rng, sampling_center, sampling_half_span,
                     )
-                    yaw_limit = _SCENE_YAW_LIMIT_RAD.get(
-                        self.scene_manager.current_name, np.pi,
-                    )
-                    yaw = float(rng.uniform(-yaw_limit, yaw_limit))
+                    yaw = float(rng.uniform(-np.pi, np.pi))
                     footprint = self._rotate(group.footprint_local, yaw) + anchor
                     if self._valid_footprint(footprint, table_bounds, outer_reach, accepted):
                         accepted.append(footprint)

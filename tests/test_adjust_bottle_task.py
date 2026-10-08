@@ -467,6 +467,11 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         atol=1e-6,
     )
     assert any(frame.phase == "CPU RRTConnect approach" for frame in frames)
+    pregrasp = next(frame for frame in reversed(frames)
+                    if frame.phase == "CPU RRTConnect approach")
+    grasp = next(frame for frame in reversed(frames)
+                 if frame.phase == "Descend to fixed bottle grasp")
+    assert np.isclose(pregrasp.position[2] - grasp.position[2], 0.05)
     assert not any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
     lift_frames = [
         frame for frame in frames

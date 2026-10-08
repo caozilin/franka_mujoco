@@ -25,8 +25,14 @@ from tasktol.benchmark.environment import (
     BenchmarkEnvironmentConfig,
     MuJoCoVLABenchmarkEnvironment,
 )
+from tasktol.benchmark.metrics import standard_kinematic_metrics
 from tasktol.benchmark.runner import BenchmarkCase
 from tasktol.control.task_space.objective import ObjectiveSettings
+from tasktol.control.ipopt import IpoptSettings
+from tasktol.tolerance.context import (
+    declared_stage_rotation_masks,
+    long_task_subtask_stage_rotation_masks,
+)
 from tasktol.data.task_sets import (
     GEOMETRIC_BASIS_SUBCATEGORY,
     training_tasks,
@@ -41,6 +47,7 @@ from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
 )
+from tasktol.tolerance.runtime import preset_stage_lookahead
 from tasktol.tolerance.frame import TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
 
 
@@ -208,6 +215,43 @@ def _release_statistics(
             "cumulative_directional_deg": cumulative_directional.tolist(),
             "peak_directional_deg": peak_directional.tolist(),
         }
+    return result
+
+
+def _subtask_release_statistics(
+    frames: list[dict[str, Any]], runtime_task: str,
+) -> list[dict[str, Any]]:
+    """Keep semantic PRE/POST runs separate, including unvisited subtasks."""
+    descriptors = long_task_subtask_stage_rotation_masks(runtime_task)
+    count = max(len(descriptors), 1 + max(
+        (int(frame.get("subtask_index", 0)) for frame in frames), default=-1,
+    ))
+    result = []
+    for index in range(count):
+        selected = [frame for frame in frames if int(frame.get("subtask_index", 0)) == index]
+        phases = {frame["phase"] for frame in selected}
+        result.append({
+            "subtask_index": index,
+            "label": descriptors[index][0] if index < len(descriptors) else f"Subtask {index + 1}",
+            "declared_stage_rotation_masks": (
+                [list(mask) for mask in descriptors[index][1]]
+                if index < len(descriptors) else None
+            ),
+            "observed": bool(selected),
+            "observed_stages": {phase: phase in phases for phase in ("pregrasp", "postgrasp")},
+            "completed_stages": {
+                "pregrasp": "pregrasp" in phases and bool(phases & {"grasp", "postgrasp", "release"}),
+                "postgrasp": "postgrasp" in phases and "release" in phases,
+            },
+            "release_statistics": _release_statistics(selected) if selected else None,
+            "observed_release_axes": {
+                phase: [any(
+                    frame.get("tolerance", {}).get("ranged_axes", [False] * 3)[axis]
+                    for frame in selected if frame["phase"] == phase
+                ) for axis in range(3)]
+                for phase in ("pregrasp", "postgrasp")
+            },
+        })
     return result
 
 
@@ -424,6 +468,11 @@ def _run_condition(
     tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
     record_robot_table_clearance: bool = False,
     robot_table_clearance_failure_m: float = 0.0,
+    ipopt_settings: IpoptSettings | None = None,
+    preset_horizon: int = 1,
+    block_warm_start: bool = True,
+    zero_pre_rx: bool = False,
+    oracle_release_subtask_index: int | None = None,
 ) -> dict[str, Any]:
     tolerance = condition != "strict"
     objective_settings = (
@@ -457,6 +506,11 @@ def _run_condition(
         record_robot_table_clearance=record_robot_table_clearance,
         robot_table_clearance_failure_m=robot_table_clearance_failure_m,
         objective_settings=objective_settings,
+        ipopt_settings=ipopt_settings or IpoptSettings(),
+        preset_horizon=preset_horizon,
+        block_warm_start=block_warm_start,
+        oracle_pre_rx_limit_rad=0.0 if zero_pre_rx else None,
+        oracle_release_subtask_index=oracle_release_subtask_index,
         workspace_boundary_mode=(
             "pre_boundary" if workspace_boundary_factor is not None else None
         ),
@@ -497,10 +551,12 @@ def _run_condition(
         executor = PresetTaskExecutor(environment.model, environment.handles)
         executor.start(
             runtime_task, runtime_scene, environment.data, position, rotation,
+            episode_seed=seed,
         )
         planning_stats = dict(executor.last_planning_stats)
         scripted_phase = ManipulationPhase.PREGRASP
-        while executor.active:
+        terminated = False
+        while executor.active and not terminated:
             environment.refresh_dataset_oracle_segment(
                 executor.frames,
                 subtask_index=executor.subtask_index,
@@ -520,10 +576,16 @@ def _run_condition(
                         for future in executor.actions[executor.index:]
                     ),
                 )
-                environment.step(PolicyStep(
+                _, terminated = environment.step(PolicyStep(
                     action.value,
                     phase_override=scripted_phase.key,
+                ), future_actions=preset_stage_lookahead(
+                    executor, preset_speed_scale, scripted_phase, preset_horizon,
                 ))
+                if terminated:
+                    break
+            if terminated:
+                break
             if executor.needs_subtask_plan:
                 executor.plan_next_subtask(
                     environment.data,
@@ -578,21 +640,55 @@ def _run_condition(
         ]
         return {
             "condition": condition,
+            "preset_horizon": preset_horizon,
+            "block_execution_mode": "execute_all_knots",
+            "optimizer_calls": sum(frame["optimizer"]["solver_called"] for frame in frames),
+            "block_optimizations": sum(frame["optimizer"]["solver_called"] and frame["optimizer"]["controller_mode"] == "ipopt_block" for frame in frames),
+            "block_cached_execution_frames": sum(not frame["optimizer"]["solver_called"] for frame in frames),
+            "block_warm_start_enabled": block_warm_start,
+            "block_warm_start_used_frames": sum(
+                frame["optimizer"]["block_warm_start_used"] for frame in frames
+            ),
+            "block_seed_source_counts": {
+                source: sum(frame["optimizer"]["block_seed_source"] == source for frame in frames)
+                for source in sorted({frame["optimizer"]["block_seed_source"] for frame in frames}
+                                     - {None})
+            },
+            "optimizer_elapsed_ms": {
+                "mean": float(np.mean([frame["optimizer"]["elapsed_ms"] for frame in frames if frame["optimizer"]["solver_called"]])),
+                "p95": float(np.percentile([frame["optimizer"]["elapsed_ms"] for frame in frames if frame["optimizer"]["solver_called"]], 95)),
+                "max": float(max(frame["optimizer"]["elapsed_ms"] for frame in frames)),
+            },
+            "optimizer_controller_modes": {
+                mode: sum(frame["optimizer"]["controller_mode"] == mode for frame in frames)
+                for mode in sorted({frame["optimizer"]["controller_mode"] for frame in frames})
+            },
             "frames": len(frames),
             "preset_planning_stats": planning_stats,
             "task_success": bool(result.success),
             "termination_reason": result.termination_reason,
+            "task_evaluation": environment.evaluator.result(True, environment._timed_out),
+            "declared_stage_rotation_masks": declared_stage_rotation_masks(
+                environment.model, runtime_scene, runtime_task,
+            ),
+            "optimizer_rejected_frames": sum(
+                not frame["optimizer"]["publishable"] for frame in frames
+            ),
             "optimizer_status_counts": {
                 status: optimizer_statuses.count(status)
                 for status in sorted(set(optimizer_statuses))
             },
+            "standard_metrics": standard_kinematic_metrics(environment.metrics.summary.optimized_10hz),
             "trajectory_metric_domains": environment.metrics.summary.as_dict(),
             "derivative_rms": derivative_metrics,
             "phase_boundaries": boundary_metrics,
             "release_statistics": _release_statistics(frames),
+            "subtask_release_statistics": _subtask_release_statistics(frames, runtime_task),
             "stage_tolerance_bounds_deg": {
-                phase.key: np.degrees(bounds).tolist()
-                for phase, bounds in environment._ground_truth_tolerance_bounds.items()
+                phase.key: np.degrees(
+                    environment._task_tolerance_ground_truth_record(phase)["rotation_tolerance_rad"]
+                ).tolist()
+                for phase in environment._ground_truth_tolerance_bounds
             },
             "nominal_action_ema": nominal_action_ema,
             "ema_release_cost_sum": ema_release_cost,

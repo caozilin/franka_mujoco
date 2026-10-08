@@ -6,6 +6,7 @@
   <include file="assets/objects/paper_placement/model.xml"/>
   <include file="assets/objects/color_block_stack/model.xml"/>
   <include file="assets/objects/rotate_knob/model.xml"/>
+  <include file="assets/objects/whiteboard/model.xml"/>
   <include file="assets/objects/ycb_selected/model.xml"/>
   <include file="assets/objects/gso_cylindrical/model.xml"/>
   <include file="assets/objects/gso_rectangular/model.xml"/>

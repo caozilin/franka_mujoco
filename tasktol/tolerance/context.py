@@ -360,6 +360,8 @@ def resolve_task_tolerance_context(
     task: str,
     current_position: np.ndarray,
     current_rotation: np.ndarray,
+    *,
+    episode_seed: int = -1,
 ) -> ResolvedTaskTolerance:
     """Plan the live task and derive its stable-stage tolerance context."""
     executor = PresetTaskExecutor(model, handles)
@@ -369,6 +371,7 @@ def resolve_task_tolerance_context(
         data,
         np.asarray(current_position, dtype=float),
         np.asarray(current_rotation, dtype=float),
+        episode_seed=episode_seed,
     )
     frames = executor.frames
     variant = None

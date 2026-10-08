@@ -33,6 +33,7 @@ class BlockObjective:
         derivative_epsilon: float,
         expensive_refresh_distance: float,
         stage_references: tuple[BlockStageReference | None, ...] | None = None,
+        rotation_release_steps: tuple | None = None,
     ) -> None:
         self.kinematics = kinematics
         self.targets = tuple(
@@ -63,6 +64,7 @@ class BlockObjective:
             jerk_weight=0.0,
             squared_delta_q_weight=0.0,
         )
+        release_steps = rotation_release_steps or tuple(None for _ in targets)
         self.spatial = tuple(
             TaskObjective(
                 kinematics,
@@ -72,10 +74,11 @@ class BlockObjective:
                 spatial_settings,
                 knot_tasks,
                 frame,
-                dynamic_tolerance_penalty=False,
+                dynamic_tolerance_penalty=release_step is not None,
+                rotation_release_step=release_step,
             )
-            for target, knot_tasks, frame in zip(
-                self.targets, tasks, tolerance_frames, strict=True,
+            for target, knot_tasks, frame, release_step in zip(
+                self.targets, tasks, tolerance_frames, release_steps, strict=True,
             )
         )
         self.groove_loss = self.spatial[0].groove_loss

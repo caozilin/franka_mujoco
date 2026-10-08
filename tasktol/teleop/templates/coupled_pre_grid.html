@@ -1,0 +1,182 @@
+<div id="coupled-pre-cap-grids" style="position:relative" aria-label="两个任务实例的可旋转三维容差图">
+  <section>
+    <h3>竖直圆柱 → 白色区域｜03</h3>
+    <div id="coupled-upright-meta" class="text-small"></div>
+    <div id="coupled-upright-legend" class="coupled-legend"></div>
+    <canvas id="coupled-upright-plot" aria-label="Rz负方向与Ry负方向容差上限和四种运动学指标变化的三维图" role="img"></canvas>
+  </section>
+  <section>
+    <h3>躺下圆柱 → 白色区域｜01</h3>
+    <div id="coupled-lying-meta" class="text-small"></div>
+    <div id="coupled-lying-legend" class="coupled-legend"></div>
+    <canvas id="coupled-lying-plot" aria-label="Ry负方向与Rx正方向容差上限和四种运动学指标变化的三维图" role="img"></canvas>
+  </section>
+  <div class="coupled-tooltip" role="tooltip" hidden></div>
+</div>
+<style>
+#coupled-pre-cap-grids canvas {display:block;width:100%;touch-action:none;user-select:none;cursor:grab;}
+#coupled-pre-cap-grids canvas.is-dragging {cursor:grabbing;}
+#coupled-pre-cap-grids .coupled-legend {display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;}
+#coupled-pre-cap-grids .coupled-legend button {border:0;background:transparent;color:var(--foreground);font:inherit;padding:0;display:flex;align-items:center;gap:5px;}
+#coupled-pre-cap-grids .coupled-tooltip {position:absolute;pointer-events:none;white-space:pre-wrap;background:var(--popover);color:var(--popover-foreground);padding:8px;max-width:270px;z-index:2;}
+</style>
+<script type="application/json" id="coupled-pre-cap-data">@@DATA@@</script>
+<script>
+@@ORBIT_CONTROLS@@
+@@METRIC_SURFACES@@
+(() => {
+  const root=document.getElementById('coupled-pre-cap-grids');
+  const data=JSON.parse(document.getElementById('coupled-pre-cap-data').textContent);
+  const tooltip=root.querySelector('.coupled-tooltip');
+  const state={};
+  const panels=[];
+  const colorProbe=document.createElement('span');colorProbe.hidden=true;root.append(colorProbe);
+  const colors=()=>{
+    const c=t=>{colorProbe.style.color=`var(${t},var(--foreground))`;return getComputedStyle(colorProbe).color;};
+    const fg=c('--foreground');
+    return {fg,border:c('--border'),series:[1,2,3,4].map(i=>c('--viz-series-'+i))};
+  };
+  const visibility=v=>v?.length===4?[v[0],v[2],v[3]]:v?.length===3?v:[true,true,true];
+  const save=()=>{
+    if(window.openai?.setWidgetState) window.openai.setWidgetState({
+      modelContent:{axes:'selected directional tolerance caps in degrees',metrics:Object.fromEntries(panels.map(p=>[p.id,p.item.metrics.filter((m,i)=>p.view.metrics[i]).map(m=>m.key)]))},privateContent:{views:JSON.parse(JSON.stringify(state))}
+    }).catch(()=>{});
+  };
+  for(const item of data){
+    const canvas=document.getElementById(item.id+'-plot'),ctx=canvas.getContext('2d');
+    const valid=item.points.filter(p=>p.success&&p.z!==null);
+    const bounds={x:[Math.min(...item.xs),Math.max(...item.xs)],y:[Math.min(...item.ys),Math.max(...item.ys)],z:[-1,1]};
+    const saved=window.openai?.widgetState?.privateContent?.views?.[item.id];
+    const view=state[item.id]={yaw:-0.85,pitch:0.64,zoom:1,panX:0,panY:0,...saved,visible:visibility(saved?.visible),metrics:coupledMetricSelection(item,saved),metricKeys:item.metrics.map(m=>m.key)};
+    const meta=document.getElementById(item.id+'-meta');
+    meta.setAttribute('aria-live','polite');
+    const legend=document.getElementById(item.id+'-legend');
+    const buttons=[];
+    const entries=[...item.metrics.map((metric,index)=>({label:metric.label+(metric.higher_is_better?' ↑':' ↓'),index,metric:true})),
+      {label:'名义轨迹：变化=0',index:1,metric:false},{label:'各指标最优点 ◆',index:2,metric:false}];
+    for(const entry of entries){
+      const {index,label,metric}=entry;
+      const button=document.createElement('button');button.type='button';button.className='cursor-interaction';
+      const swatch=document.createElement('span');swatch.textContent=metric?'●':index===1?'―':'◆';
+      button.append(swatch,document.createTextNode(label));
+      button.onclick=()=>{const flags=metric?view.metrics:view.visible;flags[index]=!flags[index];view.updatedAt=Math.max(Date.now(),(view.updatedAt||0)+1);tooltip.hidden=true;draw();save();};
+      legend.append(button);buttons.push({button,swatch,...entry});
+    }
+    let width=0,height=0,hits=[];
+    const project=p=>{
+      const nx=(p.x-(bounds.x[0]+bounds.x[1])/2)/(bounds.x[1]-bounds.x[0]||1)*1.6;
+      const ny=(p.y-(bounds.y[0]+bounds.y[1])/2)/(bounds.y[1]-bounds.y[0]||1)*1.6;
+      const nz=(p.z-(bounds.z[0]+bounds.z[1])/2)/(bounds.z[1]-bounds.z[0]||1)*1.15;
+      const a=nx*Math.cos(view.yaw)-ny*Math.sin(view.yaw),b=nx*Math.sin(view.yaw)+ny*Math.cos(view.yaw);
+      // Positive pitch looks from above; smaller depth is nearer the camera.
+      const vertical=nz*Math.cos(view.pitch)+b*Math.sin(view.pitch),depth=b*Math.cos(view.pitch)-nz*Math.sin(view.pitch);
+      const scale=Math.min(width*0.28,height*0.32)*view.zoom;
+      return {x:width/2+a*scale+view.panX,y:height/2-vertical*scale+view.panY,depth};
+    };
+    const line=(a,b,color,alpha=1)=>{
+      const p=project(a),q=project(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.strokeStyle=color;ctx.globalAlpha=alpha;ctx.lineWidth=1;ctx.stroke();ctx.globalAlpha=1;
+    };
+    const text=(value,p,color,dx=0,dy=0)=>{const q=project(p);ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';
+      const half=ctx.measureText(value).width/2+4;ctx.fillText(value,Math.max(half,Math.min(width-half,q.x+dx)),Math.max(9,Math.min(height-9,q.y+dy)));};
+    function draw(){
+      const theme=colors();ctx.clearRect(0,0,width,height);hits=[];
+      const display=coupledMetricLayers(item,view.metrics);bounds.z=display.bounds;
+      canvas.dataset.metrics=item.metrics.filter((m,i)=>view.metrics[i]).map(m=>m.key).join(',');
+      canvas.dataset.zLabel=display.label;
+      meta.textContent=`Opt 10 Hz · 2° 网格 · 成功 ${valid.length}/${item.points.length} · ${display.label} · 名义：`+
+        display.layers.map(m=>`${m.label} ${m.nominal.toPrecision(5)} ${m.unit}`).join('；')+` · ${item.fixed}`+
+        (display.unavailable.length?' · 名义值为零，无法叠加：'+display.unavailable.join('、'):'');
+      canvas.dataset.yaw=String(view.yaw);canvas.dataset.pitch=String(view.pitch);canvas.dataset.zoom=String(view.zoom);
+      ctx.font='12px system-ui';
+      for(const {button,swatch,index,metric} of buttons){
+        const active=(metric?view.metrics:view.visible)[index];
+        swatch.style.color=metric?theme.series[index]:theme.fg;button.style.opacity=active?'1':'0.45';
+        button.setAttribute('aria-pressed',String(active));
+      }
+      const [xmin,xmax]=bounds.x,[ymin,ymax]=bounds.y,[zmin,zmax]=bounds.z;
+      // Neutral structural grid and axis frame, drawn in the same 3D coordinates.
+      for(let i=0;i<=4;i++){
+        const x=xmin+(xmax-xmin)*i/4,y=ymin+(ymax-ymin)*i/4,z=zmin+(zmax-zmin)*i/4;
+        line({x,y:ymin,z:zmin},{x,y:ymax,z:zmin},theme.border,0.7);
+        line({x:xmin,y,z:zmin},{x:xmax,y,z:zmin},theme.border,0.7);
+        line({x:xmin,y:ymax,z},{x:xmax,y:ymax,z},theme.border,0.6);
+        line({x:xmax,y:ymin,z},{x:xmax,y:ymax,z},theme.border,0.6);
+      }
+      const faces=[];
+      for(const layer of display.layers) for(let i=0;i<item.mesh.i.length;i++){
+        const corners=[layer.points[item.mesh.i[i]],layer.points[item.mesh.j[i]],layer.points[item.mesh.k[i]]];
+        faces.push({corners,color:theme.series[layer.colorIndex],alpha:display.relative?0.18:0.27});
+      }
+      if(view.visible[1]) faces.push({corners:[{x:xmin,y:ymin,z:0},{x:xmax,y:ymin,z:0},{x:xmax,y:ymax,z:0},{x:xmin,y:ymax,z:0}],color:theme.fg,alpha:0.08});
+      const objects=faces.map(face=>({...face,kind:'face',depth:face.corners.reduce((s,p)=>s+project(p).depth,0)/face.corners.length}));
+      for(const layer of display.layers){
+        for(const p of layer.points) objects.push({kind:'point',point:p,layer,color:theme.series[layer.colorIndex],depth:project(p).depth});
+        if(layer.best&&view.visible[2]) objects.push({kind:'best',point:layer.best,layer,color:theme.series[layer.colorIndex],depth:project(layer.best).depth-0.00001});
+      }
+      objects.sort((a,b)=>b.depth-a.depth);
+      for(const object of objects){
+        if(object.kind==='face'){
+          const pts=object.corners.map(project);ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();
+          ctx.fillStyle=object.color;ctx.globalAlpha=object.alpha;ctx.fill();ctx.strokeStyle=object.color;ctx.lineWidth=0.6;ctx.stroke();ctx.globalAlpha=1;
+        }else{
+          const p=object.point,q=project(p),best=object.kind==='best';
+          if(q.x<5||q.x>width-5||q.y<5||q.y>height-5)continue;
+          ctx.strokeStyle=object.color;ctx.fillStyle=ctx.strokeStyle;
+          ctx.lineWidth=best?2:1.3;ctx.globalAlpha=1;ctx.beginPath();
+          if(best){ctx.moveTo(q.x,q.y-7);ctx.lineTo(q.x+7,q.y);ctx.lineTo(q.x,q.y+7);ctx.lineTo(q.x-7,q.y);ctx.closePath();ctx.fill();}
+          else{ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill();}
+          ctx.globalAlpha=1;hits.push({p,q,layer:object.layer});
+        }
+      }
+      const origin={x:xmin,y:ymin,z:zmin};
+      line(origin,{x:xmax,y:ymin,z:zmin},theme.fg);line(origin,{x:xmin,y:ymax,z:zmin},theme.fg);line(origin,{x:xmin,y:ymin,z:zmax},theme.fg);
+      const outward=end=>{const a=project(origin),b=project(end),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+        let x=-dy/len,y=dx/len;if(x*((a.x+b.x)/2-width/2)+y*((a.y+b.y)/2-height/2)<0){x=-x;y=-y;}return {x,y};};
+      const xoffset=outward({x:xmax,y:ymin,z:zmin}),yoffset=outward({x:xmin,y:ymax,z:zmin});
+      const ticks=width<440?3:4;
+      for(let i=0;i<=ticks;i++){
+        const x=xmin+(xmax-xmin)*i/ticks,y=ymin+(ymax-ymin)*i/ticks,z=zmin+(zmax-zmin)*i/ticks;
+        text(x.toFixed(0),{x,y:ymin,z:zmin},theme.fg,xoffset.x*14,xoffset.y*14);
+        text(y.toFixed(0),{x:xmin,y,z:zmin},theme.fg,yoffset.x*14,yoffset.y*14);
+        text(z.toFixed(3),{x:xmin,y:ymin,z},theme.fg,-27,0);
+      }
+      text(item.axes[0]+' 容差上限 (°)',{x:(xmin+xmax)/2,y:ymin,z:zmin},theme.fg,xoffset.x*52,xoffset.y*52);
+      text(item.axes[1]+' 容差上限 (°)',{x:xmin,y:(ymin+ymax)/2,z:zmin},theme.fg,yoffset.x*52,yoffset.y*52);
+      text(display.label,{x:xmin,y:ymin,z:zmax},theme.fg,15,-22);
+      if(view.visible[2]&&display.layers.length===1&&display.layers[0].best){
+        const layer=display.layers[0],q=project(layer.best);ctx.fillStyle=theme.fg;ctx.textAlign=q.x>width*0.7?'right':'left';
+        ctx.fillText(layer.label+'最优 Δ='+layer.best.z.toPrecision(4),q.x+(q.x>width*0.7?-12:12),q.y-12);
+      }
+    }
+    const resize=()=>{width=canvas.parentElement.clientWidth;height=Math.min(560,Math.max(420,width*0.78));const dpr=window.devicePixelRatio||1;canvas.width=width*dpr;canvas.height=height*dpr;canvas.style.height=height+'px';ctx.setTransform(dpr,0,0,dpr,0,0);draw();};
+    const hover=event=>{
+      const box=canvas.getBoundingClientRect(),x=event.clientX-box.left,y=event.clientY-box.top;
+      const hit=hits.reduce((best,h)=>{const d=(h.q.x-x)**2+(h.q.y-y)**2;return d<best.d?{...h,d}:best;},{d:225});
+      if(!hit.p){tooltip.hidden=true;return;}
+      const p=hit.p,m=hit.layer,rawDelta=p.v-m.nominal;
+      tooltip.textContent=`${item.axes[0]} 容差上限：${p.x.toFixed(2)}°\n${item.axes[1]} 容差上限：${p.y.toFixed(2)}°\n${m.label}：${p.v.toPrecision(6)} ${m.unit}\n名义：${m.nominal.toPrecision(6)} ${m.unit}\n变化：${rawDelta.toPrecision(5)} ${m.unit}\n相对变化：${p.relative===null?'名义值为零，未定义':p.relative.toFixed(3)+'%'}\n${m.higher_is_better?'越大越好':'越小越好'} · 任务成功`;
+      tooltip.hidden=false;const rb=root.getBoundingClientRect();
+      tooltip.style.left=Math.max(0,Math.min(root.clientWidth-tooltip.offsetWidth,event.clientX-rb.left+12))+'px';
+      tooltip.style.top=Math.max(0,event.clientY-rb.top-tooltip.offsetHeight-12)+'px';
+    };
+    const controls=bindCoupledOrbitControls(canvas,view,()=>{tooltip.hidden=true;draw();},hover,save,()=>({width,height}));
+    canvas.onpointerleave=()=>{if(!controls.isDragging())tooltip.hidden=true;};
+    new ResizeObserver(resize).observe(canvas.parentElement);panels.push({draw,view,controls,item,id:item.id});resize();
+  }
+  window.addEventListener('openai:set_globals',e=>{
+    const views=e.detail?.globals?.widgetState?.privateContent?.views;if(!views)return;
+    for(const p of panels){
+      const incoming=views[p.id];
+      // Ignore stale save echoes and all remote state while the user is dragging.
+      if(!incoming||p.controls.isDragging()||(incoming.updatedAt||0)<(p.view.updatedAt||0))continue;
+      Object.assign(p.view,incoming);
+      p.view.visible=visibility(incoming.visible);
+      p.view.metrics=coupledMetricSelection(p.item,incoming);
+      p.view.metricKeys=p.item.metrics.map(m=>m.key);
+      p.view.pitch=Math.max(-Math.PI/2+0.08,Math.min(Math.PI/2-0.08,p.view.pitch));
+      p.draw();
+    }
+  });
+  new MutationObserver(()=>panels.forEach(p=>p.draw())).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+})();
+</script>

@@ -46,9 +46,15 @@ rollouts all call the single public `PresetSimulationBackend` in
 `tasktol.simulation.preset_runtime`. Tasks provide configuration, targets, and
 evaluator implementations; they do not provide execution loops. The backend
 owns interpolation, joint-reference tracking, gripper motion, MuJoCo stepping,
-and evaluator scheduling. Playback speed is an input to that backend; it is not
-a separate execution implementation. All four paths use the same task-specific
-controller joint bounds. Any actual robot/table or robot/self geometry contact
+and evaluator scheduling. UI playback speed changes only the wall-clock
+scheduler: each display frame executes more or fewer complete calls to this
+same backend, with the original physics timestep, 10 Hz action stream,
+interpolation, gripper speed, and optimizer budget. It never merges trajectory
+frames or multiplies command velocities. The UI's `Simulation speed ×` field
+(and `--simulation-speed-scale`, also available as `--teleop-speed-scale`)
+controls this presentation multiplier; hardware throughput may limit the
+achieved rate. Headless `--no-viewer` execution remains unthrottled. All four
+paths use the same task-specific controller joint bounds. Any actual robot/table or robot/self geometry contact
 (`contact.dist <= 0`) is a terminal collision in every path; penetration depth
 is retained only as diagnostic data and is never a failure threshold.
 
@@ -77,6 +83,17 @@ contacts. The same evaluator is used to filter demonstrations and score
 benchmark policies. Benchmark aggregation adds completion rate, collision
 rate, elapsed time, joint movement, velocity, acceleration, jerk,
 manipulability, and pose error.
+
+The standard comparison table always begins with four metrics in this order:
+**joint speed, joint acceleration, Yoshikawa manipulability mY, and σmin**.
+All four use the full optimized 10 Hz command trajectory. Speed is mean L2
+joint increment divided by `TELEOP_DT`; acceleration is the mean L2 backward
+second difference over valid samples. mY is the mean clipped Yoshikawa value
+from the full Jacobian, and σmin is the full-trajectory minimum of its smallest
+singular value. `standard_kinematic_metrics` extracts these values into
+`standard_metrics`. Completion, solver timing, rejection counts, jerk, pose
+errors and other sampling domains are supplementary information.
+Definitions and field mappings are in [the benchmark documentation](../tasktol/benchmark/README.md#四个标准指标).
 
 For a recorded sequence `q_0, ..., q_T`, acceleration uses the backward second
 difference
@@ -111,7 +128,42 @@ per-seed paired change between strict and tolerance conditions.
 
 ## Current optimizer boundary
 
-Only the single-step constrained IPOPT path is active. The `block_sqp` package
-remains in the repository for historical experiments and future work, but its
-runtime entry points are explicitly marked disabled and no current UI,
-benchmark, or collector invokes them.
+Single-step constrained IPOPT remains the default. Presets can use
+`--preset-horizon 10` in the UI or `BenchmarkEnvironmentConfig.preset_horizon=10`
+in offline diagnostics. Both enter `solve_stage_relative_target` and
+`IpoptIK.solve`. A Block is optimized once, then all H joint targets are executed
+in order at 10 Hz through `PresetSimulationBackend`. There is no reoptimization
+inside the block. Stage boundaries truncate H; a one-knot block uses single-step
+IPOPT. All block knots must pass nonlinear feasibility before execution begins.
+Each consumed command is checked against the live constraints without solving
+again. Failure ends the preset in both UI and offline execution via the shared
+`PresetSimulationBackend.optimizer_should_abort` rule; the last command is held.
+
+Each knot gets its action-integrated nominal target, real-time nominal frame,
+and predicted action EMA. The current physical stage handoff and accepted
+spatial release are frozen and transported to future targets. The shared
+per-knot objective includes EMA release, and squared joint motion couples
+neighboring knots. The future accepted release is not simulated in the window.
+
+Warm starts initialize the next block by extrapolating the last joint increment
+of the previous completed block, clipped to joint limits. With
+`--no-block-warm-start` or `block_warm_start=False`, all knots start at the last
+accepted command. Warm starts reuse primal values only; executed commands own
+physical motion history. Cancellation clears pending knots without resetting
+that history. UI speed changes take effect at the next block boundary.
+
+Defaults remain 20 iterations and 95 ms CPU time per solve. The seed 11 full
+block diagnostic uses explicit `--ipopt-max-iterations 100 --ipopt-max-time 0.95`
+to obtain feasible complete blocks; its budget must be stated with the results.
+`solver_called`, `block_horizon`, and `block_knot_index` distinguish optimization
+from cached execution in every recorded frame. Solver timing summaries include
+only actual optimization calls.
+
+
+### 训练任务接近距离
+
+训练任务最后一次下降前的预留距离统一使用
+`tasktol.tasks.planning.types.PREGRASP_CLEARANCE_M`（0.05 m）。
+共用抓取、两种扶瓶和白板按抓取位姿计算；按钮按补偿夹爪几何后的
+未按压接触位姿沿表面法向计算，包含其 0.018 m 精细接近段。
+搬运、提起和扶瓶翻转的避碰高度由各任务另外计算。

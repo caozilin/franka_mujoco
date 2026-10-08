@@ -172,9 +172,24 @@ class BenchmarkEnvironmentConfig:
         tuple[float, float, float, float, float, float],
         tuple[float, float, float, float, float, float],
     ] | None = None
+    oracle_pre_rx_limit_rad: float | None = None
+    # Isolate one semantic subtask; the remaining oracle stages stay strict.
+    oracle_release_subtask_index: int | None = None
+    preset_horizon: int = 1
+    block_warm_start: bool = True
     ipopt_settings: IpoptSettings = IpoptSettings()
 
     def __post_init__(self) -> None:
+        if self.oracle_release_subtask_index is not None and (
+            not isinstance(self.oracle_release_subtask_index, int)
+            or isinstance(self.oracle_release_subtask_index, bool)
+            or self.oracle_release_subtask_index < 0
+        ):
+            raise ValueError("oracle_release_subtask_index must be a nonnegative integer")
+        if self.oracle_pre_rx_limit_rad is not None and not 0.0 <= self.oracle_pre_rx_limit_rad <= math.pi:
+            raise ValueError("oracle_pre_rx_limit_rad must be in [0, pi]")
+        if self.preset_horizon < 1:
+            raise ValueError("preset_horizon must be positive")
         get_robot_spec(self.robot_uid)
         if self.width <= 0 or self.height <= 0 or self.width * 3 != self.height * 4:
             raise ValueError("Benchmark RGB images must use a positive 4:3 resolution")
@@ -454,6 +469,7 @@ class MuJoCoVLABenchmarkEnvironment:
             model, controller_handles,
             self.config.ipopt_settings,
             self.config.objective_settings,
+            block_warm_start=self.config.block_warm_start,
         )
         self._rotation_release_state = RotationReleaseState(
             rotation_for_joint=lambda q: self.ik.kinematics.evaluate(
@@ -589,6 +605,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 profiles_rad=profiles,
                 initial_rotation_vector=home_rotation_vector,
                 stage_tolerance_limits_rad=limits,
+                episode_seed=self.case.seed,
             )
             first = self._ground_truth_stage_plan
             self._ground_truth_tolerance_bounds = {
@@ -639,7 +656,14 @@ class MuJoCoVLABenchmarkEnvironment:
             target_rotation[:, 0], target_rotation[:, 1],
         ))
         frame_code = heading_code(target_rotation)
-        bounds = stage.rotation.rotation_tolerance_bounds_rad
+        bounds = stage.rotation.rotation_tolerance_bounds_rad.copy()
+        if (
+            self.config.oracle_release_subtask_index is not None
+            and runtime_subtask_index != self.config.oracle_release_subtask_index
+        ):
+            bounds[:] = 0.0
+        if phase is ManipulationPhase.PREGRASP and self.config.oracle_pre_rx_limit_rad is not None:
+            bounds[:2] = np.minimum(bounds[:2], self.config.oracle_pre_rx_limit_rad)
         return {
             "phase": phase.key,
             "subtask_index": runtime_subtask_index,
@@ -956,7 +980,7 @@ class MuJoCoVLABenchmarkEnvironment:
     def mark_timeout(self) -> None:
         self._timed_out = True
 
-    def step(self, action: PolicyStep | np.ndarray) -> tuple[dict[str, Any], bool]:
+    def step(self, action: PolicyStep | np.ndarray, *, future_actions: tuple[np.ndarray, ...] = ()) -> tuple[dict[str, Any], bool]:
         if self._cached_observation is None or self._cached_raw is None:
             raise RuntimeError("Benchmark environment has not been reset")
         if self._final_result is not None:
@@ -1042,6 +1066,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 self._rotation_release_state,
                 self.active_dofs,
                 tolerance_frame_mode=self.config.tolerance_frame_mode,
+                future_actions=future_actions[:self.config.preset_horizon - 1],
             )
         optimized_pose = self.ik.kinematics.evaluate(
             joint_target,
@@ -1164,6 +1189,13 @@ class MuJoCoVLABenchmarkEnvironment:
                 "elapsed_ms": float(diagnostics.elapsed_ms),
                 "publishable": bool(diagnostics.feasible),
                 "controller_mode": diagnostics.controller_mode,
+                "block_window_feasible": diagnostics.block_window_feasible,
+                "block_first_knot_feasible": diagnostics.block_first_knot_feasible,
+                "block_warm_start_used": diagnostics.block_warm_start_used,
+                "block_seed_source": diagnostics.block_seed_source,
+                "horizon": diagnostics.block_horizon,
+                "solver_called": diagnostics.solver_called,
+                "block_knot_index": diagnostics.block_knot_index,
                 "position_residual": float(diagnostics.position_residual),
                 "strict_rotation_residual": float(
                     diagnostics.strict_rotation_residual,
@@ -1264,7 +1296,10 @@ class MuJoCoVLABenchmarkEnvironment:
         # early-failure policy (for example prohibited robot collisions).
         # Stop as soon as either terminal condition becomes true so a VLA is
         # not asked for actions after the task has already finished.
-        terminated = bool(
+        optimizer_aborted = self.simulation_backend.optimizer_should_abort(diagnostics)
+        if optimizer_aborted:
+            self._override_reason = "optimizer_failure"
+        terminated = optimizer_aborted or bool(
             self.config.terminate_on_evaluation
             and (self.evaluator.success or self.evaluator.should_abort)
         )

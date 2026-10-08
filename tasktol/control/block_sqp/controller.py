@@ -22,9 +22,9 @@ from .types import BlockSQPDiagnostics, BlockSQPSettings, BlockStageReference
 
 
 class BlockSQPIK:
-    """Archived whole-stage optimizer; not used by the maintained runtime."""
+    """Direct-joint Block optimizer used by the shared IPOPT runtime."""
 
-    MAINTAINED = False
+    MAINTAINED = True
 
     _RANGED_KINDS = {
         TaskKind.RANGE,
@@ -82,6 +82,7 @@ class BlockSQPIK:
         stage_references: tuple[BlockStageReference | None, ...],
         *,
         jacobian: bool,
+        rotation_release_steps: tuple | None = None,
     ) -> tuple[
         ConstraintValues,
         tuple[np.ndarray, np.ndarray] | None,
@@ -174,6 +175,14 @@ class BlockSQPIK:
                 )
                 if jacobian else None
             )
+            release_step = None if rotation_release_steps is None else rotation_release_steps[knot]
+            if release_step is not None:
+                from ..ipopt.controller import rotation_release_error_and_jacobian
+                error[3:], rotation_jacobian = rotation_release_error_and_jacobian(
+                    self.kinematics, state, release_step,
+                )
+                if jacobian:
+                    pose_jacobian = np.vstack((state.jacobian[:3], rotation_jacobian))
             anchor_jacobian = None
             if jacobian and reference is not None:
                 anchor = reference.anchor_knot
@@ -216,8 +225,8 @@ class BlockSQPIK:
             for axis in range(3, 6):
                 task = knot_tasks[axis]
                 value = float(error[axis])
-                if task.kind is TaskKind.SPECIFIC:
-                    residual = value - task.goal
+                if task.kind is TaskKind.SPECIFIC or (release_step is not None and not release_step.mask[axis - 3]):
+                    residual = value if release_step is not None else value - task.goal
                     equality_values.append(residual)
                     rotation_residual = max(rotation_residual, abs(residual))
                     if pose_jacobian is not None:
@@ -230,8 +239,10 @@ class BlockSQPIK:
                             )
                         equality_rows.append(row)
                 elif task.kind in self._RANGED_KINDS:
-                    if np.isfinite(task.lower):
-                        inequality_values.append(value - task.lower)
+                    lower = task.lower if release_step is None else release_step.effective_lower_limits[axis - 3]
+                    upper = task.upper if release_step is None else release_step.effective_upper_limits[axis - 3]
+                    if np.isfinite(lower):
+                        inequality_values.append(value - lower)
                         if pose_jacobian is not None:
                             row = np.zeros(flat.size)
                             row[knot * dof:(knot + 1) * dof] = pose_jacobian[axis]
@@ -241,8 +252,8 @@ class BlockSQPIK:
                                     anchor_jacobian[axis - 3]
                                 )
                             inequality_rows.append(row)
-                    if np.isfinite(task.upper):
-                        inequality_values.append(task.upper - value)
+                    if np.isfinite(upper):
+                        inequality_values.append(upper - value)
                         if pose_jacobian is not None:
                             row = np.zeros(flat.size)
                             row[knot * dof:(knot + 1) * dof] = -pose_jacobian[axis]
@@ -283,6 +294,7 @@ class BlockSQPIK:
         previous_q2: np.ndarray | None = None,
         axis_tasks: Sequence[Sequence[AxisTask]] | None = None,
         stage_references: Sequence[BlockStageReference | None] | None = None,
+        rotation_release_steps: Sequence | None = None,
     ) -> tuple[np.ndarray, BlockSQPDiagnostics]:
         """Run one configured Block IPOPT epoch from an explicit plan."""
         horizon = len(targets)
@@ -339,6 +351,12 @@ class BlockSQPIK:
                 raise ValueError(
                     "BlockSQP stage anchors must precede the referenced knot",
                 )
+        release_steps = None if rotation_release_steps is None else tuple(rotation_release_steps)
+        if release_steps is not None:
+            if len(release_steps) != horizon:
+                raise ValueError("Every Block knot needs a release step")
+            if any(reference is not None for reference in references):
+                raise ValueError("Frozen release steps cannot use decision-dependent stage anchors")
         lower = np.tile(self.handles.joint_lower, horizon)
         upper = np.tile(self.handles.joint_upper, horizon)
         seed = np.clip(plan.reshape(-1), lower, upper)
@@ -356,6 +374,7 @@ class BlockSQPIK:
             self.settings.ipopt.derivative_epsilon,
             self.settings.ipopt.expensive_gradient_refresh_rad,
             references,
+            release_steps,
         )
         seed_cost, seed_parts = objective.evaluate(seed, include_breakdown=True)
         cache: dict[
@@ -373,6 +392,7 @@ class BlockSQPIK:
                     frame_tuple,
                     references,
                     jacobian=True,
+                    rotation_release_steps=release_steps,
                 )
             return cache[key]
 

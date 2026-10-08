@@ -207,6 +207,7 @@ def _run_episode(
         handles,
         scene=experiment_task.scene,
         task=experiment_task.task,
+        episode_seed=seed,
         # The production annotation schema caps labels at 30 degrees. This
         # benchmark only reuses its stable coordinate frame; the experimental
         # SQP bounds below are intentionally the requested +/-45 degrees.
@@ -224,6 +225,7 @@ def _run_episode(
         data,
         position,
         rotation,
+        episode_seed=seed,
     )
     targets = _pre_targets(executor, position, rotation)
     active = np.concatenate((np.ones(3, dtype=bool), ~mask))

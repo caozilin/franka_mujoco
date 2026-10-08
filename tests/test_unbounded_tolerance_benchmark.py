@@ -22,7 +22,7 @@ def test_task_selection_and_seed_generation_are_deterministic() -> None:
     )
     assert episode_seeds(42, 4) == episode_seeds(42, 4)
     assert len(set(episode_seeds(42, 4))) == 4
-    assert len(training_tasks()) == 24
+    assert len(training_tasks()) == 25
     assert {task.task_id for task in training_tasks()} >= {
         "geometry_plate_box_upright_stable",
         "press_button",

@@ -82,6 +82,7 @@ def _run(task_id: str, seed: int, release: bool) -> None:
             environment.data,
             position,
             rotation,
+            episode_seed=seed,
         )
         actions = tuple(executor.actions)
         release_starts = [

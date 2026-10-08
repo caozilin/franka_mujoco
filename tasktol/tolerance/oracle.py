@@ -257,6 +257,7 @@ def precompute_dataset_oracle_tolerance(
     profiles_rad: Mapping[str, object],
     initial_rotation_vector: np.ndarray | None = None,
     stage_tolerance_limits_rad: tuple[float, float] | None = None,
+    episode_seed: int = -1,
 ) -> PlannedTaskTolerance:
     """Recreate dataset endpoint annotations before a policy rollout.
 
@@ -276,7 +277,7 @@ def precompute_dataset_oracle_tolerance(
         else _vector3(initial_rotation_vector, "initial rotation-vector reference")
     )
     planner = PresetTaskExecutor(model, handles)
-    planner.start(task, scene, data, position, rotation)
+    planner.start(task, scene, data, position, rotation, episode_seed=episode_seed)
     frames = planner.frames
     return plan_dataset_oracle_tolerance_from_frames(
         model,

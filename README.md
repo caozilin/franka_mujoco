@@ -55,14 +55,24 @@ secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
 `EMA release` (default `0.1`), which scales
 the loss on only that frame's extra tolerance release. Acceleration and jerk
 are evaluation metrics only, not optimization losses. The whole-stage
-Block optimizer is retained as an archived experimental module and is currently
-disabled in the runtime, UI, benchmarks, and data collection.
+Block optimizer is available for presets via `--preset-horizon 10`: one solve
+produces a feasible whole block, then all H targets are executed in order
+through the same runtime as single-step control. For the seed 11 diagnostic,
+use `--ipopt-max-iterations 100 --ipopt-max-time 0.95`; defaults remain
+20 iterations and 95 ms per solve.
 The former conditioning objective (`w_c`) is suspended: it is absent from the
 UI and maintained CLI, and maintained execution paths reject attempts to
 enable it. Its low-level implementation remains only for historical tests.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
+
+The UI's **Simulation speed ×** changes playback relative to wall time.
+At 5×, it executes more complete simulation steps between display updates;
+the trajectory, 10 Hz controller, physics timestep, gripper speed, and solver
+budget stay identical to 1×. Use `--simulation-speed-scale 1` to start at 1×
+(`--teleop-speed-scale` is retained as an alias). The achieved playback rate
+depends on available computation; headless execution remains unthrottled.
 
 Headless smoke test:
 
@@ -134,6 +144,11 @@ For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
 placement and grasp/planning perturbations.
 
+Scripted goal perturbations use one cached Gaussian draw per episode, semantic
+node and axis, with rejection outside ±2σ. Descent and lift inherit pickup XY;
+inactive yaw axes stay zero. The parameters and destination classification are
+documented in [semantic goal perturbations](docs/semantic_goal_perturbations.md).
+
 Dataset collection defaults to no environmental interference and accepts
 `--environment-randomization-probability 0.5` for deterministic per-episode
 mixtures of randomized and nominal environments.
@@ -162,6 +177,10 @@ view of the actual trajectory, nominal and stage targets, EE/tolerance frames,
 rotational bounds, actions, joints, phases, gripper state, and optimizer data.
 Clicking any time-series chart seeks both videos to the corresponding frame.
 
+## 标准评估指标
+
+控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
+
 ## Architecture
 
 Scripted skills may use absolute Cartesian frames while planning, but those
@@ -170,8 +189,9 @@ dataset collection, headless rollout, counterfactual simulation and controller
 benchmarks all advance one persistent reference pose from those increments.
 Their actuator interpolation, joint-reference tracking, gripper motion,
 MuJoCo step, and evaluator hooks are implemented once in
-`tasktol.simulation.preset_runtime.PresetSimulationBackend`; playback speed is
-only a backend input and task modules do not own rollout loops.
+`tasktol.simulation.preset_runtime.PresetSimulationBackend`; UI playback speed
+only changes wall-clock scheduling of these complete backend steps, and task
+modules do not own rollout loops.
 After each tolerance-aware solve, only legal ranged-axis FK release is merged
 into that reference; position and Specific-axis solver residuals are never fed
 back. Rotation increments are always left-multiplied; tool-frame UI input is

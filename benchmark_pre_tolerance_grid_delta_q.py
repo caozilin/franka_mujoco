@@ -352,6 +352,7 @@ def _run_episode(task: ExperimentTask, seed: int, output_dir: Path) -> dict[str,
         handles,
         scene=task.scene,
         task=task.task,
+        episode_seed=seed,
         profiles_rad={phase.key: ground_truth[phase] for phase in _STABLE_PHASES},
     )
     frames = {
@@ -369,7 +370,7 @@ def _run_episode(task: ExperimentTask, seed: int, output_dir: Path) -> dict[str,
         for phase in _STABLE_PHASES
     }
     executor = PresetTaskExecutor(model, handles)
-    executor.start(task.task, task.scene, data, position, rotation)
+    executor.start(task.task, task.scene, data, position, rotation, episode_seed=seed)
     targets, phases = _full_targets_and_phases(executor.actions, position, rotation)
 
     full_caps = tuple(45.0 if value else 0.0 for value in masks[ManipulationPhase.PREGRASP])

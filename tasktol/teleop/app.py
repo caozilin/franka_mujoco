@@ -19,12 +19,10 @@ from ..config import (
     DEFAULT_MAX_PHYSICS_TIMESTEP,
     DOF_LABELS,
     GRIPPER_TRAVEL_TIME,
-    scaled_solver_time_budget,
     TELEOP_DT,
     VIEWER_REFRESH_HZ,
 )
 from ..control.ipopt import (
-    MAX_CONSECUTIVE_SOLVER_FAILURES,
     IpoptIK,
     IpoptSettings,
 )
@@ -32,6 +30,7 @@ from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator
+from ..tasks.catalog import WIPE_WHITEBOARD_TASK
 from ..tasks.evaluation.types import TaskEvaluator
 from ..tasks.phases import (
     ManipulationPhase,
@@ -64,6 +63,7 @@ from ..geometry import (
 from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
 from .ui import KeyboardPanel
+from .playback import SimulationPlaybackClock
 from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
@@ -75,8 +75,10 @@ from ..tolerance.runtime import (
     advance_reference_pose,
     rebase_rotation_subtask,
     solve_stage_relative_target,
+    preset_stage_lookahead,
 )
 from ..tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
     TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
 )
 from ..tolerance.context import (
@@ -86,7 +88,7 @@ from ..tolerance.context import (
     resolve_planned_subtask_tolerances,
     resolve_task_tolerance_context,
 )
-from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager
+from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager, WHITEBOARD_SCENE
 from ..simulation.layouts import (
     CustomLayout,
     apply_custom_layout,
@@ -108,6 +110,20 @@ from ..data.task_sets import (
 from ..simulation.randomization.table import TableRandomizer
 from .windows import schedule_mujoco_viewer_placement
 from .layout_visualization import append_placement_region
+
+
+def _restore_robot_home_for_scene_reset(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: RobotHandles,
+) -> None:
+    """Restore the planning start before resolving reset-episode tolerances."""
+    set_home(model, data, handles)
+    set_gripper_fully_open(model, data, handles)
+    data.qvel[handles.dof_ids] = 0.0
+    data.qacc[handles.dof_ids] = 0.0
+    data.qacc_warmstart[handles.dof_ids] = 0.0
+    mujoco.mj_forward(model, data)
 
 
 def _project_world_to_image(
@@ -422,6 +438,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         ),
         objective_settings,
         diagnose_conditioning_gradient=False,
+        block_warm_start=not args.no_block_warm_start,
     )
     objective_settings = ipopt_ik.objective_settings
     joint_target = robot_spec.home_q.copy()
@@ -483,6 +500,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_target_position=home_position,
         initial_loss_profile=initial_loss_profile,
         initial_sqp_loss_weights=initial_sqp_loss_weights,
+        initial_playback_scale=args.teleop_speed_scale,
     )
     if panel is not None and args.auto_execute_preset:
         panel.configure_automated_run(
@@ -511,10 +529,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     gripper_speed = abs(robot_spec.gripper_open_ctrl - robot_spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_dt = float(model.opt.timestep)
     teleop_accumulator = TELEOP_DT
-    telemetry_accumulator = TELEOP_DT
     gripper_phase_accumulator = TELEOP_DT
-    ui_poll_interval = 1.0 / VIEWER_REFRESH_HZ
-    ui_poll_accumulator = ui_poll_interval
+    playback_speed_scale = float(args.teleop_speed_scale)
+    playback_clock = SimulationPlaybackClock(physics_dt, VIEWER_REFRESH_HZ)
+    last_ui_render_time = -math.inf
     cached_snapshot = None
     started = time.monotonic()
     diagnostics = None
@@ -529,11 +547,21 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     preset_evaluator: TaskEvaluator | None = None
     preset_evaluator_frame = 0
     preset_result_status: str | None = None
-    active_tolerance_frame_mode = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
+    active_tolerance_frame_mode = TOLERANCE_FRAME_MODE_REALTIME_NOMINAL
     trajectory_recorder = TrajectoryRecorder()
     trajectory_previous_q = data.qpos[handles.qpos_ids].copy()
     active_scene_name = scene_manager.current_name
     active_scene_choice = initial_scene_choice or active_scene_name
+    scene_evaluator: TaskEvaluator | None = None
+
+    def reset_scene_evaluator() -> None:
+        nonlocal scene_evaluator
+        scene_evaluator = (
+            create_task_evaluator(active_scene_name, WIPE_WHITEBOARD_TASK, model, data)
+            if active_scene_name == WHITEBOARD_SCENE else None
+        )
+
+    reset_scene_evaluator()
     evaluation_commanded = False
     task_gripper_closed = False
     scripted_phase = ManipulationPhase.PREGRASP
@@ -646,6 +674,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         scene_manager, data, creation_baseline,
                         robot=robot_spec.uid, restore_variant=False,
                     )
+                    reset_scene_evaluator()
                     creation_layout = capture_creation_layout(snapshot.domain_seed)
                     retained_custom_layout = creation_layout
                 elif command.kind == "export" and command.name:
@@ -667,6 +696,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     apply_custom_layout(
                         scene_manager, data, imported, robot=robot_spec.uid,
                     )
+                    reset_scene_evaluator()
                     creation_baseline = capture_creation_layout(imported.source_seed)
                     retained_custom_layout = creation_baseline
                     creation_layout = creation_baseline if snapshot.creation_mode else None
@@ -788,7 +818,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             "scene_choice": active_scene_choice,
             "robot": robot_spec.uid,
             "seed": args.domain_seed,
-            "speed_scale": args.teleop_speed_scale,
+            "speed_scale": playback_speed_scale,
+            "speed_scale_semantics": "wall_clock_playback_only",
+            "simulation_time_s": float(data.time),
+            "physics_timestep_s": physics_dt,
             "sqp_loss_argument": args.sqp_loss,
             "sqp_loss_profile": ipopt_ik.loss_profile,
             "sqp_loss_weights": active_profile_loss_weights(),
@@ -852,6 +885,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal active_subtask_index, scripted_phase
         nonlocal live_release_loss_multipliers, live_nominal_action_ema
         preset_task.cancel(reason)
+        ipopt_ik.discard_block_plan()
         active_subtask_index = 0
         scripted_phase = ManipulationPhase.PREGRASP
         # A cancelled preset is a new manual-control context. Do not carry
@@ -861,10 +895,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         live_nominal_action_ema.fill(np.nan)
         stop_preset_evaluation()
 
-    def step() -> bool:
+    def step(*, poll_ui: bool = False, render_ui: bool = False) -> bool:
         nonlocal active_dofs, rotation_in_base, home_hold, joint_target, joint_command, gripper_ctrl
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
-        nonlocal teleop_accumulator, telemetry_accumulator, gripper_phase_accumulator, ui_poll_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
+        nonlocal teleop_accumulator, gripper_phase_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal active_scene_name, active_scene_choice, task_gripper_closed
         nonlocal scripted_phase
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
@@ -876,6 +910,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal preset_evaluation_active, preset_evaluation_remaining_s
         nonlocal preset_evaluator, preset_evaluator_frame
         nonlocal active_tolerance_frame_mode
+        nonlocal playback_speed_scale, last_ui_render_time
         nonlocal preset_result_status
         nonlocal active_subtask_index
         nonlocal live_release_loss_multipliers
@@ -889,16 +924,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         reset = False
         reset_scene = False
         toggled: tuple[int, ...] = ()
-        teleop_speed_scale = 1.0
         if panel is not None:
-            ui_poll_accumulator += physics_dt
-            ui_refreshed = (
-                cached_snapshot is None
-                or ui_poll_accumulator + 1e-12 >= ui_poll_interval
-            )
+            ui_refreshed = cached_snapshot is None or poll_ui
             if ui_refreshed:
                 snapshot = panel.snapshot()
-                ui_poll_accumulator %= ui_poll_interval
                 # Cache continuous controls only. One-shot UI events must be
                 # consumed exactly once rather than replayed at 1 kHz.
                 cached_snapshot = replace(
@@ -989,18 +1018,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         update_prediction=False,
                     )
             rotation_in_base = snapshot.rotation_in_base
-            teleop_speed_scale = snapshot.teleop_speed_scale
-            # IPOPT is the sole maintained constrained optimizer.
-            if ui_refreshed:
-                ipopt_max_time = scaled_solver_time_budget(
-                    ipopt_time_budget,
-                    teleop_speed_scale,
-                )
-                if ipopt_ik.settings.max_cpu_time_s != ipopt_max_time:
-                    ipopt_ik.settings = replace(
-                        ipopt_ik.settings,
-                        max_cpu_time_s=ipopt_max_time,
-                    )
+            playback_speed_scale = snapshot.teleop_speed_scale
+            # Playback changes only wall-clock scheduling. The optimizer keeps
+            # the same iteration and CPU budget at every presentation speed.
             if ui_refreshed:
                 set_wrist_camera_calibration(
                     model,
@@ -1052,6 +1072,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     scene_manager, data, retained_custom_layout,
                     robot=robot_spec.uid, restore_variant=False,
                 )
+                reset_scene_evaluator()
                 creation_layout = (
                     retained_custom_layout if snapshot.creation_mode else None
                 )
@@ -1128,6 +1149,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             snapshot.domain_seed,
                             map_directory=args.reachability_map_dir,
                         )
+                reset_scene_evaluator()
                 light_randomizer.apply(
                     model, light_randomizer.sample(effective_domain_seed),
                 )
@@ -1146,6 +1168,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     scene_manager, data, creation_layout,
                     robot=robot_spec.uid, restore_variant=False,
                 )
+                reset_scene_evaluator()
             if snapshot.creation_mode != creation_mode_previous:
                 creation_mode_previous = snapshot.creation_mode
                 refresh_creation_selection()
@@ -1166,6 +1189,26 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 cancel_preset("cancelled by robot change")
                 requested_robot = snapshot.robot_uid
                 return False
+            if reset_scene:
+                # Resolve endpoints from the reset robot pose, not the last
+                # episode's released pose. Restore the UI phase before using
+                # its limits so Post/Release cannot configure the new PRE.
+                _restore_robot_home_for_scene_reset(model, data, handles)
+                scripted_phase = ManipulationPhase.PREGRASP
+                active_subtask_index = 0
+                pregrasp_limits = panel.reset_episode_tolerance()
+                snapshot = replace(
+                    snapshot,
+                    active_stage=0,
+                    gripper_closed=False,
+                    rotation_tolerance_rad=pregrasp_limits,
+                )
+                release_context_prefix = (
+                    active_scene_choice,
+                    snapshot.preset_task_name,
+                    0,
+                )
+                cached_snapshot = None
             tolerance_context_key = (
                 active_scene_name,
                 snapshot.preset_task_name,
@@ -1194,6 +1237,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         snapshot.preset_task_name,
                         current_position,
                         current_rotation,
+                        episode_seed=snapshot.domain_seed,
                     )
                 except (RuntimeError, ValueError, KeyError) as error:
                     panel.preset_task_status(
@@ -1202,6 +1246,24 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     previous_tolerance_context_key = tolerance_context_key
                 else:
                     panel.apply_task_tolerance_context(resolved_context)
+                    cached_snapshot = None
+                    if reset_scene:
+                        # The snapshot was captured before reset; publish the
+                        # newly resolved PRE mask in this same physics step.
+                        active_dofs = panel.active_dofs.copy()
+                        snapshot = replace(
+                            snapshot,
+                            active_dofs=active_dofs,
+                            tolerance_target_position=(
+                                resolved_context.pregrasp.target_position.copy()
+                            ),
+                            rotation_tolerance_target=(
+                                resolved_context.pregrasp.target_rotation.copy()
+                            ),
+                            rotation_tolerance_frame=(
+                                resolved_context.pregrasp.tolerance_frame.copy()
+                            ),
+                        )
                     for stage_index, resolved_stage in (
                         (0, resolved_context.pregrasp),
                         (2, resolved_context.postgrasp),
@@ -1270,12 +1332,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     preset_task.start(
                         snapshot.preset_task_name, active_scene_name, data,
                         current_position, current_rotation,
+                        episode_seed=snapshot.domain_seed,
                     )
-                    preset_evaluator = create_task_evaluator(
-                        active_scene_name,
-                        snapshot.preset_task_name,
-                        model,
-                        data,
+                    preset_evaluator = (
+                        scene_evaluator
+                        if active_scene_name == WHITEBOARD_SCENE
+                        else create_task_evaluator(
+                            active_scene_name, snapshot.preset_task_name,
+                            model, data,
+                        )
                     )
                     preset_evaluator_frame = 0
                     preset_result_status = None
@@ -1349,12 +1414,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             trajectory_recorder.recording = False
             evaluation_recorder.stop()
             rotational_tolerance.reset_intent()
-            set_home(model, data, handles)
-            set_gripper_fully_open(model, data, handles)
-            data.qvel[handles.dof_ids] = 0.0
-            data.qacc[handles.dof_ids] = 0.0
-            data.qacc_warmstart[handles.dof_ids] = 0.0
-            mujoco.mj_forward(model, data)
             target.position, target.rotation = (
                 home_position.copy(),
                 home_rotation.copy(),
@@ -1367,6 +1426,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             interpolation_goal = robot_spec.home_q.copy()
             interpolation_elapsed = TELEOP_DT
             gripper_ctrl = robot_spec.gripper_open_ctrl
+            gripper_closed = False
             task_gripper_closed = False
             home_hold = True
             trajectory_previous_q = robot_spec.home_q.copy()
@@ -1518,9 +1578,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     # frame per controller tick; feedback-gating each frame
                     # can repeat it for up to 0.6 s under grasp load and turn
                     # a nominal 0.1 s step into a visible pause.
-                    task_action = preset_task.rate_scaled_trajectory_action(
-                        teleop_speed_scale,
-                    )
+                    task_action = preset_task.trajectory_action()
                     if (
                         preset_evaluation_active
                         and task_action is not None
@@ -1603,6 +1661,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         and panel.closed != task_gripper_closed
                     ):
                         panel.set_gripper(task_gripper_closed)
+                        cached_snapshot = None
                     evaluation_commanded = True
                 elif replay_step is not None:
                     _apply_target_action(
@@ -1613,7 +1672,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     gripper_closed = replay_step.gripper_closed
                     evaluation_commanded = True
                 else:
-                    raw_action = teleop_speed_scale * action_from_pressed(pressed, TELEOP_DT)
+                    raw_action = action_from_pressed(pressed, TELEOP_DT)
                     raw_action = action_in_base_frame(
                         raw_action, target.rotation, rotation_in_base,
                     )
@@ -1663,6 +1722,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     release_state,
                     active_dofs,
                     tolerance_frame_mode=active_tolerance_frame_mode,
+                    future_actions=(
+                        preset_stage_lookahead(
+                            preset_task, 1.0, scripted_phase, args.preset_horizon,
+                        ) if task_action is not None else ()
+                    ),
                 )
                 if args.diagnostics_output is not None:
                     diagnostic_trace.append({
@@ -1728,8 +1792,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     })
                 if (
                     preset_cycle
-                    and diagnostics.consecutive_failures
-                    >= MAX_CONSECUTIVE_SOLVER_FAILURES
+                    and simulation_backend.optimizer_should_abort(diagnostics)
                 ):
                     cancel_preset("optimizer_failure")
                     preset_result_status = "failed: optimizer_failure"
@@ -1784,6 +1847,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 teleop_accumulator -= TELEOP_DT
 
+        active_evaluator = (
+            preset_evaluator if preset_evaluator is not None else scene_evaluator
+        )
         physics_step = simulation_backend.step_physics(
             tracker=joint_tracker,
             joint_command=joint_command,
@@ -1793,8 +1859,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             gripper_ctrl=gripper_ctrl,
             gripper_closed=gripper_closed,
             gripper_speed=gripper_speed,
-            speed_scale=teleop_speed_scale,
-            evaluator=preset_evaluator,
+            speed_scale=1.0,
+            evaluator=active_evaluator,
             frame_index=preset_evaluator_frame,
         )
         joint_command = physics_step.joint_command
@@ -1821,9 +1887,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         gripper_phase_accumulator += physics_dt
         if gripper_phase_accumulator + 1e-12 >= TELEOP_DT:
             gripper_phase_accumulator %= TELEOP_DT
-            if preset_evaluator is not None:
+            if active_evaluator is not None:
                 simulation_backend.observe_frame(
-                    preset_evaluator, gripper_closed, preset_evaluator_frame,
+                    active_evaluator, gripper_closed, preset_evaluator_frame,
                 )
                 preset_evaluator_frame += 1
             phase_observation = gripper_phase_classifier.update_from_data(
@@ -1833,16 +1899,23 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             )
             active_subtask_index = phase_observation.subtask_index
             if panel is not None:
+                previous_panel_stage = panel.active_stage
                 panel.set_gripper_phase(phase_observation)
+                if panel.active_stage != previous_panel_stage:
+                    # Programmatic phase changes take effect at the same
+                    # simulation step, regardless of the display batch size.
+                    cached_snapshot = None
 
         if preset_evaluation_remaining_s is not None:
             preset_evaluation_remaining_s -= physics_dt
             if preset_evaluation_remaining_s <= 1e-12:
                 stop_preset_evaluation(finalize_task=True)
 
-        telemetry_accumulator += physics_dt
-        if panel is not None and telemetry_accumulator + 1e-12 >= TELEOP_DT:
-            telemetry_accumulator %= TELEOP_DT
+        if (
+            panel is not None and render_ui
+            and time.monotonic() - last_ui_render_time >= TELEOP_DT
+        ):
+            last_ui_render_time = time.monotonic()
             position, rotation = ee_pose(data, handles)
             # Goal error bars track the current optimized reference target,
             # not the fixed stage target, and the rotational part is shown as
@@ -1940,8 +2013,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         return True
 
     if args.no_viewer:
+        next_ui_poll = started
         while args.duration is None or time.monotonic() - started < args.duration:
-            if not step():
+            now = time.monotonic()
+            refresh_ui = now >= next_ui_poll
+            if refresh_ui:
+                next_ui_poll = now + 1.0 / VIEWER_REFRESH_HZ
+            if not step(poll_ui=refresh_ui, render_ui=refresh_ui):
                 break
         if panel is not None:
             panel.close()
@@ -1961,23 +2039,23 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             }
         return None
 
-    steps_per_frame = max(1, int(round((1.0 / VIEWER_REFRESH_HZ) / physics_dt)))
-    simulated_frame_dt = steps_per_frame * physics_dt
     if panel is not None:
         stop_requested = False
         while panel.running:
             if args.duration is not None and time.monotonic() - started >= args.duration:
                 break
             frame_started = time.monotonic()
-            for _ in range(steps_per_frame):
-                if not step():
+            steps_per_frame, wall_frame_dt = playback_clock.frame(playback_speed_scale)
+            for index in range(steps_per_frame):
+                if not step(poll_ui=index == 0, render_ui=index == steps_per_frame - 1):
                     stop_requested = True
                     break
             if stop_requested:
                 break
-            remaining = simulated_frame_dt - (time.monotonic() - frame_started)
+            remaining = wall_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:
                 time.sleep(remaining)
+        write_diagnostic_trace()
         panel.close()
         if main_renderer is not None:
             main_renderer.close()
@@ -2080,8 +2158,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             if args.duration is not None and time.monotonic() - started >= args.duration:
                 break
             frame_started = time.monotonic()
-            for _ in range(steps_per_frame):
-                if not step():
+            steps_per_frame, wall_frame_dt = playback_clock.frame(playback_speed_scale)
+            for index in range(steps_per_frame):
+                if not step(poll_ui=index == 0, render_ui=index == steps_per_frame - 1):
                     stop_requested = True
                     break
             if stop_requested:
@@ -2093,7 +2172,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         viewer.user_scn, base_user_geom_count,
                     )
             viewer.sync()
-            remaining = simulated_frame_dt - (time.monotonic() - frame_started)
+            remaining = wall_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:
                 time.sleep(remaining)
     if panel is not None:
@@ -2132,7 +2211,11 @@ def parse_args() -> argparse.Namespace:
             "initial seeded object layout. The scene and robot must match."
         ),
     )
-    parser.add_argument("--teleop-speed-scale", type=float, default=5.0)
+    parser.add_argument(
+        "--teleop-speed-scale", "--simulation-speed-scale",
+        dest="teleop_speed_scale", type=float, default=5.0,
+        help="Simulation playback relative to wall time; preserves motion and physics.",
+    )
     parser.add_argument("--diagnostics-output", type=Path, default=None)
     parser.add_argument("--scene", choices=SceneManager.UI_NAMES, default=GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, help="Load exactly one UI-visible object scene into the isolated worker.")
     parser.add_argument("--scene-group", choices=scene_groups(), default=TRAINING_TASK_GROUP, help="Initial first-level scene collection shown in the UI.")
@@ -2163,6 +2246,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--ipopt-max-time", type=float, default=0.095,
         help="Per-update IPOPT CPU-time budget in seconds; set 0 to disable.",
+    )
+    parser.add_argument(
+        "--preset-horizon", type=int, choices=(1, 10), default=1,
+        help="Preset IPOPT horizon: 1 for single step, 10 for one solve followed by execution of all Block knots.",
+    )
+    parser.add_argument(
+        "--no-block-warm-start", action="store_true",
+        help="Initialize every Block window from the last accepted joint command.",
     )
     parser.add_argument(
         "--sqp-loss",

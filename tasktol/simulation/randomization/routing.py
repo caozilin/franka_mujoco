@@ -17,7 +17,8 @@ class RandomizationSeedRouting:
     Object identity and layout define the task case and always use
     ``episode_seed``. Table pose, RGB camera and lighting are
     visual/environment interference and collectively use ``-1`` when that
-    interference is disabled. Scripted motion planning is deterministic.
+    interference is disabled. Semantic goal perturbations use the episode
+    seed and are deterministic for that episode, independently of environment.
     """
 
     episode_seed: int
@@ -63,4 +64,5 @@ class RandomizationSeedRouting:
             "front_camera_seed": self.environment_seed,
             "lighting_seed": self.environment_seed,
             "object_layout_seed": self.object_layout_seed,
+            "semantic_goal_seed": int(self.episode_seed),
         }

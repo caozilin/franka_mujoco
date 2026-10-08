@@ -1,4 +1,4 @@
-"""Authoritative 15/6/3 training taxonomy and public instructions."""
+"""Authoritative 15/7/3 training taxonomy and public instructions."""
 
 from __future__ import annotations
 
@@ -22,14 +22,14 @@ from tasktol.tolerance.context import long_task_subtask_stage_rotation_masks
 
 EXPECTED_COUNTS = {
     GEOMETRIC_BASIS_SUBCATEGORY: 15,
-    CONTEXTUAL_SUBCATEGORY: 6,
+    CONTEXTUAL_SUBCATEGORY: 7,
     MULTI_SUBTASK_SUBCATEGORY: 3,
 }
 
 
 def test_training_catalog_has_exact_15_6_3_taxonomy() -> None:
     tasks = training_tasks()
-    assert len(tasks) == 24
+    assert len(tasks) == 25
     assert Counter(scene.subcategory for scene, _ in tasks) == EXPECTED_COUNTS
     assert all(
         len(training_tasks_for_subcategory(category)) == count

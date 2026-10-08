@@ -102,7 +102,7 @@ legacy `--placement-difficulty` option.
 
 Batch mode always uses only tasks whose metadata belongs to the selected
 robot. Without a collected dataset, the equivalent built-in catalogue contains
-24 Panda tasks and 15 Geometric Basis Tasks each for xArm7 and UR5e.
+25 Panda tasks and 15 Geometric Basis Tasks each for xArm7 and UR5e.
 Single-task mode
 is intentionally broader. It first prefers real metadata for that robot, then
 another robot's matching metadata, and finally the built-in registration. For
@@ -228,8 +228,22 @@ each 10 Hz row.
 The active single-step secondary objective has two weights: `Δq²` and
 nominal-action EMA scaling of only that
 cycle's extra tolerance release (default `0.1`).
-Acceleration and jerk are recorded for evaluation only. Whole-stage Block
-optimization is currently disabled.
+Acceleration and jerk are recorded for evaluation only. Preset diagnostics can
+use optional Block optimization (`preset_horizon=10`): optimize once and then
+execute all H targets at 10 Hz. Stage boundaries truncate the block. UI presets use the same solve via
+`uv run python main.py --preset-horizon 10`.
+
+To reproduce the real-time nominal frame comparison for the lying cylinder
+in the white target area, seed 11, with both pre Rx bounds set to zero:
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run python benchmark_realtime_block.py --record-media --output analysis_results/realtime_block_seed11_new
+```
+
+The two methods share Δq² weight 1, EMA-release weight 0.1, 20 IPOPT iterations
+and a 95 ms CPU budget. Other declared axes retain symmetric 30° bounds.
+Each condition writes metrics and main/wrist videos through the existing
+benchmark environment and canonical physics backend.
 The former conditioning objective (`w_c`) is suspended and maintained runtime
 and benchmark paths reject attempts to enable it.
 
@@ -379,6 +393,28 @@ nominal action, B VLA output, and B nominal action. Each output row is selected
 from the action block covering the corresponding A or B frame. The displayed
 offset is always `B with-tolerance frame - A no-tolerance frame`.
 
+## 四个标准指标
+
+项目的控制器与轨迹对比表固定按 **速度、加速度、mY、σmin** 的顺序首先展示四项指标。主表统一使用完整的 **10 Hz 优化命令轨迹**（`trajectory_metric_domains.optimized_10hz`），包括求解拒绝后保持的命令。实际反馈或滤波轨迹可单独展示，并明确采样域。成功、求解耗时、拒绝帧、jerk 和位置误差作为辅助信息展示。
+
+| 指标 | 定义与单位 | 已有结果字段 | `standard_metrics` 字段 |
+|---|---|---|---|
+| 速度 | 有效关节差分的 L2 范数均值，rad/s | `mean_joint_movement_rad / TELEOP_DT` | `velocity_rad_s` |
+| 加速度 | 有效关节二阶差分的 L2 范数均值，rad/s² | `mean_joint_acceleration_rad_s2` | `acceleration_rad_s2` |
+| mY | 全轨迹 Yoshikawa 可操作度均值 | `mean_manipulability` | `mY` |
+| σmin | 完整 Jacobian 最小奇异值的全轨迹最小值 | `minimum_sigma_min_full` | `sigma_min` |
+
+设轨迹有 N 个关节向量 `q_0, ..., q_(N-1)`，`dt = TELEOP_DT = 0.1 s`：
+
+- 速度：`mean(||(q_t - q_(t-1)) / dt||₂)`，有 N−1 个有效样本。
+- 加速度：`mean(||(q_t - 2*q_(t-1) + q_(t-2)) / dt²||₂)`，有 N−2 个有效样本。初始化缺失样本不补零。
+- mY：对各命令结点计算 `sqrt(max(det(J Jᵀ), 0))`，按当前实现截断到 `[0, 1]` 后取均值。
+- σmin：先对每个结点的 J 做 SVD，再取整条轨迹上的最小值；多 episode 汇总取各 episode 最小值的均值。
+
+J 是末端位置和旋转的完整 6×DOF Jacobian，使用当前 MuJoCo 原始尺度；mY 与 σmin 保留这一尺度约定。主表使用完整 J，不替换为删除释放轴后的任务 Jacobian，也不使用优化器的归一化 σmin。mY 越大、σmin 越大，可操作性越好；速度和加速度需结合任务成功及相同任务时长解释。缺失 σmin 标为缺失，不当作 0。
+
+统一提取入口是 `tasktol.benchmark.metrics.standard_kinematic_metrics`。`benchmark_geometry_metric_diagnostics.py` 将四项写入 `standard_metrics`；实时 Block 对比脚本首先打印它们并生成四项主表。关节增量（rad）必须除以 0.1 s 后才能显示为速度（rad/s）。
+
 ## Geometric kinematic diagnostics
 
 The standard multi-rate evaluator records the full-Jacobian minimum singular
@@ -392,3 +428,137 @@ is better. The specialized `benchmark_geometry_metric_diagnostics.py` reports
 the same metric for each condition and includes strict-versus-release
 seed-paired changes. It is computed only at optimized waypoints (no SVD on the
 high-frequency feedback path) and adds no solver loss term.
+
+
+### H=10 with and without warm starts
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run python benchmark_realtime_block.py --compare-warm-start --record-media --output analysis_results/realtime_block_warm_cold_new
+```
+
+This runs single step, H=10 initialized by extrapolating the last joint
+increment of the previous completed block, and H=10 initialized at the last
+accepted joint command. A block is solved once and executed in full. Warm
+starts reuse primal values only. All knots must be feasible before executing
+the block; a rejected block ends the preset in both UI and offline execution.
+The seed source and block knot index are recorded per frame.
+
+The default 20-iteration/95 ms budget stops both seed 11 Block conditions at
+the third block. A complete-rollout diagnostic can explicitly increase the
+per-block budget while leaving defaults unchanged:
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run python benchmark_realtime_block.py --compare-warm-start --record-media --ipopt-max-iterations 100 --ipopt-max-time 0.95 --output analysis_results/realtime_block_complete_new
+```
+
+Use `--tolerance-frame-mode stage_endpoint` for the same three conditions in
+the stage target coordinate system; the default is `realtime_nominal`. The
+report and comparison JSON record the selected coordinate system. For example:
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run python benchmark_realtime_block.py --compare-warm-start --record-media --tolerance-frame-mode stage_endpoint --ipopt-max-iterations 100 --ipopt-max-time 0.95 --output analysis_results/stage_endpoint_block_complete_new
+```
+
+Report the chosen budget, actual optimization count and executed frame count
+alongside the four standard metrics. Failed partial trajectories must be marked
+as partial; they cannot be compared directly with completed trajectories.
+
+For UI presets, append `--no-block-warm-start` to `--preset-horizon 10` to
+select initialization from the last accepted command.
+
+### 全开 30° 成功率测试（不搜索容差）
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 uv run python benchmark_full_tolerance_success.py --workers 10 --seeds 100 --output analysis_results/full30_success_20260927_300seeds
+```
+
+仅运行竖直圆柱到白区、竖直长方体到白区、球到 tray 三个训练任务，
+每个任务 seed 0–99 各一次，共 300 次，默认 Panda、实时名义坐标系、
+H=1、仅关节增量平方损失（EMA release=0）。PRE/POST 中任务声明可释放的
+各方向均为双边 30°，其余方向保持严格；不启用标注专用的 5mm 限制。
+使用 `benchmark_geometry_metric_diagnostics._run_condition` 的共享正式执行链，
+不运行 strict 对照、不搜索定量容差。10 个独立进程各限制为一个计算线程。
+
+任务判定成功且所有优化器帧均可发布才计成功。求解拒绝计失败；运行异常
+单独记为 `runtime_error`，不得解释为物理不可达。每个 seed 的 `result.json`
+保留执行结果、配置和失败原因，`summary.json` 保存数量和 seed 列表，
+`manifest.json` 保存完整实验范围。相同配置可恢复，已有结果不重复模拟。
+
+普通任务的机器人接触失败只依据 MuJoCo 原生接触列表中距离不大于 0 的
+接触，不再用几何距离查询的零值代替接触。只有容差标注显式启用正的
+安全距离阈值时才额外查询距离（当前为 5mm）。距离记录器同时校验最近点
+输出和世界坐标包围盒的分离下界，剔除相隔很远却返回零距离的异常查询。
+诊断结果中的 `task_evaluation` 保存接触几何对、发生时刻及最终判定详情。
+修改接触规则后的复核结果应保存到新的目录，不复用旧规则的缓存。
+
+使用 `--task-set remaining` 测试当前注册表中除上述三个任务之外的全部训练
+任务（包括稳定性变体、多子任务和白板任务），每个任务独立使用 seed 0–99；
+`--task-set all` 覆盖全部训练任务。默认 `original` 仍只运行最初三个任务。
+任务清单在启动时固定到 manifest，统计按所选清单计算，不包含 unseen 任务
+或自定义导入布局。全开指任务声明允许释放的 PRE/POST 轴，不覆盖严格轴。
+
+同一入口可用 `--condition strict --task-set all` 对全部训练任务运行无容差
+轨迹；仍采用相同的速度损失、优化器预算、接触规则和执行后端。strict 的
+PRE/POST 容差均为零，须保存到单独目录，不能混用全开 30° 的缓存。
+
+无容差/30° 速度比较使用 `analyze_strict_full30_velocity.py` 配对相同
+任务与 seed。速度是优化后 10Hz 关节轨迹的平均 L2 速度（rad/s），越低越好。
+仅两次都成功且速度有效的配对计入“30° 更差比例”的分母；无容差失败、
+30° 失败或缺失速度均单列，不能拿部分轨迹作比较。报告保存每个 seed 的
+速度、差值、相对变化及是否纳入统计。
+注意：旧诊断字段 `stage_tolerance_bounds_deg` 是任务规划所附的参考容差
+资料；strict 执行模式为 off，不能以该字段判断实际释放。实际释放应查看
+`release_statistics`，本批 2,500 条 strict 轨迹各方向累积释放量均为零。
+
+本批复现实验命令：
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 uv run python benchmark_full_tolerance_success.py --condition strict --task-set all --workers 10 --seeds 100 --output analysis_results/strict_all_training_20260928_2500seeds
+uv run python analyze_strict_full30_velocity.py --strict-root analysis_results/strict_all_training_20260928_2500seeds --release-original-root analysis_results/full30_success_20260927_300seeds --release-recheck-root analysis_results/full30_success_20260927_300seeds/contact_rule_recheck --release-remaining-root analysis_results/full30_remaining_training_20260927_2200seeds --output analysis_results/strict_all_training_20260928_2500seeds/full30_velocity_comparison.json
+```
+
+[本批 30°/无容差实验报告](../../experiment_records/2026-09-28_training_full30_vs_strict/report_zh.md)
+列出原始数据地址、全部 25 个任务的成功/失败及速度对比，并按 30° 失败率
+从高到低排列任务；报告还列出各退化任务的代表 seed。
+
+### 自定义布局六维 PRE 网格与逐维拟合
+
+`benchmark_custom_layout_pre_grid.py` 对全部保存的训练任务布局先运行全开
+30°，以 PRE 的 `[Rx-, Rx+, Ry-, Ry+, Rz-, Rz+]` 过程中释放峰值向下取整
+建立可配置分度的完整笛卡尔网格。默认 5°、10 个工作进程、标注用 5mm
+阈值，POST 保持任务声明允许方向 30°。即使全开运行失败，也保留其 PRE
+统计量并继续搜索。速度最优组合仅从成功完整轨迹中选择。
+
+同时采集其余五维为 0°、其余五维为 30° 的两组逐维扫描；实际有效上限
+相同的点复用，失败点速度置 null。加性模型只读取逐维扫描数据，再用
+完整网格评价预测最优组合是否可执行以及速度差距。
+
+[2026-10-07 实验报告](../../experiment_records/2026-10-07_custom_layout_pre_grid/report_zh.md)
+列出 12 个布局的网格最优值、两组扫描数据地址和拟合结果。
+
+### 长任务按子任务统计 PRE 搜索规模
+
+`benchmark_subtask_pre_search_cost.py` 分别测量长任务中每个语义子任务，
+每次只将选中子任务的任务声明 PRE/POST 轴设为双边 30°，其余子任务
+保持零容差。沿用 `benchmark_full_tolerance_success.py` 的共享执行链、
+实时名义坐标系、仅速度损失及接触判失败规则，不执行联合网格搜索。
+
+```bash
+uv run python benchmark_subtask_pre_search_cost.py --seeds 100 --workers 10 --output analysis_results/subtask_pre_search_cost_20261007
+```
+
+三个长任务共 7 个子任务、700 次模拟；其余 22 个单任务复用之前的
+100-seed 数据。`pre_search_cost_report.json` 保存各子任务六方向峰值、
+5° 对齐上限、有效维数和联合组合数，长任务总次数为各子任务组合数之和。
+未到达的 PRE 标记为 unknown/null，不计作一个全零组合；已到达但中途
+失败的 PRE 保留已观测峰值，并记录是否完成 PRE。每个子任务的原始结果
+位于 `subtask_XX/任务ID/seed_XXX/result.json`，搜索规模位于同目录的
+`pre_search_cost.json`。脚本支持断点复用，`--analyze-only` 仅重新汇总。
+
+2026-10-07 重采完成：700 个长任务子任务 PRE 均观测完整，无缺失，
+并复用 2,200 个单任务记录，共 2,900 个独立 PRE 实例。5° 联合网格
+共 55,076 个组合；其中开盖—放梨—盖盖 18,315、苹果后香蕉→tray
+8,083、黄红紫堆叠 602，其余 22 个任务合计 28,076。最高有效方向数为
+4（球→tray），没有 5/6 维实例。联合网格加两组逐维曲线及起始点，
+去重后共 81,094 个组合。完整统计及各任务最大 seed 见
+`analysis_results/subtask_pre_search_cost_20261007/pre_search_cost_report.json`。

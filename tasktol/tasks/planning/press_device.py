@@ -12,11 +12,11 @@ from .pick_place import (
     append_rest_to_rest_motion,
     gripper_close_dwell_ticks,
 )
-from .types import MotionLimits, TaskFrame
+from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
 
 
-_APPROACH_CLEARANCE_M = 0.090
 _HOVER_CLEARANCE_M = 0.018
+_APPROACH_CLEARANCE_M = 0.090
 # A Cartesian command must continue beyond the nominal slide range so all
 # supported joint-space controllers maintain contact through the full stroke.
 # The articulated joint and contact solver determine the physical endpoint.
@@ -244,7 +244,11 @@ class PressDevice:
             unpressed_contact
             + outward_normal * _HOVER_CLEARANCE_M
         )
-        approach = hover + outward_normal * _APPROACH_CLEARANCE_M
+        approach = (
+            unpressed_contact + outward_normal * PREGRASP_CLEARANCE_M
+            if self.root_prefix == "press_button_"
+            else hover + outward_normal * _APPROACH_CLEARANCE_M
+        )
         press_depth = 0.90 * travel + _PRESS_OVERTRAVEL_M
         if (
             self.root_prefix == "power_strip_"

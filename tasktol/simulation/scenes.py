@@ -77,6 +77,7 @@ CLOSE_CYLINDRICAL_POT_LID_SCENE = "Close Cylindrical Pot Lid"
 CLOSE_HANDLE_POT_LID_SCENE = "Close Handle Pot Lid"
 ROUND_HANDLE_POT_PEAR_SCENE = "Round Handle Pot with Pear"
 BANANA_APPLE_TRAY_SCENE = "Banana and Apple to Tray"
+WHITEBOARD_SCENE = "Whiteboard"
 INDEPENDENT_POT_LID_SCENES = (
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
@@ -296,6 +297,7 @@ class SceneManager:
         "Ball + Paper Placement",
         "Color Block Stack",
         "Rotate Knob",
+        WHITEBOARD_SCENE,
         "Open Pot Lid",
         "Close Pot Lid",
         *GEOMETRY_TRAINING_SCENES,
@@ -318,6 +320,7 @@ class SceneManager:
             ("adjust_bottle_robotwin0",),
             ("adjust_bottle_robotwin1",),
         ),
+        WHITEBOARD_SCENE: (("wipe_board", "board_eraser"),),
         "Click Bell": (
             ("click_bell_base0",),
             ("click_bell_base1",),
@@ -432,6 +435,8 @@ class SceneManager:
     }
     _VARIANT_STREAM_ID = 0x424F54544C455641  # "BOTTLEVA"
     _OBJECTS = (
+        _ObjectState("wipe_board", WHITEBOARD_SCENE),
+        _ObjectState("board_eraser", WHITEBOARD_SCENE, (0.45, 0.45, 0.283, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.59, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_plate", "Blocks"),
