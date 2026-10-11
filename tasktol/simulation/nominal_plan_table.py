@@ -54,8 +54,8 @@ def frame_records(frames):
 def candidate_rotation_summary(frames, initial_rotation):
     """Geodesic Home->grasp plus grasp->release rotation, in degrees.
 
-    This selector currently handles one pick/place cycle. A long-task policy
-    must explicitly choose its scoring scope before using this helper.
+    Each screening entry covers one live pick/place subtask. Long tasks use
+    separate entries and rank each subtask from its own boundary rotation.
     """
     import numpy as np
     from ..geometry import rotation_vector
@@ -245,7 +245,21 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
         initial_rotation = ee_pose(data, handles)[1]
         for index in range(len(entry["observations"]), len(candidates)):
             definition = candidates[index]
-            candidate = build_candidate(index)
+            try:
+                candidate = build_candidate(index)
+            except PlanningInfeasibleError as error:
+                # A template rejected by the task's geometric/IK planner is
+                # a failed candidate, not an aborted table or fake metric.
+                entry["observations"].append(dict(candidate_id=definition["candidate_id"],
+                    feasible=False, trajectory_complete=False, optimizer_feasible=False,
+                    velocity_rad_s=None, total_joint_travel_rad=None,
+                    minimum_clearance_m=None, annotation_5mm_pass=False,
+                    termination_reason="planner_infeasible", hard_failure_reasons=["planner_infeasible"],
+                    planner_message=str(error), physics_steps=0, sampled_frame_indices=[], solved_samples=0,
+                    reference_sha256=None, grasp_rotation_deg=None, placement_rotation_deg=None,
+                    total_rotation_deg=None, selection_score=None))
+                write_record(path, entry)
+                continue
             frames = tuple(candidate["frames"])
             if not frames:
                 raise ValueError("Nominal candidate has no reference frames")

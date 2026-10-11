@@ -96,6 +96,7 @@ from .press_device import PressDevice
 from .pot_lid import ManipulatePotLid
 from .pot_fruit_sequence import RoundHandlePotPearSequence
 from .types import MotionLimits, PreparedTaskPlan, TaskAction, TaskCommand, TaskFrame
+from .nominal_candidates import nominal_candidate_definitions, supports_nominal_selection
 
 
 @lru_cache(maxsize=1)
@@ -263,6 +264,7 @@ class PresetTaskExecutor:
         self._grasp_floor = lambda rotation: -math.inf
         self.active = False
         self.status = "Preset task: idle"
+        self._nominal_configuration = None
 
     @classmethod
     def task_names(cls, scene_name: str) -> tuple[str, ...]:
@@ -298,9 +300,41 @@ class PresetTaskExecutor:
         domain_randomization_enabled: bool = False,
         nominal_cache_only: bool = False,
         prepared_plan: PreparedTaskPlan | None = None,
+        _nominal_candidate_index: int | None = None,
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
+        self._nominal_configuration = dict(scene=scene_name, task=task_name,
+            episode_seed=episode_seed, enabled=nominal_selection_enabled,
+            options=nominal_validation_options,
+            domain_randomization_enabled=domain_randomization_enabled,
+            cache_only=nominal_cache_only)
+        configuration = dict(self._nominal_configuration)
+        if prepared_plan is None and nominal_selection_enabled:
+            candidates = nominal_candidate_definitions(self.model, data, scene_name, task_name)
+            if candidates:
+                from ...simulation.nominal_plan_table import select_nominal_candidate
+
+                def build_candidate(index):
+                    self.start(task_name, scene_name, data, current_position, current_rotation,
+                        episode_seed=episode_seed, nominal_selection_enabled=False,
+                        nominal_validation_options=nominal_validation_options,
+                        domain_randomization_enabled=domain_randomization_enabled,
+                        _nominal_candidate_index=index)
+                    return dict(frames=tuple(self.frames), perturbations=dict(self.perturbations.samples))
+
+                selected_index, table = select_nominal_candidate(
+                    self.model, data, self.handles, scene=scene_name, task=task_name,
+                    episode_seed=episode_seed, candidates=candidates, build_candidate=build_candidate,
+                    planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=0),
+                    options=nominal_validation_options,
+                    domain_randomization_enabled=domain_randomization_enabled,
+                    cache_only=nominal_cache_only)
+                build_candidate(selected_index)
+                self._nominal_configuration = configuration
+                self.last_planning_stats.update(nominal_plan_table=table,
+                                                nominal_plan_tables=[dict(table, subtask_index=0)])
+                return
         self.last_planning_stats = {}
         self.perturbations = EpisodePerturbations(episode_seed)
         self._perturbation_task = task_name
@@ -332,6 +366,7 @@ class PresetTaskExecutor:
             self.frames = list(prepared_plan.frames)
             self.perturbations = EpisodePerturbations(episode_seed, dict(prepared_plan.perturbations))
             self.last_planning_stats = dict(prepared_plan.planning_stats)
+            self._configure_prepared_successors(task_name)
             # Already perturbed, trimmed and validated by the shared planner.
             self.actions = compile_task_actions(self.frames, current_position, current_rotation)
             self.index = 0
@@ -358,6 +393,7 @@ class PresetTaskExecutor:
                 current_position,
                 current_rotation,
                 motion_limits,
+                candidate_index=_nominal_candidate_index,
             ))
             self.last_planning_stats = dict(bottle_planner.last_planning_stats)
             self._compile_actions(current_position, current_rotation)
@@ -448,6 +484,7 @@ class PresetTaskExecutor:
                 current_position,
                 current_rotation,
                 motion_limits,
+                candidate_index=_nominal_candidate_index,
             ))
             self._compile_actions(current_position, current_rotation)
             self.index = 0
@@ -479,9 +516,9 @@ class PresetTaskExecutor:
                     0, data, current_position, current_rotation, motion_limits,
                 ))
                 self._pending_subtask_planners = [
-                    lambda live_data, position, rotation, live_limits, i=i:
+                    lambda live_data, position, rotation, live_limits, i=i, **kwargs:
                     planner.plan_subtask(
-                        i, live_data, position, rotation, live_limits,
+                        i, live_data, position, rotation, live_limits, **kwargs,
                     )
                     for i in range(1, len(planner.order))
                 ]
@@ -516,39 +553,11 @@ class PresetTaskExecutor:
                 self.model,
                 self.handles,
             )
-            if scene_name == GEOMETRY_REGION_CYLINDER_LYING_SCENE and nominal_selection_enabled:
-                from ...simulation.nominal_plan_table import select_nominal_candidate
-                candidates = [dict(candidate_id=f"grasp{index//2}_place{index%2}",
-                    metadata=dict(grasp_index=index//2, placement_index=index%2))
-                    for index in range(4)]
-
-                def build_candidate(index):
-                    self.perturbations = EpisodePerturbations(episode_seed)
-                    self.frames = list(paper_planner.plan(
-                        data, current_position, current_rotation, motion_limits, candidate_index=index,
-                    ))
-                    self._compile_actions(current_position, current_rotation)
-                    return dict(frames=tuple(self.frames),
-                                perturbations=dict(self.perturbations.samples))
-
-                selected_index, table = select_nominal_candidate(
-                    self.model, data, self.handles, scene=scene_name, task=task_name,
-                    episode_seed=episode_seed, candidates=candidates,
-                    build_candidate=build_candidate,
-                    planning_conditions=dict(motion_limits=asdict(motion_limits)),
-                    options=nominal_validation_options,
-                    domain_randomization_enabled=domain_randomization_enabled,
-                    cache_only=nominal_cache_only,
-                )
-                # Always regenerate ONLY the winning targets from live state.
-                # The builder applies deterministic perturbations exactly once.
-                build_candidate(selected_index)
-                self.last_planning_stats = dict(nominal_plan_table=table)
-            else:
-                self.frames = list(paper_planner.plan(
-                    data, current_position, current_rotation, motion_limits,
-                ))
-                self._compile_actions(current_position, current_rotation)
+            self.frames = list(paper_planner.plan(
+                data, current_position, current_rotation, motion_limits,
+                candidate_index=_nominal_candidate_index,
+            ))
+            self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -593,6 +602,7 @@ class PresetTaskExecutor:
                 raise RuntimeError("Whiteboard task requires explicit robot handles")
             self.frames = list(WipeWhiteboard(self.model, self.handles).plan(
                 data, current_position, current_rotation, motion_limits,
+                candidate_index=_nominal_candidate_index,
             ))
             self._compile_actions(current_position, current_rotation)
             self.index = 0
@@ -644,11 +654,12 @@ class PresetTaskExecutor:
             )
             self.frames = list(planner.plan_subtask(
                 0, data, current_position, current_rotation, motion_limits,
+                candidate_index=_nominal_candidate_index,
             ))
             self._pending_subtask_planners = [
-                lambda live_data, position, rotation, live_limits, i=i:
+                lambda live_data, position, rotation, live_limits, i=i, **kwargs:
                 planner.plan_subtask(
-                    i, live_data, position, rotation, live_limits,
+                    i, live_data, position, rotation, live_limits, **kwargs,
                 )
                 for i in range(1, len(planner.order) - 1)
             ]
@@ -707,6 +718,7 @@ class PresetTaskExecutor:
                 current_position,
                 current_rotation,
                 motion_limits,
+                candidate_index=_nominal_candidate_index,
             ))
             self._compile_actions(current_position, current_rotation)
             self.index = 0
@@ -790,13 +802,12 @@ class PresetTaskExecutor:
                     interior_site_name="tray_khaki_medium_interior_site",
                     receptacle_label="tray",
                 )
-                pick, place = selector.select_lying_pick_for_suffix(
-                    data,
-                    picks,
-                    lambda candidate: plate_planner.plan(
-                        data, candidate, motion_limits,
-                    ),
-                )
+                if _nominal_candidate_index is None:
+                    pick, place = selector.select_lying_pick_for_suffix(
+                        data, picks, lambda candidate: plate_planner.plan(data, candidate, motion_limits))
+                else:
+                    pick = picks[_nominal_candidate_index]
+                    place = plate_planner.plan(data, pick, motion_limits)
             else:
                 pick_type = (
                     PickCylinder
@@ -813,7 +824,8 @@ class PresetTaskExecutor:
                         {"object_label": "cube"}
                         if scene_name == GEOMETRY_PLATE_CUBE_SCENE else {}
                     ),
-                ).plan(data, current_position, current_rotation, motion_limits)
+                ).plan(data, current_position, current_rotation, motion_limits,
+                       **({"grasp_index": _nominal_candidate_index} if pick_type is PickBox else {}))
         else:
             pick_type, object_body, object_geom = self._PICK_SPECS[task_name]
             pick = pick_type(
@@ -910,6 +922,66 @@ class PresetTaskExecutor:
             and self.index >= len(self.actions)
         )
 
+    def _configure_prepared_successors(self, task_name):
+        """Prepared UI references must retain live, deferred task semantics."""
+        if task_name in FRUIT_TRAY_SEQUENCE_TASK_SPECS:
+            planner = PlaceFruitSequence(self.model, self.handles, task_name)
+            self._pending_subtask_planners = [
+                lambda d, p, r, limits, i=i, **kwargs: planner.plan_subtask(i, d, p, r, limits, **kwargs)
+                for i in range(1, len(planner.order))]
+        elif task_name in COLOR_BLOCK_STACK_TASKS:
+            planner = StackColoredBlocks(self.model, self.handles, task_name)
+            self._pending_subtask_planners = [
+                lambda d, p, r, limits, i=i, **kwargs: planner.plan_subtask(i, d, p, r, limits, **kwargs)
+                for i in range(1, len(planner.order) - 1)]
+        elif task_name == ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK:
+            planner = RoundHandlePotPearSequence(self.model, self.handles)
+            self._pending_subtask_planners = [planner.plan_pear_subtask, planner.plan_close_subtask]
+        elif task_name == BALL_PLATE_THEN_BLOCK_PAPER_TASK:
+            self._pending_subtask_planners = [PlaceBallThenBlockOnPaper(self.model, self.handles).plan_second_subtask]
+
+    def start_at_subtask(self, task, scene, data, position, rotation, *, subtask_index,
+                         episode_seed, perturbations, domain_randomization_enabled,
+                         nominal_validation_options=None, nominal_cache_only=False):
+        """Prepare one live successor using the same boundary-time planner."""
+        if not supports_nominal_selection(scene, task):
+            raise ValueError("Subtask nominal preparation requires an eligible training task")
+        self.cancel()
+        self._configure_prepared_successors(task)
+        if not 1 <= subtask_index <= len(self._pending_subtask_planners):
+            raise ValueError("Invalid deferred nominal subtask index")
+        self._pending_subtask_planners = self._pending_subtask_planners[subtask_index - 1:]
+        self.subtask_index = subtask_index - 1
+        self._nominal_configuration = dict(scene=scene, task=task, episode_seed=episode_seed,
+            enabled=True, options=nominal_validation_options,
+            domain_randomization_enabled=domain_randomization_enabled, cache_only=nominal_cache_only)
+        self._perturbation_task = task
+        self._end_at_release = (scene, task) in _training_runtime_tasks()
+        self.perturbations = EpisodePerturbations(episode_seed, dict(perturbations))
+        mujoco.mj_forward(self.model, data)
+        self._grasp_floor = grasp_height_floor(self.model, data, self.handles) if episode_seed != -1 else lambda r: -math.inf
+        self.active = True
+        self.plan_next_subtask(data, position, rotation)
+
+    def adopt_next_subtask_plan(self, prepared, data, position, rotation):
+        """Adopt background references without re-solving or re-perturbing."""
+        configuration = self._nominal_configuration or {}
+        if (not self.needs_subtask_plan or prepared.subtask_index != self.subtask_index + 1
+                or prepared.scene != configuration.get('scene') or prepared.task != configuration.get('task')
+                or prepared.robot_uid != self.handles.spec.uid
+                or not np.array_equal(prepared.initial_qpos, data.qpos) or not prepared.frames):
+            raise ValueError("Prepared subtask does not match the current boundary/state")
+        self._pending_subtask_planners.pop(0)
+        self.subtask_index = prepared.subtask_index
+        self.frames = list(prepared.frames)
+        self.actions = compile_task_actions(self.frames, position, rotation)
+        self.perturbations = EpisodePerturbations(configuration['episode_seed'], dict(prepared.perturbations))
+        self.last_planning_stats.setdefault('nominal_plan_tables', []).extend(prepared.planning_stats.get('nominal_plan_tables', []))
+        self.index = self._gate_ticks = 0
+        self._trajectory_credit = 0.
+        self._last_trajectory_command = None
+        self.status = f"Preset task: subtask {self.subtask_index + 1}, running 1/{len(self.frames)}"
+
     def plan_next_subtask(
         self,
         data: mujoco.MjData,
@@ -919,16 +991,42 @@ class PresetTaskExecutor:
         """Build the next segment at its boundary from the current nominal EE pose."""
         if not self.needs_subtask_plan:
             raise RuntimeError("No subtask is waiting for boundary-time planning")
-        planner = self._pending_subtask_planners.pop(0)
+        planner = self._pending_subtask_planners[0]
         mujoco.mj_forward(self.model, data)
-        self.frames = list(planner(
-            data,
-            np.asarray(current_position, dtype=float).copy(),
-            np.asarray(current_rotation, dtype=float).copy(),
-            self._LIMITS,
-        ))
-        self.subtask_index += 1
-        self._compile_actions(current_position, current_rotation)
+        configuration = self._nominal_configuration or {}
+        next_index = self.subtask_index + 1
+        candidates = (nominal_candidate_definitions(self.model, data,
+            configuration['scene'], configuration['task'], next_index)
+            if configuration.get('enabled') else [])
+        samples = dict(self.perturbations.samples)
+
+        def build_candidate(index=None):
+            self.perturbations = EpisodePerturbations(self.perturbations.seed, dict(samples))
+            self.frames = list(planner(data, np.asarray(current_position).copy(),
+                np.asarray(current_rotation).copy(), self._LIMITS,
+                **({"candidate_index": index} if index is not None else {})))
+            self.subtask_index = next_index
+            # Preserve intermediate retraction; trim only the final segment.
+            pending = self._pending_subtask_planners
+            self._pending_subtask_planners = pending[1:]
+            try:
+                self._compile_actions(current_position, current_rotation)
+            finally:
+                self._pending_subtask_planners = pending
+            return dict(frames=tuple(self.frames), perturbations=dict(self.perturbations.samples))
+
+        if candidates:
+            from ...simulation.nominal_plan_table import select_nominal_candidate
+            selected, table = select_nominal_candidate(self.model, data, self.handles,
+                **{key: configuration[key] for key in ('scene', 'task', 'episode_seed',
+                   'options', 'domain_randomization_enabled', 'cache_only')},
+                candidates=candidates, build_candidate=build_candidate,
+                planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=next_index))
+            build_candidate(selected)
+            self.last_planning_stats.setdefault('nominal_plan_tables', []).append(dict(table, subtask_index=next_index))
+        else:
+            build_candidate()
+        self._pending_subtask_planners.pop(0)
         self.index = 0
         self._gate_ticks = 0
         self._trajectory_credit = 0.0

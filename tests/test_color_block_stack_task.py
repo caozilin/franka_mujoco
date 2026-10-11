@@ -69,9 +69,9 @@ def test_cube_size_position_and_yaw_are_seeded_random_variables() -> None:
     assert len(yaws) > 30
 
 
-def test_fixed_order_plans_exactly_two_pick_place_cycles() -> None:
+def test_fixed_order_defers_second_pick_place_cycle_until_boundary() -> None:
     task = COLOR_BLOCK_STACK_TASKS[0]
-    _, _, _, plan, _, _ = _setup_trial(CounterfactualTrialSpec(
+    _, data, _, plan, executor, _ = _setup_trial(CounterfactualTrialSpec(
         scene=SCENE,
         task=task,
         robot_uid="panda",
@@ -85,6 +85,12 @@ def test_fixed_order_plans_exactly_two_pick_place_cycles() -> None:
         if previous.gripper_closed and not current.gripper_closed
     ]
     order = COLOR_BLOCK_STACK_TASK_SPECS[task]
+    assert releases == [f"Release {order[1]} cube"]
+    while not executor.needs_subtask_plan:
+        executor.trajectory_action()
+    executor.plan_next_subtask(data, plan.frames[-1].position, plan.frames[-1].rotation)
+    releases.extend(current.phase for previous, current in zip(executor.frames, executor.frames[1:])
+                    if previous.gripper_closed and not current.gripper_closed)
     assert releases == [
         f"Release {order[1]} cube",
         f"Release {order[2]} cube",

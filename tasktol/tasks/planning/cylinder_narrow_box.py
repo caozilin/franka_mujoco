@@ -106,6 +106,8 @@ class PlaceCylinderInNarrowBox:
         cylinder_name: str,
         box_name: str,
         limits: MotionLimits,
+        *,
+        placement_index: int = 0,
     ) -> tuple[TaskFrame, ...]:
         cylinder_body = _required_id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, cylinder_name,
@@ -126,7 +128,7 @@ class PlaceCylinderInNarrowBox:
         box_rotation = data.xmat[box_body].reshape(3, 3).copy()
         yaw = _horizontal_alignment_delta(
             object_rotation[:, 2], box_rotation[:, 0],
-        )
+        ) + placement_index * math.pi
         cosine, sine = math.cos(yaw), math.sin(yaw)
         yaw_rotation = np.array((
             (cosine, -sine, 0.0),
@@ -241,6 +243,8 @@ class PlaceCylinderInNarrowBox:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         cylinder_name, box_name, _ = _active_pair(
             self.model, self.object_prefix, self.box_prefix,
@@ -258,6 +262,13 @@ class PlaceCylinderInNarrowBox:
             current_rotation,
             limits,
         )
+        if candidate_index is not None:
+            if type(candidate_index) is not int or not 0 <= candidate_index < 2 * len(picks):
+                raise ValueError("Invalid narrow-box candidate index")
+            pick = picks[candidate_index // 2]
+            return (*pick.frames, *self._placement_frames(
+                data, pick, cylinder_name, box_name, limits,
+                placement_index=candidate_index % 2))
         pick, placement = selector.select_lying_pick_for_suffix(
             data,
             picks,

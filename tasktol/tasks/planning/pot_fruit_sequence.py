@@ -42,6 +42,7 @@ class RoundHandlePotPearSequence:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         return PlaceFruit(
             self.model,
@@ -56,6 +57,7 @@ class RoundHandlePotPearSequence:
             limits,
             retract_after_release=True,
             dwell_after_retract=False,
+            candidate_index=candidate_index,
         )
 
     def plan_close_subtask(

@@ -1125,6 +1125,8 @@ class PickBox:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        grasp_index: int | None = None,
     ) -> PickResult:
         center = data.xpos[self.body_id].copy()
         object_rotation = data.xmat[self.body_id].reshape(3, 3).copy()
@@ -1132,6 +1134,11 @@ class PickBox:
         vertical_half_extent = float(np.sum(np.abs(object_rotation[2]) * half_size))
         horizontal_radius = float(np.linalg.norm(half_size[:2]))
         grasp_rotation = self._downward_grasp_rotation(object_rotation, half_size, current_rotation)
+        if grasp_index is not None:
+            rotations = self.grasp_rotations(object_rotation, half_size)
+            if type(grasp_index) is not int or not 0 <= grasp_index < len(rotations):
+                raise ValueError("Invalid box grasp index")
+            grasp_rotation = rotations[grasp_index]
         return _plan_top_pick(
             center, vertical_half_extent, horizontal_radius,
             self.gripper_envelope, grasp_rotation,
@@ -1145,6 +1152,21 @@ class PickBox:
                 + self.gripper_offset_z_adjustment_m
             ),
         )
+
+    @staticmethod
+    def grasp_rotations(object_rotation, half_size):
+        """Both signs of each physically equivalent narrow pinch axis."""
+        axes = (0, 1) if abs(half_size[0] - half_size[1]) < 1e-6 else (int(half_size[1] < half_size[0]),)
+        rotations = []
+        for axis in axes:
+            closing = object_rotation[:, axis].copy()
+            closing[2] = 0.
+            closing /= max(np.linalg.norm(closing), 1e-12)
+            z = np.array((0., 0., -1.))
+            for sign in (1., -1.):
+                y = sign * closing
+                rotations.append(np.column_stack((np.cross(y, z), y, z)))
+        return tuple(rotations)
 
     @staticmethod
     def _downward_grasp_rotation(

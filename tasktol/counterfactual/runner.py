@@ -120,7 +120,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 63
+COUNTERFACTUAL_CACHE_VERSION = 64
 
 
 @dataclass(frozen=True)
@@ -733,12 +733,48 @@ def _setup_trial(
     if nonzero_vectors:
         plan = build_joint_counterfactual_plan(executor.frames, nonzero_vectors)
     else:
-        signed_angle = math.radians(spec.direction * spec.angle_deg)
+        signed_angle = (0. if executor._pending_subtask_planners and spec.subtask_index > 0
+                        else math.radians(spec.direction * spec.angle_deg))
         plan = build_counterfactual_plan(
             executor.frames, spec.stage, spec.axis, signed_angle,
-            subtask_index=spec.subtask_index,
+            subtask_index=(0 if executor._pending_subtask_planners else spec.subtask_index),
         )
     return model, data, handles, plan, executor, environment
+
+
+def _plan_live_successor(spec, executor, data, target, accepted_rotation, offset, environment):
+    """Task reference callback shared with UI boundary-time planning; no loop."""
+    executor.index = len(executor.actions)
+    try:
+        executor.plan_next_subtask(data, target.position, accepted_rotation)
+    except PlanningInfeasibleError as error:
+        error.context['domain_randomization'] = dict(environment)
+        error.context['failed_subtask_index'] = executor.subtask_index
+        raise
+    target.rotation = accepted_rotation.copy()
+    frames = tuple(executor.frames)
+    vectors = {stage: np.radians(np.asarray(vector)) for stage, vector in (
+        ('pregrasp', spec.pregrasp_rotation_vector_deg),
+        ('postgrasp', spec.postgrasp_rotation_vector_deg)) if any(vector)}
+    local_plan = (build_joint_counterfactual_plan(frames, vectors) if vectors
+        else build_counterfactual_plan(frames, spec.stage, spec.axis,
+            math.radians(spec.direction * spec.angle_deg)
+            if executor.subtask_index == spec.subtask_index else 0.))
+    actions, local_interventions = apply_counterfactual_action_interventions(
+        compile_task_actions(frames, target.position, target.rotation),
+        target.rotation, local_plan.interventions)
+    interventions = tuple(replace(i, start_index=i.start_index + offset,
+        endpoint_index=i.endpoint_index + offset, verification_index=i.verification_index + offset)
+        for i in local_interventions)
+    environment['semantic_goal_perturbations'] = dict(executor.perturbations.samples)
+    # Exclude lookup timing/cache-hit flags so cold/warm records agree.
+    keys = ('path', 'entry_key', 'selected_candidate_id', 'feasible_candidates', 'candidate_count',
+            'selection_metric', 'selected_total_joint_travel_rad', 'rotation_score_policy',
+            'selected_rotation_deg', 'selected_score', 'subtask_index')
+    environment['nominal_plan_tables'] = [
+        {k: v for k, v in table.items() if k in keys}
+        for table in executor.last_planning_stats.get('nominal_plan_tables', [])]
+    return frames, actions, interventions
 
 
 def _run_kinematic_only_trial(
@@ -902,7 +938,13 @@ def _run_kinematic_only_trial(
             initial_rotation_vector=rotation_vector(target.rotation),
         )
     )
-    if len(masks) != len(resolved.subtasks):
+    deferred_count = len(executor._pending_subtask_planners) if source_frames is None else 0
+    if deferred_count and not spec.sqp_subtask_stage_rotation_masks:
+        masks = np.repeat(masks, deferred_count + 1, axis=0)
+        negative_deg = np.repeat(negative_deg, deferred_count + 1, axis=0)
+        positive_deg = np.repeat(positive_deg, deferred_count + 1, axis=0)
+        negative_rad, positive_rad = np.radians(negative_deg), np.radians(positive_deg)
+    if len(masks) != len(resolved.subtasks) + deferred_count:
         raise ValueError(
             "Kinematic tolerance bounds must contain exactly one entry per "
             f"subtask: got {len(masks)}, expected {len(resolved.subtasks)}"
@@ -1034,7 +1076,20 @@ def _run_kinematic_only_trial(
             raw = closed_endpoint if closed else open_endpoint
         data.qpos[handles.finger_qpos_ids] = raw
 
-    for frame_index, action in enumerate(actions[:spec.maximum_frames]):
+    for frame_index in range(spec.maximum_frames):
+        if frame_index >= len(actions):
+            if source_frames is not None or not executor._pending_subtask_planners:
+                break
+            new_frames, new_actions, new_interventions = _plan_live_successor(
+                spec, executor, data, target, release_state.rotation_for_joint(q), len(actions), environment)
+            runtime_frames.extend(new_frames)
+            actions.extend(new_actions)
+            resolved = resolve_task_tolerance_context(model, data, handles, spec.scene, spec.task,
+                target.position, target.rotation, planned_frames=runtime_frames)
+            sample_indices = _kinematic_sample_indices(actions[:spec.maximum_frames], spec.kinematic_sampling_stride)
+            phase_classifier.update_from_data(data, False, phase_override=ManipulationPhase.PREGRASP)
+            active_phase = ManipulationPhase.PREGRASP
+        action = actions[frame_index]
         if active_phase is not previous_phase:
             subtask_index = int(phase_classifier.subtask_index)
             subtask_changed = subtask_index != previous_subtask_index
@@ -1277,7 +1332,9 @@ def _run_kinematic_only_trial(
         "executed_frames": executed,
         "expected_frames": expected_frames,
         "planned_frames": len(actions),
-        "trajectory_complete": not hard_failures and executed == len(actions),
+        "trajectory_complete": not hard_failures and executed == len(actions) and not executor._pending_subtask_planners,
+        "planned_subtasks": len(resolved.subtasks),
+        "pending_subtasks": len(executor._pending_subtask_planners),
         "max_position_error_m": max_position_error,
         "max_rotation_error_rad": max_rotation_error,
         "optimizer_feasible": not any(
@@ -1571,6 +1628,10 @@ def run_counterfactual_trial(
             executor.active = True
             plan = build_counterfactual_plan(executor.frames, spec.stage, spec.axis, 0.0)
             environment = copy.deepcopy(prepared_nominal.metadata)
+        if dataset_nominal_frames is not None:
+            # Stored replay references already contain their complete task
+            # sequence; never append newly planned successors to that record.
+            executor._pending_subtask_planners.clear()
         if spec.execution_mode == "kinematic" or spec.controller_mode == "kinematic":
             return _run_kinematic_only_trial(
                 spec, model, data, handles, plan, executor, environment,
@@ -1855,6 +1916,7 @@ def run_counterfactual_trial(
         release_subtask_count = max(
             1,
             len(sqp_subtask_masks_array),
+            1 + len(executor._pending_subtask_planners),
         )
         sqp_stage_release_extrema = [
             {
@@ -1886,6 +1948,21 @@ def run_counterfactual_trial(
         executed_frames = 0
         try:
             for frame_index in range(spec.maximum_frames):
+                if frame_index == len(runtime_frames) and executor._pending_subtask_planners:
+                    new_frames, new_actions, new_interventions = _plan_live_successor(
+                        spec, executor, data, target, release_state.rotation_for_joint(joint_command),
+                        len(runtime_frames), environment)
+                    runtime_frames.extend(new_frames)
+                    actions.extend(new_actions)
+                    runtime_interventions.extend(new_interventions)
+                    for intervention in new_interventions:
+                        target_errors_deg.setdefault(intervention.stage, float('inf'))
+                    if resolved_tolerance is not None:
+                        resolved_tolerance = resolve_task_tolerance_context(model, data, handles,
+                            spec.scene, spec.task, target.position, target.rotation, planned_frames=runtime_frames)
+                    dataset_nominal_rotation = target.rotation.copy()
+                    phase_classifier.update_from_data(data, False, phase_override=ManipulationPhase.PREGRASP)
+                    active_phase = ManipulationPhase.PREGRASP
                 if frame_index >= (
                     len(runtime_frames) + _FINAL_EVALUATION_HOLD_FRAMES
                 ):
@@ -2487,7 +2564,7 @@ def run_counterfactual_trial(
             if dataset_recorder is not None:
                 dataset_recorder.close()
 
-        executor_finished = executed_frames >= len(runtime_frames)
+        executor_finished = executed_frames >= len(runtime_frames) and not executor._pending_subtask_planners
         timed_out = (
             not executor_finished
             and not evaluator.should_abort
@@ -2752,8 +2829,8 @@ def run_counterfactual_trial(
             "saturation_steps": joint_tracking_saturation_steps,
         }
         evaluation["trajectory_planning_policy"] = (
-            "all subtask frames and actions are fixed before execution; "
-            "realized tolerance release does not trigger replanning"
+            "each subtask is planned once at its live boundary through the shared UI executor; "
+            "no replanning within a subtask"
         )
         evaluation["rotation_error_metric"] = (
             "actual EE tracking residual to the UI-projected legal rotation "

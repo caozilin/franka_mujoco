@@ -46,6 +46,7 @@ class PreparedTaskPlan:
     frames: tuple[TaskFrame, ...]
     perturbations: dict[str, float]
     planning_stats: dict
+    subtask_index: int = 0
 
 
 @dataclass(frozen=True)

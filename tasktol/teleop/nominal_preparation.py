@@ -24,7 +24,8 @@ def _initialize_worker():
 
 
 def _prepare(model, data, robot_uid, scene, task, seed, iterations, table_root,
-             domain_randomization_enabled, *, cache_only=False):
+             domain_randomization_enabled, *, cache_only=False,
+             subtask_index=0, initial_position=None, initial_rotation=None, perturbations=None):
     from ..simulation.robot import ee_pose, find_handles
     from ..simulation.robots import get_robot_spec
     from ..tasks.planning.presets import PresetTaskExecutor
@@ -39,6 +40,14 @@ def _prepare(model, data, robot_uid, scene, task, seed, iterations, table_root,
     mujoco.mj_forward(model, data)
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
+    if subtask_index:
+        executor.start_at_subtask(task, scene, data, initial_position, initial_rotation,
+            subtask_index=subtask_index, episode_seed=seed, perturbations=perturbations or {},
+            domain_randomization_enabled=domain_randomization_enabled,
+            nominal_cache_only=cache_only, nominal_validation_options={"ipopt_max_iterations": iterations})
+        return PreparedTaskPlan(scene, task, robot_uid, data.qpos.copy(),
+            tuple(executor.frames), dict(executor.perturbations.samples),
+            dict(executor.last_planning_stats), subtask_index), None
     executor.start(task, scene, data, position, rotation, episode_seed=seed,
                    domain_randomization_enabled=domain_randomization_enabled,
                    nominal_cache_only=cache_only,
@@ -60,16 +69,20 @@ class BackgroundNominalPreparation:
         self.key = None
 
     def request(self, key, model, data, *, robot_uid, scene, task, seed, iterations,
-                domain_randomization_enabled=False):
+                domain_randomization_enabled=False, subtask_index=0,
+                initial_position=None, initial_rotation=None, perturbations=None):
         self.cancel()
         self.key = key
+        extra = (dict(subtask_index=subtask_index, initial_position=initial_position.copy(),
+                      initial_rotation=initial_rotation.copy(), perturbations=dict(perturbations or {}))
+                 if subtask_index else {})
         try:
             # The SAME planner regenerates live targets. Cache-only selection
             # cannot solve candidates or wait on a screening lock; a miss
             # schedules the expensive branch below instead.
             result = _prepare(model, data, robot_uid, scene, task, seed, iterations,
                 os.environ.get("TASKTOL_NOMINAL_PLAN_TABLE_ROOT"),
-                domain_randomization_enabled, cache_only=True)
+                domain_randomization_enabled, cache_only=True, **extra)
         except NominalChoiceNotCached:
             pass
         except Exception as error:
@@ -91,7 +104,7 @@ class BackgroundNominalPreparation:
         mujoco.mj_copyData(frozen_data, frozen_model, data)
         self.future = self.pool.submit(_prepare, frozen_model, frozen_data,
             robot_uid, scene, task, seed, iterations,
-            os.environ.get("TASKTOL_NOMINAL_PLAN_TABLE_ROOT"), domain_randomization_enabled)
+            os.environ.get("TASKTOL_NOMINAL_PLAN_TABLE_ROOT"), domain_randomization_enabled, **extra)
 
     def poll(self):
         if self.future is None or not self.future.done():

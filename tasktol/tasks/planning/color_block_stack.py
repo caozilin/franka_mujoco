@@ -72,10 +72,14 @@ class StackColoredBlocks:
         limits: MotionLimits,
         *,
         _level: int | None = None,
+        candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         body_names = {
             color: f"stack_cube_{color}" for color in self.order
         }
+        if candidate_index is not None and (_level is None or type(candidate_index) is not int
+                                           or not 0 <= candidate_index < 16):
+            raise ValueError("Explicit stack candidates require one level and index 0..15")
         geom_names = {}
         for color, body_name in body_names.items():
             body_id = _required_id(
@@ -159,6 +163,7 @@ class StackColoredBlocks:
                 grasp_height_bias_m=0.0,
             ).plan(
                 data, start_position, start_rotation, limits,
+                grasp_index=None if candidate_index is None else candidate_index // 4,
             )
             pick_frames = list(pick.frames)
             frames.extend(pick_frames)
@@ -191,6 +196,8 @@ class StackColoredBlocks:
                     pick.grasp_rotation, candidate,
                 ),
             )
+            if candidate_index is not None:
+                placement_rotation = placement_candidates[candidate_index % 4]
             object_in_gripper = (
                 pick.grasp_rotation.T
                 @ (cube_center - pick.grasp_position)
@@ -286,6 +293,7 @@ class StackColoredBlocks:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         """Plan one stack level from the live boundary pose and scene."""
         if not 0 <= int(index) < len(self.order) - 1:
@@ -296,6 +304,7 @@ class StackColoredBlocks:
             current_rotation,
             limits,
             _level=int(index) + 1,
+            candidate_index=candidate_index,
         )
 
 

@@ -68,11 +68,11 @@ def _id(model: mujoco.MjModel, object_type: mujoco.mjtObj, name: str) -> int:
     return result
 
 
-def _downward_rotation(current_rotation: np.ndarray, closing_axis: np.ndarray) -> np.ndarray:
+def _downward_rotation(current_rotation: np.ndarray, closing_axis: np.ndarray, sign_index=None) -> np.ndarray:
     axis = np.asarray(closing_axis, dtype=float).copy()
     axis[2] = 0.0
     axis /= max(float(np.linalg.norm(axis)), 1e-12)
-    if axis @ current_rotation[:, 1] < 0.0:
+    if (sign_index == 1 if sign_index is not None else axis @ current_rotation[:, 1] < 0.0):
         axis *= -1.0
     tool_z = np.array((0.0, 0.0, -1.0))
     tool_x = np.cross(axis, tool_z)
@@ -186,6 +186,7 @@ class ManipulatePotLid:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         kind, pot_name, lid_name = active_pot_lid_variant(self.model)
         if self.expected_kind is not None and kind != self.expected_kind:
@@ -213,6 +214,11 @@ class ManipulatePotLid:
             else data.geom_xmat[grasp_geom].reshape(3, 3)[:, 1]
         )
         rotation = _downward_rotation(current_rotation, closing_axis)
+        if candidate_index is not None:
+            if kind != "handle" or type(candidate_index) is not int or candidate_index not in (0, 1):
+                raise ValueError("Explicit lid candidates require a handle lid and index 0/1")
+            # Use a fixed object-axis sign, not a sign selected from live EE yaw.
+            rotation = _downward_rotation(current_rotation, closing_axis, candidate_index)
         envelope = gripper_vertical_envelope(self.model, self.handles)
         # Panda's short pads use the shallowest legal U-handle alignment.  The
         # xArm and Robotiq fingers are much longer and their TCPs sit higher in

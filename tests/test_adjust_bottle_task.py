@@ -594,7 +594,11 @@ def test_rectangular_bottle_seed_prefers_low_rotation_grasp_branch() -> None:
     assert executor.frames
     assert not stats["used_rotation_fallback"]
     assert stats["rotation_preferred_grasp_branches"] == 1
-    assert stats["reachable_grasp_branches"] == 2
+    # Runtime regenerates only the cached winner's fixed grasp template;
+    # reachability statistics here describe that build, not all candidates.
+    assert stats["reachable_grasp_branches"] == 1
+    assert stats["nominal_plan_table"]["candidate_count"] == 4
+    assert stats["nominal_plan_table"]["feasible_candidates"] >= 1
     assert stats["selected_grasp_ee_rotation_deg"] <= 100.0
     assert stats["rrt_candidates_attempted"] > 0
 

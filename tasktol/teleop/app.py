@@ -62,6 +62,7 @@ from ..geometry import (
 )
 from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tasks.planning.nominal_candidates import supports_nominal_selection, nominal_candidate_definitions
 from .ui import KeyboardPanel
 from .playback import SimulationPlaybackClock
 from .nominal_preparation import BackgroundNominalPreparation, PreparationPending
@@ -573,10 +574,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     previous_tolerance_context_key: tuple[object, ...] | None = None
     nominal_preparer = (
         BackgroundNominalPreparation()
-        if panel is not None and active_scene_name == GEOMETRY_REGION_CYLINDER_LYING_SCENE
+        if panel is not None and supports_nominal_selection(active_scene_name)
         else None
     )
     prepared_nominal = None
+    subtask_preparer = BackgroundNominalPreparation() if nominal_preparer is not None else None
+    prepared_subtask = None
     nominal_busy = False
     nominal_prepare_error = None
     pending_nominal_execute = False
@@ -928,6 +931,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     def cancel_preset(reason: str) -> None:
         nonlocal active_subtask_index, scripted_phase
         nonlocal live_release_loss_multipliers, live_nominal_action_ema
+        nonlocal prepared_subtask
+        if subtask_preparer is not None:
+            subtask_preparer.cancel()
+        prepared_subtask = None
         preset_task.cancel(reason)
         ipopt_ik.discard_block_plan()
         active_subtask_index = 0
@@ -948,6 +955,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
         nonlocal previous_tolerance_context_key
         nonlocal prepared_nominal, nominal_busy, nominal_prepare_error, pending_nominal_execute
+        nonlocal prepared_subtask
         nonlocal nominal_layout_revision
         nonlocal last_rotation_task_error, instantaneous_rotation_target
         nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
@@ -1590,6 +1598,33 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             joint_tracker.reset()
             teleop_accumulator = TELEOP_DT
 
+        if (subtask_preparer is not None and preset_task.needs_subtask_plan
+                and teleop_accumulator + physics_dt + 1e-12 >= TELEOP_DT):
+            configuration = preset_task._nominal_configuration or {}
+            next_index = preset_task.subtask_index + 1
+            if configuration.get('enabled') and nominal_candidate_definitions(
+                    model, data, configuration['scene'], configuration['task'], next_index):
+                key = (configuration['scene'], configuration['task'], configuration['episode_seed'],
+                       configuration['domain_randomization_enabled'], next_index, nominal_layout_revision)
+                if subtask_preparer.key != key:
+                    subtask_preparer.request(key, model, data, robot_uid=robot_spec.uid,
+                        scene=configuration['scene'], task=configuration['task'],
+                        seed=configuration['episode_seed'], iterations=args.ipopt_max_iterations,
+                        domain_randomization_enabled=configuration['domain_randomization_enabled'],
+                        subtask_index=next_index, initial_position=target.position,
+                        initial_rotation=release_state.rotation_for_joint(joint_command),
+                        perturbations=preset_task.perturbations.samples)
+                try:
+                    prepared_subtask, _ = subtask_preparer.poll()
+                except PreparationPending:
+                    preset_task.status = f"Preset task: preparing subtask {next_index + 1} in background"
+                    if render_ui and panel is not None:
+                        render_cameras(snapshot)
+                    return True
+                except Exception as error:
+                    cancel_preset(f"subtask planning failed: {error}")
+                    preset_result_status = f"Preset task failed: {error}"
+
         if nominal_busy:
             # Keep the requested initial state unchanged until its background
             # result is adopted. UI polling, cameras, reset and scene changes
@@ -1650,11 +1685,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             accepted_rotation=accepted_rotation,
                         )
                         instantaneous_rotation_target = accepted_rotation.copy()
-                        preset_task.plan_next_subtask(
-                            data,
-                            target.position,
-                            target.rotation,
-                        )
+                        if prepared_subtask is None:
+                            preset_task.plan_next_subtask(data, target.position, target.rotation)
+                        else:
+                            preset_task.adopt_next_subtask_plan(prepared_subtask, data, target.position, target.rotation)
+                            prepared_subtask = None
+                            subtask_preparer.cancel()
                         task_name = snapshot.preset_task_name
                         planned_tolerances = resolve_planned_subtask_tolerances(
                             model,
@@ -2105,6 +2141,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 break
         if nominal_preparer is not None:
             nominal_preparer.close()
+        if subtask_preparer is not None:
+            subtask_preparer.close()
         if panel is not None:
             panel.close()
         if main_renderer is not None:
@@ -2141,6 +2179,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 time.sleep(remaining)
         if nominal_preparer is not None:
             nominal_preparer.close()
+        if subtask_preparer is not None:
+            subtask_preparer.close()
         write_diagnostic_trace()
         panel.close()
         if main_renderer is not None:
@@ -2263,6 +2303,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 time.sleep(remaining)
     if nominal_preparer is not None:
         nominal_preparer.close()
+    if subtask_preparer is not None:
+        subtask_preparer.close()
     if panel is not None:
         panel.close()
     if main_renderer is not None:

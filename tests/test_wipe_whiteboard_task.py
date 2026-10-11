@@ -268,7 +268,10 @@ def test_preset_uses_registered_planner_and_evaluator(seed, pickup_side):
     np.testing.assert_array_equal(context.pregrasp.ranged_axes, (0, 1, 0))
     np.testing.assert_array_equal(context.postgrasp.ranged_axes, (0, 0, 1))
     executor = PresetTaskExecutor(model, handles)
-    executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, rotation)
+    # Explicit legacy nearest-angle control. The new feasible joint-travel /
+    # rotation ranking is covered by test_nominal_candidate_expansion instead.
+    executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, rotation,
+                   nominal_selection_enabled=False)
     # The nominal 10 Hz rotation increments share the preset planner's
     # 45-degree/s cap, including the in-place turn before wiping.
     rotations = [rotation, *(frame.rotation for frame in executor.frames)]
@@ -390,7 +393,8 @@ def test_seeded_wipe_target_stays_near_initial_heading_without_detours():
         set_home(model, data, handles)
         randomizer.apply(data, seed)
         position, initial = ee_pose(data, handles)
-        executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, initial)
+        executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, initial,
+                       nominal_selection_enabled=False)
         grasp = next(f.rotation for f in executor.frames if f.phase == "Grip eraser")
         target = executor.frames[-1].rotation
         assert np.linalg.norm(rotation_vector(target @ initial.T)) <= math.radians(45) + 1e-9, seed

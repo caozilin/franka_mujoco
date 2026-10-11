@@ -62,6 +62,7 @@ class WipeWhiteboard:
     def plan(
         self, data: mujoco.MjData, current_position: np.ndarray,
         current_rotation: np.ndarray, limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         eraser = data.body("board_eraser").xpos.copy()
         plastic = data.geom("board_eraser_plastic").xpos.copy()
@@ -81,7 +82,12 @@ class WipeWhiteboard:
         closing = data.body("board_eraser").xmat.reshape(3, 3)[:, 0].copy()
         rotation = np.column_stack((np.cross(closing, tool_z), closing, tool_z))
         flipped_rotation = rotation @ np.diag((-1.0, -1.0, 1.0))
-        if np.trace(current_rotation.T @ flipped_rotation) > np.trace(
+        if candidate_index is not None:
+            if type(candidate_index) is not int or not 0 <= candidate_index < 4:
+                raise ValueError("Invalid whiteboard candidate index")
+            if candidate_index // 2:
+                rotation = flipped_rotation
+        elif np.trace(current_rotation.T @ flipped_rotation) > np.trace(
             current_rotation.T @ rotation
         ):
             rotation = flipped_rotation
@@ -145,7 +151,9 @@ class WipeWhiteboard:
         # Choose its symmetric candidate nearest the initial arm heading and
         # turn directly to it; forcing a reverse sign can select a 180-degree
         # flip even when only a small heading correction is needed.
-        wipe_rotation = _choose_wipe_rotation(current_rotation, wipe_rotation)
+        wipe_rotation = (_choose_wipe_rotation(current_rotation, wipe_rotation)
+                         if candidate_index is None else
+                         wipe_rotation @ np.diag((-1., -1., 1.)) if candidate_index % 2 else wipe_rotation)
         # The plastic can settle at different heights between the fingers at
         # different pickup yaws. Reserve enough cloth compression for all
         # tabletop orientations; the plastic does not collide with the board.

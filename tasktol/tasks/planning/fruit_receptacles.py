@@ -109,11 +109,12 @@ def _limited(limits: MotionLimits, linear_speed_m_s: float) -> MotionLimits:
 def _oriented_fruit_grasp_rotation(
     object_rotation: np.ndarray,
     current_rotation: np.ndarray,
+    sign_index: int | None = None,
 ) -> np.ndarray:
     closing_axis = object_rotation[:, 1].copy()
     closing_axis[2] = 0.0
     closing_axis /= max(float(np.linalg.norm(closing_axis)), 1e-12)
-    if closing_axis @ current_rotation[:, 1] < 0.0:
+    if (sign_index == 1 if sign_index is not None else closing_axis @ current_rotation[:, 1] < 0.0):
         closing_axis *= -1.0
     tool_z = np.array((0.0, 0.0, -1.0))
     tool_x = np.cross(closing_axis, tool_z)
@@ -124,6 +125,7 @@ def _oriented_fruit_grasp_rotation(
 def _axisymmetric_pear_grasp_rotation(
     object_rotation: np.ndarray,
     current_rotation: np.ndarray,
+    sign_index: int | None = None,
 ) -> np.ndarray:
     """Align tool X with the lying pear axis and close exactly across it."""
     symmetry_axis = (
@@ -145,7 +147,7 @@ def _axisymmetric_pear_grasp_rotation(
     tool_x = horizontal_axis / norm
     # An axisymmetric pear has no directed head/tail requirement for the
     # gripper. Pick the equivalent sign requiring the smaller wrist turn.
-    if tool_x @ np.asarray(current_rotation, dtype=float)[:, 0] < 0.0:
+    if (sign_index == 1 if sign_index is not None else tool_x @ np.asarray(current_rotation, dtype=float)[:, 0] < 0.0):
         tool_x *= -1.0
     tool_z = np.array((0.0, 0.0, -1.0))
     closing_axis = np.cross(tool_z, tool_x)
@@ -193,6 +195,7 @@ class PlaceFruit:
         retract_after_release: bool = True,
         dwell_after_retract: bool = True,
         destination_offset_local_xy: tuple[float, float] = (0.0, 0.0),
+        candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         fruit_name = f"fruit_task_{self.fruit}"
         fruit_body = _required_id(
@@ -241,17 +244,23 @@ class PlaceFruit:
             _axisymmetric_pear_grasp_rotation(
                 object_rotation,
                 current_rotation,
+                None if candidate_index is None else candidate_index // (2 if self.receptacle == "tray" else 1),
             )
             if self.fruit == "pear"
             else _oriented_fruit_grasp_rotation(
                 object_rotation,
                 current_rotation,
+                None if candidate_index is None else candidate_index // (2 if self.receptacle == "tray" else 1),
             )
             if self.fruit == "banana"
             else np.asarray(current_rotation, dtype=float).copy()
             if self.fruit == "apple"
             else _nearest_downward_rotation(current_rotation)
         )
+        if candidate_index is not None and (self.fruit not in ("banana", "pear")
+                or type(candidate_index) is not int
+                or not 0 <= candidate_index < (4 if self.receptacle == "tray" else 2)):
+            raise ValueError("Invalid fruit candidate index")
         gripper_envelope = gripper_vertical_envelope(
             self.model, self.handles,
         )
@@ -323,6 +332,8 @@ class PlaceFruit:
                     1.0,
                 ))),
             )
+            if candidate_index is not None:
+                placement_rotation = candidates[candidate_index % 2]
         if self.receptacle in ("bowl", "pot"):
             geom_ids = np.flatnonzero(
                 self.model.geom_bodyid == receptacle_body,
@@ -521,6 +532,7 @@ class PlaceFruitSequence:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         """Plan one fruit placement from the live subtask-boundary pose."""
         if not 0 <= int(index) < len(self.order):
@@ -541,6 +553,7 @@ class PlaceFruitSequence:
             destination_offset_local_xy=(
                 0.0, -0.045 if int(index) == 0 else 0.045,
             ),
+            candidate_index=candidate_index,
         )
 
 

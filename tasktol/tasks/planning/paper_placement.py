@@ -691,6 +691,7 @@ class PlaceBlockOnPaper:
             not upright and object_kind in ("box", "cylinder")
         )
         lying_picks = None
+        placement_count = 2 if lying_with_wrist_candidates else 4
         if lying_with_wrist_candidates:
             lying_picks = self._lying_pick_candidates(
                 data,
@@ -741,6 +742,7 @@ class PlaceBlockOnPaper:
                 current_position,
                 current_rotation,
                 limits,
+                grasp_index=None if candidate_index is None else candidate_index // placement_count,
             )
 
         block_center = data.geom_xpos[block_geom].copy()
@@ -769,9 +771,9 @@ class PlaceBlockOnPaper:
             )
         )
         if candidate_index is not None:
-            if lying_picks is None:
-                raise ValueError("Explicit candidates require a lying object")
-            yaw_delta += (candidate_index % 2) * np.pi
+            if lying_picks is None and object_kind not in ("box", "cube"):
+                raise ValueError("Explicit candidates require a box or lying cylinder")
+            yaw_delta += (candidate_index % placement_count) * (2 * np.pi / placement_count)
         cosine = np.cos(yaw_delta)
         sine = np.sin(yaw_delta)
         yaw_rotation = np.array((

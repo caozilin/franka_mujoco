@@ -20,7 +20,7 @@ from .pick_place import (
     gripper_preclose_dwell_ticks,
     gripper_vertical_envelope,
 )
-from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
+from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame, PlanningInfeasibleError
 
 
 _BOTTLE_BODY_PREFIX = "adjust_bottle_"
@@ -691,6 +691,7 @@ class StandFallenBottle:
         local_min: np.ndarray,
         local_max: np.ndarray,
         current_q: np.ndarray,
+        *, grasp_index: int | None = None,
     ) -> list[_GraspBranch]:
         body_position = data.xpos[body_id].copy()
         body_rotation = data.xmat[body_id].reshape(3, 3).copy()
@@ -718,6 +719,9 @@ class StandFallenBottle:
             ))
             point = body_position + body_rotation @ local_point
             for sign in (1.0, -1.0):
+                if grasp_index is not None and serial != grasp_index:
+                    serial += 1
+                    continue
                 closing = sign * base_closing
                 tool_z = -world_up
                 tool_x = np.cross(closing, tool_z)
@@ -805,6 +809,7 @@ class StandFallenBottle:
         local_max: np.ndarray,
         table_top: float,
         table_bounds: np.ndarray,
+        *, placement_index: int | None = None,
     ) -> tuple[list[_PlacementCandidate], int]:
         del data
         placement_xy = np.mean(table_bounds, axis=1) + _UNIFIED_RELEASE_OFFSET_M
@@ -835,7 +840,11 @@ class StandFallenBottle:
                 body_above
                 - transfer_rotation @ branch.body_offset_in_gripper
             )
-            for final_base_yaw in _FINAL_BASE_YAWS_RAD:
+            for yaw_index, final_base_yaw in enumerate(_FINAL_BASE_YAWS_RAD):
+                if placement_index is not None:
+                    if yaw_index != placement_index:
+                        continue
+                    serial = branch.index * 2 + yaw_index
                 sampled += 1
                 body_rotation = axis_angle_matrix(
                     base_up,
@@ -1148,39 +1157,18 @@ class StandFallenBottle:
         whether the selected nominal branch remains kinematically executable
         under the same closed-loop one-step solver used by the runtime.
         """
-        from ...control.pose import TargetPose
-        from ...control.ipopt import IpoptIK
-
+        from ...counterfactual.runner import CounterfactualTrialSpec, PreparedNominalTrial, run_counterfactual_trial
+        from ..catalog import ADJUST_BOTTLE_TASK
         if not frames:
             return False, "empty_trajectory", 0
-        rollout = self._copy_kinematic_data(self.model, data)
-        controller = IpoptIK(self.model, self.handles)
-        active_dofs = np.ones(6, dtype=bool)
-        for frame_index, frame in enumerate(frames):
-            target = TargetPose(
-                frame.position.copy(),
-                frame.rotation.copy(),
-            )
-            try:
-                command, diagnostics = controller.solve(
-                    rollout,
-                    target,
-                    active_dofs,
-                )
-            except Exception as error:  # pragma: no cover - backend guard
-                return (
-                    False,
-                    f"optimizer_exception:{type(error).__name__}",
-                    frame_index,
-                )
-            if not diagnostics.feasible or not np.all(np.isfinite(command)):
-                return False, diagnostics.status, frame_index
-            rollout.qvel[self.handles.dof_ids] = (
-                command - rollout.qpos[self.handles.qpos_ids]
-            ) * 10.0
-            rollout.qpos[self.handles.qpos_ids] = command
-            mujoco.mj_forward(self.model, rollout)
-        return True, "feasible", len(frames)
+        result = run_counterfactual_trial(CounterfactualTrialSpec(
+            scene="Adjust Bottle", task=ADJUST_BOTTLE_TASK, robot_uid=self.handles.spec.uid,
+            maximum_frames=max(600, len(frames)), execution_mode="kinematic", angle_deg=0,
+            nominal_plan_selection_enabled=False, sqp_loss_profile="delta_q_squared_only",
+            sqp_loss_weights=(1., 0., 0.)), prepared_nominal=PreparedNominalTrial(
+                self.model, data, self.handles.spec.uid, frames))
+        return (bool(result.task_success and result.evaluation.get("trajectory_complete")),
+                result.termination_reason, int(result.evaluation.get("executed_frames", 0)))
 
     def _select_kinematically_feasible_candidate(
         self,
@@ -1377,7 +1365,11 @@ class StandFallenBottle:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *, candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
+        if candidate_index is not None and (type(candidate_index) is not int
+                or not 0 <= candidate_index < 4 * len(_GRASP_AXIAL_FRACTIONS)):
+            raise ValueError("Invalid bottle candidate index")
         mujoco.mj_forward(self.model, data)
         body_id = self._active_body(data)
         local_min, local_max, _ = _bottle_local_geometry(
@@ -1407,9 +1399,10 @@ class StandFallenBottle:
             local_min,
             local_max,
             current_q,
+            grasp_index=None if candidate_index is None else candidate_index // 2,
         )
         if not branches:
-            raise RuntimeError("No fixed top-down bottle grasp passed CPU IK")
+            raise PlanningInfeasibleError("No fixed top-down bottle grasp passed CPU IK")
         reachable_branches_before_rotation_rule = len(branches)
         rotation_preferred_branches = _select_rotation_efficient_grasp_branches(
             branches,
@@ -1426,14 +1419,16 @@ class StandFallenBottle:
             local_max,
             table_top,
             table_bounds,
+            placement_index=None if candidate_index is None else candidate_index % 2,
         )
         if not candidates:
-            raise RuntimeError("No placement candidate passed CPU filters")
-        planned, rrt_attempted = self._select_rrt_candidate(
-            planner,
-            current_q,
-            candidates,
-        )
+            raise PlanningInfeasibleError("No placement candidate passed CPU filters")
+        try:
+            planned, rrt_attempted = self._select_rrt_candidate(planner, current_q, candidates)
+        except RuntimeError as error:
+            if str(error) != "CPU RRTConnect found no collision-free Adjust Bottle path":
+                raise
+            raise PlanningInfeasibleError(str(error)) from error
         forced_branch_env = os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH")
         if forced_branch_env is not None:
             try:
@@ -1476,14 +1471,19 @@ class StandFallenBottle:
                 "Adjust Bottle configuration selection debug: "
                 f"candidates={[(int(item.candidate.serial), float(item.pregrasp_cost), float(item.postgrasp_cost)) for item in planned]}"
             )
-        selected, frames_tuple, kinematic_attempts = (
-            self._select_kinematically_feasible_candidate(
+        if candidate_index is not None:
+            # Shared nominal table screens the exact perturbed reference.
+            # No task-local rollout or redundant validation of this template.
+            selected = planned[0]
+            frames_tuple = self._build_frames(selected, planner, limits)
+            kinematic_attempts = []
+        else:
+            selected, frames_tuple, kinematic_attempts = self._select_kinematically_feasible_candidate(
                 data,
                 planner,
                 planned,
                 limits,
             )
-        )
         candidate = selected.candidate
         used_rotation_fallback = bool(
             candidate.branch.index not in rotation_preferred_branch_indices

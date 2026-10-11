@@ -128,6 +128,13 @@ class _DisplayPanel:
 
 @pytest.mark.parametrize("tolerance", (False, True))
 def test_displayed_ui_1x_and_5x_execute_identical_physics(monkeypatch, tmp_path, tolerance):
+    from tasktol.counterfactual.runner import CounterfactualTrialSpec, _setup_trial
+    # This test measures playback physics, not cold background scheduling.
+    # Its zero-sleep panel can exhaust 10,000 polls before a worker starts.
+    # Prepare the real strategy table once through the formal backend first.
+    monkeypatch.setenv('TASKTOL_NOMINAL_PLAN_TABLE_ROOT', str(tmp_path / 'table'))
+    _setup_trial(CounterfactualTrialSpec(scene='Whiteboard', task=WIPE_WHITEBOARD_TASK,
+        seed=25, execution_mode='kinematic', angle_deg=0), kinematic_only=True)
     # Stub presentation only: run the actual UI loop and canonical backend.
     monkeypatch.setattr(app, "KeyboardPanel", _DisplayPanel)
     monkeypatch.setattr(_DisplayPanel, "tolerance_enabled", tolerance)
