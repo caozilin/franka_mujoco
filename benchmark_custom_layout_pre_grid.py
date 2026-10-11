@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import replace
+from dataclasses import asdict, replace
 import hashlib
 from itertools import product
 import json
@@ -18,6 +18,7 @@ from annotate_custom_layouts import discover, write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV, _run_condition
 from tasktol.control.ipopt import IpoptSettings
 from tasktol.control.task_space.objective import ObjectiveSettings
+from tasktol.counterfactual.runner import CounterfactualTrialSpec, run_counterfactual_trial
 from tasktol.tolerance.frame import TOLERANCE_FRAME_MODE_REALTIME_NOMINAL
 from tasktol.tolerance.grid import descending_aligned_caps
 
@@ -77,6 +78,17 @@ def run_trial(config: dict, caps: list[float] | None, *, strict: bool = False,
     os.environ.update(_THREAD_ENV)
     root = Path(config["root"])
     key = "nominal_strict" if strict else ("baseline_30" if caps is None else point_key(caps))
+    selected_stage = config.get("search_stage")
+    if selected_stage is not None:
+        if selected_stage not in ("pregrasp", "postgrasp"):
+            raise ValueError("Invalid search stage")
+        selected_caps = effective_caps([30.0] * 6, config["stage_mask"]) if caps is None else list(caps)
+        pre_caps = selected_caps if selected_stage == "pregrasp" else config["fixed_pre_caps_deg"]
+        post_caps = selected_caps if selected_stage == "postgrasp" else config["fixed_post_caps_deg"]
+        if any(len(stage) != 6 or any(not math.isfinite(v) or not 0 <= v <= 30 for v in stage) for stage in (pre_caps, post_caps)):
+            raise ValueError("Explicit stage bounds must remain within 0..30 degrees")
+        if not strict and caps is not None:
+            key = selected_stage + "_" + "_".join(f"{float(v):g}" for v in caps)
     path = root / "trials" / f"{key}.json"
     if path.exists():
         cached = json.loads(path.read_text())
@@ -93,41 +105,151 @@ def run_trial(config: dict, caps: list[float] | None, *, strict: bool = False,
            "pre_caps_deg": [0.0] * 6 if strict else caps,
            "post_caps_deg": [0.0] * 6 if strict else config.get("post_caps_deg"),
            "runtime_error": False}
+    if selected_stage is not None:
+        row.update(search_stage=selected_stage,
+                   selected_caps_deg=[0.0]*6 if strict else selected_caps,
+                   pre_caps_deg=[0.0]*6 if strict else list(pre_caps),
+                   post_caps_deg=[0.0]*6 if strict else list(post_caps))
     try:
-        bounds = None if caps is None or strict else tuple(
+        constraint_only = config.get("constraint_only_clearance_recording", False)
+        if config.get("kinematic_continue_after_table_contact", False) and (
+            not constraint_only or config.get("execution_mode") != "kinematic"
+        ):
+            raise ValueError("Uncensored table trajectories require kinematic constraint-only annotation")
+        if constraint_only and not config.get("record_robot_table_clearance", False):
+            raise ValueError("Constraint-only clearance requires the full-trajectory recorder")
+        bounds = None if caps is None or strict or selected_stage is not None else tuple(
             tuple(float(v) for v in np.radians(stage))
             for stage in (caps, config["post_caps_deg"])
         )
+        if selected_stage is not None and not strict:
+            bounds = tuple(tuple(float(v) for v in np.radians(stage)) for stage in (pre_caps, post_caps))
         runtime_path = root / "runtime" / key
         attempt = 1
         while runtime_path.exists():
             runtime_path = root / "runtime" / f"{key}_attempt_{attempt:03d}"
             attempt += 1
-        payload = _run_condition(
+        if config.get("execution_mode", "simulation") == "kinematic":
+            if selected_stage is None:
+                raise ValueError("Kinematic grid trials require explicit PRE/POST bounds")
+            payload = _run_kinematic_condition(config, row["pre_caps_deg"], row["post_caps_deg"])
+        else:
+            payload = _run_condition(
             case["scene_id"], case["runtime_scene"], case["task_id"],
             case["runtime_task"], case["instruction"], case["seed"],
             "strict" if strict else "custom_pre_grid", runtime_path,
             robot_uid=case["robot"], custom_layout_path=config["snapshot"],
-            oracle_stage_tolerance_limits_rad=(math.radians(30), math.radians(30)) if caps is None and not strict else None,
+            oracle_stage_tolerance_limits_rad=(math.radians(30), math.radians(30)) if caps is None and not strict and selected_stage is None else None,
             oracle_stage_tolerance_bounds_rad=bounds,
             objective_settings_override=replace(ObjectiveSettings.delta_q_squared_only(), ema_release_loss_weight=0.0),
             tolerance_frame_mode=TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
             environment_randomization=False, preset_horizon=1,
-            robot_table_clearance_failure_m=config["clearance_m"],
+            record_robot_table_clearance=config.get("record_robot_table_clearance", False),
+            robot_table_clearance_failure_m=0.0 if constraint_only else config["clearance_m"],
             ipopt_settings=IpoptSettings(max_iterations=20, max_cpu_time_s=1e6),
-        )
+            )
         success = bool(payload["task_success"] and not payload["optimizer_rejected_frames"])
+        reason = "optimizer_failure" if payload["optimizer_rejected_frames"] else payload["termination_reason"]
+        if constraint_only:
+            minimum = payload["robot_table_clearance"]["distribution"]["minimum_m"]
+            complete = bool(payload["executor_finished"] and not payload["optimizer_rejected_frames"] and
+                            payload["frames"] > 0 and payload["trajectory_metric_domains"]["optimized_10hz"]["samples"] == payload["frames"])
+            finite_minimum = minimum is not None and math.isfinite(minimum)
+            if complete and not finite_minimum:
+                raise ValueError("Complete recording needs a finite clearance minimum")
+            clearance_pass = minimum >= config["clearance_m"] if finite_minimum else None
+            success = success and clearance_pass and complete
+            success = bool(success)
+            if complete and not clearance_pass:
+                reason = "robot_table_clearance"
+            elif not complete and reason == "success":
+                reason = "incomplete_trajectory"
+            row.update(constraint_only_clearance_recording=True, annotation_clearance_pass=clearance_pass,
+                       trajectory_complete=complete,
+                       solver_completed=payload.get("solver_completed", not bool(payload["optimizer_rejected_frames"])))
         raw_speed = payload["standard_metrics"]["velocity_rad_s"]
         if success and (raw_speed is None or not math.isfinite(raw_speed)):
             raise ValueError("Successful rollout has invalid velocity")
         row.update(success=success, task_success=bool(payload["task_success"]),
-                   reason="optimizer_failure" if payload["optimizer_rejected_frames"] else payload["termination_reason"],
+                   reason=reason,
                    velocity_rad_s=float(raw_speed) if success else None, rollout=payload)
     except Exception as error:
         row.update(success=False, task_success=False, reason="runtime_error",
                    runtime_error=True, error=f"{type(error).__name__}: {error}", velocity_rad_s=None)
     write_json(path, row)
     return row
+
+
+def _run_kinematic_condition(config, pre_caps, post_caps):
+    """Configure the existing FK backend; only translate its result schema."""
+    case = config["case"]
+    stages = (pre_caps, post_caps)
+    negative = tuple(tuple(caps[::2]) for caps in stages)
+    positive = tuple(tuple(caps[1::2]) for caps in stages)
+    masks = tuple(tuple(int(negative[s][a] > 0 or positive[s][a] > 0)
+                        for a in range(3)) for s in range(2))
+    # Search one semantic subtask, keeping every other subtask strict.  The
+    # production backend still executes the entire authored plan; no new loop.
+    selected = config.get("semantic_subtask_index", 0)
+    count = config.get("semantic_subtask_count", 1)
+    if type(selected) is not int or type(count) is not int or not 0 <= selected < count:
+        raise ValueError("Invalid semantic subtask index/count")
+    zero = ((0, 0, 0), (0, 0, 0))
+    all_masks = tuple(masks if i == selected else zero for i in range(count))
+    all_negative = tuple(negative if i == selected else zero for i in range(count))
+    all_positive = tuple(positive if i == selected else zero for i in range(count))
+    result = run_counterfactual_trial(CounterfactualTrialSpec(
+        scene=case["runtime_scene"], task=case["runtime_task"], robot_uid=case["robot"],
+        seed=case["seed"], environment_seed=config.get("environment_seed", -1),
+        environment_randomization_probability=config.get("environment_randomization_probability", 0.0),
+        angle_deg=0, maximum_frames=600,
+        custom_layout_path=config["snapshot"], execution_mode="kinematic",
+        kinematic_record_robot_table_clearance=config.get("record_robot_table_clearance", False),
+        kinematic_continue_after_table_contact=config.get("kinematic_continue_after_table_contact", False),
+        controller_mode="sqp_release" if any(any(m) for m in masks) else "sqp_specific",
+        sqp_subtask_stage_rotation_masks=all_masks,
+        sqp_subtask_stage_negative_limits_deg=all_negative,
+        sqp_subtask_stage_positive_limits_deg=all_positive,
+        sqp_loss_profile="delta_q_squared_only", sqp_loss_weights=(1.0, 0.0, 0.0),
+        ipopt_max_iterations=config["ipopt_max_iterations"], sqp_max_time_s=0,
+    ))
+    evaluation = result.evaluation
+    if result.termination_reason.startswith("runner_error:"):
+        raise RuntimeError(f"{result.termination_reason}: {evaluation.get('error', 'unknown backend exception')}")
+    if len(evaluation["sqp_subtask_stage_release_extrema_deg"]) != count:
+        raise ValueError("Semantic subtask count differs from the authored plan")
+    extrema = evaluation["sqp_subtask_stage_release_extrema_deg"][selected]
+    counts = evaluation["sqp_subtask_stage_release_sample_counts"][selected]
+    statistics = {
+        stage: dict(samples=counts[stage], peak_directional_deg=[
+            extrema[stage][side][axis] for axis in range(3) for side in ("negative", "positive")
+        ]) for stage in ("pregrasp", "postgrasp")
+    }
+    metrics = result.trajectory_kinematics
+    continue_table = config.get("kinematic_continue_after_table_contact", False)
+    non_table_success = (evaluation["kinematic_feasible_without_table"] if continue_table
+                         else result.task_success)
+    return dict(
+        execution_mode="kinematic", backend=evaluation["backend"], physics_steps=evaluation["physics_steps"],
+        task_success=non_table_success,
+        task_success_semantics=("complete kinematic feasibility without table acceptance; not physical placement"
+                                if continue_table else "kinematic feasibility, not physical placement"),
+        backend_task_success=result.task_success,
+        termination_reason=result.termination_reason,
+        executor_finished=evaluation["trajectory_complete"], frames=evaluation["executed_frames"],
+        optimizer_rejected_frames=(0 if evaluation.get("planning_feasible") is False
+                                   else 0 if evaluation["optimizer_feasible"] else 1),
+        solver_completed=False if evaluation.get("planning_feasible") is False else evaluation["optimizer_feasible"],
+        release_statistics=statistics, declared_stage_rotation_masks=evaluation["declared_subtask_stage_rotation_masks"][selected],
+        semantic_subtask_index=selected,
+        subtask_release_statistics=evaluation["sqp_subtask_stage_release_extrema_deg"],
+        trajectory_metric_domains={"optimized_10hz": metrics},
+        standard_metrics={"velocity_rad_s": metrics["mean_joint_velocity_rad_s"],
+                          "acceleration_rad_s2": metrics["mean_joint_acceleration_rad_s2"],
+                          "mY": metrics["mean_manipulability"]},
+        robot_table_clearance=evaluation.get("robot_table_clearance"),
+        clearance_domain=evaluation.get("clearance_domain"), counterfactual_result=asdict(result),
+    )
 
 
 def prepare_grid(config: dict, baseline: dict) -> dict:

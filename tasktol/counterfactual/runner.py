@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
+import copy
 import math
 from pathlib import Path
 from typing import Any
@@ -34,14 +35,17 @@ from ..geometry import (
     rotation_vector,
 )
 from ..simulation.loader import load_scene_model
+from ..simulation.layouts import apply_custom_layout, load_custom_layout
 from ..simulation.randomization.camera import (
     FrontCameraRandomizer,
+    tabletop_corners,
     focus_on_world_x,
 )
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import (
     ObjectLayoutLimits,
     ObjectLayoutRandomizer,
+    body_planar_footprint,
 )
 from ..simulation.randomization.table import TableRandomizer
 from ..reachability.layout import apply_training_workspace_boundary
@@ -56,6 +60,7 @@ from ..simulation.robot import (
 from ..simulation.robots import dataset_joint_state, get_robot_spec
 from ..simulation.scenes import SceneManager
 from ..tasks import create_task_evaluator, registered_tasks
+from ..tasks.evaluation.predicates import RobotTableClearanceRecorder
 from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
     pot_lid_task_variant_index,
@@ -69,7 +74,7 @@ from ..tasks.planning.presets import (
     compile_task_actions,
     PresetTaskExecutor,
 )
-from ..tasks.planning.types import TaskAction, TaskFrame
+from ..tasks.planning.types import PlanningInfeasibleError, TaskAction, TaskFrame
 from ..simulation.preset_runtime import PresetSimulationBackend
 from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.context import (
@@ -115,7 +120,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 57
+COUNTERFACTUAL_CACHE_VERSION = 63
 
 
 @dataclass(frozen=True)
@@ -137,6 +142,7 @@ class CounterfactualTrialSpec:
     # Lock a source dataset's single allowed object variant during replay.
     # None preserves the existing seed-selected behavior.
     scene_variant_index: int | None = None
+    custom_layout_path: str | None = None
     trajectory_revision: int = 0
     stage: str = "pregrasp"
     subtask_index: int = 0
@@ -153,6 +159,16 @@ class CounterfactualTrialSpec:
     # runs the same stage-local counterfactual over FK/IK only: no physics
     # stepping and no object/environment task evaluator.
     execution_mode: str = "simulation"
+    # Optional geometric annotation observation on solved FK endpoints. This
+    # does not impose a clearance threshold or introduce any physics steps.
+    kinematic_record_robot_table_clearance: bool = False
+    # Annotation-only FK observation: table contacts remain task failures but
+    # do not truncate the solve/metric trajectory. Never enabled for physics.
+    kinematic_continue_after_table_contact: bool = False
+    # Coarse nominal candidate screening only. Production replay keeps 1.
+    # Targets still advance at the original rate; only IK/FK observations
+    # are thinned, retaining endpoints and phase/gripper transitions.
+    kinematic_sampling_stride: int = 1
     # Release every enabled stable-stage rotation axis without a finite wall.
     # This is an experiment-only mode; normal UI/dataset tolerances remain
     # bounded by their configured directional limits.
@@ -178,7 +194,7 @@ class CounterfactualTrialSpec:
     ] = ()
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
     # (delta-q squared, secondary objective, nominal-action EMA release).
-    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
+    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 1.0)
     sqp_conditioning_eta_low: float = 0.05
     sqp_conditioning_eta_high: float = 0.10
     sqp_conditioning_sigma_epsilon: float = 1.0e-12
@@ -188,6 +204,24 @@ class CounterfactualTrialSpec:
     sqp_max_time_s: float = 0.0
     ipopt_max_iterations: int = 20
     sqp_diagnose_conditioning_gradient: bool = False
+    # Explicit legacy/reference switch. Default UI and offline selection share
+    # the same nominal candidate table; selection never depends on tolerance.
+    nominal_plan_selection_enabled: bool = True
+
+
+@dataclass(frozen=True)
+class PreparedNominalTrial:
+    """An already initialized scene and frozen plan for the SAME public backend.
+
+    Used by nominal candidate validation, not a second rollout implementation.
+    The backend clones both model and data; callers' live UI state is untouched.
+    """
+
+    model: Any
+    data: Any
+    robot_uid: str
+    frames: tuple[TaskFrame, ...]
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -220,15 +254,19 @@ class CounterfactualTrialResult:
 class _TrajectoryRecorder:
     """Accumulate complete closed-loop kinematics at the task frame rate."""
 
-    def __init__(self) -> None:
+    def __init__(self, initial_q: np.ndarray | None = None) -> None:
         self._samples = 0
         self._sums = np.zeros(4)
         self._counts = np.zeros(4, dtype=int)
         self._previous_q: np.ndarray | None = None
         self._previous_velocity: np.ndarray | None = None
         self._previous_acceleration: np.ndarray | None = None
+        self._previous_velocity_dt: float | None = None
+        self._previous_acceleration_dt: float | None = None
         self._minimum_q: np.ndarray | None = None
         self._maximum_q: np.ndarray | None = None
+        self._travel_previous_q = None if initial_q is None else np.asarray(initial_q).copy()
+        self._total_joint_travel_rad = 0.0
 
     def sample(
         self,
@@ -238,23 +276,37 @@ class _TrajectoryRecorder:
         q: np.ndarray,
         manipulability: float | None,
         rotation_error_rad: float | None = None,
+        *,
+        elapsed_frames: int = 1,
     ) -> None:
         # Cartesian tracking errors are controller diagnostics, not
         # counterfactual annotation quality metrics.
+        if self._travel_previous_q is not None:
+            self._total_joint_travel_rad += float(np.linalg.norm(q - self._travel_previous_q))
+        self._travel_previous_q = q.copy()
+        dt = elapsed_frames * TELEOP_DT
+        acceleration_dt = (
+            dt if self._previous_velocity_dt is None
+            else 0.5 * (dt + self._previous_velocity_dt)
+        )
+        jerk_dt = (
+            acceleration_dt if self._previous_acceleration_dt is None
+            else 0.5 * (acceleration_dt + self._previous_acceleration_dt)
+        )
         velocity = (
             None
             if self._previous_q is None
-            else (q - self._previous_q) / TELEOP_DT
+            else (q - self._previous_q) / dt
         )
         acceleration = (
             None
             if velocity is None or self._previous_velocity is None
-            else (velocity - self._previous_velocity) / TELEOP_DT
+            else (velocity - self._previous_velocity) / acceleration_dt
         )
         jerk = (
             None
             if acceleration is None or self._previous_acceleration is None
-            else (acceleration - self._previous_acceleration) / TELEOP_DT
+            else (acceleration - self._previous_acceleration) / jerk_dt
         )
         self._previous_q = q.copy()
         self._minimum_q = (
@@ -265,8 +317,10 @@ class _TrajectoryRecorder:
         )
         if velocity is not None:
             self._previous_velocity = velocity.copy()
+            self._previous_velocity_dt = dt
         if acceleration is not None:
             self._previous_acceleration = acceleration.copy()
+            self._previous_acceleration_dt = acceleration_dt
         self._samples += 1
         contributions = (
             None if velocity is None else float(np.linalg.norm(velocity)),
@@ -276,8 +330,8 @@ class _TrajectoryRecorder:
         )
         for index, value in enumerate(contributions):
             if value is not None:
-                self._sums[index] += value
-                self._counts[index] += 1
+                self._sums[index] += value * elapsed_frames
+                self._counts[index] += elapsed_frames
 
     def result(self) -> TrajectoryKinematicMetrics:
         means = np.divide(
@@ -289,6 +343,7 @@ class _TrajectoryRecorder:
         return TrajectoryKinematicMetrics(
             self._samples,
             *(float(value) for value in means),
+            total_joint_travel_rad=self._total_joint_travel_rad,
         )
 
     def joint_position_extrema_deg(self) -> dict[str, list[float]]:
@@ -298,6 +353,22 @@ class _TrajectoryRecorder:
             "minimum": [float(value) for value in np.degrees(self._minimum_q)],
             "maximum": [float(value) for value in np.degrees(self._maximum_q)],
         }
+
+
+def _kinematic_sample_indices(actions, stride):
+    """Deterministic sparse samples, retaining semantic transition neighbors."""
+    if not actions:
+        return set()
+    indices = set(range(0, len(actions), stride))
+    indices.add(len(actions) - 1)
+    for index in range(1, len(actions)):
+        previous, current = actions[index - 1], actions[index]
+        if (current.phase != previous.phase
+                or current.gripper_closed != previous.gripper_closed):
+            # The phase classifier applies a command's stage on the next
+            # control interval. Keep both sides AND that following interval.
+            indices.update(range(index - 1, min(index + 2, len(actions))))
+    return indices
 
 
 def _declared_subtask_stage_masks(
@@ -359,6 +430,8 @@ def _kinematic_collision_failure(
     robot_bodies: set[int],
     table_bodies: set[int],
     gripper_bodies: set[int],
+    *,
+    recorded_table_contacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Return the first prohibited FK-only collision at the current frame.
 
@@ -394,10 +467,11 @@ def _kinematic_collision_failure(
             category = "robot_table_collision"
         if category is None:
             continue
-        return {
+        event = {
             "category": category,
             "contact_index": contact_index,
             "penetration_m": penetration,
+            "distance_m": contact_distance,
             "geom_a": mujoco.mj_id2name(
                 model, mujoco.mjtObj.mjOBJ_GEOM, geom_a,
             ),
@@ -411,6 +485,10 @@ def _kinematic_collision_failure(
                 model, mujoco.mjtObj.mjOBJ_BODY, body_b,
             ),
         }
+        if category == "robot_table_collision" and recorded_table_contacts is not None:
+            recorded_table_contacts.append(event)
+            continue  # A soft table contact must not hide self-contact later.
+        return event
     return None
 
 
@@ -441,12 +519,18 @@ def _setup_trial(
     set_home(model, data, handles)
     scene_manager = SceneManager(model, loaded_scene=spec.scene)
     scene_manager.activate(data, spec.scene)
+    custom_layout = (
+        load_custom_layout(spec.custom_layout_path)
+        if spec.custom_layout_path is not None else None
+    )
 
     work_surface_id = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
     )
     if work_surface_id < 0:
         raise RuntimeError("Counterfactual scene is missing work_surface")
+    nominal_table_x = float(model.body_pos[work_surface_id, 0])
+    nominal_tabletop = tabletop_corners(model)
     table_pose = TableRandomizer(model.body_pos[work_surface_id]).sample(
         spec.environment_seed,
     )
@@ -465,6 +549,7 @@ def _setup_trial(
         variant_index=(
             spec.scene_variant_index
             if spec.scene_variant_index is not None
+            else custom_layout.variant_index if custom_layout is not None
             else pot_lid_task_variant_index(spec.task)
         ),
     )
@@ -487,6 +572,12 @@ def _setup_trial(
             ),
         )
 
+    if custom_layout is not None:
+        apply_custom_layout(
+            scene_manager, data, custom_layout, robot=spec.robot_uid,
+            restore_variant=False,
+        )
+
     front_camera_id = mujoco.mj_name2id(
         model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view",
     )
@@ -497,13 +588,16 @@ def _setup_trial(
         front_focus = focus_on_world_x(
             front_base_position,
             front_base_quaternion,
-            float(model.body_pos[work_surface_id, 0]),
+            nominal_table_x,
         )
         camera_pose = FrontCameraRandomizer(
             front_base_position,
             front_base_quaternion,
             front_focus,
-        ).sample(spec.environment_seed)
+        ).sample(
+            spec.environment_seed, tabletop=tabletop_corners(model), reference_tabletop=nominal_tabletop,
+            vertical_fov_deg=float(model.cam_fovy[front_camera_id]),
+        )
         model.cam_pos[front_camera_id] = camera_pose.position
         model.cam_quat[front_camera_id] = camera_pose.quaternion
 
@@ -519,33 +613,6 @@ def _setup_trial(
 
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
-    executor.start(spec.task, spec.scene, data, position, rotation, episode_seed=spec.seed)
-    stage_vectors = {
-        "pregrasp": np.radians(
-            np.asarray(spec.pregrasp_rotation_vector_deg, dtype=float),
-        ),
-        "postgrasp": np.radians(
-            np.asarray(spec.postgrasp_rotation_vector_deg, dtype=float),
-        ),
-    }
-    nonzero_vectors = {
-        stage: vector
-        for stage, vector in stage_vectors.items()
-        if np.linalg.norm(vector) > 1e-15
-    }
-    if nonzero_vectors:
-        plan = build_joint_counterfactual_plan(
-            executor.frames, nonzero_vectors,
-        )
-    else:
-        signed_angle = math.radians(spec.direction * spec.angle_deg)
-        plan = build_counterfactual_plan(
-            executor.frames,
-            spec.stage,
-            spec.axis,
-            signed_angle,
-            subtask_index=spec.subtask_index,
-        )
     environment = {
         "seed_routing": {
             "episode_seed": int(spec.seed),
@@ -560,7 +627,7 @@ def _setup_trial(
             "object_layout_seed": int(spec.seed),
             "semantic_goal_seed": int(spec.seed),
         },
-        "semantic_goal_perturbations": executor.perturbations.samples,
+        "semantic_goal_perturbations": [],
         "table_offset_m": table_pose.offset.tolist(),
         "front_camera_local_translation_m": (
             [0.0, 0.0, 0.0]
@@ -570,13 +637,107 @@ def _setup_trial(
             [0.0, 0.0, 0.0]
             if camera_pose is None else camera_pose.local_angles_deg.tolist()
         ),
+        "front_camera_framing_angles_deg": (
+            [0.0, 0.0, 0.0]
+            if camera_pose is None else camera_pose.framing_angles_deg.tolist()
+        ),
+        "front_camera_tabletop_visible_fraction_before": (
+            None if camera_pose is None else camera_pose.tabletop_visible_fraction_before
+        ),
+        "front_camera_tabletop_visible_fraction_after": (
+            None if camera_pose is None else camera_pose.tabletop_visible_fraction_after
+        ),
+        "front_camera_tabletop_visible_fraction_reference": (
+            None if camera_pose is None else camera_pose.tabletop_visible_fraction_reference
+        ),
         "lighting_brightness": lighting.brightness.tolist(),
         "object_layout_seed": int(spec.seed),
         "object_layout_placement_count": len(layout.placements),
+        "table_bounds_xy_m": layout.table_bounds_xy.tolist(),
+        "table_edge_margin_m": ObjectLayoutLimits().table_edge_margin_m,
+        "white_region_footprints_xy_m": [
+            {
+                "body_name": item.body_name,
+                "footprint": body_planar_footprint(
+                    model, data, model.body(item.body_name).id,
+                    include_visual_geoms=True,
+                ).tolist(),
+            }
+            for item in scene_manager.layout_objects(data)
+            if item.body_name.startswith("paper_decal_")
+            or item.body_name == "unseen_box_white_region"
+        ],
         "active_scene_bodies": list(scene_manager.active_body_names),
         "active_geometry_color": scene_manager.active_geometry_color_name,
         "reachability_guided_layout": boundary_layout,
     }
+    if custom_layout is not None:
+        environment["custom_layout_path"] = str(Path(spec.custom_layout_path).resolve())
+    try:
+        executor.start(
+            spec.task, spec.scene, data, position, rotation, episode_seed=spec.seed,
+            nominal_selection_enabled=spec.nominal_plan_selection_enabled,
+            domain_randomization_enabled=spec.environment_seed != -1,
+            nominal_validation_options=dict(
+                sqp_loss_profile=spec.sqp_loss_profile, sqp_loss_weights=spec.sqp_loss_weights,
+                sqp_conditioning_eta_low=spec.sqp_conditioning_eta_low,
+                sqp_conditioning_eta_high=spec.sqp_conditioning_eta_high,
+                sqp_conditioning_sigma_epsilon=spec.sqp_conditioning_sigma_epsilon,
+                sqp_conditioning_fd_relative_step=spec.sqp_conditioning_fd_relative_step,
+                ipopt_max_iterations=spec.ipopt_max_iterations,
+            ),
+        )
+    except PlanningInfeasibleError as error:
+        # Preserve the actual seeded scene even when no executable plan exists.
+        # This typed failure currently comes from the single-subtask paper skill.
+        environment["semantic_goal_perturbations"] = executor.perturbations.samples
+        if error.context.get("nominal_plan_table"):
+            table = error.context["nominal_plan_table"]
+            environment["nominal_plan_table"] = {
+                key:table[key] for key in ("path", "entry_key", "selected_candidate_id",
+                                          "feasible_candidates", "candidate_count",
+                                          "selection_metric", "selected_total_joint_travel_rad",
+                                          "rotation_score_policy", "selected_rotation_deg", "selected_score")
+            }
+        error.context = dict(
+            domain_randomization=environment,
+            declared_subtask_stage_rotation_masks=[[
+                list(mask) for mask in declared_stage_rotation_masks(
+                    model, spec.scene, spec.task, has_grasp=True,
+                )
+            ]],
+        )
+        raise
+    environment["semantic_goal_perturbations"] = executor.perturbations.samples
+    if executor.last_planning_stats.get("nominal_plan_table"):
+        table = executor.last_planning_stats["nominal_plan_table"]
+        environment["nominal_plan_table"] = {
+            key:table[key] for key in ("path", "entry_key", "selected_candidate_id",
+                                      "feasible_candidates", "candidate_count",
+                                      "selection_metric", "selected_total_joint_travel_rad",
+                                      "rotation_score_policy", "selected_rotation_deg", "selected_score")
+        }
+    stage_vectors = {
+        "pregrasp": np.radians(
+            np.asarray(spec.pregrasp_rotation_vector_deg, dtype=float),
+        ),
+        "postgrasp": np.radians(
+            np.asarray(spec.postgrasp_rotation_vector_deg, dtype=float),
+        ),
+    }
+    nonzero_vectors = {
+        stage: vector
+        for stage, vector in stage_vectors.items()
+        if np.linalg.norm(vector) > 1e-15
+    }
+    if nonzero_vectors:
+        plan = build_joint_counterfactual_plan(executor.frames, nonzero_vectors)
+    else:
+        signed_angle = math.radians(spec.direction * spec.angle_deg)
+        plan = build_counterfactual_plan(
+            executor.frames, spec.stage, spec.axis, signed_angle,
+            subtask_index=spec.subtask_index,
+        )
     return model, data, handles, plan, executor, environment
 
 
@@ -726,6 +887,7 @@ def _run_kinematic_only_trial(
             spec.task,
             target.position,
             target.rotation,
+            planned_frames=runtime_frames,
         )
         if source_frames is None
         else plan_dataset_oracle_tolerance_from_frames(
@@ -825,13 +987,23 @@ def _run_kinematic_only_trial(
         {stage: 0 for stage in COUNTERFACTUAL_STAGES}
         for _ in range(len(masks))
     ]
-    recorder = _TrajectoryRecorder()
+    recorder = _TrajectoryRecorder(initial_q=q)
+    clearance_recorder = (
+        RobotTableClearanceRecorder(model)
+        if spec.kinematic_record_robot_table_clearance else None
+    )
     hard_failures: list[str] = []
     failure_details: list[dict[str, Any]] = []
     solver_statuses: list[str] = []
+    recorded_table_contacts: list[dict[str, Any]] = []
     max_position_error = 0.0
     max_rotation_error = 0.0
     executed = 0
+    sampled_frame_indices = []
+    previous_sample_index = None
+    sample_indices = _kinematic_sample_indices(
+        actions[:spec.maximum_frames], spec.kinematic_sampling_stride,
+    )
 
     def set_kinematic_gripper(frame_index: int, closed: bool) -> None:
         """Place the gripper geometry at this 10 Hz trajectory sample."""
@@ -928,6 +1100,10 @@ def _run_kinematic_only_trial(
             tolerance=tolerance,
             dt=TELEOP_DT,
         )
+        if frame_index not in sample_indices:
+            # Integrate EVERY original command, including noncommuting
+            # rotations. Do not compress the reference or its timestamps.
+            continue
         commanded_closed = action.gripper_closed
         data.qpos[handles.qpos_ids] = q
         set_kinematic_gripper(frame_index, commanded_closed)
@@ -979,9 +1155,24 @@ def _run_kinematic_only_trial(
         data.qpos[handles.qpos_ids] = q
         set_kinematic_gripper(frame_index, commanded_closed)
         mujoco.mj_forward(model, data)
-        collision = _kinematic_collision_failure(
-            model, data, robot_bodies, table_bodies, gripper_bodies,
-        )
+        if clearance_recorder is not None:
+            clearance_recorder.sample(
+                data, phase=active_phase.key, frame_index=frame_index,
+            )
+        if spec.kinematic_continue_after_table_contact:
+            frame_contacts: list[dict[str, Any]] = []
+            collision = _kinematic_collision_failure(
+                model, data, robot_bodies, table_bodies, gripper_bodies,
+                recorded_table_contacts=frame_contacts,
+            )
+            recorded_table_contacts.extend(
+                {"frame": frame_index, "phase": active_phase.key, **event}
+                for event in frame_contacts
+            )
+        else:
+            collision = _kinematic_collision_failure(
+                model, data, robot_bodies, table_bodies, gripper_bodies,
+            )
         if collision is not None:
             hard_failures.append(str(collision["category"]))
             failure_details.append({"frame": frame_index, **collision})
@@ -1003,7 +1194,13 @@ def _run_kinematic_only_trial(
             q,
             state.manipulability,
             rotation_error_rad=rotation_error,
+            elapsed_frames=(
+                1 if previous_sample_index is None
+                else frame_index - previous_sample_index
+            ),
         )
+        previous_sample_index = frame_index
+        sampled_frame_indices.append(frame_index)
 
         stage = (
             active_phase.key
@@ -1052,7 +1249,8 @@ def _run_kinematic_only_trial(
         active_phase = phase_observation.phase
 
     expected_frames = min(len(actions), spec.maximum_frames)
-    success = not hard_failures and executed == expected_frames
+    success = not hard_failures and not recorded_table_contacts and executed == expected_frames
+    reported_failures = hard_failures + (["robot_table_collision"] if recorded_table_contacts else [])
     metrics = recorder.result().as_dict()
     release_extrema = [
         {
@@ -1078,13 +1276,15 @@ def _run_kinematic_only_trial(
         "collision_condition": "actual_geometry_contact_distance_m <= 0",
         "executed_frames": executed,
         "expected_frames": expected_frames,
+        "planned_frames": len(actions),
+        "trajectory_complete": not hard_failures and executed == len(actions),
         "max_position_error_m": max_position_error,
         "max_rotation_error_rad": max_rotation_error,
         "optimizer_feasible": not any(
             reason.startswith("optimizer") for reason in hard_failures
         ),
         "optimizer_statuses": solver_statuses,
-        "hard_failure_reasons": hard_failures,
+        "hard_failure_reasons": reported_failures,
         "hard_failure_details": failure_details,
         "sqp_subtask_stage_release_extrema_deg": release_extrema,
         "sqp_subtask_stage_release_sample_counts": [
@@ -1105,6 +1305,29 @@ def _run_kinematic_only_trial(
         ),
         "trajectory_kinematics": metrics,
     }
+    if spec.kinematic_continue_after_table_contact:
+        evaluation.update(
+            table_contact_policy="record_and_continue_fk_only",
+            kinematic_feasible_without_table=(not hard_failures and executed == len(actions)),
+            motion_failure_reasons=list(hard_failures),
+            table_contact_count=len(recorded_table_contacts),
+            table_contact_frames=sorted({c["frame"] for c in recorded_table_contacts}),
+            first_table_contact=recorded_table_contacts[0] if recorded_table_contacts else None,
+        )
+    if clearance_recorder is not None:
+        evaluation["robot_table_clearance"] = clearance_recorder.summary()
+        evaluation["clearance_domain"] = "solved_joint_positions_10hz_fk; no physics/interpolation"
+    if spec.kinematic_sampling_stride > 1:
+        evaluation.update(
+            kinematic_sampling_stride=spec.kinematic_sampling_stride,
+            sampled_frame_indices=sampled_frame_indices,
+            solved_samples=len(sampled_frame_indices),
+            validation_domain="sparse_nominal_screening; unchecked intervening poses",
+            kinematic_metric_domain="sparse_solved_samples; original elapsed time weighted",
+            sqp_release_measurement="sampled FK endpoints only; zero nominal tolerance",
+        )
+        if clearance_recorder is not None:
+            evaluation["clearance_domain"] = "sparse_solved_joint_positions_fk; no physics/interpolation"
     return CounterfactualTrialResult(
         spec=spec,
         success=success,
@@ -1113,6 +1336,7 @@ def _run_kinematic_only_trial(
         termination_reason=(
             "kinematic_success" if success
             else hard_failures[0] if hard_failures
+            else "robot_table_collision" if recorded_table_contacts
             else "trajectory_incomplete"
         ),
         target_rotation_error_deg=float(np.degrees(max_rotation_error)),
@@ -1131,7 +1355,7 @@ def _run_kinematic_only_trial(
             "execution_mode": "kinematic",
             "task_interaction": False,
         },
-        hard_failure_reasons=tuple(hard_failures),
+        hard_failure_reasons=tuple(reported_failures),
         trajectory_kinematics=metrics,
     )
 
@@ -1147,6 +1371,7 @@ def run_counterfactual_trial(
     dataset_video_frame_count: int | None = None,
     dataset_video_source_indices: tuple[int, ...] | None = None,
     dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
+    prepared_nominal: PreparedNominalTrial | None = None,
 ) -> CounterfactualTrialResult:
     """Run one deterministic no-render counterfactual rollout."""
     if (
@@ -1195,6 +1420,25 @@ def run_counterfactual_trial(
         )
     if spec.execution_mode not in ("simulation", "kinematic"):
         raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
+    if (isinstance(spec.kinematic_sampling_stride, bool)
+            or not isinstance(spec.kinematic_sampling_stride, int)
+            or spec.kinematic_sampling_stride < 1):
+        raise ValueError("kinematic_sampling_stride must be a positive integer")
+    if spec.kinematic_sampling_stride > 1 and (
+        spec.execution_mode != "kinematic" or prepared_nominal is None
+        or dataset_nominal_frames is not None or spec.angle_deg != 0
+        or any(spec.pregrasp_rotation_vector_deg)
+        or any(spec.postgrasp_rotation_vector_deg)
+        or spec.sqp_unbounded_rotation
+        or np.any(spec.sqp_stage_rotation_masks)
+        or np.any(spec.sqp_subtask_stage_rotation_masks)
+    ):
+        raise ValueError("Sparse sampling requires a prepared zero-tolerance nominal kinematic trial")
+    if spec.kinematic_continue_after_table_contact and (
+        not (spec.execution_mode == "kinematic" or spec.controller_mode == "kinematic")
+        or not spec.kinematic_record_robot_table_clearance
+    ):
+        raise ValueError("Continuing table contacts requires pure kinematic execution and clearance recording")
     if spec.controller_mode not in (
         "kinematic", "sqp_specific", "sqp_release", "hybrid_stage_release",
     ):
@@ -1303,13 +1547,30 @@ def run_counterfactual_trial(
         )
 
     try:
-        model, data, handles, plan, executor, environment = _setup_trial(
-            spec,
-            kinematic_only=(
-                spec.execution_mode == "kinematic"
-                or spec.controller_mode == "kinematic"
-            ),
-        )
+        if prepared_nominal is None:
+            model, data, handles, plan, executor, environment = _setup_trial(
+                spec,
+                kinematic_only=(
+                    spec.execution_mode == "kinematic"
+                    or spec.controller_mode == "kinematic"
+                ),
+            )
+        else:
+            if (spec.execution_mode != "kinematic" or dataset_nominal_frames is not None
+                    or prepared_nominal.robot_uid != spec.robot_uid or not prepared_nominal.frames
+                    or spec.angle_deg != 0 or any(spec.pregrasp_rotation_vector_deg)
+                    or any(spec.postgrasp_rotation_vector_deg)):
+                raise ValueError("Prepared nominal validation requires FK and frozen unperturbed-stage actions")
+            model = copy.copy(prepared_nominal.model)
+            data = mujoco.MjData(model)
+            mujoco.mj_copyData(data, model, prepared_nominal.data)
+            handles = find_handles(model, get_robot_spec(spec.robot_uid))
+            executor = PresetTaskExecutor(model, handles)
+            executor.frames = list(prepared_nominal.frames)
+            executor.actions = compile_task_actions(executor.frames, *ee_pose(data, handles))
+            executor.active = True
+            plan = build_counterfactual_plan(executor.frames, spec.stage, spec.axis, 0.0)
+            environment = copy.deepcopy(prepared_nominal.metadata)
         if spec.execution_mode == "kinematic" or spec.controller_mode == "kinematic":
             return _run_kinematic_only_trial(
                 spec, model, data, handles, plan, executor, environment,
@@ -1441,8 +1702,8 @@ def run_counterfactual_trial(
         physics_steps = max(
             1, int(round(TELEOP_DT / float(model.opt.timestep))),
         )
-        trajectory_recorder = _TrajectoryRecorder()
-        optimized_trajectory_recorder = _TrajectoryRecorder()
+        trajectory_recorder = _TrajectoryRecorder(initial_q=data.qpos[handles.qpos_ids])
+        optimized_trajectory_recorder = _TrajectoryRecorder(initial_q=data.qpos[handles.qpos_ids])
         dataset_trajectory: list[dict[str, Any]] = []
         if dataset_nominal_frames is None:
             dataset_output_indices = (
@@ -1547,6 +1808,7 @@ def run_counterfactual_trial(
                 spec.task,
                 target.position,
                 target.rotation,
+                planned_frames=runtime_frames,
             )
             initial_masks, initial_negative, initial_positive = (
                 release_for_subtask(0)
@@ -2560,6 +2822,42 @@ def run_counterfactual_trial(
                 if dataset_recorder is not None
                 else 0
             ),
+        )
+    except PlanningInfeasibleError as error:
+        kinematic = spec.execution_mode == "kinematic" or spec.controller_mode == "kinematic"
+        declared = error.context.get("declared_subtask_stage_rotation_masks", [])
+        metrics = dict(samples=0, mean_joint_velocity_rad_s=None,
+                       mean_joint_acceleration_rad_s2=None,
+                       mean_joint_jerk_rad_s3=None, mean_manipulability=None,
+                       total_joint_travel_rad=None)
+        evaluation = dict(
+            backend="kinematic_collision_checked" if kinematic else "simulation_initial_planning",
+            physics_steps=0 if kinematic else None, control_rate_hz=10.0,
+            task_interaction=False if kinematic else None, objects_considered=False if kinematic else None,
+            planning_feasible=False, optimizer_feasible=False, optimizer_statuses=[],
+            trajectory_complete=False, executed_frames=0, expected_frames=0, planned_frames=0,
+            error=str(error), failure_stage="initial_planning",
+            hard_failure_reasons=["planning_infeasible"],
+            declared_subtask_stage_rotation_masks=declared,
+            sqp_subtask_stage_release_extrema_deg=[dict(subtask_index=i,
+                pregrasp=dict(negative=[0.0]*3, positive=[0.0]*3),
+                postgrasp=dict(negative=[0.0]*3, positive=[0.0]*3)) for i in range(len(declared))],
+            sqp_subtask_stage_release_sample_counts=[dict(subtask_index=i, pregrasp=0, postgrasp=0)
+                                                   for i in range(len(declared))],
+            kinematic_feasible_without_table=False,
+            robot_table_clearance=dict(distribution=dict(samples=0, minimum_m=None)),
+            clearance_domain="solved_joint_positions_10hz_fk; no physics/interpolation" if kinematic else None,
+            trajectory_kinematics=metrics,
+        )
+        return CounterfactualTrialResult(
+            spec=spec, success=False, task_success=False, target_reached=False,
+            termination_reason="planning_infeasible", target_rotation_error_deg=1.0e9,
+            nominal_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            counterfactual_target_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            tolerance_frame_rotation_vector_base_rad=(0.0, 0.0, 0.0),
+            evaluation=evaluation, trajectory_kinematics=metrics,
+            domain_randomization=error.context.get("domain_randomization", {}),
+            hard_failure_reasons=("planning_infeasible",),
         )
     except Exception as error:
         return CounterfactualTrialResult(

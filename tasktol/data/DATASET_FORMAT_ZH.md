@@ -172,7 +172,7 @@ constrained IPOPT，六个笛卡尔轴全部设为 Specific，不在数据采集
 - `Δq²` 关节增量平方项；
 - conditioning safeguard，当前暂时禁用，默认权重为 `0.0`；指标仍可用于诊断，
   但不进入正式控制目标；
-- 名义动作 EMA 缩放的本周期额外容差释放项，默认权重为 `0.1`
+- 名义动作 EMA 缩放的本周期额外容差释放项，默认权重为 `1`
   （全 Specific 数采中结构性为零）。
 
 加速度和 jerk 只作为评测指标，不参与优化。
@@ -285,8 +285,11 @@ constrained IPOPT，六个笛卡尔轴全部设为 Specific，不在数据采集
 `domain_randomization` 当前包括：
 
 - `table_offset_m`：桌面三维平移偏移。
-- `front_camera_local_translation_m`：主相机局部平移偏移。
-- `front_camera_local_angles_deg`：主相机局部三维角度偏移。
+- `front_camera_local_translation_m`：主相机局部平移偏移，三轴默认标准差均为1cm，截断到半径2.5cm的球内。
+- `front_camera_local_angles_deg`：自动构图后的残余角度扰动，tilt 两轴各 ±2°、roll ±1°；不包含 look-at 或构图补偿。
+- `front_camera_framing_angles_deg`：相对于 look-at 朝向的自动构图补偿角，独立于随机扰动；不改变视场、位置或采样的 roll。
+- `front_camera_tabletop_visible_fraction_before`／`after`：构图前后落在视锥内的物理桌面面积比例（0–1），不计算机械臂或物体的遮挡；没有桌面／相机时为 `null`。
+- `front_camera_tabletop_visible_fraction_reference`：原始／校准相机与未随机化桌面的基准入画比例；只补偿相对该基准的覆盖损失，不改善初始构图自带的裁切。
 - `lighting_brightness`：各灯光实际亮度。
 - `object_layout.minimum_clearance_m`：物体布局最小间距。
 - `object_layout.placements`：绑定物体组、XY 锚点和绕 Z 轴偏航角。

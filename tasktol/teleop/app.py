@@ -37,7 +37,7 @@ from ..tasks.phases import (
     PhaseClassifier,
     scripted_manipulation_phase,
 )
-from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
+from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
@@ -64,6 +64,7 @@ from ..simulation.robot import RobotHandles, configure_contact_solver, configure
 from ..tasks.planning.presets import PresetTaskExecutor
 from .ui import KeyboardPanel
 from .playback import SimulationPlaybackClock
+from .nominal_preparation import BackgroundNominalPreparation, PreparationPending
 from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
@@ -88,7 +89,7 @@ from ..tolerance.context import (
     resolve_planned_subtask_tolerances,
     resolve_task_tolerance_context,
 )
-from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, SceneManager, WHITEBOARD_SCENE
+from ..simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE, GEOMETRY_REGION_CYLINDER_LYING_SCENE, SceneManager, WHITEBOARD_SCENE
 from ..simulation.layouts import (
     CustomLayout,
     apply_custom_layout,
@@ -353,6 +354,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         front_camera_base_quat,
         float(model.body_pos[work_surface_id, 0]) if has_workspace else 0.0,
     )
+    front_camera_reference_tabletop = tabletop_corners(model)
     front_camera_randomizer = FrontCameraRandomizer(
         front_camera_base_pos, front_camera_base_quat, front_camera_focus,
     )
@@ -566,9 +568,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     task_gripper_closed = False
     scripted_phase = ManipulationPhase.PREGRASP
     active_subtask_index = 0
-    previous_front_camera_config: tuple[int, float, float, float] | None = None
+    previous_front_camera_config: tuple[object, ...] | None = None
     previous_domain_config: tuple[object, ...] | None = None
     previous_tolerance_context_key: tuple[object, ...] | None = None
+    nominal_preparer = (
+        BackgroundNominalPreparation()
+        if panel is not None and active_scene_name == GEOMETRY_REGION_CYLINDER_LYING_SCENE
+        else None
+    )
+    prepared_nominal = None
+    nominal_busy = False
+    nominal_prepare_error = None
+    pending_nominal_execute = False
+    nominal_layout_revision = 0
     requested_scene: str | None = None
     requested_scene_group: str | None = None
     requested_scene_choice: str | None = None
@@ -864,9 +876,41 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         preset_evaluation_remaining_s = None
 
     def displayed_preset_status() -> str:
+        if nominal_busy:
+            return (
+                "Preparing nominal plan in background; execution queued"
+                if pending_nominal_execute else "Preparing nominal plan in background"
+            )
+        if nominal_prepare_error is not None and not preset_task.active:
+            return f"Nominal plan unavailable: {nominal_prepare_error}"
         if not preset_task.active and preset_result_status is not None:
             return preset_result_status
         return preset_task.status
+
+    def render_cameras(snapshot) -> None:
+        if main_renderer is None:
+            return
+        main_renderer.update_scene(data, camera="front_view")
+        if snapshot.show_reachability_map:
+            try:
+                line_count = populate_workspace_boundary_surface_scene(
+                    main_renderer.scene, load_boundary_surface(),
+                    factor_lower=snapshot.workspace_boundary_distance_min,
+                    factor_upper=snapshot.workspace_boundary_distance_max,
+                    maximum_lines=2600, append=True)
+            except (FileNotFoundError, RuntimeError, ValueError) as error:
+                panel.reachability_status(f"3D boundary unavailable: {error}")
+            else:
+                panel.reachability_status(f"3D boundary visible ({line_count} segments)")
+        else:
+            panel.reachability_status("3D boundary hidden")
+        if snapshot.creation_mode and object_layout_randomizer is not None:
+            append_placement_region(main_renderer.scene, object_layout_randomizer.placement_region(data))
+        panel.main_camera_frame(main_renderer.render())
+        assert wrist_renderer is not None and side_renderer is not None
+        wrist_renderer.update_scene(data, camera="wrist_camera")
+        side_renderer.update_scene(data, camera=side_camera_name)
+        panel.camera_frames(wrist_renderer.render(), np.flip(side_renderer.render(), axis=1))
 
     def start_evaluation() -> None:
         evaluation_recorder.start()
@@ -903,6 +947,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal scripted_phase
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
         nonlocal previous_tolerance_context_key
+        nonlocal prepared_nominal, nominal_busy, nominal_prepare_error, pending_nominal_execute
+        nonlocal nominal_layout_revision
         nonlocal last_rotation_task_error, instantaneous_rotation_target
         nonlocal evaluation_reference_start_position, evaluation_reference_goal_position
         nonlocal evaluation_reference_start_rotation, evaluation_reference_goal_rotation
@@ -1041,20 +1087,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 snapshot.main_camera_z_offset,
                 snapshot.main_camera_pitch_offset_deg,
             )
-            if front_camera_config != previous_front_camera_config:
-                center_position, center_quaternion = _front_camera_center_pose(
-                    front_camera_base_pos,
-                    front_camera_base_quat,
-                    snapshot.main_camera_x_offset,
-                    snapshot.main_camera_z_offset,
-                    snapshot.main_camera_pitch_offset_deg,
-                )
-                randomized_pose = front_camera_randomizer.sample(
-                    effective_domain_seed, center_position, center_quaternion,
-                )
-                model.cam_pos[front_camera_id] = randomized_pose.position
-                model.cam_quat[front_camera_id] = randomized_pose.quaternion
-                previous_front_camera_config = front_camera_config
             domain_config = (
                 snapshot.domain_seed,
                 snapshot.domain_randomization_enabled,
@@ -1155,6 +1187,26 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
                 previous_domain_config = domain_config
             process_layout_commands(snapshot)
+            front_camera_config += (
+                tuple(model.body_pos[work_surface_id]) if has_workspace else (),
+            )
+            if front_camera_config != previous_front_camera_config:
+                center_position, center_quaternion = _front_camera_center_pose(
+                    front_camera_base_pos,
+                    front_camera_base_quat,
+                    snapshot.main_camera_x_offset,
+                    snapshot.main_camera_z_offset,
+                    snapshot.main_camera_pitch_offset_deg,
+                )
+                randomized_pose = front_camera_randomizer.sample(
+                    effective_domain_seed, center_position, center_quaternion,
+                    tabletop=tabletop_corners(model),
+                    reference_tabletop=front_camera_reference_tabletop,
+                    vertical_fov_deg=float(model.cam_fovy[front_camera_id]),
+                )
+                model.cam_pos[front_camera_id] = randomized_pose.position
+                model.cam_quat[front_camera_id] = randomized_pose.quaternion
+                previous_front_camera_config = front_camera_config
             if (
                 snapshot.creation_mode
                 and creation_layout is not None
@@ -1209,6 +1261,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     0,
                 )
                 cached_snapshot = None
+            if nominal_preparer is not None and snapshot.layout_edit_commands:
+                nominal_layout_revision += 1
             tolerance_context_key = (
                 active_scene_name,
                 snapshot.preset_task_name,
@@ -1216,6 +1270,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 scene_manager.active_body_names,
                 snapshot.tolerance_enabled,
                 snapshot.boundary_unreachable_placement,
+                args.ipopt_max_iterations,
+                domain_config,
+                nominal_layout_revision,
             )
             if (
                 reset_scene
@@ -1229,17 +1286,41 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     cancel_preset("cancelled by task change")
                 try:
                     current_position, current_rotation = ee_pose(data, handles)
-                    resolved_context = resolve_task_tolerance_context(
-                        model,
-                        data,
-                        handles,
-                        active_scene_name,
-                        snapshot.preset_task_name,
-                        current_position,
-                        current_rotation,
-                        episode_seed=snapshot.domain_seed,
-                    )
+                    if nominal_preparer is not None:
+                        if nominal_preparer.key != tolerance_context_key or reset_scene:
+                            nominal_preparer.request(tolerance_context_key, model, data,
+                                robot_uid=robot_spec.uid, scene=active_scene_name,
+                                task=snapshot.preset_task_name, seed=snapshot.domain_seed,
+                                domain_randomization_enabled=snapshot.domain_randomization_enabled,
+                                iterations=args.ipopt_max_iterations)
+                            prepared_nominal = None
+                            nominal_prepare_error = None
+                            pending_nominal_execute = False
+                        nominal_busy = True
+                        prepared_nominal, resolved_context = nominal_preparer.poll()
+                        if not np.array_equal(prepared_nominal.initial_qpos, data.qpos):
+                            # Editing the live scene while a worker was running
+                            # must not publish stale targets or execute its plan.
+                            nominal_preparer.request(tolerance_context_key, model, data,
+                                robot_uid=robot_spec.uid, scene=active_scene_name,
+                                task=snapshot.preset_task_name, seed=snapshot.domain_seed,
+                                domain_randomization_enabled=snapshot.domain_randomization_enabled,
+                                iterations=args.ipopt_max_iterations)
+                            prepared_nominal = None
+                            raise PreparationPending()
+                        nominal_busy = False
+                    else:
+                        resolved_context = resolve_task_tolerance_context(
+                            model, data, handles, active_scene_name,
+                            snapshot.preset_task_name, current_position, current_rotation,
+                            episode_seed=snapshot.domain_seed,
+                            nominal_validation_options=dict(ipopt_max_iterations=args.ipopt_max_iterations))
+                except PreparationPending:
+                    pass
                 except (RuntimeError, ValueError, KeyError) as error:
+                    nominal_busy = False
+                    pending_nominal_execute = False
+                    nominal_prepare_error = str(error) if nominal_preparer is not None else None
                     panel.preset_task_status(
                         f"tolerance auto-config unavailable: {error}"
                     )
@@ -1326,13 +1407,46 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 instantaneous_rotation_target = rotation.copy()
                 rebase_evaluation_reference(position, rotation)
                 trajectory_recorder.start_playback()
-            if snapshot.execute_preset_task:
+            execute_requested = snapshot.execute_preset_task
+            if nominal_preparer is not None:
+                if snapshot.home_requested or any(key in pressed for key in "wasdikqejuol"):
+                    nominal_preparer.cancel()
+                    prepared_nominal = None
+                    nominal_busy = False
+                    pending_nominal_execute = False
+                    previous_tolerance_context_key = tolerance_context_key
+                if execute_requested:
+                    pending_nominal_execute = True
+                    if nominal_prepare_error is None and not nominal_busy and (
+                        prepared_nominal is None
+                        or not np.array_equal(prepared_nominal.initial_qpos, data.qpos)
+                    ):
+                        nominal_preparer.request(tolerance_context_key, model, data,
+                            robot_uid=robot_spec.uid, scene=active_scene_name,
+                            task=snapshot.preset_task_name, seed=snapshot.domain_seed,
+                            domain_randomization_enabled=snapshot.domain_randomization_enabled,
+                            iterations=args.ipopt_max_iterations)
+                        previous_tolerance_context_key = None
+                        prepared_nominal = None
+                        nominal_busy = True
+                execute_requested = bool(pending_nominal_execute and not nominal_busy
+                                         and prepared_nominal is not None)
+                if nominal_prepare_error is not None:
+                    pending_nominal_execute = False
+                    execute_requested = False
+            if execute_requested:
+                pending_nominal_execute = False
                 current_position, current_rotation = ee_pose(data, handles)
                 try:
                     preset_task.start(
                         snapshot.preset_task_name, active_scene_name, data,
                         current_position, current_rotation,
                         episode_seed=snapshot.domain_seed,
+                        nominal_validation_options=dict(
+                            ipopt_max_iterations=args.ipopt_max_iterations,
+                        ),
+                        domain_randomization_enabled=snapshot.domain_randomization_enabled,
+                        prepared_plan=prepared_nominal if nominal_preparer is not None else None,
                     )
                     preset_evaluator = (
                         scene_evaluator
@@ -1475,6 +1589,14 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             rebase_evaluation_reference(position, rotation)
             joint_tracker.reset()
             teleop_accumulator = TELEOP_DT
+
+        if nominal_busy:
+            # Keep the requested initial state unchanged until its background
+            # result is adopted. UI polling, cameras, reset and scene changes
+            # remain live; no simulation time or control ticks are advanced.
+            if render_ui and panel is not None:
+                render_cameras(snapshot)
+            return True
 
         teleop_accumulator += physics_dt
         if home_hold:
@@ -1969,47 +2091,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             )
             panel.recording_state(evaluation_recorder.recording, trajectory_recorder.recording, trajectory_recorder.playing, trajectory_recorder.progress)
             panel.preset_task_status(displayed_preset_status())
-            if main_renderer is not None:
-                main_renderer.update_scene(data, camera="front_view")
-                if snapshot.show_reachability_map:
-                    try:
-                        line_count = populate_workspace_boundary_surface_scene(
-                            main_renderer.scene,
-                            load_boundary_surface(),
-                            factor_lower=snapshot.workspace_boundary_distance_min,
-                            factor_upper=snapshot.workspace_boundary_distance_max,
-                            maximum_lines=2600,
-                            append=True,
-                        )
-                    except (FileNotFoundError, RuntimeError, ValueError) as error:
-                        panel.reachability_status(
-                            f"3D boundary unavailable: {error}",
-                        )
-                    else:
-                        panel.reachability_status(
-                            f"3D boundary visible ({line_count} segments)",
-                        )
-                else:
-                    panel.reachability_status("3D boundary hidden")
-                if (
-                    snapshot.creation_mode
-                    and object_layout_randomizer is not None
-                ):
-                    append_placement_region(
-                        main_renderer.scene,
-                        object_layout_randomizer.placement_region(data),
-                    )
-                panel.main_camera_frame(main_renderer.render())
-                assert wrist_renderer is not None
-                wrist_renderer.update_scene(data, camera="wrist_camera")
-                assert side_renderer is not None
-                side_renderer.update_scene(data, camera=side_camera_name)
-                # The fixed side camera is mounted from the opposite side of
-                # the workcell; mirror only its horizontal image axis so the
-                # UI retains the requested left/right convention.
-                panel.camera_frames(
-                    wrist_renderer.render(), np.flip(side_renderer.render(), axis=1),
-                )
+            render_cameras(snapshot)
         return True
 
     if args.no_viewer:
@@ -2021,6 +2103,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 next_ui_poll = now + 1.0 / VIEWER_REFRESH_HZ
             if not step(poll_ui=refresh_ui, render_ui=refresh_ui):
                 break
+        if nominal_preparer is not None:
+            nominal_preparer.close()
         if panel is not None:
             panel.close()
         if main_renderer is not None:
@@ -2055,6 +2139,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             remaining = wall_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:
                 time.sleep(remaining)
+        if nominal_preparer is not None:
+            nominal_preparer.close()
         write_diagnostic_trace()
         panel.close()
         if main_renderer is not None:
@@ -2175,6 +2261,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             remaining = wall_frame_dt - (time.monotonic() - frame_started)
             if remaining > 0.0:
                 time.sleep(remaining)
+    if nominal_preparer is not None:
+        nominal_preparer.close()
     if panel is not None:
         panel.close()
     if main_renderer is not None:
@@ -2267,7 +2355,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0)
     parser.add_argument(
-        "--sqp-ema-release-loss-weight", type=float, default=0.1,
+        "--sqp-ema-release-loss-weight", type=float, default=1.0,
         help=(
             "Weight of the per-axis current-cycle extra-release cost scaled "
             "by nominal-action EMA; zero disables it."

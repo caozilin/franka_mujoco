@@ -41,6 +41,9 @@ class TrajectoryKinematicMetrics:
     mean_joint_acceleration_rad_s2: float = 0.0
     mean_joint_jerk_rad_s3: float = 0.0
     mean_manipulability: float = 0.0
+    # Sum of sampled joint-space L2 increments, including the initial pose
+    # when supplied by the execution backend. No duration normalization.
+    total_joint_travel_rad: float = 0.0
 
     def as_dict(self) -> dict[str, float | int]:
         return asdict(self)

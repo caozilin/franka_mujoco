@@ -12,6 +12,14 @@ import numpy as np
 PREGRASP_CLEARANCE_M = 0.050
 
 
+class PlanningInfeasibleError(RuntimeError):
+    """The planner exhausted its candidate branches, rather than crashing."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.context: dict = {}
+
+
 @dataclass(frozen=True)
 class MotionLimits:
     linear_speed_m_s: float = 0.200
@@ -25,6 +33,19 @@ class TaskFrame:
     rotation: np.ndarray
     gripper_closed: bool
     phase: str
+
+
+@dataclass(frozen=True)
+class PreparedTaskPlan:
+    """Frozen task references prepared against an unchanged UI snapshot."""
+
+    scene: str
+    task: str
+    robot_uid: str
+    initial_qpos: np.ndarray
+    frames: tuple[TaskFrame, ...]
+    perturbations: dict[str, float]
+    planning_stats: dict
 
 
 @dataclass(frozen=True)

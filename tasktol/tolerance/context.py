@@ -362,18 +362,24 @@ def resolve_task_tolerance_context(
     current_rotation: np.ndarray,
     *,
     episode_seed: int = -1,
+    planned_frames: Sequence[TaskFrame] | None = None,
+    nominal_validation_options: dict | None = None,
 ) -> ResolvedTaskTolerance:
     """Plan the live task and derive its stable-stage tolerance context."""
-    executor = PresetTaskExecutor(model, handles)
-    executor.start(
-        task,
-        scene,
-        data,
-        np.asarray(current_position, dtype=float),
-        np.asarray(current_rotation, dtype=float),
-        episode_seed=episode_seed,
-    )
-    frames = executor.frames
+    if planned_frames is None:
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(
+            task,
+            scene,
+            data,
+            np.asarray(current_position, dtype=float),
+            np.asarray(current_rotation, dtype=float),
+            episode_seed=episode_seed,
+            nominal_validation_options=nominal_validation_options,
+        )
+        frames = executor.frames
+    else:
+        frames = planned_frames
     variant = None
     if scene in (
         "Adjust Bottle",

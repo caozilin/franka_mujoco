@@ -311,7 +311,7 @@ class IpoptIK:
             updated = self._reference_objective_settings
         else:
             if weights is None:
-                weights = np.array((1.0, 0.1), dtype=float)
+                weights = np.array((1.0, 1.0), dtype=float)
             values = np.asarray(weights, dtype=float)
             if values.shape == (3,):
                 if (

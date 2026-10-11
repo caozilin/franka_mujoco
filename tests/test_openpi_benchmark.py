@@ -268,6 +268,11 @@ def run_checks() -> None:
                 tolerance_rollout["episode"]["domain_randomization"]["front_camera_local_angles_deg"],
                 np.zeros(3),
             )
+            randomization = tolerance_rollout["episode"]["domain_randomization"]
+            np.testing.assert_array_equal(randomization["front_camera_framing_angles_deg"], np.zeros(3))
+            assert randomization["front_camera_tabletop_visible_fraction_before"] == (
+                randomization["front_camera_tabletop_visible_fraction_after"]
+            )
             np.testing.assert_allclose(
                 tolerance_rollout["episode"]["domain_randomization"]["lighting_brightness"],
                 np.ones(2),

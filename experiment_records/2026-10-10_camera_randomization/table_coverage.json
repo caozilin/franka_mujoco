@@ -1,0 +1,62 @@
+[
+  {
+    "robot": "panda",
+    "ui_calibration": false,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499787993917407,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  },
+  {
+    "robot": "panda",
+    "ui_calibration": true,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499893467128918,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  },
+  {
+    "robot": "xarm7",
+    "ui_calibration": false,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499787993917407,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  },
+  {
+    "robot": "xarm7",
+    "ui_calibration": true,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499893467128919,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  },
+  {
+    "robot": "ur5e",
+    "ui_calibration": false,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499787993917407,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  },
+  {
+    "robot": "ur5e",
+    "ui_calibration": true,
+    "samples": 4096,
+    "old_cropped": 4096,
+    "new_cropped": 0,
+    "max_normalized_corner_coordinate": 0.9499893467128918,
+    "max_translation_mm": 49.92317822544968,
+    "vertical_fov_deg": 65.0
+  }
+]

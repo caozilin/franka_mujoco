@@ -1,0 +1,40 @@
+{
+  "date": "2026-10-09",
+  "search_status_at_validation": "running; no final conclusion yet",
+  "cohort": {"total": 75, "custom": 12, "previous_small": 6, "additional": 60, "additional_per_task": 15},
+  "pytest": {
+    "search_related_suite_passed": 53,
+    "new_orchestration_tests_passed": 2,
+    "backend_related_suite_passed": 17,
+    "new_test_file_latest_passed": 8,
+    "unique_tests_passed": 72,
+    "test_files": [
+      "tests/test_post_then_pre_clearance.py",
+      "tests/test_stage_tolerance_corners.py",
+      "tests/test_stage_clearance_compare.py",
+      "tests/test_paper_cbo_clearance_only.py",
+      "tests/test_paper_cbo_fixed_norm_small.py",
+      "tests/test_stage_joint_search.py",
+      "tests/test_counterfactual_kinematic.py",
+      "tests/test_custom_layout_pre_grid.py",
+      "tests/test_preset_runtime_backend.py"
+    ]
+  },
+  "compileall_passed": true,
+  "git_diff_check_passed": true,
+  "initial_completed_case_audits": {
+    "cases": [
+      "adjust_cylindrical_bottle/seed_006",
+      "adjust_cylindrical_bottle/seed_019",
+      "adjust_cylindrical_bottle/seed_020",
+      "adjust_cylindrical_bottle/seed_022"
+    ],
+    "each_three_repeats": true,
+    "post_fixed_within_each_pair": true,
+    "normalization_equal": true,
+    "zero_extra_objectives_used": true,
+    "no_extra_information_observations_identical": true
+  },
+  "final_result_files": "analysis_results/post_then_pre_clearance_kinematic_20261009/{analysis.json,report_zh.md,completion.json}",
+  "final_full_cohort_audit_pending": true
+}

@@ -99,7 +99,7 @@ class ObjectiveSettings:
         motion_weight: float = 1.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
-        ema_release_loss_weight: float = 0.1,
+        ema_release_loss_weight: float = 1.0,
     ) -> "ObjectiveSettings":
         """Extend delta-q² with negative sigma_min.
 
@@ -124,7 +124,7 @@ class ObjectiveSettings:
         motion_weight: float = 1.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
-        ema_release_loss_weight: float = 0.1,
+        ema_release_loss_weight: float = 1.0,
     ) -> "ObjectiveSettings":
         """Compatibility alias for the explicit legacy sigma-min profile."""
         return cls.delta_q_squared_sigma_min_legacy(
@@ -144,7 +144,7 @@ class ObjectiveSettings:
         eta_high: float = 0.10,
         sigma_epsilon: float = 1.0e-12,
         finite_difference_relative_step: float = 1.0e-5,
-        ema_release_loss_weight: float = 0.1,
+        ema_release_loss_weight: float = 1.0,
     ) -> "ObjectiveSettings":
         """Minimize motion with an optional conditioning safeguard.
 
@@ -215,7 +215,7 @@ class ObjectiveSettings:
             release_loss_weight=0.0,
             release_loss_offset=0.0,
             release_loss_gain=0.0,
-            ema_release_loss_weight=0.1,
+            ema_release_loss_weight=1.0,
         )
 
 

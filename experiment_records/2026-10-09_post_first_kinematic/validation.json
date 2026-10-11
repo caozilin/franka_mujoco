@@ -1,0 +1,28 @@
+{
+  "formal_trial_count": 159,
+  "execution_mode": "kinematic",
+  "all_physics_steps_zero": true,
+  "pre_fixed_zero": true,
+  "post_bounds_degrees": [
+    0,
+    30
+  ],
+  "grid_step_deg": 5,
+  "complete_trajectory_sample_counts_checked": true,
+  "failed_qualified_velocity_null": true,
+  "repeat_exact_serialized_payload_match": [
+    {
+      "case": "geometry_region_cylinder_lying/layout_01",
+      "point": "baseline_30"
+    },
+    {
+      "case": "geometry_region_cylinder_lying/seed_002",
+      "point": "postgrasp_0_0_0_0_0_0"
+    },
+    {
+      "case": "cylinder_to_narrow_box/seed_036",
+      "point": "baseline_30"
+    }
+  ],
+  "tests_passed": 67
+}

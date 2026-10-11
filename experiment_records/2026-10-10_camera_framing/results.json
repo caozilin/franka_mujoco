@@ -1,0 +1,203 @@
+{
+  "samples_total": 3072,
+  "results": [
+    {
+      "robot": "panda",
+      "ui_calibration": false,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8357816646054417,
+        "min": 0.6902796094889786,
+        "max": 0.9375313951092672
+      },
+      "calibration_fix_only": {
+        "mean": 0.8357816646054417,
+        "min": 0.6902796094889784,
+        "max": 0.9375313951092665
+      },
+      "framing": {
+        "mean": 0.8485058805283112,
+        "min": 0.7654532772934544,
+        "max": 0.9375313951092665
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.42031308379190246,
+        "min": 0.0,
+        "max": 2.519601436056059
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4728400632148735,
+        "min": 0.18141900542472805,
+        "max": 3.3236688257007105
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    },
+    {
+      "robot": "panda",
+      "ui_calibration": true,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8250740738748561,
+        "min": 0.681598424992196,
+        "max": 0.9337274272166105
+      },
+      "calibration_fix_only": {
+        "mean": 0.8908636084454532,
+        "min": 0.7754767160873082,
+        "max": 0.9452199324009465
+      },
+      "framing": {
+        "mean": 0.8989207764338472,
+        "min": 0.8282445800224336,
+        "max": 0.9452199324009465
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.3212211239976922,
+        "min": 0.0,
+        "max": 1.989719424851684
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4563240861148232,
+        "min": 0.15315297456909105,
+        "max": 3.2059693218015433
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    },
+    {
+      "robot": "xarm7",
+      "ui_calibration": false,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8357816646054413,
+        "min": 0.6902796094889779,
+        "max": 0.9375313951092664
+      },
+      "calibration_fix_only": {
+        "mean": 0.8357816646054412,
+        "min": 0.6902796094889778,
+        "max": 0.9375313951092664
+      },
+      "framing": {
+        "mean": 0.8485058805280303,
+        "min": 0.76545327729446,
+        "max": 0.9375313951092664
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.4203130837835456,
+        "min": 0.0,
+        "max": 2.519601436031719
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4728400632190692,
+        "min": 0.18141900542472805,
+        "max": 3.323668825700052
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    },
+    {
+      "robot": "xarm7",
+      "ui_calibration": true,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8250740738748558,
+        "min": 0.6815984249921955,
+        "max": 0.9337274272166101
+      },
+      "calibration_fix_only": {
+        "mean": 0.8908636084454529,
+        "min": 0.7754767160873075,
+        "max": 0.9452199324009464
+      },
+      "framing": {
+        "mean": 0.898920776434063,
+        "min": 0.8282445800208236,
+        "max": 0.9452199324009464
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.32122112400126224,
+        "min": 0.0,
+        "max": 1.9897194247435994
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4563240861192597,
+        "min": 0.15315297455957205,
+        "max": 3.2059693218006338
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    },
+    {
+      "robot": "ur5e",
+      "ui_calibration": false,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8357816646054417,
+        "min": 0.6902796094889786,
+        "max": 0.9375313951092672
+      },
+      "calibration_fix_only": {
+        "mean": 0.8357816646054416,
+        "min": 0.6902796094889784,
+        "max": 0.9375313951092665
+      },
+      "framing": {
+        "mean": 0.8485058805279644,
+        "min": 0.7654532772949497,
+        "max": 0.9375313951092665
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.4203130837835411,
+        "min": 0.0,
+        "max": 2.519601436082236
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4728400632166103,
+        "min": 0.18141900542472805,
+        "max": 3.3236688256998326
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    },
+    {
+      "robot": "ur5e",
+      "ui_calibration": true,
+      "samples": 512,
+      "previous_focus_only": {
+        "mean": 0.8250740738748561,
+        "min": 0.681598424992196,
+        "max": 0.9337274272166105
+      },
+      "calibration_fix_only": {
+        "mean": 0.8908636084454532,
+        "min": 0.7754767160873082,
+        "max": 0.9452199324009463
+      },
+      "framing": {
+        "mean": 0.8989207764339404,
+        "min": 0.8282445800243533,
+        "max": 0.9452199324009463
+      },
+      "framing_angle_norm_deg": {
+        "mean": 0.32122112399703,
+        "min": 0.0,
+        "max": 1.9897194247056902
+      },
+      "distance_from_initial_deg": {
+        "mean": 1.4563240861244742,
+        "min": 0.15315297455481258,
+        "max": 3.2059693218006338
+      },
+      "zero_perturbation_matches_initial_exactly": true,
+      "worse_than_calibration_fix_count": 0
+    }
+  ],
+  "rendered_comparison": {
+    "seed": 2,
+    "fovy_deg": 42.0,
+    "before": 0.8633059336030702,
+    "after": 0.8633059336030702
+  }
+}

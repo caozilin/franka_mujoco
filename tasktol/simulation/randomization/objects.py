@@ -176,6 +176,16 @@ def _geom_world_points(model: mujoco.MjModel, data: mujoco.MjData, geom_id: int)
             (sx * size[0], sy * size[1], sz * size[2])
             for sx in (-1.0, 1.0) for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)
         ])
+    elif geom_type == int(mujoco.mjtGeom.mjGEOM_PLANE):
+        # A finite visual plane has rbound=0 in MuJoCo. Using that bound
+        # collapses a white target to its centre and lets its corners leave
+        # the table. Its visible rectangle is defined by the first two sizes.
+        if size[0] <= 0.0 or size[1] <= 0.0:
+            raise ValueError("An infinite plane has no finite layout footprint")
+        local = np.array([
+            (sx * size[0], sy * size[1], 0.0)
+            for sx in (-1.0, 1.0) for sy in (-1.0, 1.0)
+        ])
     elif geom_type == int(mujoco.mjtGeom.mjGEOM_SPHERE):
         local = _sphere_points(float(size[0]))
     elif geom_type in (int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE)):
@@ -405,6 +415,24 @@ class ObjectLayoutRandomizer:
         mujoco.mj_forward(self.model, data)
         groups = self._groups(data)
         accepted: list[np.ndarray] = []
+        margin = self.limits.table_edge_margin_m
+        for item in self.scene_manager.layout_objects(data):
+            if not (
+                item.body_name.startswith("paper_decal_")
+                or item.body_name == "unseen_box_white_region"
+            ):
+                continue
+            footprint = body_planar_footprint(
+                self.model, data, self.model.body(item.body_name).id,
+                include_visual_geoms=True,
+            )
+            if (
+                np.any(footprint < layout.table_bounds_xy[:, 0] + margin - 1e-9)
+                or np.any(footprint > layout.table_bounds_xy[:, 1] - margin + 1e-9)
+            ):
+                raise RuntimeError(
+                    f"White region {item.body_name!r} extends beyond the tabletop margin",
+                )
         for group in groups:
             footprint = group.footprint_local + group.anchor_xy
             if any(
@@ -665,6 +693,25 @@ class ObjectLayoutRandomizer:
             self.scene_manager.current_name
             == TOLERANCE_DISCRIMINATION_BOX_LYING_SCENE
         )
+        object_yaw_limit = np.deg2rad(15.0) if is_ball_cube_sequence else np.pi
+        object_yaw = float(rng.uniform(-object_yaw_limit, object_yaw_limit))
+        decal_yaw = (
+            object_yaw if is_ball_cube_sequence
+            else float(rng.uniform(-np.pi, np.pi))
+        )
+        decal_local = body_planar_footprint(
+            self.model, data, self.model.body(decal_name).id,
+            include_visual_geoms=True,
+        ) - decal.position[:2]
+
+        def valid_decal_anchor(anchor: np.ndarray) -> bool:
+            footprint = self._rotate(decal_local, decal_yaw) + anchor
+            margin = self.limits.table_edge_margin_m
+            return bool(
+                np.all(footprint >= table_bounds[:, 0] + margin)
+                and np.all(footprint <= table_bounds[:, 1] - margin)
+            )
+
         object_position = manipulated.position.copy()
         decal_position = decal.position.copy()
         ball = objects.get("teleop_ball")
@@ -673,6 +720,27 @@ class ObjectLayoutRandomizer:
         ball_position: np.ndarray | None = None
         plate_position: np.ndarray | None = None
         plate_yaw = 0.0
+        # Special multi-object scenes use fixed lanes. Their centre-distance
+        # checks must also account for the finite white rectangle, now that
+        # the final clearance validator no longer sees a zero-radius point.
+        special_local = {
+            item.body_name: body_planar_footprint(
+                self.model, data, self.model.body(item.body_name).id,
+            ) - item.position[:2]
+            for item in objects.values()
+        } if is_ball_cube_sequence or is_tolerance_discrimination else {}
+
+        def special_clearance(candidates: list[tuple[str, np.ndarray, float]]) -> bool:
+            footprints = [
+                self._rotate(special_local[name], yaw) + anchor
+                for name, anchor, yaw in candidates
+            ]
+            return all(
+                polygon_distance(first, second) >= _UNIVERSAL_INITIAL_CLEARANCE_M
+                for index, first in enumerate(footprints)
+                for second in footprints[index + 1:]
+            )
+
         if is_ball_cube_sequence:
             if ball is None or plate is None:
                 raise RuntimeError(
@@ -731,6 +799,13 @@ class ObjectLayoutRandomizer:
                     sources_are_separated
                     and sources_clear_targets
                     and targets_are_separated
+                    and valid_decal_anchor(decal_xy)
+                    and special_clearance([
+                        (ball.body_name, ball_xy, 0.0),
+                        (object_name, object_xy, object_yaw),
+                        (plate.body_name, plate_xy, 0.0),
+                        (decal_name, decal_xy, decal_yaw),
+                    ])
                 ):
                     ball_position[:2] = ball_xy
                     object_position[:2] = object_xy
@@ -783,6 +858,12 @@ class ObjectLayoutRandomizer:
                     np.linalg.norm(object_xy - plate_xy) >= 0.250
                     and np.linalg.norm(object_xy - decal_xy) >= 0.135
                     and np.linalg.norm(plate_xy - decal_xy) >= 0.255
+                    and valid_decal_anchor(decal_xy)
+                    and special_clearance([
+                        (object_name, object_xy, object_yaw),
+                        (plate.body_name, plate_xy, plate_yaw),
+                        (decal_name, decal_xy, decal_yaw),
+                    ])
                 ):
                     object_position[:2] = object_xy
                     plate_position[:2] = plate_xy
@@ -792,18 +873,6 @@ class ObjectLayoutRandomizer:
                 raise RuntimeError(
                     "Unable to sample a separated tolerance-discrimination layout",
                 )
-        object_yaw_limit = (
-            np.deg2rad(15.0)
-            if is_ball_cube_sequence
-            else np.pi
-        )
-        object_yaw = float(rng.uniform(-object_yaw_limit, object_yaw_limit))
-        decal_yaw = (
-            object_yaw
-            if is_ball_cube_sequence
-            else float(rng.uniform(-np.pi, np.pi))
-        )
-
         if not is_ball_cube_sequence and not is_tolerance_discrimination:
             groups = {
                 member.body_name: group
@@ -923,17 +992,9 @@ class ObjectLayoutRandomizer:
             for geom_id in collision_geoms
         ])
         object_footprint = _convex_hull(object_points)
-        decal_geom = int(decal.geom_ids[0])
-        decal_half = self.model.geom_size[decal_geom, :2]
-        decal_local = np.array((
-            (-decal_half[0], -decal_half[1]),
-            (decal_half[0], -decal_half[1]),
-            (decal_half[0], decal_half[1]),
-            (-decal_half[0], decal_half[1]),
-        ))
-        decal_footprint = (
-            self._rotate(decal_local, decal_yaw)
-            + decal_position[:2]
+        decal_footprint = body_planar_footprint(
+            self.model, data, self.model.body(decal_name).id,
+            include_visual_geoms=True,
         )
         extra_placements: tuple[LayoutPlacement, ...] = ()
         if is_ball_cube_sequence or is_tolerance_discrimination:

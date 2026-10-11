@@ -81,7 +81,7 @@ class CounterfactualSearchConfig:
     restart: bool = False
     annotation_filename: str = "tolerance_annotation.json"
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
-    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 0.1)
+    sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 1.0)
     ipopt_max_iterations: int = 20
     training_scene_id: str = field(init=False)
     training_task_id: str = field(init=False)

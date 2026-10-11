@@ -26,6 +26,14 @@ from prepare_spearmint_reference import COMMIT, DEFAULT_CACHE
 
 DEFAULT_OUTPUT = Path("analysis_results/paper_cbo_20261008")
 DEFAULT_DATA = Path("analysis_results/seed_pre_grid_prior_5deg_20261007")
+OBJECTIVE_NORMALIZATIONS = ("initial_feasible", "fixed", "legacy_dynamic")
+
+
+def normalization_kwargs(settings):
+    """Missing policy identifies a historical experiment, not a new default."""
+    return dict(objective_normalization=settings.get("objective_normalization", "legacy_dynamic"),
+                objective_offset_rad_s=settings.get("objective_offset_rad_s"),
+                objective_scale_rad_s=settings.get("objective_scale_rad_s"))
 
 
 def stable_seed(*parts) -> int:
@@ -80,7 +88,9 @@ class SpearmintGridSearch:
     """
 
     def __init__(self, caps, seed, *, method="cbo", cache=DEFAULT_CACHE,
-                 initial_points=4, burnin=100, mcmc_iters=10, state=None):
+                 initial_points=4, burnin=100, mcmc_iters=10, state=None,
+                 objective_normalization="legacy_dynamic", objective_offset_rad_s=None,
+                 objective_scale_rad_s=None, initial_caps=None):
         self.caps = np.asarray(caps, dtype=float)
         if self.caps.ndim != 2 or not len(self.caps) or len(np.unique(self.caps, axis=0)) != len(self.caps):
             raise ValueError("Nonempty unique candidate matrix required")
@@ -95,10 +105,101 @@ class SpearmintGridSearch:
         self.options = {"burnin": burnin, "mcmc_iters": mcmc_iters}
         self.initial_points = min(initial_points, len(caps))
         self.order = np.random.RandomState(stable_seed(seed, "initial_uniform")).permutation(len(caps)).tolist()
+        if initial_caps is not None:
+            chosen = tuple(tuple(float(v) for v in point) for point in initial_caps)
+            lookup = {tuple(point): i for i, point in enumerate(self.caps)}
+            if not chosen or len(set(chosen)) != len(chosen) or any(point not in lookup for point in chosen):
+                raise ValueError("Initial caps must be nonempty, distinct grid candidates")
+            indices = [lookup[point] for point in chosen]
+            self.initial_points = len(indices)
+            self.order = indices + [i for i in self.order if i not in indices]
         self.state = state if state is not None else {
             "observations": [], "rng": np.random.RandomState(stable_seed(seed, "author_mcmc")).get_state(),
             "objective_hypers": None, "constraint_hypers": None}
         self.pending = None
+        self._initialize_objective_normalization(objective_normalization,
+                                                objective_offset_rad_s, objective_scale_rad_s)
+        if initial_caps is not None:
+            record = {"caps": [list(point) for point in chosen], "indices": indices}
+            saved = self.state.get("initial_design")
+            if saved is not None and saved != record:
+                raise ValueError("Changed checkpoint initial design")
+            if saved is None and self.state["observations"]:
+                raise ValueError("Cannot migrate an existing random-initial checkpoint")
+            self.state["initial_design"] = record
+        elif "initial_design" in self.state:
+            raise ValueError("Checkpoint requires its explicit initial design")
+
+    def _initialize_objective_normalization(self, policy, offset, scale):
+        if policy not in OBJECTIVE_NORMALIZATIONS:
+            raise ValueError("Unknown objective normalization policy")
+        if policy == "fixed":
+            if offset is None or scale is None or not np.isfinite(offset) or not np.isfinite(scale) or scale <= 0:
+                raise ValueError("Fixed normalization needs finite offset and positive scale in rad/s")
+            offset, scale = float(offset), float(scale)
+        elif offset is not None or scale is not None:
+            raise ValueError("Explicit objective offset/scale require the fixed policy")
+        self.objective_normalization = policy
+        saved = self.state.get("objective_normalization")
+        if policy == "legacy_dynamic":
+            if saved is not None:
+                raise ValueError("Cannot resume fixed normalization with legacy_dynamic")
+            return  # Preserve historical M0 state and sampling sequence exactly.
+        configuration = dict(policy=policy, initial_points=self.initial_points,
+                             configured_offset_rad_s=offset, configured_scale_rad_s=scale)
+        if saved is None:
+            if self.state["observations"] or self.state["objective_hypers"] is not None:
+                raise ValueError("Legacy checkpoint has no fixed normalization; start a new experiment")
+            saved = dict(configuration, offset_rad_s=offset, scale_rad_s=scale)
+            self.state["objective_normalization"] = saved
+        elif any(saved.get(k) != v for k,v in configuration.items()):
+            raise ValueError("Changed objective normalization checkpoint configuration")
+        if policy == "fixed":
+            if saved["offset_rad_s"] != offset or saved["scale_rad_s"] != scale:
+                raise ValueError("Changed fixed objective normalization")
+        else:
+            self._freeze_objective_normalization()
+
+    def _freeze_objective_normalization(self):
+        if self.objective_normalization != "initial_feasible":
+            return
+        saved = self.state["objective_normalization"]
+        obs = self.state["observations"]
+        if len(obs) < self.initial_points:
+            if saved["offset_rad_s"] is not None or saved["scale_rad_s"] is not None:
+                raise ValueError("Initial normalization frozen before initial design completed")
+            return
+        initial = obs[:self.initial_points]
+        feasible = [o for o in initial if o["success"]]
+        values = np.array([o["velocity_rad_s"] for o in feasible])
+        offset = float(values.mean()) if feasible else 0.0
+        std = float(values.std()) if feasible else 0.0
+        scale = std if std > 1e-12 else 1.0
+        if not np.isfinite(offset) or not np.isfinite(scale):
+            raise ValueError("Nonfinite initial objective normalization")
+        anchor = dict(offset_rad_s=offset, scale_rad_s=scale,
+                      anchor_indices=[o["index"] for o in initial],
+                      feasible_anchor_indices=[o["index"] for o in feasible],
+                      scale_source="initial_population_std" if std > 1e-12 else "fixed_1_rad_s_fallback")
+        if saved["offset_rad_s"] is None and saved["scale_rad_s"] is None:
+            saved.update(anchor)
+        elif any(saved.get(k) != v for k,v in anchor.items()):
+            raise ValueError("Changed frozen objective normalization anchor")
+
+    def objective_standardization(self, values):
+        """One affine transform for training, incumbent, EI and predictions.
+
+        initial_feasible uses ONLY common successful initial observations and
+        stays fixed for the whole search. Failed objective data never set it.
+        """
+        if self.objective_normalization == "legacy_dynamic":
+            mean, std = float(np.mean(values)), float(np.std(values))
+            return mean, std if std > 1e-12 else 1.0
+        self._freeze_objective_normalization()
+        saved = self.state["objective_normalization"]
+        if saved["offset_rad_s"] is None or saved["scale_rad_s"] is None:
+            raise RuntimeError("Objective normalization requires the completed initial design")
+        return saved["offset_rad_s"], saved["scale_rad_s"]
 
     def ask(self):
         if self.pending is not None:
@@ -143,9 +244,8 @@ class SpearmintGridSearch:
         if not feasible:
             return probabilities, probabilities  # UAI 2014 equation 9
         values = np.array([o["velocity_rad_s"] for o in feasible])
-        # Standardization uses only successful observations, never oracle labels.
-        std = float(values.std())
-        values = (values - values.mean()) / (std if std > 1e-12 else 1.0)
+        mean, scale = self.objective_standardization(values)
+        values = (values - mean) / scale
         objective = GP(self.x.shape[1], likelihood="noiseless", **self.options)
         self.state["objective_hypers"] = objective.fit(
             self.x[[o["index"] for o in feasible]], values, hypers=self.state["objective_hypers"])
@@ -163,6 +263,7 @@ class SpearmintGridSearch:
             "success": bool(success), "velocity_rad_s": float(velocity) if success else None,
             **self.pending[1]})
         self.pending = None
+        self._freeze_objective_normalization()
 
 
 def environment_manifest(cache):
@@ -211,7 +312,7 @@ def replay_one(job):
         state, elapsed = unpack(saved["state"]), saved["compute_seconds"]
     search = SpearmintGridSearch([r["pre_caps_deg"] for r in rows], seed, method=method, cache=cache,
         initial_points=settings["initial_points"], burnin=settings["burnin"],
-        mcmc_iters=settings["mcmc_iters"], state=state)
+        mcmc_iters=settings["mcmc_iters"], state=state, **normalization_kwargs(settings))
     while len(search.state["observations"]) < min(budget, len(rows)):
         start = time.monotonic()
         i = search.ask()
@@ -234,6 +335,9 @@ def main():
     p.add_argument("--master-seed", type=int, default=20261008)
     p.add_argument("--burnin", type=int, default=100)
     p.add_argument("--mcmc-iters", type=int, default=10)
+    p.add_argument("--objective-normalization", choices=OBJECTIVE_NORMALIZATIONS, default="initial_feasible")
+    p.add_argument("--objective-offset-rad-s", type=float)
+    p.add_argument("--objective-scale-rad-s", type=float)
     p.add_argument("--limit-cases", type=int)
     args = p.parse_args()
     if min(args.replicates, args.budget, args.workers, args.mcmc_iters) <= 0 or args.burnin < 0:
@@ -247,6 +351,8 @@ def main():
     if not files:
         p.error("No completed grids found")
     settings = {"master_seed": args.master_seed, "burnin": args.burnin, "mcmc_iters": args.mcmc_iters,
+        "objective_normalization": args.objective_normalization,
+        "objective_offset_rad_s": args.objective_offset_rad_s, "objective_scale_rad_s": args.objective_scale_rad_s,
         "initial_points": 4, "environment": environment_manifest(args.cache),
         "constraint_likelihood": "step", "objective_likelihood": "noiseless",
         "input_warping": "author BetaWarp defaults", "tie_break": "first numeric lexicographic maximum"}

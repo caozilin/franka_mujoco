@@ -1,0 +1,38 @@
+{
+  "raw_points_audited": 862,
+  "raw_hashes_verified": true,
+  "execution_mode": "kinematic",
+  "physics_steps_zero": true,
+  "full_trajectory_samples_match": true,
+  "bo_runs_audited": 99,
+  "observed_values_match_oracle": true,
+  "normalization": "initial_feasible frozen",
+  "no_repeated_queries": true,
+  "initial_order_fixed": true,
+  "oracle_optimum_used_only_for_scoring": true,
+  "repeat_interrupted_resume": [
+    {
+      "case": "geometry_region_cylinder_lying/seed_053",
+      "replicate": 0,
+      "pause_after_queries": 8,
+      "full_state_exact_match": true,
+      "state_sha256": "e9f902707cc4b5afb334046a0b4efc92ab3c1d3daa2f948b08106741043c5760"
+    },
+    {
+      "case": "geometry_region_cylinder_lying/seed_008",
+      "replicate": 0,
+      "pause_after_queries": 8,
+      "full_state_exact_match": true,
+      "state_sha256": "a01585e0ab662d68eba953a92944b96721b0e9bfb4ea85184d435618fad06b78"
+    },
+    {
+      "case": "cylinder_to_narrow_box/seed_036",
+      "replicate": 0,
+      "pause_after_queries": 8,
+      "full_state_exact_match": true,
+      "state_sha256": "a9d641c44df5f2a008064d6d7922bdf289fac3c38f8e06b8f2ce0bf42c312420"
+    }
+  ],
+  "tests_passed": 46,
+  "syntax_check_passed": true
+}

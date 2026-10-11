@@ -1,7 +1,7 @@
 """UI playback changes scheduling, never the simulated execution stream."""
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 import json
 from types import SimpleNamespace
 import sys
@@ -182,3 +182,251 @@ def test_displayed_ui_1x_and_5x_execute_identical_physics(monkeypatch, tmp_path,
     np.testing.assert_allclose(histories[0][:samples], histories[1][:samples], atol=1e-10, rtol=0)
     commands = min(map(len, streams))
     np.testing.assert_allclose(streams[0][:commands], streams[1][:commands], atol=1e-10, rtol=0)
+
+
+def test_ui_frames_the_table_after_domain_changes(monkeypatch):
+    from tasktol.simulation.loader import load_scene_model
+    from tasktol.simulation.randomization.camera import (
+        FrontCameraRandomizer, tabletop_corners,
+    )
+    from tasktol.simulation.randomization.table import TableRandomizer
+    import mujoco
+
+    class FramingPanel(_DisplayPanel):
+        def snapshot(self):
+            snapshot = replace(
+                super().snapshot(), execute_preset_task=False,
+                domain_randomization_enabled=True, domain_seed=7,
+            )
+            if self.polls >= 3:
+                self.running = False
+            return snapshot
+
+    monkeypatch.setattr(app, "KeyboardPanel", FramingPanel)
+    monkeypatch.setattr(app.time, "sleep", lambda duration: None)
+    monkeypatch.setattr(sys, "argv", [
+        "main.py", "--scene", "Whiteboard", "--scene-choice", "whiteboard",
+        "--no-viewer", "--duration", "1",
+    ])
+    calls = []
+    original = FrontCameraRandomizer.sample
+
+    def sample(randomizer, seed, *args, **kwargs):
+        pose = original(randomizer, seed, *args, **kwargs)
+        calls.append((seed, kwargs["tabletop"].copy(), kwargs["reference_tabletop"].copy(), pose))
+        return pose
+
+    monkeypatch.setattr(FrontCameraRandomizer, "sample", sample)
+    app.run(app.parse_args())
+    nominal = load_scene_model("Whiteboard", "panda")
+    table_id = mujoco.mj_name2id(nominal, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
+    expected = tabletop_corners(nominal) + TableRandomizer(nominal.body_pos[table_id]).sample(7).offset
+    assert len(calls) == 1
+    seed, table, reference_table, pose = calls[0]
+    assert seed == 7
+    np.testing.assert_allclose(table, expected, atol=1e-12)
+    np.testing.assert_array_equal(reference_table, tabletop_corners(nominal))
+    assert pose.tabletop_visible_fraction_after >= pose.tabletop_visible_fraction_before
+
+
+def test_ui_starts_lying_cylinder_with_default_two_weight_profile(monkeypatch, tmp_path):
+    """Exercise the real UI start event; stub presentation, not planning."""
+    from tasktol.simulation.scenes import GEOMETRY_REGION_CYLINDER_LYING_SCENE
+    from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+    from tasktol.tasks.planning.presets import PresetTaskExecutor
+
+    monkeypatch.setenv("TASKTOL_NOMINAL_PLAN_TABLE_ROOT", str(tmp_path / "table"))
+    started = []
+    panels = []
+    original_start = PresetTaskExecutor.start
+
+    def start(executor, *args, **kwargs):
+        original_start(executor, *args, **kwargs)
+        if args[0] == PLACE_OBJECT_ON_PAPER_TASK:
+            started.append((executor.active, executor.last_planning_stats.copy()))
+
+    class CylinderPanel(_DisplayPanel):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.pending_polls = 0
+            self.pending_frames = 0
+            self.poll_times = []
+            panels.append(self)
+
+        def snapshot(self):
+            self.poll_times.append(app.time.monotonic())
+            if self.status.startswith("Preparing nominal"):
+                self.pending_polls += 1
+            value = replace(super().snapshot(),
+                scene_name=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+                preset_task_name=PLACE_OBJECT_ON_PAPER_TASK,
+                domain_randomization_enabled=True,
+                sqp_loss_weights=np.array((1.0, 1.0)))
+            if started:
+                self.running = False
+            return value
+
+        def main_camera_frame(self, frame):
+            if self.status.startswith("Preparing nominal"):
+                self.pending_frames += 1
+
+    monkeypatch.setattr(app, "KeyboardPanel", CylinderPanel)
+    monkeypatch.setattr(PresetTaskExecutor, "start", start)
+    monkeypatch.setattr(app.mujoco, "Renderer", lambda *args, **kwargs: SimpleNamespace(
+        update_scene=lambda *args, **kwargs: None,
+        render=lambda: np.zeros((2, 2, 3), dtype=np.uint8), close=lambda: None))
+    monkeypatch.setattr(app, "GripperTableContactMarkers", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "main.py", "--scene", GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        "--auto-execute-preset", "--domain-seed", "25",
+        "--duration", "30"])
+    app.run(app.parse_args())
+    # Background preparation resolves endpoints; the UI adopts it once, with
+    # repeated widget polling/rendering while the cold four-candidate job runs.
+    assert len(started) == 1
+    assert all(active for active, _ in started)
+    tables = [stats["nominal_plan_table"] for _, stats in started]
+    assert tables[0]["selected_candidate_id"] == "grasp1_place0"
+    assert not tables[0]["cache_hit"]
+    assert panels[0].pending_polls > 5 and panels[0].pending_frames > 5
+    print("cold preparation UI polls", panels[0].pending_polls,
+          "max poll gap", max(np.diff(panels[0].poll_times)))
+
+
+def test_ui_can_reset_seed_and_close_while_nominal_preparation_is_pending(monkeypatch):
+    from tasktol.simulation.scenes import GEOMETRY_REGION_CYLINDER_LYING_SCENE
+    from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+    from tasktol.tasks.planning.presets import PresetTaskExecutor
+    from tasktol.teleop.nominal_preparation import PreparationPending
+
+    workers=[]
+
+    class WaitingPreparation:
+        def __init__(self):
+            self.key=None
+            self.seeds=[]
+            self.closed=False
+            workers.append(self)
+
+        def request(self,key,*args,**kwargs):
+            self.key=key
+            self.seeds.append(kwargs['seed'])
+
+        def poll(self):
+            raise PreparationPending()
+
+        def cancel(self):
+            self.key=None
+
+        def close(self):
+            self.closed=True
+
+    class ResetPanel(_DisplayPanel):
+        def snapshot(self):
+            value=replace(super().snapshot(),
+                scene_name=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+                preset_task_name=PLACE_OBJECT_ON_PAPER_TASK,
+                domain_seed=25 if self.polls<3 else 26,
+                domain_randomization_enabled=True,
+                reset_scene_requested=self.polls==3)
+            if self.polls>=5:self.running=False
+            return value
+
+        def reset_episode_tolerance(self):
+            return np.radians((30.,30.,30.))
+
+    monkeypatch.setattr(app,'BackgroundNominalPreparation',WaitingPreparation)
+    monkeypatch.setattr(app,'KeyboardPanel',ResetPanel)
+    monkeypatch.setattr(PresetTaskExecutor,'start',lambda *args,**kwargs:
+        pytest.fail('UI called synchronous planner while preparation was pending'))
+    monkeypatch.setattr(app.time,'sleep',lambda duration:None)
+    monkeypatch.setattr(sys,'argv',[
+        'main.py','--scene',GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        '--auto-execute-preset','--no-viewer','--duration','1'])
+    app.run(app.parse_args())
+    assert workers[0].seeds==[25,26]
+    assert workers[0].closed
+
+
+def test_warm_ui_repeated_resets_never_submit_model_or_revalidate(monkeypatch, tmp_path):
+    import time
+    from tasktol.counterfactual.runner import CounterfactualTrialSpec, _setup_trial
+    from tasktol.simulation.robot import ee_pose
+    from tasktol.simulation.scenes import GEOMETRY_REGION_CYLINDER_LYING_SCENE
+    from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+    from tasktol.tasks.planning.presets import PresetTaskExecutor
+    from tasktol.teleop import nominal_preparation
+
+    monkeypatch.setenv('TASKTOL_NOMINAL_PLAN_TABLE_ROOT', str(tmp_path))
+    spec = CounterfactualTrialSpec(scene=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        task=PLACE_OBJECT_ON_PAPER_TASK, seed=25, environment_seed=25,
+        environment_randomization_probability=1, nominal_plan_selection_enabled=False)
+    model, data, handles, _, _, _ = _setup_trial(spec, kinematic_only=True)
+    fake = SimpleNamespace(task_success=True, termination_reason='kinematic_success',
+        evaluation=dict(trajectory_complete=True, optimizer_feasible=True, physics_steps=0,
+            robot_table_clearance={'distribution': {'minimum_m': .02}}),
+        trajectory_kinematics={'mean_joint_velocity_rad_s': .2, 'total_joint_travel_rad': 2.})
+    from unittest.mock import patch
+    with patch('tasktol.counterfactual.runner.run_counterfactual_trial', return_value=fake):
+        PresetTaskExecutor(model, handles).start(PLACE_OBJECT_ON_PAPER_TASK,
+            GEOMETRY_REGION_CYLINDER_LYING_SCENE, data, *ee_pose(data, handles),
+            episode_seed=25, domain_randomization_enabled=True)
+    monkeypatch.setattr(nominal_preparation, 'ProcessPoolExecutor', lambda **kwargs:
+        pytest.fail('warm UI submitted a whole model to a worker'))
+    monkeypatch.setattr('tasktol.counterfactual.runner.run_counterfactual_trial',
+        lambda *args, **kwargs: pytest.fail('warm UI revalidated candidates'))
+    preparations, panels, adopted = [], [], []
+    original_prepare = nominal_preparation._prepare
+    original_start = PresetTaskExecutor.start
+
+    def prepare(*args, **kwargs):
+        started = time.perf_counter()
+        result = original_prepare(*args, **kwargs)
+        preparations.append(time.perf_counter() - started)
+        assert kwargs['cache_only'] and result[0].planning_stats['nominal_plan_table']['cache_hit']
+        return result
+
+    def start(executor, *args, **kwargs):
+        original_start(executor, *args, **kwargs)
+        if kwargs.get('prepared_plan') is not None:
+            adopted.append(executor.last_planning_stats)
+            panels[0].running = False
+
+    class WarmPanel(_DisplayPanel):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.reset_count = 0
+            self.pending_count = 0
+            panels.append(self)
+
+        def snapshot(self):
+            value = super().snapshot()
+            if self.status.startswith('Preparing nominal'):
+                self.pending_count += 1
+            reset = self.polls in (3, 5)
+            self.reset_count += int(reset)
+            if self.polls > 20:
+                pytest.fail(f'warm preparation did not complete: {self.status}')
+            return replace(value, scene_name=GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+                preset_task_name=PLACE_OBJECT_ON_PAPER_TASK, domain_randomization_enabled=True,
+                reset_scene_requested=reset, execute_preset_task=self.polls == 7,
+                sqp_loss_weights=np.array((1., 1.)))
+
+        def reset_episode_tolerance(self):
+            return np.radians((30., 30., 30.))
+
+    monkeypatch.setattr(nominal_preparation, '_prepare', prepare)
+    monkeypatch.setattr(PresetTaskExecutor, 'start', start)
+    monkeypatch.setattr(app, 'KeyboardPanel', WarmPanel)
+    monkeypatch.setattr(app.mujoco, 'Renderer', lambda *args, **kwargs: SimpleNamespace(
+        update_scene=lambda *args, **kwargs: None,
+        render=lambda: np.zeros((2, 2, 3), dtype=np.uint8), close=lambda: None))
+    monkeypatch.setattr(app, 'GripperTableContactMarkers', lambda *args: None)
+    monkeypatch.setattr(sys, 'argv', ['main.py', '--scene', GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        '--domain-seed', '25', '--duration', '3', '--no-viewer'])
+    app.run(app.parse_args())
+    # Execute from a changed live pose refreshes the context on the following
+    # UI tick; reset-time preparation itself completes within each request.
+    assert panels[0].reset_count == 2 and panels[0].pending_count <= 1
+    assert len(adopted) == 1 and len(preparations) >= 3
+    print('warm UI preparation seconds', preparations)

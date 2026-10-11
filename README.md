@@ -52,7 +52,7 @@ The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
 secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
-`EMA release` (default `0.1`), which scales
+`EMA release` (default `1`), which scales
 the loss on only that frame's extra tolerance release. Acceleration and jerk
 are evaluation metrics only, not optimization losses. The whole-stage
 Block optimizer is available for presets via `--preset-horizon 10`: one solve
@@ -144,6 +144,18 @@ For both collection and benchmark, `--no-environment-randomization` keeps the
 table, main camera and lighting nominal while seeds continue to vary object
 placement and grasp/planning perturbations.
 
+Main-camera position randomization uses a centered Gaussian (1 cm standard
+deviation per camera-local axis), truncated to a 2.5 cm radius. Camera framing
+smoothly compensates coverage losses caused by randomization relative to the
+initial calibrated camera/table view inside the original 42° vertical FOV,
+while keeping the reference focal point in the central half of the image.
+Sampled residual tilt (±2° per axis) and roll (±1°) are applied after framing;
+these bounds do not constrain the automatic framing/look-at correction.
+All execution entries use the current table geometry and the same camera
+randomizer. Zero perturbation preserves the initial pose exactly, even when
+the initial tabletop is cropped. UI camera calibration defines its own reference focus before
+random translation. See the [camera randomization audit](docs/camera_randomization_zh.md).
+
 Scripted goal perturbations use one cached Gaussian draw per episode, semantic
 node and axis, with rejection outside ±2σ. Descent and lift inherit pickup XY;
 inactive yaw axes stay zero. The parameters and destination classification are
@@ -183,6 +195,11 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## Architecture
 
+容差搜索的三模型纯运动学观测可通过
+`CounterfactualTrialSpec( execution_mode="kinematic", kinematic_record_robot_table_clearance=True, kinematic_continue_after_table_contact=True )`
+启用：桌面接触仅记录，不截断运动学求解；求解失败与其他原有硬约束仍终止。完整轨迹的速度和最小净空分别用于建模，最终标注仍要求净空至少5mm。默认仿真和默认闭环的接触失败规则不变。
+配对实验入口为 `uv run python benchmark_three_model_uncensored.py --workers 10`，支持检查点恢复；[实现与复测记录](experiment_records/2026-10-09_three_model_uncensored/results_zh.md)记录了观测语义、数据位置及对照结果。
+
 Scripted skills may use absolute Cartesian frames while planning, but those
 frames are compiled once into 10 Hz base-frame 6+1 increments before execution. Live UI,
 dataset collection, headless rollout, counterfactual simulation and controller
@@ -192,6 +209,10 @@ MuJoCo step, and evaluator hooks are implemented once in
 `tasktol.simulation.preset_runtime.PresetSimulationBackend`; UI playback speed
 only changes wall-clock scheduling of these complete backend steps, and task
 modules do not own rollout loops.
+At every physics step, this backend applies MuJoCo's current `qfrc_bias`
+as arm-only torque feedforward to compensate gravity and velocity-dependent
+bias forces. Joint position servos and the reference tracker handle residual
+tracking error; this compensation is shared by UI and offline execution.
 After each tolerance-aware solve, only legal ranged-axis FK release is merged
 into that reference; position and Specific-axis solver residuals are never fed
 back. Rotation increments are always left-multiplied; tool-frame UI input is

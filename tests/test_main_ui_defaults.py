@@ -91,7 +91,7 @@ def test_maintained_start_exposes_only_motion_and_ema_weights(monkeypatch) -> No
             args,
             ObjectiveSettings.reference_defaults(),
         ),
-        (1.0, 0.1),
+        (1.0, 1.0),
     )
 
 

@@ -108,7 +108,13 @@ class PresetSimulationBackend:
         if tracking_observer is not None:
             tracking_observer(tracking)
         self.data.ctrl[self.handles.actuator_ids] = actuator_command
-        self.data.qfrc_applied[self.handles.dof_ids] = 0.0
+        # Position servos otherwise need a persistent joint error to support
+        # gravity. Feed forward the current gravity/Coriolis/centrifugal bias
+        # at the physics rate; the servos and tracker correct residual error.
+        # Only arm DOFs are owned here, leaving gripper/object forces intact.
+        self.data.qfrc_applied[self.handles.dof_ids] = (
+            self.data.qfrc_bias[self.handles.dof_ids]
+        )
         gripper_goal = (
             self.handles.spec.gripper_closed_ctrl
             if gripper_closed else self.handles.spec.gripper_open_ctrl

@@ -40,7 +40,7 @@ from ..simulation.preset_runtime import (
 from ..simulation.loader import load_scene_model
 from ..simulation.layouts import apply_custom_layout, load_custom_layout
 from ..simulation.robots import dataset_joint_state, get_robot_spec
-from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
+from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..simulation.randomization.light import LightRandomizer
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..reachability.layout import (
@@ -371,6 +371,8 @@ class MuJoCoVLABenchmarkEnvironment:
                 "front_camera_seed": environment_seed,
                 "lighting_seed": environment_seed,
             })
+        nominal_table_x = float(model.body_pos[table_id, 0])
+        nominal_tabletop = tabletop_corners(model)
         table_pose = TableRandomizer(model.body_pos[table_id]).sample(
             environment_seed,
         )
@@ -417,11 +419,15 @@ class MuJoCoVLABenchmarkEnvironment:
         front_position = model.cam_pos[front_id].copy()
         front_quaternion = model.cam_quat[front_id].copy()
         focus = focus_on_world_x(
-            front_position, front_quaternion, float(model.body_pos[table_id, 0]),
+            front_position, front_quaternion, nominal_table_x,
         )
         camera_pose = FrontCameraRandomizer(
             front_position, front_quaternion, focus,
-        ).sample(environment_seed)
+        ).sample(
+            environment_seed, tabletop=tabletop_corners(model), reference_tabletop=nominal_tabletop,
+            vertical_fov_deg=float(model.cam_fovy[front_id]),
+            aspect_ratio=self.config.width / self.config.height,
+        )
         model.cam_pos[front_id] = camera_pose.position
         model.cam_quat[front_id] = camera_pose.quaternion
         set_wrist_camera_calibration(
@@ -519,6 +525,10 @@ class MuJoCoVLABenchmarkEnvironment:
             "table_offset_m": _array(table_pose.offset),
             "front_camera_local_translation_m": _array(camera_pose.local_translation),
             "front_camera_local_angles_deg": _array(camera_pose.local_angles_deg),
+            "front_camera_framing_angles_deg": _array(camera_pose.framing_angles_deg),
+            "front_camera_tabletop_visible_fraction_before": camera_pose.tabletop_visible_fraction_before,
+            "front_camera_tabletop_visible_fraction_after": camera_pose.tabletop_visible_fraction_after,
+            "front_camera_tabletop_visible_fraction_reference": camera_pose.tabletop_visible_fraction_reference,
             "lighting_brightness": _array(lighting.brightness),
             "object_layout": _layout_json(layout),
             "custom_layout_path": (

@@ -30,9 +30,14 @@ from tasktol.tolerance.frame import TOLERANCE_FRAME_MODE_REALTIME_NOMINAL
 
 
 def write_json(path: Path, value: Any) -> None:
+    def scalar(value: Any) -> Any:
+        if isinstance(value, np.generic):
+            return value.item()
+        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=scalar) + "\n")
     temporary.replace(path)
 
 

@@ -1,0 +1,17 @@
+{
+  "complete": true,
+  "attempted_cases": 87,
+  "validated_search_cases": 83,
+  "excluded_backend_configuration_cases": 4,
+  "original75_new_backend_calls": 0,
+  "only_kinematic_valid_trials": true,
+  "physics_steps": 0,
+  "first16_prefix_preserved": true,
+  "normalization_anchor_preserved": true,
+  "post_fixed": true,
+  "unknown_runtime_errors_not_reclassified": true,
+  "related_tests_passed": 43,
+  "compileall_passed": true,
+  "git_diff_check_passed": true,
+  "six_dimensional_empirical_validation": false
+}

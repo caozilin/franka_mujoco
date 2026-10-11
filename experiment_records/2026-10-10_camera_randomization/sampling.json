@@ -1,0 +1,44 @@
+[
+  {
+    "robot": "panda",
+    "samples": 4096,
+    "max_translation_norm_mm": 49.88696872829229,
+    "translation_std_mm": [
+      17.567852041691324,
+      18.025697391376568,
+      17.8576007708839
+    ],
+    "max_aim_error_deg": 4.784326821621496,
+    "vertical_fov_deg": 42.0,
+    "max_focus_normalized_image_offset": 0.15988418406432983,
+    "all_original_focus_in_frustum": true
+  },
+  {
+    "robot": "xarm7",
+    "samples": 4096,
+    "max_translation_norm_mm": 49.88696872829229,
+    "translation_std_mm": [
+      17.567852041691324,
+      18.025697391376568,
+      17.8576007708839
+    ],
+    "max_aim_error_deg": 4.784326821621496,
+    "vertical_fov_deg": 42.0,
+    "max_focus_normalized_image_offset": 0.15988418406432978,
+    "all_original_focus_in_frustum": true
+  },
+  {
+    "robot": "ur5e",
+    "samples": 4096,
+    "max_translation_norm_mm": 49.88696872829229,
+    "translation_std_mm": [
+      17.567852041691324,
+      18.025697391376568,
+      17.8576007708839
+    ],
+    "max_aim_error_deg": 4.784326821621496,
+    "vertical_fov_deg": 42.0,
+    "max_focus_normalized_image_offset": 0.15988418406432983,
+    "all_original_focus_in_frustum": true
+  }
+]

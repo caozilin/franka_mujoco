@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from functools import lru_cache
 from typing import Callable
 
@@ -94,7 +95,7 @@ from .pick_place import (
 from .press_device import PressDevice
 from .pot_lid import ManipulatePotLid
 from .pot_fruit_sequence import RoundHandlePotPearSequence
-from .types import MotionLimits, TaskAction, TaskCommand, TaskFrame
+from .types import MotionLimits, PreparedTaskPlan, TaskAction, TaskCommand, TaskFrame
 
 
 @lru_cache(maxsize=1)
@@ -292,6 +293,11 @@ class PresetTaskExecutor:
         current_rotation: np.ndarray,
         *,
         episode_seed: int = -1,
+        nominal_selection_enabled: bool = True,
+        nominal_validation_options: dict | None = None,
+        domain_randomization_enabled: bool = False,
+        nominal_cache_only: bool = False,
+        prepared_plan: PreparedTaskPlan | None = None,
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
@@ -301,7 +307,7 @@ class PresetTaskExecutor:
         mujoco.mj_forward(self.model, data)
         self._grasp_floor = (
             grasp_height_floor(self.model, data, self.handles or find_handles(self.model))
-            if episode_seed != -1
+            if episode_seed != -1 and prepared_plan is None
             else lambda rotation: -math.inf
         )
         self._pending_subtask_planners.clear()
@@ -315,6 +321,27 @@ class PresetTaskExecutor:
         # the two skills that are currently needed.  Additional object rules
         # are added only when a later task requires them.
         motion_limits = self._LIMITS
+        if prepared_plan is not None:
+            if (
+                prepared_plan.scene != scene_name or prepared_plan.task != task_name
+                or self.handles is None or prepared_plan.robot_uid != self.handles.spec.uid
+                or not np.array_equal(prepared_plan.initial_qpos, data.qpos)
+                or not prepared_plan.frames
+            ):
+                raise ValueError("Prepared task plan does not match the current scene/state")
+            self.frames = list(prepared_plan.frames)
+            self.perturbations = EpisodePerturbations(episode_seed, dict(prepared_plan.perturbations))
+            self.last_planning_stats = dict(prepared_plan.planning_stats)
+            # Already perturbed, trimmed and validated by the shared planner.
+            self.actions = compile_task_actions(self.frames, current_position, current_rotation)
+            self.index = 0
+            self._gate_ticks = 0
+            self._trajectory_credit = 0.0
+            self._last_trajectory_command = None
+            self._last_gripper_closed = False
+            self.active = True
+            self.status = f"Preset task: running 1/{len(self.frames)} - {self.frames[0].phase}"
+            return
         if scene_name in (
             "Adjust Bottle",
             ADJUST_CYLINDRICAL_BOTTLE_SCENE,
@@ -485,16 +512,43 @@ class PresetTaskExecutor:
                 raise RuntimeError(
                     "Paper Placement requires explicit robot handles",
                 )
-            self.frames = list(PlaceBlockOnPaper(
+            paper_planner = PlaceBlockOnPaper(
                 self.model,
                 self.handles,
-            ).plan(
-                data,
-                current_position,
-                current_rotation,
-                motion_limits,
-            ))
-            self._compile_actions(current_position, current_rotation)
+            )
+            if scene_name == GEOMETRY_REGION_CYLINDER_LYING_SCENE and nominal_selection_enabled:
+                from ...simulation.nominal_plan_table import select_nominal_candidate
+                candidates = [dict(candidate_id=f"grasp{index//2}_place{index%2}",
+                    metadata=dict(grasp_index=index//2, placement_index=index%2))
+                    for index in range(4)]
+
+                def build_candidate(index):
+                    self.perturbations = EpisodePerturbations(episode_seed)
+                    self.frames = list(paper_planner.plan(
+                        data, current_position, current_rotation, motion_limits, candidate_index=index,
+                    ))
+                    self._compile_actions(current_position, current_rotation)
+                    return dict(frames=tuple(self.frames),
+                                perturbations=dict(self.perturbations.samples))
+
+                selected_index, table = select_nominal_candidate(
+                    self.model, data, self.handles, scene=scene_name, task=task_name,
+                    episode_seed=episode_seed, candidates=candidates,
+                    build_candidate=build_candidate,
+                    planning_conditions=dict(motion_limits=asdict(motion_limits)),
+                    options=nominal_validation_options,
+                    domain_randomization_enabled=domain_randomization_enabled,
+                    cache_only=nominal_cache_only,
+                )
+                # Always regenerate ONLY the winning targets from live state.
+                # The builder applies deterministic perturbations exactly once.
+                build_candidate(selected_index)
+                self.last_planning_stats = dict(nominal_plan_table=table)
+            else:
+                self.frames = list(paper_planner.plan(
+                    data, current_position, current_rotation, motion_limits,
+                ))
+                self._compile_actions(current_position, current_rotation)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0

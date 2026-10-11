@@ -22,7 +22,7 @@ from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.preset_runtime import PresetSimulationBackend
-from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x
+from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
     DEFAULT_GRIPPER_FORCE_SCALE,
@@ -750,6 +750,8 @@ def _collect_episode(
     seed_routing = RandomizationSeedRouting(
         seed, config.environment_randomization_probability,
     )
+    nominal_table_x = float(model.body_pos[work_surface_id, 0])
+    nominal_tabletop = tabletop_corners(model)
     table_randomizer = TableRandomizer(model.body_pos[work_surface_id])
     table_pose = table_randomizer.sample(seed_routing.environment_seed)
     model.body_pos[work_surface_id] = table_pose.position
@@ -786,11 +788,15 @@ def _collect_episode(
     front_base_quaternion = model.cam_quat[front_camera_id].copy()
     front_focus = focus_on_world_x(
         front_base_position, front_base_quaternion,
-        float(model.body_pos[work_surface_id, 0]),
+        nominal_table_x,
     )
     camera_pose = FrontCameraRandomizer(
         front_base_position, front_base_quaternion, front_focus,
-    ).sample(seed_routing.environment_seed)
+    ).sample(
+        seed_routing.environment_seed, tabletop=tabletop_corners(model), reference_tabletop=nominal_tabletop,
+        vertical_fov_deg=float(model.cam_fovy[front_camera_id]),
+        aspect_ratio=config.width / config.height,
+    )
     model.cam_pos[front_camera_id] = camera_pose.position
     model.cam_quat[front_camera_id] = camera_pose.quaternion
     set_wrist_camera_calibration(
@@ -1050,6 +1056,10 @@ def _collect_episode(
                 "table_offset_m": _json_array(table_pose.offset),
                 "front_camera_local_translation_m": _json_array(camera_pose.local_translation),
                 "front_camera_local_angles_deg": _json_array(camera_pose.local_angles_deg),
+                "front_camera_framing_angles_deg": _json_array(camera_pose.framing_angles_deg),
+                "front_camera_tabletop_visible_fraction_before": camera_pose.tabletop_visible_fraction_before,
+                "front_camera_tabletop_visible_fraction_after": camera_pose.tabletop_visible_fraction_after,
+                "front_camera_tabletop_visible_fraction_reference": camera_pose.tabletop_visible_fraction_reference,
                 "lighting_brightness": _json_array(lighting.brightness),
                 "object_layout": _layout_json(layout),
                 "active_scene_bodies": list(scene_manager.active_body_names),

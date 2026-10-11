@@ -1,0 +1,60 @@
+{
+  "backend_sha256": "bef59240102e1968ca1e50b0cb6f1a8e92327ae03075f4a357c5303fe608049d",
+  "results": [
+    {
+      "seed": 2,
+      "old_minimum_mm": 3.61155407747904,
+      "new_minimum_mm": 12.653222807855078,
+      "minimum_phase": "pregrasp",
+      "task_success": true,
+      "annotation_success": true,
+      "reason": "success",
+      "optimizer_rejected_frames": 0,
+      "actual_mean_position_error_mm": 3.2752553865150893
+    },
+    {
+      "seed": 8,
+      "old_minimum_mm": 3.239773642861321,
+      "new_minimum_mm": 11.322511437248718,
+      "minimum_phase": "pregrasp",
+      "task_success": true,
+      "annotation_success": true,
+      "reason": "success",
+      "optimizer_rejected_frames": 0,
+      "actual_mean_position_error_mm": 5.109880069023087
+    },
+    {
+      "seed": 34,
+      "old_minimum_mm": 4.533080359448882,
+      "new_minimum_mm": 10.477443191486358,
+      "minimum_phase": "pregrasp",
+      "task_success": true,
+      "annotation_success": true,
+      "reason": "success",
+      "optimizer_rejected_frames": 0,
+      "actual_mean_position_error_mm": 4.96781852644921
+    },
+    {
+      "seed": 38,
+      "old_minimum_mm": 3.3043462305801796,
+      "new_minimum_mm": 10.906079365312294,
+      "minimum_phase": "pregrasp",
+      "task_success": true,
+      "annotation_success": true,
+      "reason": "success",
+      "optimizer_rejected_frames": 0,
+      "actual_mean_position_error_mm": 5.1518664331188955
+    },
+    {
+      "seed": 43,
+      "old_minimum_mm": 4.775153915837604,
+      "new_minimum_mm": 12.277169361393225,
+      "minimum_phase": "pregrasp",
+      "task_success": true,
+      "annotation_success": true,
+      "reason": "success",
+      "optimizer_rejected_frames": 0,
+      "actual_mean_position_error_mm": 4.566246679931186
+    }
+  ]
+}

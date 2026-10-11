@@ -664,6 +664,7 @@ def _run_condition(
                 for mode in sorted({frame["optimizer"]["controller_mode"] for frame in frames})
             },
             "frames": len(frames),
+            "executor_finished": bool(not executor.active and not executor.needs_subtask_plan),
             "preset_planning_stats": planning_stats,
             "task_success": bool(result.success),
             "termination_reason": result.termination_reason,

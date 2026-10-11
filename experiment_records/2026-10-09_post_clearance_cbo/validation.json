@@ -1,0 +1,31 @@
+{
+  "date": "2026-10-09",
+  "pytest": {
+    "passed": 31,
+    "test_files": [
+      "tests/test_stage_clearance_compare.py",
+      "tests/test_paper_cbo_clearance_only.py",
+      "tests/test_paper_cbo_fixed_norm_small.py",
+      "tests/test_stage_joint_search.py"
+    ]
+  },
+  "compileall_passed": true,
+  "git_diff_check_passed": true,
+  "completed_paired_searches": 198,
+  "cached_queries": 2160,
+  "new_backend_evaluations": 0,
+  "resume_checks": [
+    {"case": "geometry_region_cylinder_lying/seed_053", "repeat": 0, "arm": "b", "interrupt_after_queries": 8, "full_packed_state_identical": true},
+    {"case": "geometry_region_cylinder_lying/seed_008", "repeat": 0, "arm": "b", "interrupt_after_queries": 8, "full_packed_state_identical": true},
+    {"case": "geometry_region_cylinder_lying/seed_011", "repeat": 2, "arm": "b", "interrupt_after_queries": 8, "full_packed_state_identical": true}
+  ],
+  "paired_audits": {
+    "initials_paired": true,
+    "normalization_fixed_and_paired": true,
+    "no_repeated_queries": true,
+    "only_clearance_failures_added": true,
+    "observations_match_oracle": true,
+    "classifier_identical_at_first_divergence": true,
+    "no_extra_cases_have_identical_paired_traces": true
+  }
+}

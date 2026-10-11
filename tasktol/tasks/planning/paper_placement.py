@@ -18,7 +18,7 @@ from .pick_place import (
     append_dwell,
     gripper_vertical_envelope,
 )
-from .types import MotionLimits, TaskFrame
+from .types import MotionLimits, PlanningInfeasibleError, TaskFrame
 from ...simulation.robot import RobotHandles
 
 
@@ -637,7 +637,7 @@ class PlaceBlockOnPaper:
                         ))
                         serial += 1
         if not candidates:
-            raise RuntimeError(
+            raise PlanningInfeasibleError(
                 "No feasible lying-object grasp/placement branch"
             )
         selected = min(
@@ -666,6 +666,8 @@ class PlaceBlockOnPaper:
         current_position: np.ndarray,
         current_rotation: np.ndarray,
         limits: MotionLimits,
+        *,
+        candidate_index: int | None = None,
     ) -> tuple[TaskFrame, ...]:
         block_name = self._active_object()
         variant_name = block_name.removeprefix("paper_object_")
@@ -700,6 +702,10 @@ class PlaceBlockOnPaper:
                 limits,
             )
             pick = lying_picks[0]
+            if candidate_index is not None:
+                if type(candidate_index) is not int or not 0 <= candidate_index < 2 * len(lying_picks):
+                    raise ValueError("Invalid paper grasp/placement candidate index")
+                pick = lying_picks[candidate_index // 2]
         elif object_kind == "cylinder":
             pick = self._pick_cylinder(
                 data,
@@ -762,6 +768,10 @@ class PlaceBlockOnPaper:
                 symmetry,
             )
         )
+        if candidate_index is not None:
+            if lying_picks is None:
+                raise ValueError("Explicit candidates require a lying object")
+            yaw_delta += (candidate_index % 2) * np.pi
         cosine = np.cos(yaw_delta)
         sine = np.sin(yaw_delta)
         yaw_rotation = np.array((
@@ -810,7 +820,7 @@ class PlaceBlockOnPaper:
             float(place_position[2] + 0.100),
             0.510,
         )
-        if lying_picks is not None:
+        if lying_picks is not None and candidate_index is None:
             planner = _CpuMotionPlanner(
                 self.model,
                 data,
