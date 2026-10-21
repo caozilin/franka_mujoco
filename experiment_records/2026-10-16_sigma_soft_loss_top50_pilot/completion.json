@@ -1,0 +1,26 @@
+{
+  "complete": true,
+  "records": 11,
+  "cases": 1,
+  "physics_steps": 0,
+  "recorded_frames": 1837,
+  "max_release_deg": 29.99999999943671,
+  "exact_historical_baselines": 1,
+  "manifest_sha256": "34316fc24a36b0c5ebf19f3fe3ef965ce6e369db0dd3278f6dc137c97652e5c8",
+  "summary_sha256": "314e6bcea5eae2c8c9aa11a86b85dcd3875bf3d7ccd1d1906c1eb4d792764dfb",
+  "failures": [],
+  "raw_sha256": {
+    "raw/geometry_region_cylinder_upright/seed_00127/A_0.0001.json": "8739e96ad93fbdce2c4bd39fd72302cc8152e448a331fe4887e0b73cdde1bba6",
+    "raw/geometry_region_cylinder_upright/seed_00127/A_0.0010.json": "ed4082820a583a3438a081f1b07044465915e282d7714fcc62a18545b68d1599",
+    "raw/geometry_region_cylinder_upright/seed_00127/A_0.0100.json": "63d012bfba35e63da3ce18bcc04277cd6fb5734fd58768589999d27e4cf316b6",
+    "raw/geometry_region_cylinder_upright/seed_00127/A_0.1000.json": "82411761302f88db58464850101a8a6b3c089c344f7b38a330839f501d9cc44d",
+    "raw/geometry_region_cylinder_upright/seed_00127/A_1.0000.json": "570db9a67eee555f0c9b96808c2b6498596ead86d09843fb9dfe178587e7346c",
+    "raw/geometry_region_cylinder_upright/seed_00127/B_0.0001.json": "e145f19a698459b083b1e33c99f937235f211e8c5b3f7442e9874992e5ea4003",
+    "raw/geometry_region_cylinder_upright/seed_00127/B_0.0010.json": "d2f708ec49b33c0bd2379866b7cafe66546f19376a8ab9b663f6204068e83844",
+    "raw/geometry_region_cylinder_upright/seed_00127/B_0.0100.json": "74fd649ca26f523a6690486814c1652464e05982e72ca02fffcd089c38b85bf9",
+    "raw/geometry_region_cylinder_upright/seed_00127/B_0.1000.json": "a2e6a211aba908d2e7e5211bc80cf08c123ebc98334afb270e14720de9f5f1d3",
+    "raw/geometry_region_cylinder_upright/seed_00127/B_1.0000.json": "375892b6c78ab72ace65ac31a035dbbf4386b3487228e013875e4234250b2364",
+    "raw/geometry_region_cylinder_upright/seed_00127/baseline.json": "585406f8d98bb4b5f289105a6105d6cda726d97d2dc59bbac802e7de638382ec",
+    "raw/geometry_region_cylinder_upright/seed_00127/nominal.json": "5f1ef3dd23ed4c9b62b648708dc7000d6a3c257f8f8b0a9b33e29cd88bec43f3"
+  }
+}

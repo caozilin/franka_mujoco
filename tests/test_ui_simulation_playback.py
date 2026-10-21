@@ -67,6 +67,18 @@ class _DisplayPanel:
         self.context = context
         self._update_axes()
 
+    def tolerance_snapshot(self, snapshot):
+        stage = None if self.context is None else (
+            self.context.pregrasp if self.active_stage < 2 else self.context.postgrasp
+        )
+        return replace(
+            snapshot, active_stage=self.active_stage,
+            active_dofs=self.active_dofs.copy(),
+            tolerance_target_position=(snapshot.tolerance_target_position if stage is None else stage.target_position.copy()),
+            rotation_tolerance_target=(snapshot.rotation_tolerance_target if stage is None else stage.target_rotation.copy()),
+            rotation_tolerance_frame=(snapshot.rotation_tolerance_frame if stage is None else stage.tolerance_frame.copy()),
+        )
+
     def _update_axes(self):
         self.active_dofs[:] = True
         if self.tolerance_enabled and self.context is not None and self.active_stage in (0, 2):
@@ -234,6 +246,232 @@ def test_ui_frames_the_table_after_domain_changes(monkeypatch):
     np.testing.assert_allclose(table, expected, atol=1e-12)
     np.testing.assert_array_equal(reference_table, tabletop_corners(nominal))
     assert pose.tabletop_visible_fraction_after >= pose.tabletop_visible_fraction_before
+
+
+def test_ui_reports_current_actual_velocity_normalized_sigma_during_home_hold(monkeypatch):
+    import mujoco
+    from tasktol.simulation.loader import load_scene_model
+    from tasktol.simulation.robot import find_handles
+
+    model = load_scene_model("Whiteboard", "panda")
+    handles = find_handles(model)
+    scratch = mujoco.MjData(model)
+    observed = []
+
+    class SigmaPanel(_DisplayPanel):
+        def snapshot(self):
+            snapshot = replace(
+                super().snapshot(), execute_preset_task=False,
+                home_requested=self.polls == 1,
+            )
+            if len(observed) >= 3:
+                self.running = False
+            return snapshot
+
+        def telemetry(self, q_deg, _position, _rotation, _error, diagnostics, home_hold,
+                      *args, current_sigma_min=None, **kwargs):
+            assert home_hold
+            assert diagnostics is None
+            scratch.qpos[handles.qpos_ids] = np.radians(q_deg)
+            mujoco.mj_forward(model, scratch)
+            jac_pos = np.zeros((3, model.nv))
+            jac_rot = np.zeros((3, model.nv))
+            mujoco.mj_jacSite(model, scratch, jac_pos, jac_rot, handles.ee_site_id)
+            raw_jacobian = np.vstack((
+                jac_pos[:, handles.dof_ids], jac_rot[:, handles.dof_ids],
+            ))
+            normalized = raw_jacobian * handles.spec.joint_velocity_limits[None, :] / np.array([.15]*3 + [np.pi/4]*3)[:, None]
+            expected = np.linalg.svd(normalized, compute_uv=False)[-1]
+            assert current_sigma_min == pytest.approx(expected, rel=1e-10, abs=1e-12)
+            observed.append(current_sigma_min)
+
+    monkeypatch.setattr(app, "KeyboardPanel", SigmaPanel)
+    monkeypatch.setattr(app.time, "sleep", lambda _duration: None)
+    monkeypatch.setattr(sys, "argv", [
+        "main.py", "--scene", "Whiteboard", "--scene-choice", "whiteboard",
+        "--no-viewer", "--duration", "1",
+    ])
+    app.run(app.parse_args())
+    assert len(observed) == 3
+    assert all(value > 0.0 for value in observed)
+
+
+@pytest.mark.parametrize("layout_mode", (
+    "default", "startup", "import", "creation_exit",
+    "lying_startup", "lying_import", "lying_creation_exit", "lying_post", "lying_rx1_ry30",
+))
+def test_execute_after_replanning_uses_edited_pre_limits_not_previous_post(monkeypatch, layout_mode):
+    from pathlib import Path
+    from tasktol.control.task_space.types import TaskKind
+    from tasktol.simulation.robot import ee_pose, find_handles
+    from tasktol.tasks.planning.presets import PresetTaskExecutor
+    from tasktol.tasks.planning.types import PreparedTaskPlan
+    from tasktol.tolerance.context import resolve_task_tolerance_context
+    from tasktol.tasks.catalog import PLACE_OBJECT_ON_PAPER_TASK
+    from tasktol.teleop.ui import LayoutEditCommand
+    from tests.test_ui_tolerance_edits import edit, make_editor_panel, read_editor_snapshot
+
+    lying = layout_mode.startswith("lying_")
+    check_post = layout_mode == "lying_post"
+    check_coupled = layout_mode == "lying_rx1_ry30"
+    layout_mode = layout_mode.removeprefix("lying_")
+    if check_post or check_coupled:
+        layout_mode = "import"
+    scene = "Whiteboard" if layout_mode == "default" else (
+        "Geometry Region - Lying Cylinder" if lying else "Geometry Region - Upright Cylinder"
+    )
+    choice = "whiteboard" if layout_mode == "default" else (
+        "geometry_region_cylinder_lying" if lying else "geometry_region_cylinder_upright"
+    )
+    task = WIPE_WHITEBOARD_TASK if layout_mode == "default" else PLACE_OBJECT_ON_PAPER_TASK
+    layout = Path(__file__).resolve().parents[1] / (
+        "custom_layouts/Geometry_Region_-_Lying_Cylinder/layout_01.json" if lying
+        else "custom_layouts/Geometry_Region_-_Upright_Cylinder/layout_01.json"
+    )
+    panels, preparations, starts, observed, release_coordinates = [], [], [], [], []
+    original_start = PresetTaskExecutor.start
+    original_solve = app.solve_stage_relative_target
+
+    class ImmediatePreparation:
+        def __init__(self):
+            self.key = None
+
+        def request(self, key, model, data, **options):
+            self.key = key
+            handles = find_handles(model)
+            position, rotation = ee_pose(data, handles)
+            executor = PresetTaskExecutor(model, handles)
+            # Only nominal planning is synchronous in this test; execution
+            # still goes through app.run and its canonical physics backend.
+            original_start(executor, options["task"], options["scene"], data,
+                           position, rotation, nominal_selection_enabled=False)
+            prepared = PreparedTaskPlan(
+                options["scene"], options["task"], "panda", data.qpos.copy(),
+                tuple(executor.frames), {}, dict(executor.last_planning_stats),
+            )
+            resolved = resolve_task_tolerance_context(
+                model, data, handles, options["scene"], options["task"],
+                position, rotation, planned_frames=prepared.frames,
+            )
+            self.result = prepared, resolved
+            preparations.append(prepared)
+
+        def poll(self):
+            return self.result
+
+        def cancel(self):
+            self.key = None
+
+        def close(self):
+            pass
+
+    class EditedPanel(_DisplayPanel):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.editor = make_editor_panel()
+            panels.append(self)
+
+        def sync(self):
+            self.active_stage = self.editor.active_stage
+            self.active_dofs = self.editor.active_dofs.copy()
+
+        def apply_task_tolerance_context(self, context):
+            first = self.context is None
+            self.context = context
+            self.editor.apply_task_tolerance_context(context)
+            if first:
+                edit(self.editor, limits=(1, 30, 0) if check_coupled else (7, 0, 13))
+                edit(self.editor, stage=2, limits=(21, 22, 23), ranged=(False, True, True))
+                self.editor.active_stage = 3
+                self.editor._apply_active_stage()
+            self.sync()
+
+        def tolerance_snapshot(self, snapshot):
+            self.sync()
+            return self.editor.tolerance_snapshot(snapshot)
+
+        def reset_tolerance_subtask(self):
+            self.editor.reset_tolerance_subtask()
+            self.sync()
+
+        def set_gripper_phase(self, observation):
+            self.editor.set_gripper_phase(observation)
+            self.sync()
+
+        def snapshot(self):
+            snapshot = super().snapshot()
+            commands = ()
+            if self.polls == 1:
+                if layout_mode == "import":
+                    commands = (LayoutEditCommand("import", name="layout_01"),)
+                elif layout_mode == "creation_exit":
+                    commands = (LayoutEditCommand("enter"), LayoutEditCommand("import", name="layout_01"))
+            elif self.polls == 2 and layout_mode == "creation_exit":
+                commands = (LayoutEditCommand("exit"),)
+            if self.polls == 2 and preparations:
+                # Require a fresh plan, as when EXECUTE follows manual motion.
+                preparations[-1].initial_qpos[0] += 0.001
+            return read_editor_snapshot(self.editor, replace(
+                snapshot, tolerance_enabled=True, execute_preset_task=self.polls == 2,
+                scene_name=scene, preset_task_name=task,
+                creation_mode=layout_mode == "creation_exit" and self.polls == 1,
+                layout_edit_commands=commands,
+            ))
+
+    def start(executor, *args, **kwargs):
+        original_start(executor, *args, **kwargs)
+        if "prepared_plan" in kwargs:
+            starts.append(True)
+
+    def solve(*args, **kwargs):
+        result = original_solve(*args, **kwargs)
+        if starts and (not check_post or args[3].active_stage == 2):
+            assert result[1].feasible
+            observed.append(result)
+            if check_coupled:
+                rotation = args[0].kinematics.evaluate(
+                    result[0], include_manipulability=False, include_link_points=False,
+                ).rotation
+                release_coordinates.append(np.degrees(result[4].stage_relative_coordinates(rotation)))
+            if not check_coupled or len(observed) >= 25:
+                panels[0].running = False
+        return result
+
+    monkeypatch.setattr(app, "BackgroundNominalPreparation", ImmediatePreparation)
+    monkeypatch.setattr(app, "KeyboardPanel", EditedPanel)
+    monkeypatch.setattr(app, "solve_stage_relative_target", solve)
+    monkeypatch.setattr(PresetTaskExecutor, "start", start)
+    monkeypatch.setattr(app.mujoco, "Renderer", lambda *args, **kwargs: SimpleNamespace(
+        update_scene=lambda *args, **kwargs: None,
+        render=lambda: np.zeros((2, 2, 3), dtype=np.uint8), close=lambda: None,
+    ))
+    monkeypatch.setattr(app, "GripperTableContactMarkers", lambda *args: None)
+    monkeypatch.setattr(app.time, "sleep", lambda _duration: None)
+    monkeypatch.setattr(sys, "argv", [
+        "main.py", "--scene", scene, "--scene-choice", choice,
+        "--no-viewer", "--duration", "20" if check_post or check_coupled else "2",
+    ] + (["--custom-layout", str(layout)] if layout_mode == "startup" else []))
+    app.run(app.parse_args())
+    if layout_mode == "default":
+        assert len(preparations) >= 2
+    if check_coupled:
+        assert len(observed) == 25
+        assert max(abs(value[0]) for value in release_coordinates) <= 1.0001
+        assert max(abs(value[1]) for value in release_coordinates) > 10.0
+        return
+    assert len(observed) == 1
+    tasks, mask, step = observed[0][2:]
+    if check_post:
+        assert tasks[0].kind is TaskKind.SPECIFIC
+        assert tasks[1].upper == pytest.approx(np.radians(22))
+        np.testing.assert_array_equal(mask, (False, True, True))
+        np.testing.assert_allclose(step.upper_limits, np.radians((21, 22, 23)))
+        return
+    assert tasks[0].kind is TaskKind.FLAT_RANGE
+    assert tasks[0].upper == pytest.approx(np.radians(7))
+    assert tasks[1].kind is TaskKind.SPECIFIC
+    np.testing.assert_array_equal(mask, (True, False, False))
+    np.testing.assert_allclose(step.upper_limits, np.radians((7, 0, 13)))
 
 
 def test_ui_starts_lying_cylinder_with_default_two_weight_profile(monkeypatch, tmp_path):

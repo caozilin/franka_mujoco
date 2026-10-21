@@ -1,0 +1,119 @@
+{
+  "source_site_packages": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages",
+  "python_abi": "cp312",
+  "native_ipopt_runtime": "/media/czl/sata/franka_my_code/franka_mujoco/.runtime/ipopt",
+  "files": [
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt-1.7.0.dist-info/METADATA",
+      "sha256": "b7ef248f1baa57a7a0c513f7addfdd7f4bdda5d50e3d0a0120800ff214695faa"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt-1.7.0.dist-info/WHEEL",
+      "sha256": "50a33ada4b03e2377733a93969c1406b0f021e741fa63b68fca9634576f2a4fd"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt-1.7.0.dist-info/licenses/AUTHORS",
+      "sha256": "75956167597a713eecfc580a1ed52ef6ad42840dc942331a380a26aa0ce84806"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt-1.7.0.dist-info/licenses/LICENSE",
+      "sha256": "721c2da257578bace3332b14d8ea06643d7d26753e7ef25a837b4e904edc0bf5"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt-1.7.0.dist-info/top_level.txt",
+      "sha256": "0504b3515c8a99e26d2c0124c5d24ca4c7bf2a25f40c4b36402c720f29389c3a"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/__init__.py",
+      "sha256": "1c6b8fa4f4e4c96ffeb823c553834b112f4f30bf09342f892662c314ce0be70c"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/cython/ipopt.pxd",
+      "sha256": "2afa6286ac62b5d428a0a81b3066eb6c16dc5db6af99252d9950dad9937a008f"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/cython/ipopt_wrapper.pyx",
+      "sha256": "859b462bd9f33f6169b2485020af46e6b70e2e61cd9e3d7172321275e3917008"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/exceptions.py",
+      "sha256": "b19e4aaca5b20491b26f164deee48e2866b9bb06d95fae46ecd9c58755d15639"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/ipopt_wrapper.cpython-312-x86_64-linux-gnu.so",
+      "sha256": "af8dd5dce0df390dfee4e74c613abb84fe375753c6964c96f54ed7ebb4810a15"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/scipy_interface.py",
+      "sha256": "00664321ef3281531c9fbeb6b0f36a95773da2ca104df55a05e527479f348dd3"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/conftest.py",
+      "sha256": "85d398b9f31fb2d935bef56cef17935582d7a52e8ae3d046d474982a8f59fc5b"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/integration/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/integration/test_hs071.py",
+      "sha256": "1c246f4870dc28edc148d32ae935a1c8f14fffb0af5fc381e68e3e01d4819aa0"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/integration/test_lasso.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/integration/test_rosen.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_defaults.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_deriv_errors.py",
+      "sha256": "decd7b2d2098f963212237eb6fc019ab41f58bc468a20a77ed83d244f4e7dcb1"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_errors.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_exceptions.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_ipopt_funcs.py",
+      "sha256": "f1ff5dd57f92515a54be6172977920107b86c78b325b069cdac80cf8308e85cd"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_options.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/tests/unit/test_scipy_optional.py",
+      "sha256": "6a957b8b3055ec586f28cbf744bd61847e8e82049c83e77f3e6320bbc52509e7"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/utils.py",
+      "sha256": "568a09161d69672d8bd47cf46fdcb6fb630086b25514ee7af6e43ec5c1ea955f"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/cyipopt/version.py",
+      "sha256": "9ed6e004922c4132088da28cdd5ae5299f1ee389dd39bb34d97d1fd3e64cf66a"
+    },
+    {
+      "path": "/media/czl/sata/franka_my_code/franka_mujoco/.venv/lib/python3.12/site-packages/ipopt_wrapper.py",
+      "sha256": "721214af8fcd0e0ed09c1006398697c316e119843463658e20e9fda26ae78464"
+    }
+  ]
+}

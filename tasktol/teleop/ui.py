@@ -333,6 +333,7 @@ class KeyboardPanel:
         self._stage_editor_name = tk.StringVar(master=self.root, value=self.STAGE_NAMES[0])
         self._gripper_phase_detail = "waiting for first 10 Hz observation"
         self._task_tolerance_context: ResolvedTaskTolerance | None = None
+        self._manual_stage_settings: dict[tuple, dict[str, np.ndarray]] = {}
         self._tolerance_subtask_index = 0
         self._tolerance_subtask_count = 1
         self._tolerance_subtask_label = "Subtask 1"
@@ -752,8 +753,16 @@ class KeyboardPanel:
         tk.Label(telemetry, textvariable=self.joints, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=0, sticky="w", pady=(2, 0))
         tk.Label(telemetry, text="libfranka O_T_EE (base rotvec)", font=("Segoe UI", 9, "bold"), fg="#85c1e9", bg="#24313f").grid(row=0, column=1, sticky="w", padx=(24, 0))
         tk.Label(telemetry, textvariable=self.pose, font=("Consolas", 8), justify="left", fg="#e8edf2", bg="#24313f").grid(row=1, column=1, sticky="w", padx=(24, 0), pady=(2, 0))
+        self.sigma_min_state = tk.StringVar(value="Current σmin (velocity-normalized, full J): --")
+        tk.Label(
+            telemetry,
+            textvariable=self.sigma_min_state,
+            font=("Consolas", 9, "bold"),
+            fg="#85c1e9",
+            bg="#24313f",
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
         tolerance_panel = tk.Frame(telemetry, bg="#24313f")
-        tolerance_panel.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
+        tolerance_panel.grid(row=3, column=0, columnspan=2, sticky="w", pady=(3, 0))
         self.rotation_tolerance_state = tk.StringVar(
             value="Tolerance XYZ/RPY uses fixed stage axes: Rz(yaw) Ry(pitch) Rx(roll)",
         )
@@ -1228,6 +1237,9 @@ class KeyboardPanel:
         self.root.focus_force()
     def _request_preset_task(self) -> None:
         if self._preset_task_name.get() != "(no preset task)":
+            if not self._commit_stage_editor():
+                self._preset_task_status.set("Invalid tolerance settings: check the highlighted fields")
+                return
             if self._creation_mode.get():
                 self._creation_mode.set(False)
                 self._on_creation_mode_changed()
@@ -1278,29 +1290,54 @@ class KeyboardPanel:
         for axis in range(3):
             try:
                 value = float(self._stage_limit_vars[axis].get())
-                if not np.isfinite(value) or not 0.0 < value <= 180.0:
+                if not np.isfinite(value) or not 0.0 <= value <= 180.0:
                     raise ValueError
                 limits[axis] = value
                 self._stage_limit_entries[axis].configure(bg="#ffffff")
             except ValueError:
                 valid = False
                 self._stage_limit_entries[axis].configure(bg="#ffd6d6")
-        if self._editing_stage_index in (1, 3):
-            self._stage_ranged[self._editing_stage_index] = False
-        else:
-            self._stage_ranged[self._editing_stage_index] = np.array(
-                [variable.get() for variable in self._stage_ranged_vars], dtype=bool,
-            )
         if valid:
-            self._stage_limits_deg[self._editing_stage_index] = limits
-            self._stage_target_rotvec_deg[self._editing_stage_index] = target_rotvec
-            canonical_frame = np.degrees(canonical_rotation_vector(
-                rotation_matrix(np.radians(frame_rotvec)),
-            ))
-            self._stage_frame_rotvec_deg[self._editing_stage_index] = canonical_frame
-            for axis in range(3):
-                self._stage_frame_vars[axis].set(f"{canonical_frame[axis]:.2f}")
+            stage = self._editing_stage_index
+            updates: dict[str, np.ndarray] = {}
+            ranged = np.array([variable.get() for variable in self._stage_ranged_vars], dtype=bool)
+            if stage in (1, 3):
+                ranged[:] = False
+            if not np.array_equal(ranged, self._stage_ranged[stage]):
+                updates["_stage_ranged"] = ranged
+            # Loading an automatic descriptor rounds its displayed rotvec to
+            # two decimals. That alone must not become a manual override.
+            for name, value in (
+                ("_stage_target_rotvec_deg", target_rotvec),
+                ("_stage_frame_rotvec_deg", frame_rotvec),
+            ):
+                previous = getattr(self, name)[stage]
+                if not (
+                    np.array_equal(value, previous)
+                    or np.array_equal(value, np.round(previous, 2))
+                ):
+                    updates[name] = value
+            if "_stage_frame_rotvec_deg" in updates:
+                canonical_frame = np.degrees(canonical_rotation_vector(
+                    rotation_matrix(np.radians(frame_rotvec)),
+                ))
+                updates["_stage_frame_rotvec_deg"] = canonical_frame
+                for axis in range(3):
+                    self._stage_frame_vars[axis].set(f"{canonical_frame[axis]:.2f}")
+            for name, value in updates.items():
+                getattr(self, name)[stage] = value
+            if updates:
+                key = self._stage_settings_key(stage)
+                self._manual_stage_settings.setdefault(key, {}).update(
+                    {name: value.copy() for name, value in updates.items()}
+                )
+            self._stage_limits_deg[stage] = limits
         return valid
+
+    def _stage_settings_key(self, stage: int) -> tuple:
+        context = self._task_tolerance_context
+        task_key = None if context is None else (context.scene, context.task, context.object_variant)
+        return task_key, self._tolerance_subtask_index, stage
     def _apply_active_stage(self) -> None:
         # Gripper motion is always a fully Specific rotational phase. Closing
         # a gripper may never silently release orientation or load another
@@ -1308,7 +1345,7 @@ class KeyboardPanel:
         new_active = effective_rotation_specific_axes(
             self._tolerance_enabled.get(),
             self.active_stage,
-            self._stage_ranged[self.active_stage],
+            self._stage_ranged[self.active_stage] & (self._stage_limits_deg[self.active_stage] > 0.0),
         )
         changed = np.flatnonzero(self.active_dofs[3:] != new_active)
         self.active_dofs[3:] = new_active
@@ -1330,8 +1367,7 @@ class KeyboardPanel:
         if self._editing_stage_index == self.active_stage:
             self._apply_active_stage()
     def _on_stage_limit_commit(self, _event: tk.Event[tk.Misc] | None = None) -> None:
-        self._commit_stage_editor()
-        self._refresh_task_state()
+        self._on_stage_config_changed()
     def _on_stage_frame_commit(self, _event: tk.Event[tk.Misc] | None = None) -> None:
         self._commit_stage_editor()
         self._refresh_task_state()
@@ -1364,6 +1400,10 @@ class KeyboardPanel:
             if position.shape != (3,) or not np.all(np.isfinite(position)):
                 raise ValueError("Stage-target position must contain three finite values")
             self._stage_target_position_m[stage_index] = position
+        self._manual_stage_settings.setdefault(self._stage_settings_key(stage_index), {}).update({
+            "_stage_target_rotvec_deg": self._stage_target_rotvec_deg[stage_index].copy(),
+            "_stage_target_position_m": self._stage_target_position_m[stage_index].copy(),
+        })
         if stage_index == self._editing_stage_index:
             self._load_stage_editor()
         self._preset_task_status.set(f"stage {stage_index + 1} target recorded")
@@ -1375,6 +1415,9 @@ class KeyboardPanel:
         self._stage_frame_rotvec_deg[stage_index] = np.degrees(
             canonical_rotation_vector(np.asarray(rotation, dtype=float))
         )
+        self._manual_stage_settings.setdefault(self._stage_settings_key(stage_index), {})[
+            "_stage_frame_rotvec_deg"
+        ] = self._stage_frame_rotvec_deg[stage_index].copy()
         if stage_index == self._editing_stage_index:
             self._load_stage_editor()
         self._preset_task_status.set(f"stage {stage_index + 1} frame recorded")
@@ -1384,7 +1427,16 @@ class KeyboardPanel:
         context: ResolvedTaskTolerance,
     ) -> None:
         """Store a task context and activate its first pick-place subtask."""
+        self._commit_stage_editor()
+        first_context = self._task_tolerance_context is None
         self._task_tolerance_context = context
+        if first_context:
+            # Accept edits made while the first background plan was pending.
+            for stage in (0, 2):
+                pending = self._manual_stage_settings.pop((None, 0, stage), None)
+                if pending is not None:
+                    task_key = (context.scene, context.task, context.object_variant)
+                    self._manual_stage_settings[(task_key, 0, stage)] = pending
         self._tolerance_subtask_count = max(
             1,
             len(context.subtasks),
@@ -1435,9 +1487,9 @@ class KeyboardPanel:
         if context is None:
             return
         resolved_subtask = context.subtask(subtask_index)
+        self._commit_stage_editor()
         self._tolerance_subtask_index = resolved_subtask.index
         self._tolerance_subtask_label = resolved_subtask.label
-        self._commit_stage_editor()
         for stage_index, resolved in (
             (0, resolved_subtask.pregrasp),
             (2, resolved_subtask.postgrasp),
@@ -1458,6 +1510,10 @@ class KeyboardPanel:
                 canonical_rotation_vector(resolved.tolerance_frame)
             )
             self._stage_ranged[stage_index] = resolved.ranged_axes
+            for name, value in self._manual_stage_settings.get(
+                self._stage_settings_key(stage_index), {},
+            ).items():
+                getattr(self, name)[stage_index] = value
         self._stage_ranged[1] = False
         self._stage_ranged[3] = False
         self._load_stage_editor()
@@ -1484,19 +1540,30 @@ class KeyboardPanel:
         return np.radians(self._stage_limits_deg[0].copy())
 
     def reset_tolerance_subtask(self) -> None:
-        """No-op: keep the operator's manual tolerance edits across EXECUTE.
-
-        The original implementation re-applied the cached
-        ``ResolvedTaskTolerance`` to the stage editor arrays, which
-        silently overwrote any mask/limit/target the user had typed in
-        for debugging. The per-tick snapshot in ``app.step`` continues
-        to push the current UI values to the worker, so the operator's
-        edits still take effect — they are simply not reset to the
-        oracle defaults here.
-        """
+        """Restart at the first PRE while retaining the operator's edits."""
         self._commit_stage_editor()
-        self._apply_active_stage()
-        self._refresh_task_state()
+        self.active_stage = 0
+        self._transition_source_stage = 0
+        if self._task_tolerance_context is None:
+            self._apply_active_stage()
+        else:
+            self._apply_tolerance_subtask(0)
+
+    def tolerance_snapshot(self, snapshot: InputSnapshot) -> InputSnapshot:
+        """Refresh tolerance fields after an automatic UI state transition.
+
+        This does not poll Tk or consume one-shot input events.
+        """
+        stage = 0 if self.active_stage == 1 else 2 if self.active_stage == 3 else self.active_stage
+        return replace(
+            snapshot,
+            active_stage=self.active_stage,
+            active_dofs=self.active_dofs.copy(),
+            tolerance_target_position=self._stage_target_position_m[stage].copy(),
+            rotation_tolerance_rad=np.radians(self._stage_limits_deg[stage].copy()),
+            rotation_tolerance_target=rotation_matrix(np.radians(self._stage_target_rotvec_deg[stage])),
+            rotation_tolerance_frame=rotation_matrix(np.radians(self._stage_frame_rotvec_deg[stage])),
+        )
 
     def set_gripper_phase(self, observation: PhaseObservation) -> None:
         """Apply the automatically recognized manipulation phase."""
@@ -1590,6 +1657,8 @@ class KeyboardPanel:
     def snapshot(self) -> InputSnapshot:
         try: self.root.update_idletasks(); self.root.update()
         except tk.TclError: self.running = False
+        self._commit_stage_editor()
+        self._apply_active_stage()
         toggles, self._toggled_dofs = tuple(self._toggled_dofs), []; home, self.home_requested = self.home_requested, False
         reset_scene, self._reset_scene_requested = self._reset_scene_requested, False
         evaluation, self._toggle_evaluation = self._toggle_evaluation, False
@@ -1601,7 +1670,6 @@ class KeyboardPanel:
         )
         capture_target_stage, self._capture_tolerance_target_stage = self._capture_tolerance_target_stage, None
         capture_frame_stage, self._capture_tolerance_frame_stage = self._capture_tolerance_frame_stage, None
-        self._commit_stage_editor()
         for index, variable in enumerate(self._weight_vars):
             try:
                 value = float(variable.get())
@@ -1653,14 +1721,15 @@ class KeyboardPanel:
         except ValueError:
             self._workspace_boundary_min_entry.configure(bg="#ffd6d6")
             self._workspace_boundary_max_entry.configure(bg="#ffd6d6")
-        tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[self.active_stage]))
+        config_stage = 0 if self.active_stage == 1 else 2 if self.active_stage == 3 else self.active_stage
+        tolerance_target = rotation_matrix(np.radians(self._stage_target_rotvec_deg[config_stage]))
         tolerance_target_position = self._stage_target_position_m[
-            self.active_stage
+            config_stage
         ].copy()
-        tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[self.active_stage]))
+        tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[config_stage]))
         loss_profile = self._loss_profile.get()
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), self._tolerance_frame_mode.get(), tolerance_target_position, np.radians(self._stage_limits_deg[self.active_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), self._tolerance_frame_mode.get(), tolerance_target_position, np.radians(self._stage_limits_deg[config_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))
@@ -1704,7 +1773,14 @@ class KeyboardPanel:
         )
         self._draw_evaluation_chart(summary)
 
-    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, release_loss_multipliers: np.ndarray | None = None, nominal_action_ema: np.ndarray | None = None) -> None:
+    def telemetry(self, q_deg: np.ndarray, position: np.ndarray, rotation: np.ndarray, goal_error: np.ndarray, diagnostics: object | None, home_hold: bool, tolerance_deg: np.ndarray | None = None, active_rotations: np.ndarray | None = None, intent_preference: np.ndarray | None = None, actual_tolerance_deg: np.ndarray | None = None, release_loss_multipliers: np.ndarray | None = None, nominal_action_ema: np.ndarray | None = None, current_sigma_min: float | None = None) -> None:
+        # Actual pose at this refresh, independent of the last optimizer solve.
+        sigma_text = (
+            f"{current_sigma_min:.6f}"
+            if current_sigma_min is not None and np.isfinite(current_sigma_min)
+            else "--"
+        )
+        self.sigma_min_state.set(f"Current σmin (velocity-normalized, full J): {sigma_text}")
         live_multipliers = np.asarray(
             np.full(3, np.nan)
             if release_loss_multipliers is None else release_loss_multipliers,

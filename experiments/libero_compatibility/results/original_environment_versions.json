@@ -1,0 +1,12 @@
+{
+  "original_tasktol": {
+    "python": "3.12.3",
+    "mujoco": "3.10.0",
+    "numpy": "2.5.1"
+  },
+  "original_libero": {
+    "python": "3.8.20",
+    "mujoco": "3.2.3",
+    "numpy": "1.22.4"
+  }
+}

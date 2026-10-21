@@ -1,0 +1,110 @@
+{
+  "points": [
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 0,
+      "rank": 1,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_00/acc_0.json",
+      "raw_trial_sha256": "c413d7b158e5dcaa56803de1d63ca4c4503cb6ddb795e40665158652655ab103",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_00/nominal.json",
+      "nominal_file_sha256": "a8b6b34ca38d992bb3b9a2b6b41780fe10aeb84d27264255aaea39397cd42970"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 0,
+      "rank": 2,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_00/acc_0.json",
+      "raw_trial_sha256": "e2b03e29b4ed9de4fbaaf0bd103916e736b0c34acac4eada5fb2022ed6752123",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_00/nominal.json",
+      "nominal_file_sha256": "61534f8b73e26e5d7ad2eef2c7b9171d1a53e08ccfe8a84864778c5edd376091"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 0,
+      "rank": 3,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_00/acc_0.json",
+      "raw_trial_sha256": "7b53c84eec099e23b7da7c55745e8aa5778fcf8d1a106b39c4a297fef1472448",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_00/nominal.json",
+      "nominal_file_sha256": "0b7584f1a033b74c8d5e84282c614e9e69063bcac88dfbc157d4bdca695e996b"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 0,
+      "rank": 4,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_00/acc_0.json",
+      "raw_trial_sha256": "4dfad2601d07a86fc10559409179840bd0029376d9b5f624f1c80e38d43ee667",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_00/nominal.json",
+      "nominal_file_sha256": "5e922297f2f8280a17041d54a8f4f64c5218e2888e8d7f0679d4b25e2140f5ab"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 0,
+      "rank": 5,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_00/acc_0.json",
+      "raw_trial_sha256": "4cbbf1b1cd3b4655339ec6d8f6c59bb600fed7a4bbeea088339bf92348db4430",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_00/nominal.json",
+      "nominal_file_sha256": "7a8072fcf2b414269e2428a9305c88558839d215b03b248e9e2d55657a4713ce"
+    }
+  ],
+  "cohort": "standard_five_tasks",
+  "source_cohort": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/manifest.json",
+  "source_cohort_sha256": "65f8cb1440e506cfd0deaa932cfb154a6eda3eec1837140ca56dceb855f643b3",
+  "source_sha256": "4b128c912c3304dc692f0235a90107f75d8438600052bca1bab1c75c698dc17e",
+  "weights": [
+    0.01,
+    0.1,
+    1.0
+  ],
+  "profiles": {
+    "A": "delta_q_squared_sigma_min_squared_hinge",
+    "B": "delta_q_squared_sigma_min_reciprocal_squared_hinge"
+  },
+  "conditions": [
+    [
+      "baseline",
+      0.0
+    ],
+    [
+      "A",
+      0.01
+    ],
+    [
+      "B",
+      0.01
+    ],
+    [
+      "A",
+      0.1
+    ],
+    [
+      "B",
+      0.1
+    ],
+    [
+      "A",
+      1.0
+    ],
+    [
+      "B",
+      1.0
+    ]
+  ],
+  "warning_threshold": 1.0,
+  "reciprocal_epsilon": 0.001,
+  "motion_weight": 1.0,
+  "ema_weight": 1.0,
+  "acceleration_weight": 0.0,
+  "workers": 5,
+  "metrics": [
+    "mean_joint_velocity_rad_s",
+    "mean_joint_acceleration_rad_s2",
+    "mean_manipulability",
+    "minimum_sigma_min_velocity_normalized"
+  ],
+  "policy": "paired frozen nominal; original declared PRE/POST bounds; ignore environment collision rejection; self collision abort; zero physics"
+}

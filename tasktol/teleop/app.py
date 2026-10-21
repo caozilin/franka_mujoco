@@ -29,6 +29,7 @@ from ..control.ipopt import (
 from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
 from ..control.task_space.objective import ObjectiveSettings
+from ..control.task_space.conditioning import velocity_normalized_sigma_min
 from ..tasks import create_task_evaluator
 from ..tasks.catalog import WIPE_WHITEBOARD_TASK
 from ..tasks.evaluation.types import TaskEvaluator
@@ -63,7 +64,7 @@ from ..geometry import (
 from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.planning.nominal_candidates import supports_nominal_selection, nominal_candidate_definitions
-from .ui import KeyboardPanel
+from .ui import InputSnapshot, KeyboardPanel
 from .playback import SimulationPlaybackClock
 from .nominal_preparation import BackgroundNominalPreparation, PreparationPending
 from ..benchmark.metrics import MultiRateEvaluationRecorder
@@ -321,6 +322,30 @@ def _activate_runtime_subtask_tolerance(
     rotational_tolerance.ranged = (
         pregrasp.ranged_axes.copy()
         if tolerance_enabled
+        else np.zeros(3, dtype=bool)
+    )
+
+
+def _configure_ui_tolerance(
+    tolerance: RotationalToleranceState,
+    snapshot: InputSnapshot,
+    stage_key: tuple,
+) -> None:
+    """Install the edited UI descriptor without substituting task defaults."""
+    stage = snapshot.active_stage
+    source_stage = 0 if stage == 1 else 2 if stage == 3 else stage
+    tolerance.configure_stage(
+        source_stage,
+        snapshot.rotation_tolerance_target,
+        snapshot.rotation_tolerance_frame,
+        snapshot.rotation_tolerance_rad,
+        stage_key=stage_key + (source_stage,),
+        update_prediction=False,
+    )
+    tolerance.active_stage = stage
+    tolerance.ranged = (
+        ~snapshot.active_dofs[3:]
+        if snapshot.tolerance_enabled and stage not in (1, 3)
         else np.zeros(3, dtype=bool)
     )
 
@@ -1022,28 +1047,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 int(active_subtask_index),
             )
             previous_active_stage = rotational_tolerance.active_stage
-            if snapshot.active_stage in (1, 3):
-                # Grasp and Release retain the preceding stable coordinate
-                # system but force every rotational axis to Specific.
-                rotational_tolerance.active_stage = snapshot.active_stage
-                rotational_tolerance.ranged[:] = False
-            else:
-                # Always switch the stage target/frame, even when
-                # tolerance is disabled.  Otherwise Stage 2 telemetry is
-                # accidentally measured against Stage 0's stale target.
-                rotational_tolerance.configure_stage(
-                    snapshot.active_stage,
-                    snapshot.rotation_tolerance_target,
-                    snapshot.rotation_tolerance_frame,
-                    snapshot.rotation_tolerance_rad,
-                    stage_key=release_context_prefix + (snapshot.active_stage,),
-                    update_prediction=False,
-                )
-                rotational_tolerance.ranged = (
-                    ~active_dofs[3:]
-                    if snapshot.tolerance_enabled
-                    else np.zeros(3, dtype=bool)
-                )
+            _configure_ui_tolerance(rotational_tolerance, snapshot, release_context_prefix)
             if snapshot.capture_tolerance_target_stage is not None:
                 captured_position, captured_rotation = ee_pose(data, handles)
                 panel.set_stage_target(
@@ -1336,64 +1340,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 else:
                     panel.apply_task_tolerance_context(resolved_context)
                     cached_snapshot = None
-                    if reset_scene:
-                        # The snapshot was captured before reset; publish the
-                        # newly resolved PRE mask in this same physics step.
-                        active_dofs = panel.active_dofs.copy()
-                        snapshot = replace(
-                            snapshot,
-                            active_dofs=active_dofs,
-                            tolerance_target_position=(
-                                resolved_context.pregrasp.target_position.copy()
-                            ),
-                            rotation_tolerance_target=(
-                                resolved_context.pregrasp.target_rotation.copy()
-                            ),
-                            rotation_tolerance_frame=(
-                                resolved_context.pregrasp.tolerance_frame.copy()
-                            ),
-                        )
-                    for stage_index, resolved_stage in (
-                        (0, resolved_context.pregrasp),
-                        (2, resolved_context.postgrasp),
-                    ):
-                        rotational_tolerance.configure_stage(
-                            stage_index,
-                            resolved_stage.target_rotation,
-                            resolved_stage.tolerance_frame,
-                            snapshot.rotation_tolerance_rad,
-                            stage_key=release_context_prefix + (stage_index,),
-                            update_prediction=False,
-                        )
-                    active_stage = snapshot.active_stage
-                    source_stage = (
-                        0 if active_stage == 1
-                        else 2 if active_stage == 3
-                        else active_stage
-                    )
-                    active_resolved = (
-                        resolved_context.pregrasp
-                        if source_stage == 0
-                        else resolved_context.postgrasp
-                    )
-                    rotational_tolerance.configure_stage(
-                        source_stage,
-                        active_resolved.target_rotation,
-                        active_resolved.tolerance_frame,
-                        snapshot.rotation_tolerance_rad,
-                        stage_key=release_context_prefix + (source_stage,),
-                        update_prediction=False,
-                    )
-                    rotational_tolerance.active_stage = active_stage
-                    if (
-                        not snapshot.tolerance_enabled
-                        or active_stage in (1, 3)
-                    ):
-                        rotational_tolerance.ranged[:] = False
-                    else:
-                        rotational_tolerance.ranged = (
-                            active_resolved.ranged_axes.copy()
-                        )
+                    snapshot = panel.tolerance_snapshot(snapshot)
+                    active_dofs = snapshot.active_dofs
+                    _configure_ui_tolerance(rotational_tolerance, snapshot, release_context_prefix)
                     previous_tolerance_context_key = tolerance_context_key
             if ui_refreshed:
                 ipopt_ik.set_loss_profile(
@@ -1469,6 +1418,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     gripper_phase_classifier.reset()
                     gripper_phase_accumulator = TELEOP_DT
                     panel.reset_tolerance_subtask()
+                    snapshot = panel.tolerance_snapshot(snapshot)
+                    active_dofs = snapshot.active_dofs
+                    release_context_prefix = (active_scene_choice, snapshot.preset_task_name, 0)
+                    _configure_ui_tolerance(rotational_tolerance, snapshot, release_context_prefix)
+                    cached_snapshot = None
                     target.position = current_position.copy()
                     target.rotation = current_rotation.copy()
                     instantaneous_rotation_target = current_rotation.copy()
@@ -1719,6 +1673,17 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                         len(long_task_subtask_labels(task_name)),
                                     ),
                                 )
+                            )
+                            snapshot = panel.tolerance_snapshot(snapshot)
+                            resolved_subtask = replace(
+                                resolved_subtask,
+                                pregrasp=replace(
+                                    resolved_subtask.pregrasp,
+                                    target_position=snapshot.tolerance_target_position,
+                                    target_rotation=snapshot.rotation_tolerance_target,
+                                    tolerance_frame=snapshot.rotation_tolerance_frame,
+                                    ranged_axes=~snapshot.active_dofs[3:],
+                                ),
                             )
                             # The cached snapshot still describes the previous
                             # Release stage. Force the next physics step to
@@ -2112,6 +2077,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             # Only released translations are omitted.  Ranged rotations remain
             # real tasks and their bounded error must stay visible.
             goal_error[:3][~active_dofs[:3]] = 0.0
+            # Use the measured configuration, not the last optimized command.
+            # Match the full, unscaled Jacobian used by rollout evaluation.
+            actual_state = ipopt_ik.kinematics.evaluate(
+                data.qpos[handles.qpos_ids],
+                include_manipulability=False,
+                include_link_points=False,
+            )
             panel.telemetry(
                 np.degrees(data.qpos[handles.qpos_ids]), position,
                 rotation, goal_error, diagnostics,
@@ -2120,6 +2092,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 np.degrees(stage_release_error),
                 live_release_loss_multipliers,
                 live_nominal_action_ema,
+                current_sigma_min=velocity_normalized_sigma_min(
+                    actual_state.jacobian, handles.spec.joint_velocity_limits,
+                ),
             )
             panel.evaluation(
                 evaluation_summary,
@@ -2395,7 +2370,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
-    parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0)
+    parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0, choices=(1.0,), help="Deprecated compatibility option; sigma_min uses fixed velocity-capability normalization")
     parser.add_argument(
         "--sqp-ema-release-loss-weight", type=float, default=1.0,
         help=(

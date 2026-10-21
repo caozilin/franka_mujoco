@@ -48,12 +48,14 @@ def test_nonblocking_snapshot_latest_request_and_close(monkeypatch):
     worker.request(('second',),model,data,**options)
     first.set_result('stale result')
     with pytest.raises(module.PreparationPending):worker.poll()
-    second,_=pools[0].jobs[1]
+    assert len(pools) == 2
+    assert pools[0].terminated == 1
+    second,_=pools[1].jobs[0]
     second.set_result('latest result')
     assert worker.poll()=='latest result'
     worker.close()
-    assert pools[0].closed==dict(wait=False,cancel_futures=True)
-    assert pools[0].terminated==1
+    assert pools[1].closed==dict(wait=False,cancel_futures=True)
+    assert pools[1].terminated==1
     assert worker.key is None
 
 
@@ -119,3 +121,16 @@ def test_warm_request_reports_error_through_poll_without_worker(monkeypatch):
     with pytest.raises(ValueError, match='cached table corrupt'):
         worker.poll()
     worker.close()
+
+
+@pytest.mark.parametrize("owned_group", (True, False))
+def test_close_signals_only_owned_process_group(monkeypatch, owned_group):
+    calls = []
+    process = SimpleNamespace(pid=12345, is_alive=lambda: True,
+        terminate=lambda: calls.append("terminate"))
+    monkeypatch.setattr(module.os, "getpgid", lambda pid: pid if owned_group else 54321)
+    monkeypatch.setattr(module.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+    worker = module.BackgroundNominalPreparation()
+    worker.pool = SimpleNamespace(_processes={1: process}, shutdown=lambda **kwargs: None)
+    worker.close()
+    assert calls == ([(12345, module.signal.SIGTERM)] if owned_group else ["terminate"])

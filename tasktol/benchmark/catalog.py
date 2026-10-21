@@ -11,7 +11,7 @@ import numpy as np
 
 from ..tolerance.specification import rotation_tolerance_bounds
 from ..data.task_sets import (
-    GEOMETRIC_BASIS_SUBCATEGORY,
+    MULTI_SUBTASK_SUBCATEGORY,
     tolerance_discrimination_tasks,
     training_tasks,
     unseen_object_tasks,
@@ -199,8 +199,8 @@ def builtin_training_tasks_for_robot(
 ) -> tuple[DatasetTaskSpec, ...]:
     """Build benchmark metadata from the repository's curated task registry.
 
-    Panda supports the complete training registry.  The other robot models use
-    the same 15 Geometric Basis Tasks as weighted dataset collection. Synthetic
+    Panda supports the complete training registry. The other robot models
+    expose all 22 short tasks, including the workspace-boundary suite. Synthetic
     directories preserve the public dataset task identity without creating
     files on disk.
     """
@@ -209,7 +209,7 @@ def builtin_training_tasks_for_robot(
     for scene, task in training_tasks():
         if (
             robot_uid != "panda"
-            and scene.subcategory != GEOMETRIC_BASIS_SUBCATEGORY
+            and scene.subcategory == MULTI_SUBTASK_SUBCATEGORY
         ):
             continue
         result.append(DatasetTaskSpec(

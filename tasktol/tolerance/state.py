@@ -11,11 +11,8 @@ from ..geometry import (
     rotation_matrix,
 )
 from .frame import (
-    CANONICAL_HEADING_CODE,
-    HEADING_CODE_EPSILON,
     ToleranceFrameEMA,
     ToleranceLimitsEMA,
-    frame_from_heading,
 )
 
 
@@ -76,14 +73,6 @@ class RotationalToleranceState:
     _descriptor_stage_key: Hashable | None = field(
         default=None, init=False, repr=False,
     )
-    _frame_code_stage_key: Hashable | None = field(
-        default=None, init=False, repr=False,
-    )
-    _last_valid_frame_code: np.ndarray = field(
-        default_factory=lambda: CANONICAL_HEADING_CODE.copy(),
-        init=False,
-        repr=False,
-    )
     _signed_limits_are_custom: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -135,30 +124,6 @@ class RotationalToleranceState:
         )
         self.raw_tolerance_frame = self._frame_ema.raw_tolerance_frame.copy()
         return self.frame.copy()
-
-    def resolve_tolerance_frame_code(
-        self,
-        raw_frame_code: np.ndarray,
-        *,
-        stage_key: Hashable | None = None,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Normalize a raw heading code with one stage-local fallback owner."""
-        code = np.asarray(raw_frame_code, dtype=float)
-        if code.shape != (2,) or not np.all(np.isfinite(code)):
-            raise ValueError("Tolerance frame code must be a finite two-vector")
-        key = self.active_stage if stage_key is None else stage_key
-        if key != self._frame_code_stage_key:
-            self._last_valid_frame_code = CANONICAL_HEADING_CODE.copy()
-            self._frame_code_stage_key = key
-        norm = float(np.linalg.norm(code))
-        if norm >= HEADING_CODE_EPSILON:
-            self._last_valid_frame_code = code / norm
-        normalized = self._last_valid_frame_code.copy()
-        return normalized, frame_from_heading(normalized)
-
-    @property
-    def tolerance_frame_code(self) -> np.ndarray:
-        return self._last_valid_frame_code.copy()
 
     def update_tolerance_limits(
         self,
@@ -328,8 +293,6 @@ class RotationalToleranceState:
         self._frame_ema.reset()
         self._limits_ema.reset()
         self._descriptor_stage_key = None
-        self._frame_code_stage_key = None
-        self._last_valid_frame_code = CANONICAL_HEADING_CODE.copy()
 
     def update_intent(
         self,

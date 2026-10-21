@@ -1,0 +1,18 @@
+{
+  "status": "provisional_small_calibration",
+  "objective": "V/V_ref + lambda * R_SO3/30deg",
+  "release_metric": "sum of per-semantic-stage peak principal relative rotation angle",
+  "release_reference": "optimizer accepted rotation versus transported stage reference",
+  "release_weight": 0.03,
+  "release_scale_deg": 30.0,
+  "velocity_reference_policy": "complete PRE-zero with fixed POST, otherwise first qualified historical observation; frozen",
+  "calibration_p95_velocity_degradation_pct": 0.5,
+  "calibration_max_velocity_degradation_pct": 1.0,
+  "feasibility": "complete replay, original kinematic constraints and clearance >= 5mm",
+  "source_summary_path": "analysis_results/so3_release_joint_small_20261013/summary.json",
+  "source_summary_sha256": "b16693487573d73446cb28eb03a8a8eea3aec43069ac365a90f6153bfe30098b",
+  "calibration_cases": 10,
+  "replayed_historical_successful_points": 167,
+  "bo_objective_deployed": false,
+  "held_out_validated": false
+}

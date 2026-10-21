@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from main import (
     _DEFAULT_SCENE,
@@ -192,3 +193,37 @@ def test_camera_frames_update_independent_main_and_existing_previews(monkeypatch
         "wrist": panel._wrist_photo,
         "side": panel._side_photo,
     }
+
+
+@pytest.mark.parametrize("home_hold", (False, True))
+def test_current_sigma_display_is_independent_of_optimizer_diagnostics(home_hold) -> None:
+    panel = KeyboardPanel.__new__(KeyboardPanel)
+    interpreter = teleop_ui.tk.Tcl()
+    for name in (
+        "sigma_min_state", "_ema_release_state", "joints", "pose",
+        "error_state", "rotation_tolerance_state", "ik_state",
+    ):
+        setattr(panel, name, teleop_ui.tk.StringVar(master=interpreter))
+    panel._telemetry_rotvec_rad = np.zeros(3)
+    panel._ik_state_label = SimpleNamespace(configure=lambda **_kwargs: None)
+    panel._draw_goal_error = lambda _error: None
+    panel._draw_penalty_chart = lambda _penalties: None
+    diagnostics = SimpleNamespace(
+        feasible=True, cost=0.0, iterations=1, elapsed_ms=1.0,
+        position_residual=0.0, strict_rotation_residual=0.0,
+        status="success", sigma_min_gap_normalized=0.1,
+        sigma_min_normalized=0.9, task_penalties={},
+    )
+    for value, expected in (
+        (0.0123456, "0.012346"),
+        (1.0e-6, "0.000001"),
+        (1.0e-9, "0.000000"),
+        (0.0, "0.000000"),
+        (None, "--"),
+        (float("nan"), "--"),
+    ):
+        panel.telemetry(
+            np.zeros(7), np.zeros(3), np.eye(3), np.zeros(6),
+            diagnostics, home_hold, current_sigma_min=value,
+        )
+        assert panel.sigma_min_state.get() == f"Current σmin (velocity-normalized, full J): {expected}"

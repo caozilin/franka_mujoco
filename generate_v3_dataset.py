@@ -40,6 +40,7 @@ from tasktol.data.frame_filter import (
     filter_video,
     retained_source_indices,
 )
+from tasktol.data.tolerance_labels import DATASET_SCHEMA_VERSION, tolerance_label_metadata
 from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
     run_counterfactual_trial,
@@ -115,11 +116,14 @@ def _label_trajectory_payload(
     episode["trajectory_type"] = trajectory_type
     episode["trajectory_is_tolerance"] = is_tolerance
     episode["action_is_nominal"] = True
+    payload["schema_version"] = DATASET_SCHEMA_VERSION
+    payload.pop("stage_annotations", None)
     for frame in trajectory:
         if not isinstance(frame, dict):
             raise ValueError("Every trajectory frame must be an object")
         frame["trajectory_type"] = trajectory_type
         frame["trajectory_is_tolerance"] = is_tolerance
+        frame.pop("stage_annotation_id", None)
     return payload
 
 
@@ -518,6 +522,7 @@ def _update_task_manifest(
         "trajectory_type_field": "trajectory_type: nominal|tolerance",
         "trajectory_binary_field": "trajectory_is_tolerance: false|true",
     }
+    manifest["schema_version"] = DATASET_SCHEMA_VERSION
     _atomic_json(v3_task / "manifest.json", manifest)
 
 
@@ -532,22 +537,13 @@ def _update_task_metadata(
         (v2_task / "task_metadata.json").read_text(encoding="utf-8"),
     )
 
-    def profile(stage: str) -> list[float]:
-        return [
-            math.radians(float(row[f"{stage}_r{axis}_{side}"]))
-            for axis in "xyz"
-            for side in ("neg", "pos")
-        ]
-
-    annotation = metadata.setdefault("annotation", {})
-    profiles = annotation.setdefault("rotation_tolerance_profiles_rad", {})
-    profiles["pregrasp"] = profile("pre")
-    profiles["postgrasp"] = profile("post")
-    profiles["grasp"] = [0.0] * 6
-    profiles["release"] = [0.0] * 6
-    annotation["v3_tolerance_source"] = (
-        f"{tolerance_summary_name}:task_level_final_bounds"
-    )
+    # CSV bounds configure replay only. Supervision is attached separately.
+    metadata["schema_version"] = DATASET_SCHEMA_VERSION
+    metadata.pop("annotation", None)
+    for key in tuple(metadata.get("rotation_representation", {})):
+        if key.startswith("fixed_tolerance_frame"):
+            del metadata["rotation_representation"][key]
+    metadata["tolerance_labels"] = tolerance_label_metadata()
     _atomic_json(v3_task / "task_metadata.json", metadata)
 
 

@@ -584,6 +584,14 @@ def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     )
 
 
+def short_training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    """Return training tasks with one manipulation cycle."""
+    return tuple(
+        (scene, task) for scene, task in training_tasks()
+        if scene.subcategory != MULTI_SUBTASK_SUBCATEGORY
+    )
+
+
 def training_tasks_for_subcategory(
     subcategory: str,
 ) -> tuple[tuple[DatasetScene, DatasetTask], ...]:
@@ -768,6 +776,7 @@ __all__ = (
     "task_instruction_record",
     "tolerance_discrimination_tasks",
     "training_tasks",
+    "short_training_tasks",
     "training_tasks_for_subcategory",
     "unseen_object_tasks",
     "tasks_for_runtime_scene",

@@ -243,10 +243,12 @@ def _run_kinematic_condition(config, pre_caps, post_caps):
         release_statistics=statistics, declared_stage_rotation_masks=evaluation["declared_subtask_stage_rotation_masks"][selected],
         semantic_subtask_index=selected,
         subtask_release_statistics=evaluation["sqp_subtask_stage_release_extrema_deg"],
+        rotation_release=evaluation.get("sqp_rotation_release"),
         trajectory_metric_domains={"optimized_10hz": metrics},
         standard_metrics={"velocity_rad_s": metrics["mean_joint_velocity_rad_s"],
                           "acceleration_rad_s2": metrics["mean_joint_acceleration_rad_s2"],
-                          "mY": metrics["mean_manipulability"]},
+                          "mY": metrics["mean_manipulability"],
+                          "sigma_min": metrics.get("minimum_sigma_min_velocity_normalized")},
         robot_table_clearance=evaluation.get("robot_table_clearance"),
         clearance_domain=evaluation.get("clearance_domain"), counterfactual_result=asdict(result),
     )

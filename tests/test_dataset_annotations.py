@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import math
+import json
 from pathlib import Path
 
 import numpy as np
 
 from collect_dataset import collection_plan, parse_robot_ratio
-from tasktol.tolerance.annotations import BOX_ROTATION_TOLERANCE_BOUNDS_RAD, annotate_box_phases, box_tolerance_frame
+from tasktol.tolerance.annotations import box_tolerance_frame
+from tasktol.data.tolerance_labels import tolerance_label_metadata
 from tasktol.data.collector import (
     CollectionConfig,
     DATASET_RELEASE_VERSION,
@@ -48,23 +50,6 @@ def test_fixed_rotation_labels_use_one_principal_branch() -> None:
     np.testing.assert_allclose(frame_from_heading(code)[:, 2], (0.0, 0.0, 1.0))
 
 
-def _frame(index: int, phase: str, yaw: float) -> dict[str, object]:
-    return {
-        "index": index,
-        "phase": phase,
-        "ee_state": {
-            "position_m": [0.4 + 0.01 * index, 0.0, 0.5],
-            "rotation_vector_base_rad": [0.0, 0.0, yaw],
-        },
-        # Deliberately differs from measured state: annotations must follow
-        # the scripted/VLA target and never absorb controller tracking error.
-        "nominal_target_pose": {
-            "position_m": [0.401 + 0.01 * index, -0.002, 0.503],
-            "rotation_vector_base_rad": [0.0, 0.0, yaw + 0.05],
-        },
-    }
-
-
 def run_checks() -> None:
     assert parse_robot_ratio("1:1:1") == (1, 1, 1)
     assert parse_robot_ratio("2:0:1") == (2, 0, 1)
@@ -78,42 +63,7 @@ def run_checks() -> None:
         ("panda", 10), ("xarm7", 5),
     )
     assert collection_plan(5, robot="ur5e") == (("ur5e", 5),)
-    frames = [
-        _frame(0, "pregrasp", 0.0), _frame(1, "pregrasp", 0.1),
-        _frame(2, "grasp", 0.2), _frame(3, "grasp", 0.3),
-        _frame(4, "postgrasp", 0.4), _frame(5, "postgrasp", 0.5),
-        _frame(6, "release", 0.6), _frame(7, "release", 0.7),
-    ]
-    annotations = annotate_box_phases(frames)
-    first_annotation = annotations[frames[0]["stage_annotation_id"]]
-    postgrasp_annotation = annotations[frames[5]["stage_annotation_id"]]
-    assert np.allclose(first_annotation["stage_target_pose"]["position_m"], (0.411, -0.002, 0.503))
-    assert np.allclose(postgrasp_annotation["stage_target_pose"]["position_m"], (0.451, -0.002, 0.503))
-    assert np.allclose(first_annotation["stage_target_pose"]["rotation_vector_base_rad"], (0.0, 0.0, 0.15))
-    assert np.allclose(postgrasp_annotation["stage_target_pose"]["rotation_vector_base_rad"], (0.0, 0.0, 0.55))
-    assert len(annotations) == 3
-    assert [annotation["source_phase"] for annotation in annotations] == [
-        "pregrasp", "postgrasp", "release",
-    ]
-    assert first_annotation["rotation_tolerance_profile"] == "pregrasp"
-    assert postgrasp_annotation["rotation_tolerance_profile"] == "postgrasp"
-    assert frames[2]["phase"] == "grasp"
-    assert frames[3]["phase"] == "grasp"
-    assert frames[2]["stage_annotation_id"] == frames[1]["stage_annotation_id"]
-    assert frames[3]["stage_annotation_id"] == frames[4]["stage_annotation_id"]
-    assert annotations[2]["rotation_tolerance_profile"] == "release"
-    assert "tolerance_frame_rotation_vector_base_rad" not in postgrasp_annotation
-    frame = frame_from_heading(np.asarray(postgrasp_annotation["tolerance_frame_code"]))
-    assert np.allclose(frame.T @ frame, np.eye(3), atol=1e-10)
-    assert np.allclose(frame[:, 2], (0.0, 0.0, 1.0))
     assert np.linalg.det(box_tolerance_frame(np.eye(3))) > 0.999999
-    assert set(frames[0]["ee_state"]) == {"position_m", "rotation_vector_base_rad"}
-    assert "stage_target_pose" not in frames[0]
-    assert set(first_annotation["stage_target_pose"]) == {"position_m", "rotation_vector_base_rad"}
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["pregrasp"], (0.0, 0.0, math.radians(30.0), math.radians(30.0), 0.0, 0.0))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["grasp"], np.zeros(6))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["postgrasp"], (0.0, 0.0, 0.0, 0.0, math.radians(30.0), math.radians(30.0)))
-    np.testing.assert_allclose(BOX_ROTATION_TOLERANCE_BOUNDS_RAD["release"], np.zeros(6))
 
     metadata = _task_metadata(CollectionConfig(), "instructions.json")
     assert CollectionConfig().output_dir == Path(
@@ -122,31 +72,20 @@ def run_checks() -> None:
     assert CollectionConfig(robot_uid="ur5e").output_dir == Path(
         "datasets/ur5e/blocks_blue_block_to_plate"
     )
-    assert metadata["schema_version"] == "7.0"
+    assert metadata["schema_version"] == "8.0"
     assert metadata["dataset_release_version"] == DATASET_RELEASE_VERSION
     assert metadata["generator"]["version"] == GENERATOR_VERSION
     assert metadata["generator"]["mujoco_version"]
-    assert metadata["rotation_representation"]["fixed_tolerance_frame_type"] == (
-        "2-D horizontal heading code [cos(phi), sin(phi)]"
-    )
+    assert not any("tolerance_frame" in key for key in metadata["rotation_representation"])
     assert metadata["instruction_file"] == "instructions.json"
     assert metadata["frequency_hz"] == 10.0
     assert metadata["robot"]["joint_state_dimension"] == 7
     assert metadata["video"]["streams"]["main_rgb"] == "main_rgb.mp4"
     assert metadata["camera_calibration"]["main_rgb"]["intrinsics"]["fx"] > 0.0
     assert metadata["camera_calibration"]["wrist_rgb"]["nominal_pose_parent"]["parent_body"]
-    assert metadata["annotation"]["rotation_tolerance_profiles_rad"]["pregrasp"] == [0.0, 0.0, math.radians(30.0), math.radians(30.0), 0.0, 0.0]
-    assert metadata["annotation"]["rotation_tolerance_profile_order"] == [
-        "rx_negative", "rx_positive", "ry_negative",
-        "ry_positive", "rz_negative", "rz_positive",
-    ]
-    assert metadata["annotation"]["rotation_tolerance_coordinate_convention"] == (
-        "fixed_axis_xyz_rpy"
-    )
-    assert metadata["annotation"]["rotation_tolerance_composition"] == (
-        "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
-    )
-    assert "non-negative" in metadata["annotation"]["rotation_tolerance_value_encoding"]
+    assert "annotation" not in metadata
+    assert metadata["tolerance_labels"] == tolerance_label_metadata()
+    assert "tolerance_frame" not in json.dumps(metadata)
     assert metadata["phase_labels"]["release"] == "Release"
     assert metadata["collection"]["environment_randomization_probability"] == 0.0
     assert metadata["collection"]["seed_groups"]["environment"] == [
@@ -156,7 +95,7 @@ def run_checks() -> None:
         "IPOPT constrained NLP with all six Cartesian axes Specific"
     )
     assert metadata["controller"]["max_iterations"] == 20
-    assert metadata["controller"]["objective_weights"]["tolerance"] == 1.0
+    assert "release_loss" in metadata["controller"]["objective_weights"]
     sqp_metadata = _task_metadata(CollectionConfig(
         scene="Open Pot Lid",
         task=OPEN_HANDLE_POT_LID_TASK,
@@ -165,8 +104,7 @@ def run_checks() -> None:
         "IPOPT constrained NLP with all six Cartesian axes Specific"
     )
     assert sqp_metadata["controller"]["max_iterations"] == 20
-    assert sqp_metadata["controller"]["objective_weights"]["tolerance"] == 1.0
-    assert "nominal target" in metadata["annotation"]["stage_target_source"]
+    assert "release_loss" in sqp_metadata["controller"]["objective_weights"]
     assert _maximum_attempts(CollectionConfig(batch_size=100)) == 130
     assert _maximum_attempts(CollectionConfig(batch_size=5)) == 15
     assert _maximum_attempts(CollectionConfig(batch_size=5, maximum_attempts=8)) == 8

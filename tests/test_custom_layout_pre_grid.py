@@ -100,7 +100,8 @@ def test_annotation_clearance_is_final_constraint_not_physics_abort(tmp_path, sa
     assert row["rollout"]["standard_metrics"]["velocity_rad_s"] == 0.3
 
 
-def test_kinematic_bounds_and_peaks_are_isolated_per_semantic_subtask():
+@pytest.mark.parametrize('normalized_sigma', [None, .123])
+def test_kinematic_bounds_and_peaks_are_isolated_per_semantic_subtask(normalized_sigma):
     from benchmark_custom_layout_pre_grid import _run_kinematic_condition
     from tasktol.counterfactual.runner import CounterfactualTrialResult
     cfg=dict(case=dict(runtime_scene='scene',runtime_task='task',robot='panda',seed=7),
@@ -120,10 +121,12 @@ def test_kinematic_bounds_and_peaks_are_isolated_per_semantic_subtask():
             termination_reason='kinematic_success',target_rotation_error_deg=0,
             nominal_target_rotation_vector_base_rad=(0,0,0),counterfactual_target_rotation_vector_base_rad=(0,0,0),
             tolerance_frame_rotation_vector_base_rad=(0,0,0),evaluation=evaluation,
-            trajectory_kinematics=dict(mean_joint_velocity_rad_s=.3,mean_joint_acceleration_rad_s2=.4,mean_manipulability=.5))
+            trajectory_kinematics=dict(mean_joint_velocity_rad_s=.3,mean_joint_acceleration_rad_s2=.4,mean_manipulability=.5,
+                minimum_sigma_min_full=.01,minimum_sigma_min_velocity_normalized=normalized_sigma))
     with patch('benchmark_custom_layout_pre_grid.run_counterfactual_trial',side_effect=backend) as mock:
         payload=_run_kinematic_condition(cfg,[10,0,5,0,0,0],[0,0,0,0,20,0])
     assert mock.call_count==1
     assert payload['release_statistics']['pregrasp']['peak_directional_deg']==[1,0,1,0,1,0]
     assert payload['semantic_subtask_index']==1
     assert payload['release_statistics']['pregrasp']['samples']==1
+    assert payload['standard_metrics']['sigma_min']==normalized_sigma

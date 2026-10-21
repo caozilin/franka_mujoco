@@ -1,0 +1,147 @@
+START imports
+/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/__init__.py:22: SyntaxWarning: invalid escape sequence '\ '
+  __logo__ = """
+[robosuite WARNING] No private macro file found! (macros.py:53)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:54)
+[robosuite WARNING] To setup, run: python /media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/scripts/setup_macros.py (macros.py:55)
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+PASSED imports
+START load_demonstration_and_task
+PASSED load_demonstration_and_task
+START construct_native_libero_environment
+FAILED construct_native_libero_environment
+Traceback (most recent call last):
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/smoke_test.py", line 128, in main
+    env = OffScreenRenderEnv(bddl_file_name=str(bddl), camera_names=['agentview'],
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/env_wrapper.py", line 161, in __init__
+    super().__init__(**kwargs)
+  File "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/env_wrapper.py", line 56, in __init__
+    self.env = TASK_MAPPING[self.problem_name](
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/problems/libero_tabletop_manipulation.py", line 40, in __init__
+    super().__init__(bddl_file_name, *args, **kwargs)
+  File "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/bddl_base_domain.py", line 135, in __init__
+    super().__init__(
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/environments/manipulation/manipulation_env.py", line 162, in __init__
+    super().__init__(
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/environments/robot_env.py", line 214, in __init__
+    super().__init__(
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/environments/base.py", line 143, in __init__
+    self._reset_internal()
+  File "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/bddl_base_domain.py", line 735, in _reset_internal
+    super()._reset_internal()
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/environments/robot_env.py", line 520, in _reset_internal
+    robot.reset(deterministic=self.deterministic_reset)
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/robots/single_arm.py", line 176, in reset
+    super().reset(deterministic)
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/robots/robot.py", line 144, in reset
+    self._load_controller()
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/robots/single_arm.py", line 135, in _load_controller
+    self.controller = controller_factory(self.controller_config["type"], self.controller_config)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/controllers/controller_factory.py", line 129, in controller_factory
+    return OperationalSpaceController(interpolator_pos=interpolator, interpolator_ori=ori_interpolator, **params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/controllers/osc.py", line 134, in __init__
+    super().__init__(
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/controllers/base_controller.py", line 90, in __init__
+    self.update()
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/controllers/base_controller.py", line 156, in update
+    mujoco.mj_fullM(self.sim.model._model, mass_matrix, self.sim.data.qM)
+TypeError: mj_fullM(): incompatible function arguments. The following argument types are supported:
+    1. (m: mujoco._structs.MjModel, d: mujoco._structs.MjData, dst: typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]", "flags.writeable", "flags.c_contiguous"]) -> None
+
+Invoked with: <mujoco._structs.MjModel object at 0x745380f20e70>, array([[ 6.31931942e-310,  6.31931942e-310,  5.02053525e-315, ...,
+         0.00000000e+000,  0.00000000e+000,  0.00000000e+000],
+       [ 0.00000000e+000,  0.00000000e+000,  0.00000000e+000, ...,
+         0.00000000e+000,  0.00000000e+000,  4.94065646e-324],
+       [ 0.00000000e+000,  0.00000000e+000,  0.00000000e+000, ...,
+         0.00000000e+000,  0.00000000e+000,  0.00000000e+000],
+       ...,
+       [-2.51477176e-004,  3.20729623e-004, -1.32788007e-060, ...,
+         3.20729740e-004, -1.66792202e-009,  2.51477176e-004],
+       [ 3.20729740e-004,  3.39937146e-058,  3.20729624e-004, ...,
+         6.73872249e-007, -1.45666330e-004,  3.20729624e-004],
+       [ 3.13111625e-009, -2.51477175e-004,  3.20729623e-004, ...,
+         1.45666330e-004,  3.20729740e-004, -3.13111003e-009]],
+      shape=(43, 43)), array([ 7.25416450e+00,  5.01220469e+00,  1.11875530e-06,  3.39522339e+00,
+        4.25860926e-06,  1.67352082e+00,  2.86958163e+00, -4.25860926e-06,
+       -1.35415266e+00, -1.11875530e-06,  1.50723620e+00,  1.56149421e-05,
+       -3.65726757e-01, -1.56149421e-05, -3.07796154e-01,  1.22196249e+00,
+        1.56149421e-05,  5.05507142e-01, -4.25860926e-06, -4.35706080e-01,
+       -1.11875530e-06,  9.14287159e-01, -1.76227085e-16,  1.21984285e-01,
+       -6.53784908e-17, -1.95274493e-01, -4.54566569e-17, -1.99678816e-01,
+        1.11000000e+00,  0.00000000e+00,  1.13495725e-05, -1.23536095e-02,
+        2.04982336e-05, -4.76199115e-02, -2.81311383e-06, -4.96317489e-02,
+        1.11000000e+00,  6.93889390e-18,  1.13495725e-05, -1.23536095e-02,
+        2.04982336e-05, -4.76199115e-02, -2.81311383e-06, -4.96317489e-02,
+        5.59129658e-03,  5.59129658e-03,  0.00000000e+00,  5.59129658e-03,
+        0.00000000e+00,  0.00000000e+00,  8.60548582e-06,  2.87196827e-06,
+       -1.27005539e-04,  0.00000000e+00,  9.01704768e-06, -3.30318443e-08,
+       -1.27307302e-05,  0.00000000e+00,  1.27005539e-04,  9.11115678e-06,
+       -7.76668356e-08, -3.48889016e-07,  0.00000000e+00,  1.27307302e-05,
+       -2.87196827e-06,  5.59129658e-03,  5.59129658e-03,  0.00000000e+00,
+        5.59129658e-03,  0.00000000e+00,  0.00000000e+00,  8.60548582e-06,
+        2.87196827e-06, -1.27005539e-04,  0.00000000e+00,  9.01704768e-06,
+       -3.30318443e-08, -1.27307302e-05,  0.00000000e+00,  1.27005539e-04,
+        9.11115678e-06, -7.76668356e-08, -3.48889016e-07,  0.00000000e+00,
+        1.27307302e-05, -2.87196827e-06,  9.64261325e-03,  9.64261325e-03,
+        0.00000000e+00,  9.64261325e-03,  0.00000000e+00,  0.00000000e+00,
+        5.76909869e-06,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+        3.38083392e-06,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+        0.00000000e+00,  8.58191840e-06,  0.00000000e+00,  0.00000000e+00,
+        0.00000000e+00,  0.00000000e+00,  0.00000000e+00,  9.65955068e-03,
+        9.65955068e-03,  0.00000000e+00,  9.65955068e-03,  0.00000000e+00,
+        0.00000000e+00,  1.01017596e-05,  5.36259700e-07, -1.62414390e-04,
+        0.00000000e+00,  1.07826460e-05, -2.84700367e-08,  2.37255407e-05,
+        0.00000000e+00,  1.62414390e-04,  1.22357135e-05, -1.19531973e-08,
+        4.18190172e-07,  0.00000000e+00, -2.37255407e-05, -5.36259700e-07,
+        1.15220816e-02,  1.15220816e-02,  0.00000000e+00,  1.15220816e-02,
+        0.00000000e+00,  0.00000000e+00,  1.58463586e-05,  5.92024629e-05,
+       -7.42653302e-05,  0.00000000e+00,  1.34070043e-05, -1.09519864e-07,
+       -3.76803396e-06,  0.00000000e+00,  7.42653302e-05,  2.79381720e-05,
+       -4.57746275e-07, -4.77811287e-08,  0.00000000e+00,  3.76803396e-06,
+       -5.92024629e-05,  3.00000000e+00,  3.00000000e+00,  3.00000000e+00,
+        1.00000000e+00])
+{"status": "failed", "packages": {"mujoco": "3.10.0", "numpy": "2.5.1", "robosuite": "1.4.1", "numba": "0.68.0", "scipy": "1.18.1", "cyipopt": "1.7.0", "h5py": "3.16.0", "gym": "0.25.2", "bddl": "1.0.1"}, "output": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/results/unmodified"}
+Exception ignored in: <function MjRenderContext.__del__ at 0x7453dcde4860>
+Traceback (most recent call last):
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/utils/binding_utils.py", line 199, in __del__
+    self.gl_ctx.free()
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/renderers/context/egl_context.py", line 149, in free
+    EGL.eglMakeCurrent(EGL_DISPLAY, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/OpenGL/error.py", line 230, in glCheckError
+    raise self._errorClass(
+OpenGL.raw.EGL._errors.EGLError: EGLError(
+	err = EGL_NOT_INITIALIZED,
+	baseOperation = eglMakeCurrent,
+	cArguments = (
+		<OpenGL._opaque.EGLDisplay_pointer object at 0x745380f15ad0>,
+		<OpenGL._opaque.EGLSurface_pointer object at 0x7453f0ad60d0>,
+		<OpenGL._opaque.EGLSurface_pointer object at 0x7453f0ad60d0>,
+		<OpenGL._opaque.EGLContext_pointer object at 0x7453f0ad6350>,
+	),
+	result = 0
+)
+Exception ignored in: <function EGLGLContext.__del__ at 0x7453dcde4720>
+Traceback (most recent call last):
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/renderers/context/egl_context.py", line 155, in __del__
+    self.free()
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/renderers/context/egl_context.py", line 149, in free
+    EGL.eglMakeCurrent(EGL_DISPLAY, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
+  File "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/OpenGL/error.py", line 230, in glCheckError
+    raise self._errorClass(
+OpenGL.raw.EGL._errors.EGLError: EGLError(
+	err = EGL_NOT_INITIALIZED,
+	baseOperation = eglMakeCurrent,
+	cArguments = (
+		<OpenGL._opaque.EGLDisplay_pointer object at 0x745380f15ad0>,
+		<OpenGL._opaque.EGLSurface_pointer object at 0x7453f0ad60d0>,
+		<OpenGL._opaque.EGLSurface_pointer object at 0x7453f0ad60d0>,
+		<OpenGL._opaque.EGLContext_pointer object at 0x7453f0ad6350>,
+	),
+	result = 0
+)

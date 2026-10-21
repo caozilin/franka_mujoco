@@ -1,0 +1,9 @@
+{
+  "profile": "default",
+  "disable_islands": false,
+  "legacy_forward_warmstart": true,
+  "trace_physics": false,
+  "physics_steps": 0,
+  "tasktol_optimizer_imported": false,
+  "driver_sha256": "bc1ab748912c1135c6a090af49defe485c229e7deda9694daf3b65b36e6714a7"
+}

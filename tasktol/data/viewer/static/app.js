@@ -108,11 +108,12 @@ function rotvecMatrix(vector) {
 }
 
 function toleranceFrameMatrix(annotation) {
-  const code = annotation?.tolerance_frame_code;
-  if (!Array.isArray(code) || code.length !== 2) return [[1,0,0],[0,1,0],[0,0,1]];
-  const length = Math.hypot(code[0], code[1]);
-  if (length < 1e-10) return [[0,1,0],[-1,0,0],[0,0,1]];
-  const c = code[0] / length, s = code[1] / length;
+  if (annotation?.viewer_tolerance_rotation_matrix) return annotation.viewer_tolerance_rotation_matrix;
+  const nominal = rotvecMatrix(annotation.stage_target_pose.rotation_vector_base_rad);
+  let heading = [nominal[0][1], nominal[1][1]];
+  if (Math.hypot(...heading) < 1e-8) heading = [nominal[0][0], nominal[1][0]];
+  const length = Math.hypot(...heading);
+  const c = heading[0] / length, s = heading[1] / length;
   return [[s,c,0],[-c,s,0],[0,0,1]];
 }
 
@@ -135,14 +136,17 @@ function fixedXyzAngles(matrix) {
 
 function annotationFor(frame) {
   if (frame.viewer_tolerance_annotation) return frame.viewer_tolerance_annotation;
+  if (Array.isArray(frame.rotation_tolerance_rad)) return {
+    stage_target_pose: frame.nominal_target_pose,
+    rotation_tolerance_rad: frame.rotation_tolerance_rad,
+  };
   return state.annotations.find(item => Number(item.id) === Number(frame.stage_annotation_id)) || null;
 }
 
 function limitsFor(annotation) {
   if (!annotation) return [0, 0, 0, 0, 0, 0];
   if (Array.isArray(annotation.rotation_tolerance_rad)) return annotation.rotation_tolerance_rad;
-  const profiles = state.payload?.dataset?.metadata?.annotation?.rotation_tolerance_profiles_rad || {};
-  return profiles[annotation.rotation_tolerance_profile] || [0, 0, 0, 0, 0, 0];
+  return [0, 0, 0, 0, 0, 0];
 }
 
 function limitsForFrame(frame, annotation) {
@@ -547,10 +551,10 @@ function renderInspector() {
   renderPose($("#nominalPose"), frame.nominal_target_pose);
   if (annotation) {
     renderPose($("#stagePose"), annotation.stage_target_pose);
-    $("#tolerancePose").innerHTML = `heading code: [${annotation.tolerance_frame_code.map(value => format(value, 4)).join(", ")}]`;
+    $("#tolerancePose").textContent = "坐标系由名义姿态实时构造";
   } else {
     $("#stagePose").innerHTML = "";
-    $("#tolerancePose").innerHTML = "";
+    $("#tolerancePose").textContent = state.payload.tolerance_label_status === "unlabeled" ? "容差待标注" : "";
   }
 
   const action = frame.action || [];

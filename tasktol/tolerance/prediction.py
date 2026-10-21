@@ -1,4 +1,4 @@
-"""Joint15 descriptor validation and benchmark ground-truth tolerances."""
+"""Six-dimensional policy tolerance validation and benchmark ground truth."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ MODEL_TOLERANCE_MAXIMUM_RAD = np.full(6, ROTATION_TOLERANCE_MAXIMUM_RAD)
 
 @dataclass(frozen=True)
 class DecodedStagePrediction:
-    frame_code: np.ndarray
     tolerance_bounds_rad: np.ndarray
     raw_tolerance_bounds_rad: np.ndarray
     clipped_tolerance_bounds_rad: np.ndarray
@@ -23,25 +22,20 @@ class DecodedStagePrediction:
 
 
 class StagePredictionDecoder:
-    """Validate joint15 heading codes and clip directional bounds."""
+    """Validate and clip six directional policy tolerance bounds."""
 
     def decode(
         self,
         phase: ManipulationPhase,
-        frame_code: np.ndarray,
         tolerance_bounds_rad: np.ndarray,
     ) -> DecodedStagePrediction:
         if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
-            raise ValueError("Joint15 predictions are decoded only in Pre/Post")
-        raw_code = np.asarray(frame_code, dtype=float).copy()
-        if raw_code.shape != (2,) or not np.all(np.isfinite(raw_code)):
-            raise ValueError("joint15 tolerance_frame_code must contain two finite values")
+            raise ValueError("Policy tolerances are decoded only in Pre/Post")
         raw_tolerance = np.asarray(tolerance_bounds_rad, dtype=float).copy()
         if raw_tolerance.shape != (6,) or not np.all(np.isfinite(raw_tolerance)):
-            raise ValueError("joint15 rotation_tolerance must contain six finite values")
+            raise ValueError("Policy rotation_tolerance must contain six finite values")
         clipped = np.clip(raw_tolerance, 0.0, MODEL_TOLERANCE_MAXIMUM_RAD)
         return DecodedStagePrediction(
-            frame_code=raw_code,
             tolerance_bounds_rad=clipped.copy(),
             raw_tolerance_bounds_rad=raw_tolerance,
             clipped_tolerance_bounds_rad=clipped,

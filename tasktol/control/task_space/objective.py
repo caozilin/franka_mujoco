@@ -12,6 +12,7 @@ from ...geometry import (
 )
 
 from .kinematics import PandaKinematics
+from .singularity import sigma_min_loss_and_derivative, validate_sigma_min_loss
 from .conditioning import (
     ConditioningGradientConsistency,
     ConditioningMetrics,
@@ -22,6 +23,7 @@ from .conditioning import (
     conditioning_metrics,
     conditioning_penalty,
     conditioning_region,
+    velocity_normalized_sigma_min,
 )
 from .losses import (
     groove,
@@ -55,6 +57,8 @@ class ObjectiveSettings:
     # Optional exact quadratic one-step motion loss. Unlike ``velocity_weight``,
     # this does not pass the joint increment through the groove function.
     squared_delta_q_weight: float = 0.0
+    # Exact joint second difference squared; no control-period normalization.
+    squared_acceleration_weight: float = 0.0
     manipulability_weight: float = 1.0
     self_collision_weight: float = 0.01
     # Current-cycle incremental-release penalty. ``a`` is the current
@@ -71,15 +75,21 @@ class ObjectiveSettings:
     ema_release_loss_weight: float = 0.0
     # Optional SVD extension; legacy presets remain unchanged.
     sigma_min_weight: float = 0.0
-    # J_bar = [J_position / length; J_rotation]. Fixed across task masks.
+    sigma_min_loss_kind: str = "negative"
+    sigma_min_warning_threshold: float = 1.0
+    sigma_min_reciprocal_epsilon: float = 0.001
+    # Deprecated compatibility sentinel. Velocity normalization uses fixed Dx
+    # and robot-specific Dq; arbitrary geometric-length scaling is unsupported.
     sigma_min_length_scale_m: float = 1.0
     conditioning: ConditioningSafeguardConfig = (
         ConditioningSafeguardConfig()
     )
 
     def __post_init__(self) -> None:
+        validate_sigma_min_loss(self.sigma_min_loss_kind, self.sigma_min_warning_threshold, self.sigma_min_reciprocal_epsilon)
         for name in (
             "squared_delta_q_weight",
+            "squared_acceleration_weight",
             "sigma_min_weight",
             "ema_release_loss_weight",
         ):
@@ -91,6 +101,25 @@ class ObjectiveSettings:
             or self.sigma_min_length_scale_m <= 0
         ):
             raise ValueError("sigma_min_length_scale_m must be finite and positive")
+        if self.sigma_min_length_scale_m != 1.0:
+            raise ValueError("sigma_min_length_scale_m is retired; sigma_min uses fixed velocity-capability normalization")
+
+    @classmethod
+    def delta_q_squared_sigma_min_penalty(
+        cls, *, kind: str, warning_threshold: float,
+        sigma_min_weight: float, reciprocal_epsilon: float = 0.001,
+        motion_weight: float = 1.0, ema_release_loss_weight: float = 1.0,
+    ) -> "ObjectiveSettings":
+        """A/B soft singularity protection. Thresholds are experiment inputs."""
+        if kind not in ("squared_hinge", "reciprocal_squared_hinge"):
+            raise ValueError("Sigma-min protection requires a hinge penalty kind")
+        return replace(
+            cls.delta_q_squared_only(), squared_delta_q_weight=motion_weight,
+            sigma_min_weight=sigma_min_weight, sigma_min_loss_kind=kind,
+            sigma_min_warning_threshold=warning_threshold,
+            sigma_min_reciprocal_epsilon=reciprocal_epsilon,
+            ema_release_loss_weight=ema_release_loss_weight,
+        )
 
     @classmethod
     def delta_q_squared_sigma_min_legacy(
@@ -101,10 +130,11 @@ class ObjectiveSettings:
         length_scale_m: float = 1.0,
         ema_release_loss_weight: float = 1.0,
     ) -> "ObjectiveSettings":
-        """Extend delta-q² with negative sigma_min.
+        """Historical profile name for negative velocity-normalized sigma_min.
 
         Cost = motion_weight * ||dq||²
-               - sigma_min_weight * sigma_min([Jp / length_scale_m; Jr]).
+               - sigma_min_weight * sigma_min(Dx^-1 Jg Dq).
+        length_scale_m=1 is retained only as a compatibility sentinel.
         The defaults are starting weights, not tuned values.
         """
         if not np.isfinite(motion_weight) or motion_weight < 0:
@@ -574,10 +604,16 @@ class TaskObjective:
                 self.settings.squared_delta_q_weight
                 * float(delta_q @ delta_q)
             )
+        if self.settings.squared_acceleration_weight != 0.0:
+            acceleration = q - 2.0 * self.motion.xopt + self.motion.previous_state
+            parts["acceleration_squared"] = (
+                self.settings.squared_acceleration_weight
+                * float(acceleration @ acceleration)
+            )
         if self.settings.sigma_min_weight != 0.0:
             parts["sigma_min"] = (
-                -self.settings.sigma_min_weight
-                * self.minimum_singular_value(state)
+                self.settings.sigma_min_weight
+                * self.sigma_min_loss(self.minimum_singular_value(state))[0]
             )
         if self.settings.conditioning.enabled:
             parts["conditioning"] = self.conditioning_penalty(state)
@@ -607,14 +643,21 @@ class TaskObjective:
         return (total, parts) if include_breakdown else total
 
     def minimum_singular_value(self, state) -> float:
-        """Full 6-D metric, independent of pose task masks and target charts.
+        """Full velocity-capability metric, independent of task masks/charts.
 
         Rotating the angular rows into the tool frame is orthogonal and
-        preserves the singular values under this isotropic row scaling.
+        preserves singular values because each three-row reference is isotropic.
         """
-        jacobian = state.jacobian.copy()
-        jacobian[:3] /= self.settings.sigma_min_length_scale_m
-        return float(np.linalg.svd(jacobian, compute_uv=False)[-1])
+        return velocity_normalized_sigma_min(
+            state.jacobian, self.kinematics.handles.spec.joint_velocity_limits,
+        )
+
+    def sigma_min_loss(self, sigma: float) -> tuple[float, float]:
+        return sigma_min_loss_and_derivative(
+            sigma, kind=self.settings.sigma_min_loss_kind,
+            warning_threshold=self.settings.sigma_min_warning_threshold,
+            reciprocal_epsilon=self.settings.sigma_min_reciprocal_epsilon,
+        )
 
     def conditioning_metrics(self, state) -> ConditioningMetrics:
         return conditioning_metrics(
@@ -883,7 +926,15 @@ class TaskObjective:
                 * self.settings.squared_delta_q_weight
                 * (q - self.motion.xopt)
             )
-        if self.settings.sigma_min_weight != 0.0:
+        if self.settings.squared_acceleration_weight != 0.0:
+            gradient += 2.0 * self.settings.squared_acceleration_weight * (
+                q - 2.0 * self.motion.xopt + self.motion.previous_state
+            )
+        sigma_derivative = (
+            self.sigma_min_loss(self.minimum_singular_value(state))[1]
+            if self.settings.sigma_min_weight != 0.0 else 0.0
+        )
+        if sigma_derivative != 0.0:
             # Differentiate the actual SVD scalar at the current iterate.
             # Do not reuse the legacy expensive-gradient cache across nearby
             # q: the weakest singular direction can change there.
@@ -902,7 +953,7 @@ class TaskObjective:
                         include_link_points=False,
                     )
                     samples.append(self.minimum_singular_value(probe_state))
-                gradient[index] -= self.settings.sigma_min_weight * (
+                gradient[index] += self.settings.sigma_min_weight * sigma_derivative * (
                     samples[1] - samples[0]
                 ) / (hi - lo)
         if self.settings.conditioning.enabled:
@@ -1085,13 +1136,14 @@ class TaskObjective:
                 "velocity",
                 "jerk",
                 "delta_q_squared",
+                "acceleration_squared",
             )
         )
         # ``-sigma_min`` can make the raw optimizer objective negative. For
         # the non-negative percentage chart, report its improvement magnitude.
         manipulability = max(0.0, parts.get("manipulability", 0.0)) + max(
             0.0, -parts.get("sigma_min", 0.0),
-        ) + max(0.0, parts.get("conditioning", 0.0))
+        ) + max(0.0, parts.get("sigma_min", 0.0)) + max(0.0, parts.get("conditioning", 0.0))
         self_collision = max(0.0, parts.get("self_collision", 0.0))
         return {
             "Pose tracking": max(0.0, pose),

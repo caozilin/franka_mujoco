@@ -1,0 +1,176 @@
+<div id="pre-four-view">
+  <h3>固定POST下的4维PRE搜索</h3>
+  <div class="text-small" id="pre-four-scope"></div>
+  <div class="viz-controls" id="pre-four-controls">
+    <label class="form-label">GP条件切片
+      <select class="form-select" id="pre-four-metric">
+        <option value="0">速度预测均值（rad/s）</option>
+        <option value="1">速度预测标准差（rad/s）</option>
+        <option value="2">合格概率（完整可解且净空≥5mm）</option>
+      </select>
+    </label>
+    <button type="button" class="btn" id="pre-four-best">回到PRE最优点切片</button>
+  </div>
+  <div class="pre-four-anchors" id="pre-four-anchors"></div>
+  <div class="viz-row text-small"><span id="pre-four-scale"></span><svg id="pre-four-colorbar" width="140" height="16" role="img" aria-label="GP预测值颜色范围"></svg></div>
+  <div class="pre-four-panels" id="pre-four-panels"></div>
+  <h3>26次真实评价：四维上限与速度</h3>
+  <div class="text-small">实线●：合格；虚线×：完整求解但净空&lt;5mm。速度越低越好。</div>
+  <div id="pre-four-parallel"></div>
+  <div id="pre-four-selected" class="text-small tabular-nums" aria-live="polite"></div>
+  <div id="pre-four-history"></div>
+  <div class="tooltip" role="tooltip" id="pre-four-tooltip" hidden></div>
+</div>
+<style>
+  #pre-four-view { position:relative; }
+  #pre-four-view .pre-four-anchors { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px; margin:12px 0; }
+  #pre-four-view .pre-four-panels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:12px 0 24px; }
+  #pre-four-view .pre-four-subtitle { margin:0 0 4px; }
+  #pre-four-view svg { display:block; width:100%; height:auto; overflow:visible; }
+  #pre-four-view #pre-four-colorbar { width:140px; height:16px; }
+  #pre-four-view .axis-title { fill:var(--foreground); font-size:12px; }
+  #pre-four-view .axis text { fill:var(--foreground); font-size:12px; }
+  #pre-four-view .axis path, #pre-four-view .axis line { stroke:var(--border); }
+  #pre-four-view .pre-four-hover { position:absolute; pointer-events:none; z-index:3; max-width:280px; }
+  @media(max-width:800px) { #pre-four-view .pre-four-panels { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media(max-width:540px) { #pre-four-view .pre-four-panels, #pre-four-view .pre-four-anchors { grid-template-columns:1fr; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script>
+(() => {
+  const root = document.getElementById('pre-four-view');
+  const data = @@DATA@@;
+  if (typeof d3 === 'undefined') {
+    root.insertAdjacentHTML('beforeend','<div role="alert">图形库未加载，请使用同目录静态预览查看。</div>'); return;
+  }
+  const byId = id => root.querySelector('#'+id);
+  const names=['速度GP均值','速度GP标准差','合格概率'];
+  const units=['rad/s','rad/s',''];
+  let metric=0, chosen=data.best_query;
+  let anchor=data.axes.map((a,i)=>a.indexOf(data.anchor[i]));
+  const pairs=data.pairs;
+  const tooltip=byId('pre-four-tooltip');
+  tooltip.classList.add('pre-four-hover');
+  const fmt=(x,d=3)=>Number(x).toFixed(d);
+  const colorCache=new Map();
+  const colorCanvas=document.createElement('canvas');colorCanvas.width=1;colorCanvas.height=1;
+  const colorContext=colorCanvas.getContext('2d',{willReadFrequently:true});
+  function col(token){
+    if(colorCache.has(token))return colorCache.get(token);
+    const probe=document.createElement('span');probe.hidden=true;probe.style.color=`var(${token})`;root.append(probe);
+    const computed=getComputedStyle(probe).color;probe.remove();
+    colorContext.clearRect(0,0,1,1);colorContext.fillStyle=computed;colorContext.fillRect(0,0,1,1);
+    const p=colorContext.getImageData(0,0,1,1).data;
+    const value=`rgba(${p[0]},${p[1]},${p[2]},${p[3]/255})`;colorCache.set(token,value);return value;
+  }
+  const flatten=indices=>indices.reduce((r,index,i)=>r*data.shape[i]+index,0);
+  const prediction=indices=>data.predictions[flatten(indices)];
+  byId('pre-four-scope').textContent=`躺下圆柱→白区 · seed 0 · POST=[${data.fixed_post.map(x=>fmt(x,4)).join(', ')}]° · 10次初始化＋16次自适应 · GP预测，非穷举真值`;
+  const saved=window.openai?.widgetState?.privateContent;
+  if (saved && saved.anchor?.length===4 && saved.anchor.every((v,i)=>Number.isInteger(v)&&v>=0&&v<data.shape[i])) {
+    anchor=saved.anchor; metric=[0,1,2].includes(saved.metric)?saved.metric:0;
+  }
+  byId('pre-four-metric').value=metric;
+  function remember(){window.openai?.setWidgetState({modelContent:{case:data.case,metric:names[metric],fixed_pre:data.axes.map((a,i)=>a[anchor[i]])},privateContent:{anchor,metric}})?.catch(()=>{});}
+  const fields=data.labels.map((name,i)=>{
+    const label=document.createElement('label'); label.className='form-label';
+    label.innerHTML=`<span>${name} 固定值：<span class="tabular-nums" data-value></span>°</span><input class="form-range" type="range" min="0" max="${data.shape[i]-1}" step="1" aria-label="${name}固定上限">`;
+    const input=label.querySelector('input'); input.value=anchor[i];
+    input.addEventListener('input',()=>{anchor[i]=+input.value;drawSlices();});
+    input.addEventListener('change',remember);
+    byId('pre-four-anchors').append(label); return {label,input};
+  });
+  const panels=pairs.map(([a,b])=>{
+    const div=document.createElement('div');
+    div.innerHTML='<div class="pre-four-subtitle text-small"></div><svg role="img"></svg>';
+    byId('pre-four-panels').append(div); return {div,a,b,svg:d3.select(div.querySelector('svg'))};
+  });
+  function showTip(event,text){
+    const bounds=root.getBoundingClientRect(); tooltip.textContent=text; tooltip.hidden=false;
+    tooltip.style.left=Math.max(0,Math.min(event.clientX-bounds.left+10,bounds.width-280))+'px';
+    tooltip.style.top=(event.clientY-bounds.top+14)+'px';
+  }
+  function selectPoint(q){chosen=q;drawParallel();drawHistory();const o=data.observations.find(v=>v.query===q);byId('pre-four-selected').textContent=`#${q} ${o.initialization?'初始化':'自适应'} · PRE=[${o.caps.map(v=>fmt(v)).join(', ')}]° · V=${o.speed===null?'未定义':fmt(o.speed,6)+' rad/s'} · 净空=${o.clearance_mm===null?'未定义':fmt(o.clearance_mm,4)+' mm'} · ${o.qualified?'合格':o.complete?'净空不合格':'求解不完整'}`;}
+  function drawSlices(){
+    fields.forEach((field,i)=>{field.input.value=anchor[i];field.label.querySelector('[data-value]').textContent=fmt(data.axes[i][anchor[i]]);});
+    const values=data.predictions.map(p=>p[metric]);
+    const domain=metric===2?[0,1]:d3.extent(values);
+    const pale=d3.interpolateRgb(col('--background'),col('--viz-series-1'))(.12);
+    const color=d3.scaleSequential(d3.interpolateRgb(pale,col('--viz-series-1'))).domain(metric===0?[domain[1],domain[0]]:domain);
+    byId('pre-four-scale').textContent=`${names[metric]}：${fmt(domain[0],metric===2?2:4)} → ${fmt(domain[1],metric===2?2:4)} ${units[metric]} · ●仅为恰落在当前切片的真实合格点`;
+    const bar=d3.select(byId('pre-four-colorbar'));bar.selectAll('*').remove();bar.attr('viewBox','0 0 140 16');
+    for(let n=0;n<70;n++)bar.append('rect').attr('x',n*2).attr('width',2).attr('height',16).attr('fill',color(domain[0]+(domain[1]-domain[0])*n/69));
+    panels.forEach(({div,a,b,svg})=>{
+      const width=div.clientWidth, height=250, m={l:64,r:16,t:16,b:48};
+      const others=[0,1,2,3].filter(j=>j!==a&&j!==b);
+      div.querySelector('.pre-four-subtitle').textContent=others.map(j=>`${data.labels[j]}=${fmt(data.axes[j][anchor[j]],2)}°`).join('，');
+      svg.selectAll('*').remove();svg.attr('viewBox',`0 0 ${width} ${height}`).attr('aria-label',`${data.labels[a]}和${data.labels[b]}的${names[metric]}条件切片`);
+      const x=d3.scaleLinear().domain(d3.extent(data.axes[a])).range([m.l+5,width-m.r-5]);
+      const y=d3.scaleLinear().domain(d3.extent(data.axes[b])).range([height-m.b-5,m.t+5]);
+      function edges(axis,k){return [k===0?axis[k]:(axis[k-1]+axis[k])/2,k===axis.length-1?axis[k]:(axis[k]+axis[k+1])/2];}
+      data.axes[a].forEach((vx,ix)=>data.axes[b].forEach((vy,iy)=>{
+        const indices=anchor.slice();indices[a]=ix;indices[b]=iy;
+        const value=prediction(indices), ex=edges(data.axes[a],ix),ey=edges(data.axes[b],iy);
+        svg.append('rect').attr('x',x(ex[0])).attr('y',y(ey[1])).attr('width',Math.max(0,x(ex[1])-x(ex[0]))).attr('height',Math.max(0,y(ey[0])-y(ey[1]))).attr('fill',color(value[metric]));
+      }));
+      svg.append('rect').attr('data-chart-frame','').attr('x',m.l).attr('y',m.t).attr('width',width-m.l-m.r).attr('height',height-m.t-m.b).attr('fill','none').attr('stroke',col('--border'));
+      svg.append('g').attr('class','axis').attr('transform',`translate(0,${height-m.b})`).call(d3.axisBottom(x).ticks(width<300?3:4));
+      svg.append('g').attr('class','axis').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4));
+      svg.append('text').attr('class','axis-title').attr('data-axis','x').attr('x',(m.l+width-m.r)/2).attr('y',height-9).attr('text-anchor','middle').text(`${data.labels[a]}上限 (°)`);
+      svg.append('text').attr('class','axis-title').attr('data-axis','y').attr('transform',`translate(17,${(m.t+height-m.b)/2}) rotate(-90)`).attr('text-anchor','middle').text(`${data.labels[b]}上限 (°)`);
+      data.observations.filter(o=>o.qualified&&others.every(j=>Math.abs(o.caps[j]-data.axes[j][anchor[j]])<1e-7)).forEach(o=>{
+        svg.append('circle').attr('cx',x(o.caps[a])).attr('cy',y(o.caps[b])).attr('r',o.query===data.best_query?5:3).attr('fill',col('--foreground')).attr('stroke',col('--background'));
+      });
+      svg.append('rect').attr('data-chart-hit','').attr('x',m.l).attr('y',m.t).attr('width',width-m.l-m.r).attr('height',height-m.t-m.b).attr('fill','transparent').on('pointermove',event=>{
+        const [px,py]=d3.pointer(event,svg.node());
+        const ix=d3.bisector(v=>v).center(data.axes[a],x.invert(px)),iy=d3.bisector(v=>v).center(data.axes[b],y.invert(py));
+        const indices=anchor.slice();indices[a]=ix;indices[b]=iy;const p=prediction(indices);
+        showTip(event,`${data.labels[a]}=${fmt(data.axes[a][ix])}°，${data.labels[b]}=${fmt(data.axes[b][iy])}°；预测V=${fmt(p[0],6)} ± ${fmt(p[1],6)} rad/s；合格概率=${fmt(p[2]*100,1)}%`);
+      }).on('pointerleave',()=>tooltip.hidden=true);
+    });
+  }
+  function baseSvg(target,height,label){const div=byId(target),width=div.clientWidth;div.replaceChildren();return {width,svg:d3.select(div).append('svg').attr('viewBox',`0 0 ${width} ${height}`).attr('role','img').attr('aria-label',label)};}
+  function drawParallel(){
+    const height=260,{width,svg}=baseSvg('pre-four-parallel',height,'真实26次评价的四维容差上限与完整轨迹速度平行坐标');
+    const left=34,right=42,top=34,bottom=height-46;
+    const x=d3.scalePoint().domain([0,1,2,3,4]).range([left,width-right]);
+    const vExtent=d3.extent(data.observations.filter(o=>o.speed!==null),o=>o.speed);
+    const scales=[0,1,2,3].map(()=>d3.scaleLinear().domain([0,30]).range([bottom,top]));
+    scales.push(d3.scaleLinear().domain(vExtent).nice().range([bottom,top]));
+    scales.forEach((scale,i)=>{svg.append('g').attr('class','axis').attr('transform',`translate(${x(i)},0)`).call(d3.axisLeft(scale).ticks(3));svg.append('text').attr('class','axis-title').attr('x',x(i)).attr('y',18).attr('text-anchor','middle').text(i<4?data.labels[i]: 'V');});
+    svg.append('text').attr('class','axis-title').attr('x',left).attr('y',height-12).text('容差上限：°');svg.append('text').attr('class','axis-title').attr('x',width-right).attr('y',height-12).attr('text-anchor','end').text('V：rad/s');
+    const sorted=data.observations.slice().sort((a,b)=>(a.query===chosen)-(b.query===chosen));
+    sorted.forEach(o=>{
+      const pts=o.caps.map((v,i)=>[x(i),scales[i](v)]);if(o.speed!==null)pts.push([x(4),scales[4](o.speed)]);
+      const color=col(o.qualified?'--viz-series-1':'--viz-series-2');
+      svg.append('path').attr('d',d3.line()(pts)).attr('fill','none').attr('stroke',color).attr('stroke-width',o.query===chosen?2.5:1).attr('stroke-opacity',o.query===chosen?1:(o.qualified ? .8 : .25)).attr('stroke-dasharray',o.qualified?null:'4 3');
+      svg.append('path').attr('data-chart-hit','').attr('d',d3.line()(pts)).attr('fill','none').attr('stroke','transparent').attr('stroke-width',10).on('pointermove',e=>showTip(e,`#${o.query} PRE=[${o.caps.map(v=>fmt(v,2)).join(', ')}]°；${o.qualified?'合格':'不合格'}；净空=${fmt(o.clearance_mm,4)}mm`)).on('pointerleave',()=>tooltip.hidden=true).on('click',()=>selectPoint(o.query));
+    });
+  }
+  function drawHistory(){
+    const height=220,{width,svg}=baseSvg('pre-four-history',height,'PRE搜索过程中每次完整轨迹速度与最佳合格速度');const m={l:68,r:20,t:22,b:44};
+    const x=d3.scaleLinear().domain(d3.extent(data.observations,o=>o.query)).range([m.l+5,width-m.r-5]);
+    const extent=d3.extent(data.observations.filter(o=>o.speed!==null),o=>o.speed),pad=(extent[1]-extent[0])*.1;
+    const y=d3.scaleLinear().domain([extent[0]-pad,extent[1]+pad]).range([height-m.b-5,m.t+5]);
+    svg.append('rect').attr('data-chart-frame','').attr('x',m.l).attr('y',m.t).attr('width',width-m.l-m.r).attr('height',height-m.t-m.b).attr('fill','none').attr('stroke',col('--border'));
+    svg.append('g').attr('class','axis').attr('transform',`translate(0,${height-m.b})`).call(d3.axisBottom(x).ticks(width<400?4:8));
+    svg.append('g').attr('class','axis').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4));
+    svg.append('text').attr('class','axis-title').attr('data-axis','x').attr('x',(m.l+width-m.r)/2).attr('y',height-8).attr('text-anchor','middle').text('真实评价编号（前10次为初始化）');
+    svg.append('text').attr('class','axis-title').attr('data-axis','y').attr('transform',`translate(16,${(m.t+height-m.b)/2}) rotate(-90)`).attr('text-anchor','middle').text('完整轨迹速度 (rad/s)');
+    let incumbent=Infinity;const running=data.observations.map(o=>{if(o.qualified)incumbent=Math.min(incumbent,o.speed);return {x:o.query,y:incumbent};}).filter(p=>isFinite(p.y));
+    svg.append('path').attr('d',d3.line().curve(d3.curveStepAfter).x(p=>x(p.x)).y(p=>y(p.y))(running)).attr('fill','none').attr('stroke',col('--viz-series-1')).attr('stroke-width',2);
+    svg.append('line').attr('x1',x(10.5)).attr('x2',x(10.5)).attr('y1',m.t).attr('y2',height-m.b).attr('stroke',col('--border'));
+    data.observations.filter(o=>o.speed!==null).forEach(o=>{
+      const symbol=d3.symbol().type(o.qualified?d3.symbolCircle:d3.symbolTimes).size(o.query===chosen?75:40);
+      svg.append('path').attr('d',symbol()).attr('transform',`translate(${x(o.query)},${y(o.speed)})`).attr('fill',col(o.qualified?'--viz-series-1':'--viz-series-2'));
+      svg.append('circle').attr('data-chart-hit','').attr('cx',x(o.query)).attr('cy',y(o.speed)).attr('r',16).attr('fill','transparent').on('click',()=>selectPoint(o.query)).on('pointermove',e=>showTip(e,`#${o.query} V=${fmt(o.speed,6)} rad/s；净空=${fmt(o.clearance_mm,4)}mm；${o.qualified?'合格':'净空不合格'}`)).on('pointerleave',()=>tooltip.hidden=true);
+    });
+  }
+  function draw(){drawSlices();selectPoint(chosen);}
+  byId('pre-four-metric').addEventListener('change',e=>{metric=+e.target.value;drawSlices();remember();});
+  byId('pre-four-best').addEventListener('click',()=>{anchor=data.axes.map((a,i)=>a.indexOf(data.anchor[i]));drawSlices();selectPoint(data.best_query);remember();});
+  new ResizeObserver(draw).observe(byId('pre-four-panels'));
+  new MutationObserver(()=>{colorCache.clear();draw();}).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  draw();
+})();
+</script>

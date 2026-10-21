@@ -1,0 +1,698 @@
+{
+  "task_id": "geometry_plate_cylinder_lying_stable",
+  "seed": 30,
+  "nominal_sha256": "532d7111a65dca0ec7ed10b3ad191a000e6b72d195e9924b19620e7f6b234dfe",
+  "carrier_weight": 0,
+  "carrier_reproduces_historical_metrics": true,
+  "max_shadow_carrier_joint_error": 0.0,
+  "steps": 137,
+  "physics_steps": 0,
+  "collision_scope": [
+    "robot_self"
+  ],
+  "statistics": [
+    {
+      "weight": 0.0,
+      "attempted_steps": 137,
+      "valid_steps": 137,
+      "paired_steps": 137,
+      "solver_failures": 0,
+      "self_collisions": 0,
+      "velocity_mean": 0.1873737510761553,
+      "velocity_baseline_mean": 0.1873737510761553,
+      "velocity_improved_steps": 0,
+      "velocity_worsened_steps": 0,
+      "velocity_equal_steps": 137,
+      "velocity_historical_domain_mean": 0.18872975175395598,
+      "velocity_historical_domain_baseline_mean": 0.18872975175395598,
+      "velocity_historical_domain_steps": 136,
+      "velocity_historical_domain_improved_steps": 0,
+      "velocity_historical_domain_worsened_steps": 0,
+      "acceleration_mean": 0.2338910215952976,
+      "acceleration_baseline_mean": 0.2338910215952976,
+      "acceleration_improved_steps": 0,
+      "acceleration_worsened_steps": 0,
+      "acceleration_equal_steps": 137,
+      "acceleration_historical_domain_mean": 0.234641985236477,
+      "acceleration_historical_domain_baseline_mean": 0.234641985236477,
+      "acceleration_historical_domain_steps": 135,
+      "acceleration_historical_domain_improved_steps": 0,
+      "acceleration_historical_domain_worsened_steps": 0,
+      "raw_delta_q_squared_mean": 0.0006501529935412896,
+      "raw_acceleration_squared_mean": 2.3346714930337916e-05,
+      "base_cost_mean": 0.0006501529935412896,
+      "cost_mean": 0.0006501529935412896,
+      "weighted_cost_better_than_baseline_steps": 0,
+      "weighted_cost_worse_than_baseline_steps": 0
+    },
+    {
+      "weight": 0.1,
+      "attempted_steps": 137,
+      "valid_steps": 137,
+      "paired_steps": 137,
+      "solver_failures": 0,
+      "self_collisions": 0,
+      "velocity_mean": 0.1873755622043128,
+      "velocity_baseline_mean": 0.1873737510761553,
+      "velocity_improved_steps": 12,
+      "velocity_worsened_steps": 97,
+      "velocity_equal_steps": 28,
+      "velocity_historical_domain_mean": 0.1887315761992323,
+      "velocity_historical_domain_baseline_mean": 0.18872975175395598,
+      "velocity_historical_domain_steps": 136,
+      "velocity_historical_domain_improved_steps": 12,
+      "velocity_historical_domain_worsened_steps": 97,
+      "acceleration_mean": 0.23329527930771216,
+      "acceleration_baseline_mean": 0.2338910215952976,
+      "acceleration_improved_steps": 102,
+      "acceleration_worsened_steps": 8,
+      "acceleration_equal_steps": 27,
+      "acceleration_historical_domain_mean": 0.2340374171376356,
+      "acceleration_historical_domain_baseline_mean": 0.234641985236477,
+      "acceleration_historical_domain_steps": 135,
+      "acceleration_historical_domain_improved_steps": 102,
+      "acceleration_historical_domain_worsened_steps": 8,
+      "raw_delta_q_squared_mean": 0.0006501584916947143,
+      "raw_acceleration_squared_mean": 2.3274983546043605e-05,
+      "base_cost_mean": 0.0006501584916947143,
+      "cost_mean": 0.0006524859900493185,
+      "weighted_cost_better_than_baseline_steps": 27,
+      "weighted_cost_worse_than_baseline_steps": 6
+    },
+    {
+      "weight": 1.0,
+      "attempted_steps": 137,
+      "valid_steps": 137,
+      "paired_steps": 137,
+      "solver_failures": 0,
+      "self_collisions": 0,
+      "velocity_mean": 0.18746091193389589,
+      "velocity_baseline_mean": 0.1873737510761553,
+      "velocity_improved_steps": 5,
+      "velocity_worsened_steps": 107,
+      "velocity_equal_steps": 25,
+      "velocity_historical_domain_mean": 0.1888175535003564,
+      "velocity_historical_domain_baseline_mean": 0.18872975175395598,
+      "velocity_historical_domain_steps": 136,
+      "velocity_historical_domain_improved_steps": 5,
+      "velocity_historical_domain_worsened_steps": 107,
+      "acceleration_mean": 0.23025902357647637,
+      "acceleration_baseline_mean": 0.2338910215952976,
+      "acceleration_improved_steps": 106,
+      "acceleration_worsened_steps": 8,
+      "acceleration_equal_steps": 23,
+      "acceleration_historical_domain_mean": 0.23095617984138006,
+      "acceleration_historical_domain_baseline_mean": 0.234641985236477,
+      "acceleration_historical_domain_steps": 135,
+      "acceleration_historical_domain_improved_steps": 105,
+      "acceleration_historical_domain_worsened_steps": 8,
+      "raw_delta_q_squared_mean": 0.0006504337648681683,
+      "raw_acceleration_squared_mean": 2.2762257521802317e-05,
+      "base_cost_mean": 0.0006504337648681683,
+      "cost_mean": 0.0006731960223899707,
+      "weighted_cost_better_than_baseline_steps": 70,
+      "weighted_cost_worse_than_baseline_steps": 3
+    },
+    {
+      "weight": 10.0,
+      "attempted_steps": 137,
+      "valid_steps": 137,
+      "paired_steps": 137,
+      "solver_failures": 0,
+      "self_collisions": 0,
+      "velocity_mean": 0.1879801857905696,
+      "velocity_baseline_mean": 0.1873737510761553,
+      "velocity_improved_steps": 11,
+      "velocity_worsened_steps": 103,
+      "velocity_equal_steps": 23,
+      "velocity_historical_domain_mean": 0.18934064554715271,
+      "velocity_historical_domain_baseline_mean": 0.18872975175395598,
+      "velocity_historical_domain_steps": 136,
+      "velocity_historical_domain_improved_steps": 11,
+      "velocity_historical_domain_worsened_steps": 103,
+      "acceleration_mean": 0.2260730359551864,
+      "acceleration_baseline_mean": 0.2338910215952976,
+      "acceleration_improved_steps": 108,
+      "acceleration_worsened_steps": 6,
+      "acceleration_equal_steps": 23,
+      "acceleration_historical_domain_mean": 0.22670817758923797,
+      "acceleration_historical_domain_baseline_mean": 0.234641985236477,
+      "acceleration_historical_domain_steps": 135,
+      "acceleration_historical_domain_improved_steps": 107,
+      "acceleration_historical_domain_worsened_steps": 6,
+      "raw_delta_q_squared_mean": 0.0006532939076708287,
+      "raw_acceleration_squared_mean": 2.1869265351013637e-05,
+      "base_cost_mean": 0.0006532939076708287,
+      "cost_mean": 0.0008719865611809652,
+      "weighted_cost_better_than_baseline_steps": 93,
+      "weighted_cost_worse_than_baseline_steps": 0
+    },
+    {
+      "weight": 100.0,
+      "attempted_steps": 137,
+      "valid_steps": 137,
+      "paired_steps": 137,
+      "solver_failures": 0,
+      "self_collisions": 0,
+      "velocity_mean": 0.1882010434865978,
+      "velocity_baseline_mean": 0.1873737510761553,
+      "velocity_improved_steps": 10,
+      "velocity_worsened_steps": 105,
+      "velocity_equal_steps": 22,
+      "velocity_historical_domain_mean": 0.1895631271968282,
+      "velocity_historical_domain_baseline_mean": 0.18872975175395598,
+      "velocity_historical_domain_steps": 136,
+      "velocity_historical_domain_improved_steps": 10,
+      "velocity_historical_domain_worsened_steps": 105,
+      "acceleration_mean": 0.225567436392743,
+      "acceleration_baseline_mean": 0.2338910215952976,
+      "acceleration_improved_steps": 110,
+      "acceleration_worsened_steps": 4,
+      "acceleration_equal_steps": 23,
+      "acceleration_historical_domain_mean": 0.2261950876629259,
+      "acceleration_historical_domain_baseline_mean": 0.234641985236477,
+      "acceleration_historical_domain_steps": 135,
+      "acceleration_historical_domain_improved_steps": 109,
+      "acceleration_historical_domain_worsened_steps": 4,
+      "raw_delta_q_squared_mean": 0.0006548906301088794,
+      "raw_acceleration_squared_mean": 2.179228335001005e-05,
+      "base_cost_mean": 0.0006548906301088793,
+      "cost_mean": 0.0028341189651098844,
+      "weighted_cost_better_than_baseline_steps": 99,
+      "weighted_cost_worse_than_baseline_steps": 0
+    }
+  ],
+  "carrier_result": {
+    "spec": {
+      "scene": "Geometry Plate - Lying Cylinder",
+      "task": "Cylinder -> tray without tilting",
+      "robot_uid": "panda",
+      "seed": 30,
+      "environment_seed": 30,
+      "environment_randomization_probability": 1.0,
+      "workspace_boundary": false,
+      "workspace_boundary_distance_min": 0.9,
+      "workspace_boundary_distance_max": 2.0,
+      "workspace_boundary_map_directory": null,
+      "scene_variant_index": null,
+      "custom_layout_path": null,
+      "trajectory_revision": 0,
+      "stage": "pregrasp",
+      "subtask_index": 0,
+      "axis": "x",
+      "direction": 1,
+      "angle_deg": 0,
+      "maximum_frames": 10000,
+      "object_clearance_m": 0.05,
+      "target_rotation_tolerance_deg": 3.0,
+      "pregrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "postgrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "controller_mode": "sqp_release",
+      "execution_mode": "kinematic",
+      "kinematic_check_table_collisions": false,
+      "kinematic_record_robot_table_clearance": false,
+      "kinematic_continue_after_table_contact": false,
+      "kinematic_sampling_stride": 1,
+      "sqp_unbounded_rotation": false,
+      "sqp_symmetric_limits_deg": [
+        30.0,
+        30.0,
+        30.0
+      ],
+      "sqp_stage_rotation_masks": [
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "sqp_stage_negative_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_stage_positive_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_subtask_stage_rotation_masks": [],
+      "sqp_subtask_stage_negative_limits_deg": [],
+      "sqp_subtask_stage_positive_limits_deg": [],
+      "sqp_loss_profile": "delta_q_squared_only",
+      "sqp_loss_weights": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "sqp_squared_acceleration_weight": 0.0,
+      "sqp_conditioning_eta_low": 0.05,
+      "sqp_conditioning_eta_high": 0.1,
+      "sqp_conditioning_sigma_epsilon": 1e-12,
+      "sqp_conditioning_fd_relative_step": 1e-05,
+      "sqp_max_time_s": 0,
+      "ipopt_max_iterations": 20,
+      "sqp_diagnose_conditioning_gradient": false,
+      "nominal_plan_selection_enabled": true
+    },
+    "success": true,
+    "task_success": true,
+    "target_reached": true,
+    "termination_reason": "kinematic_success",
+    "target_rotation_error_deg": 45.2332589730226,
+    "nominal_target_rotation_vector_base_rad": [
+      3.141592653589793,
+      -5.4851937426132174e-08,
+      -2.466295466828842e-16
+    ],
+    "counterfactual_target_rotation_vector_base_rad": [
+      1.8949284486989955,
+      2.505763471559233,
+      -2.741640607129617e-31
+    ],
+    "tolerance_frame_rotation_vector_base_rad": [
+      -0.0,
+      0.0,
+      -1.2949502301149445
+    ],
+    "evaluation": {
+      "backend": "kinematic_collision_checked",
+      "physics_steps": 0,
+      "control_rate_hz": 10,
+      "task_interaction": false,
+      "objects_considered": false,
+      "collision_engine": "mujoco_mj_forward",
+      "collision_scope": [
+        "robot_self"
+      ],
+      "collision_condition": "actual_geometry_contact_distance_m <= 0",
+      "executed_frames": 137,
+      "expected_frames": 137,
+      "planned_frames": 137,
+      "trajectory_complete": true,
+      "planned_subtasks": 1,
+      "pending_subtasks": 0,
+      "max_position_error_m": 2.2300293250951773e-09,
+      "max_rotation_error_rad": 0.7894693004865133,
+      "optimizer_feasible": true,
+      "optimizer_statuses": [
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm stopped at a point that was converged, not to \"desired\" tolerances, but to \"acceptable\" tolerances (see the acceptable-... options).",
+        "ipopt: Algorithm stopped at a point that was converged, not to \"desired\" tolerances, but to \"acceptable\" tolerances (see the acceptable-... options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm stopped at a point that was converged, not to \"desired\" tolerances, but to \"acceptable\" tolerances (see the acceptable-... options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options)."
+      ],
+      "hard_failure_reasons": [],
+      "hard_failure_details": [],
+      "sqp_subtask_stage_release_extrema_deg": [
+        {
+          "subtask_index": 0,
+          "pregrasp": {
+            "negative": [
+              13.404458405986553,
+              29.99999897822572,
+              0.0
+            ],
+            "positive": [
+              0.00014129428009068204,
+              0.0,
+              0.0
+            ]
+          },
+          "postgrasp": {
+            "negative": [
+              0.0,
+              0.0,
+              29.99996558116749
+            ],
+            "positive": [
+              14.068812263326203,
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "sqp_subtask_stage_release_sample_counts": [
+        {
+          "subtask_index": 0,
+          "pregrasp": 60,
+          "postgrasp": 54
+        }
+      ],
+      "sqp_subtask_stage_rotation_masks": [
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            1
+          ]
+        ]
+      ],
+      "declared_subtask_stage_rotation_masks": [
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            1
+          ]
+        ]
+      ],
+      "sqp_subtask_stage_negative_limits_deg": [
+        [
+          [
+            30.0,
+            30.0,
+            30.0
+          ],
+          [
+            30.0,
+            30.0,
+            30.0
+          ]
+        ]
+      ],
+      "sqp_subtask_stage_positive_limits_deg": [
+        [
+          [
+            30.0,
+            30.0,
+            30.0
+          ],
+          [
+            30.0,
+            30.0,
+            30.0
+          ]
+        ]
+      ],
+      "sqp_release_measurement": "running positive and negative maxima of optimizer-owned stage-relative release at every 10 Hz frame",
+      "trajectory_kinematics": {
+        "samples": 137,
+        "mean_joint_velocity_rad_s": 0.18872975175395607,
+        "mean_joint_acceleration_rad_s2": 0.23464198523647695,
+        "mean_joint_jerk_rad_s3": 1.7099643137329132,
+        "mean_manipulability": 0.07140781640274699,
+        "total_joint_travel_rad": 2.567020389743326,
+        "minimum_sigma_min_full": 0.2108211716995363
+      },
+      "sqp_rotation_release": {
+        "definition": "sum over semantic stages of maximum principal SO(3) rotation angle",
+        "reference": "accepted optimizer rotation relative to transported stage reference",
+        "units": "degree",
+        "sampling_stride": 1,
+        "sample_scope": "complete 10 Hz trajectory",
+        "trajectory_complete": true,
+        "whole_episode_release_deg": 64.74736016105722,
+        "observed_stage_peak_sum_deg": 64.74736016105722,
+        "subtasks": [
+          {
+            "subtask_index": 0,
+            "pregrasp": {
+              "samples": 60,
+              "peak_angle_deg": 31.681030873100024
+            },
+            "postgrasp": {
+              "samples": 54,
+              "peak_angle_deg": 33.06632928795719
+            },
+            "observed_stage_peak_sum_deg": 64.74736016105722
+          }
+        ]
+      }
+    },
+    "domain_randomization": {
+      "seed_routing": {
+        "episode_seed": 30,
+        "environment_randomization_enabled": true,
+        "environment_randomization_probability": 1.0,
+        "environment_seed": 30,
+        "table_seed": 30,
+        "front_camera_seed": 30,
+        "lighting_seed": 30,
+        "object_layout_seed": 30,
+        "semantic_goal_seed": 30
+      },
+      "semantic_goal_perturbations": {
+        "subtask/0/pregrasp/x": 0.0034064359019481153,
+        "subtask/0/pregrasp/y": 0.0016786675133996323,
+        "subtask/0/grasp/yaw": 0.012674587453183749,
+        "subtask/0/grasp/z": 7.842582438282087e-05,
+        "subtask/0/pregrasp/z": 0.004014043373541975,
+        "subtask/0/lift/z": -0.003868667586642008,
+        "subtask/0/placement/x": 0.0006122217274586201,
+        "subtask/0/placement/y": -0.00016047559437562523,
+        "subtask/0/placement/z": 0.000925985061111467
+      },
+      "table_offset_m": [
+        -0.03684105324015339,
+        0.03993358199387338,
+        -0.012578895233019034
+      ],
+      "front_camera_local_translation_m": [
+        0.0157464114316813,
+        0.007432833867028191,
+        -0.009698888175576575
+      ],
+      "front_camera_local_angles_deg": [
+        -0.3180066740440156,
+        -0.4300948785018189,
+        -0.5659352937651834
+      ],
+      "front_camera_framing_angles_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "front_camera_tabletop_visible_fraction_before": 0.9097147336043235,
+      "front_camera_tabletop_visible_fraction_after": 0.9097147336043235,
+      "front_camera_tabletop_visible_fraction_reference": 0.8424176481732274,
+      "lighting_brightness": [
+        1.0210793849085655,
+        0.8161955331662172
+      ],
+      "object_layout_seed": 30,
+      "object_layout_placement_count": 2,
+      "table_bounds_xy_m": [
+        [
+          0.1531589467598466,
+          0.7531589467598465
+        ],
+        [
+          -0.5600664180061266,
+          0.6399335819938734
+        ]
+      ],
+      "table_edge_margin_m": 0.015,
+      "white_region_footprints_xy_m": [],
+      "active_scene_bodies": [
+        "paper_object_cylinder_small",
+        "tray_khaki_medium"
+      ],
+      "active_geometry_color": "yellow",
+      "reachability_guided_layout": null,
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Plate_-_Lying_Cylinder/panda/seed_00030/35aa817f6a62d29ec3cf61f6260fdb5ec6740630ceeb70be0d3ee904e2acb1cb.json",
+        "entry_key": "35aa817f6a62d29ec3cf61f6260fdb5ec6740630ceeb70be0d3ee904e2acb1cb",
+        "selected_candidate_id": "grasp1_place0",
+        "feasible_candidates": 2,
+        "candidate_count": 2,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.495660792645173,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 105.80481913567763,
+        "selected_score": 1.299627321290058
+      },
+      "execution_mode": "kinematic",
+      "task_interaction": false
+    },
+    "hard_failure_reasons": [],
+    "trajectory_kinematics": {
+      "samples": 137,
+      "mean_joint_velocity_rad_s": 0.18872975175395607,
+      "mean_joint_acceleration_rad_s2": 0.23464198523647695,
+      "mean_joint_jerk_rad_s3": 1.7099643137329132,
+      "mean_manipulability": 0.07140781640274699,
+      "total_joint_travel_rad": 2.567020389743326,
+      "minimum_sigma_min_full": 0.2108211716995363
+    },
+    "dataset_source_frame_count": 0,
+    "counterfactual_cache_version": 64
+  },
+  "elapsed_s": 8.290233483000065,
+  "raw_sha256": "f5ebb41f7891709ae20c87884fc83128bd1df92b207ade87c6c829a14a7f2515"
+}

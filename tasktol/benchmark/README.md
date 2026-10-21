@@ -10,20 +10,25 @@ dataset remains authoritative and additionally supplies demonstration-derived
 rollout deadlines; the built-in catalogue uses the collection default of 600
 frames plus the normal five-second benchmark margin.
 
-For the complete policy-predicted TaskTol mode, start the server with the
-joint15 configuration (the generic server itself is unchanged):
+For policy-predicted TaskTol mode, use an OpenPI configuration and checkpoint
+whose output transform returns `actions[H,7]` and `rotation_tolerance[H,6]`.
+Set `TASKTOL_POLICY_CONFIG` and `CKPT_DIR` to that configuration and checkpoint
+in your OpenPI checkout, then start the server there:
 
 ```bash
-CKPT_DIR=/root/gpufree-share/checkpoints/pi05_franka_mujoco_joint15/franka_mujoco_joint15_lora/10000
-
 CUDA_VISIBLE_DEVICES=0 \
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.70 \
 uv run --no-sync scripts/serve_policy.py \
   --port=8000 \
   policy:checkpoint \
-  --policy.config=pi05_franka_mujoco_joint15 \
+  --policy.config="$TASKTOL_POLICY_CONFIG" \
   --policy.dir="$CKPT_DIR"
 ```
+
+The server config and checkpoint are maintained in the separate OpenPI
+repository. Existing joint15 outputs include two obsolete frame dimensions
+and are rejected by this client; update that training/output transform and
+use a matching checkpoint before running policy tolerance mode.
 
 The 0.70 allocation cap leaves CUDA driver and cuBLAS workspace headroom on a
 16 GB display GPU. Reserving nearly the entire card can load the checkpoint
@@ -75,7 +80,8 @@ one and zero respectively. Every `benchmark.json` records the requested ratio
 and the per-episode Boolean plan.
 
 To evaluate spatial generalization at the selected robot's 2 mm IK workspace
-boundary, run the 15 Geometric Basis Tasks with any positive episode count:
+boundary, run all 22 short training tasks with any positive episode count.
+The three Multi-Subtask Tasks are excluded:
 
 ```bash
 uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
@@ -85,13 +91,19 @@ uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
   --workspace-boundary-distance-min 1.0 \
   --workspace-boundary-distance-max 1.0 \
   --tolerance policy \
-  --run-name joint15_workspace_boundary
+  --run-name tasktol_workspace_boundary
 ```
 
-All 15 tasks move only the source object to the workspace boundary. The
-Post-grasp target object stays at its normal placement: the plate remains
-nominal in the nine tray tasks, the white target remains nominal in four
-region tasks, and the narrow box remains nominal in two insertion tasks.
+The 15 Geometric Basis Tasks and seven Contextual Tasks move only the source
+object or operation device to the workspace boundary. Plates, white regions,
+narrow boxes, the whiteboard and pots stay at their normal placement.
+The contextual sources are the bottle (two tasks), eraser, lid (two tasks),
+complete button device and complete knob device. Buttons use the final press
+endpoint as the boundary anchor; the other tasks use their grasp target.
+The bottle anchor is the same fixed grasp template used by its CPU planner;
+layout sampling does not require the complete stand-up path to be feasible.
+Other tasks use the first declared grasp template for placement. Normal
+candidate selection and feasibility checks still run during execution planning.
 Panda, xArm7 and UR5e each load their own
 `<robot>_workspace_boundary_v2.npz` surface. Factor 1 is the IK curve; every
 0.1 adds 5 cm along its XY normal. The complete object footprint is clipped to
@@ -100,9 +112,16 @@ Every `rollout.json` records the requested/effective factor, signed offset,
 normal, saturation and final endpoint. Do not combine this suite with the
 legacy `--placement-difficulty` option.
 
+The surface remains a fixed-Home-rotation IK reference. Boundary placement
+does not certify the task's full rotation, collision-free path or dynamic
+success. An anchor outside the stored Z range is rejected with a rebuild
+command instead of silently using a different height.
+
 Batch mode always uses only tasks whose metadata belongs to the selected
 robot. Without a collected dataset, the equivalent built-in catalogue contains
-25 Panda tasks and 15 Geometric Basis Tasks each for xArm7 and UR5e.
+25 Panda tasks and all 22 short training tasks each for xArm7 and UR5e.
+The boundary suite selects the same 22 short tasks for every robot and requires
+all of them when using a collected dataset catalogue.
 Single-task mode
 is intentionally broader. It first prefers real metadata for that robot, then
 another robot's matching metadata, and finally the built-in registration. For
@@ -136,14 +155,14 @@ uv run python benchmark_preset_handoff.py press_button 20 \
   --host 127.0.0.1 \
   --port 8000 \
   --run-name v3_press_button_tol_handoff_pregrasp10 \
-  --model-name pi05_franka_mujoco_v3_joint15_30000
+  --model-name pi05_franka_mujoco_v3_13d_30000
 ```
 
 Every episode's `rollout.json` records `episode.preset_handoff` and labels each
 frame's `action_source` as either `preset_ipopt` or `vla_closed_loop`.
 
 The default is the conventional VLA baseline with all six Cartesian axes
-Specific. This remains true even when the joint15 server returns predicted
+Specific. This remains true even when the 7+6 server returns predicted
 tolerance: the prediction is recorded but does not affect control. Enable
 policy-predicted tolerance release explicitly with:
 
@@ -152,7 +171,7 @@ uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance policy
 ```
 
 Do not serve this mode with `--policy.config=pi05_franka_mujoco`; that output
-transform omits the TaskTol fields. If either required field is
+transform omits the TaskTol fields. If `rotation_tolerance` is
 missing, the client stops with a configuration-specific error instead of
 silently running a different experiment.
 
@@ -254,11 +273,11 @@ not contribute to either its numerator or denominator. Jerk begins after four
 joint samples. Diagnostic RMS and phase-boundary extrema independently ignore
 missing acceleration and jerk entries.
 
-Every joint15 action row remains paired with its raw 2D `tolerance_frame_code`
-and six directional `rotation_tolerance` values. In Pre-grasp and Post-grasp,
-the code is normalized (or falls back stage-locally), converted to a
-gravity-aligned SO(3) frame, then filtered with the existing SO(3) EMA; the six tolerance
-values are first clipped independently to non-negative per-axis maxima. They
+Every seven-dimensional action row remains paired with six directional
+`rotation_tolerance` values. In Pre-grasp and Post-grasp, the shared backend
+constructs the gravity-aligned frame from the current action-integrated nominal
+EE orientation. The six tolerance values are clipped independently to
+`[0, 30 deg]` and filtered with the stage-local Euclidean EMA. They
 bound fixed-axis XYZ/RPY coordinates in the stage tolerance frame, composed as
 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`; they are not rotation-vector components.
 Grasp and Release remain zero-tolerance Specific stages. The
@@ -402,32 +421,55 @@ offset is always `B with-tolerance frame - A no-tolerance frame`.
 | 速度 | 有效关节差分的 L2 范数均值，rad/s | `mean_joint_movement_rad / TELEOP_DT` | `velocity_rad_s` |
 | 加速度 | 有效关节二阶差分的 L2 范数均值，rad/s² | `mean_joint_acceleration_rad_s2` | `acceleration_rad_s2` |
 | mY | 全轨迹 Yoshikawa 可操作度均值 | `mean_manipulability` | `mY` |
-| σmin | 完整 Jacobian 最小奇异值的全轨迹最小值 | `minimum_sigma_min_full` | `sigma_min` |
+| σmin | 完整 Jacobian 经速度能力归一化后的最小奇异值的全轨迹最小值，无量纲 | `minimum_sigma_min_velocity_normalized` | `sigma_min` |
 
 设轨迹有 N 个关节向量 `q_0, ..., q_(N-1)`，`dt = TELEOP_DT = 0.1 s`：
 
 - 速度：`mean(||(q_t - q_(t-1)) / dt||₂)`，有 N−1 个有效样本。
 - 加速度：`mean(||(q_t - 2*q_(t-1) + q_(t-2)) / dt²||₂)`，有 N−2 个有效样本。初始化缺失样本不补零。
 - mY：对各命令结点计算 `sqrt(max(det(J Jᵀ), 0))`，按当前实现截断到 `[0, 1]` 后取均值。
-- σmin：先对每个结点的 J 做 SVD，再取整条轨迹上的最小值；多 episode 汇总取各 episode 最小值的均值。
+- σmin：先对每个结点的 `Jbar = Dx^-1 Jg Dq` 做 SVD，再取整条轨迹上的最小值；多 episode 汇总取各 episode 最小值的均值。
 
-J 是末端位置和旋转的完整 6×DOF Jacobian，使用当前 MuJoCo 原始尺度；mY 与 σmin 保留这一尺度约定。主表使用完整 J，不替换为删除释放轴后的任务 Jacobian，也不使用优化器的归一化 σmin。mY 越大、σmin 越大，可操作性越好；速度和加速度需结合任务成功及相同任务时长解释。缺失 σmin 标为缺失，不当作 0。
+Jg 是末端位置和旋转的完整 6×DOF 几何 Jacobian，不删除任务释放轴。
+mY 保留原始 Jacobian 定义；σmin 统一使用速度能力归一化：
+`Dx = diag(0.15,0.15,0.15,π/4,π/4,π/4)`，Panda 的
+`Dq = diag(2.175,2.175,2.175,2.175,2.61,2.61,2.61)`。
+其他机器人从对应 `RobotSpec.joint_velocity_limits` 读取右侧尺度。
+指标版本为 `velocity_capability_v1`；参考速度固定，不随轨迹限速、倍率、
+任务容差或 VLA 动作变化，不新增硬约束，不截断至 `[0,1]`。
+优化器 `−wσ·σmin`、UI 当前值和标准离线指标复用同一计算。
+旧几何特征长度参数仅保留默认值 1 的接口兼容，非默认值会报错。
+历史 profile 名称 `delta_q_squared_sigma_min_legacy` 仅保留名称兼容，
+其 σmin 项现也使用该归一化定义，仍是无阈值的软目标。
+
+另提供两个显式启用的奇异性保护模式：
+`delta_q_squared_sigma_min_squared_hinge` 使用 `max(0,1-s/sw)²`；
+`delta_q_squared_sigma_min_reciprocal_squared_hinge` 使用
+`[max(0,(1-s/sw)/(s/sw+epsilon))]²`。后者是阈值不偏移的正则化倒数平方。
+`sqp_loss_weights` 依次为 `(Δq², lambda_sigma, EMA release)`，
+`sqp_sigma_min_warning_threshold` 与 `sqp_sigma_min_reciprocal_epsilon`
+控制阈值及相对正则化。两者均为软损失，阈值以上损失与一阶导数为零。
+默认目标不变，阈值不是物理安全保证。
+[A/B 公式、梯度与配置设计](../../experiment_records/2026-10-16_sigma_soft_loss_design/design.md)。
+
+原始值继续写入 `minimum_sigma_min_full`，归一化值独立写入
+`minimum_sigma_min_velocity_normalized`。历史原始值不能仅靠一个常数
+换算成新指标；旧记录缺失归一化值时标为缺失，不混用、不当作 0。
+mY 越大、σmin 越大，可操作性越好。
 
 统一提取入口是 `tasktol.benchmark.metrics.standard_kinematic_metrics`。`benchmark_geometry_metric_diagnostics.py` 将四项写入 `standard_metrics`；实时 Block 对比脚本首先打印它们并生成四项主表。关节增量（rad）必须除以 0.1 s 后才能显示为速度（rad/s）。
 
 ## Geometric kinematic diagnostics
 
-The standard multi-rate evaluator records the full-Jacobian minimum singular
-value at optimized 10 Hz waypoints. The `optimized_10hz` trajectory summary
-contains `minimum_sigma_min_full`, the minimum of all per-waypoint
-`sigma_min_full` values in the complete rollout. The benchmark episode exposes
-this as `optimized_10hz_trajectory.minimum_sigma_min_full`, and task
-aggregation reports `mean_minimum_sigma_min_full`, the mean of the per-rollout
-minima across episodes. This is the worst waypoint within each rollout; higher
-is better. The specialized `benchmark_geometry_metric_diagnostics.py` reports
-the same metric for each condition and includes strict-versus-release
-seed-paired changes. It is computed only at optimized waypoints (no SVD on the
-high-frequency feedback path) and adds no solver loss term.
+The multi-rate evaluator records raw and velocity-capability-normalized
+full-Jacobian minima at optimized 10 Hz waypoints. The standard four-metric
+table uses `minimum_sigma_min_velocity_normalized`; task aggregation exposes
+`mean_minimum_sigma_min_velocity_normalized`. The raw diagnostic remains
+`minimum_sigma_min_full` / `mean_minimum_sigma_min_full` for historical
+comparisons. Missing normalized observations are never filled with raw data.
+These observations add no solver loss term and no SVD to the high-frequency
+feedback path. Enabling the separate sigma-min objective uses the same
+normalization in its cost and gradient.
 
 
 ### H=10 with and without warm starts
@@ -562,3 +604,58 @@ uv run python benchmark_subtask_pre_search_cost.py --seeds 100 --workers 10 --ou
 4（球→tray），没有 5/6 维实例。联合网格加两组逐维曲线及起始点，
 去重后共 81,094 个组合。完整统计及各任务最大 seed 见
 `analysis_results/subtask_pre_search_cost_20261007/pre_search_cost_report.json`。
+
+### 加速度目标系数与四维运动学指标
+
+`benchmark_acceleration_objective_sweep.py` 使用共享 `run_counterfactual_trial`
+的 FK 分支，按任务与 seed 冻结同一名义轨迹、随机场景及初态，比较
+`Δq² + λ‖qₖ−2qₖ₋₁+qₖ₋₂‖² + EMA release`，扫描
+`λ = 0, 0.1, 1, 10, 100`；其余两项权重均为 1。代价中的二阶差分
+不除以控制周期，报告中的加速度指标使用 rad/s²。
+
+```bash
+uv run python benchmark_acceleration_objective_sweep.py --seeds 50 --workers 10 --output experiment_records/2026-10-16_acceleration_sweep_self_collision
+```
+
+任务为球到浅盘、圆柱竖直/水平到浅盘平稳、圆柱/长方体水平到窄盒子。
+域随机化开启；任务声明的 PRE/POST 可释放轴双边 30°，Grasp/Release
+保持严格约束。运行中禁止物理步进，不计算任务成功率；每个 10 Hz
+关节位姿检查本体几何碰撞，沿用模型排除规则，不检查环境碰撞。
+
+每任务 50 seeds，五组共 1,250 条轨迹，最多 10 个进程同时求解。
+报告统计速度、加速度、mY 的时间均值与全轨迹最小 σmin 的跨 seed
+分布；原始结果保留求解状态、失败帧、残差与本体碰撞详情。完整轨迹
+进入主统计，失败前缀单独保存；另给出五组均完整的同 seed 交集比较。
+不补采失败 seed。输出包含冻结名义轨迹和校验值、配置/source manifest、
+`summary.csv`、`paired_common_cohort.csv`、`failures.json` 与 `report.md`。
+相同配置与源码可断点续跑，`--summarize-only` 仅重新汇总。
+
+`uv run python analyze_acceleration_sweep.py <输出目录>` 审核完整 1,250 条
+记录的初态与名义轨迹配对、域随机化、约束、无物理步进及本体碰撞范围，
+写入 `completion.json` 校验清单；同时输出相对系数 0 的配对 bootstrap
+95% 区间（整体按 seed 成组重采样，保留跨任务相关性）。
+
+### 固定共同状态的单步加速度目标诊断
+
+`benchmark_acceleration_one_step.py` 读取上述实验冻结的名义轨迹和初态，
+通过共享 FK 后端的 `kinematic_step_observer` 在每个实际控制步复制
+IPOPT 控制器、历史命令、求解初值、容差和 release 状态，调用同一个
+`solve_stage_relative_target` 比较五组系数。只有系数 0 推进载体轨迹，
+候选结果不改变后续状态，从而排除此前不同轨迹路径的影响。
+
+```bash
+uv run python benchmark_acceleration_one_step.py --seeds 50 --workers 10 --output experiment_records/2026-10-16_acceleration_one_step
+uv run python analyze_acceleration_one_step.py experiment_records/2026-10-16_acceleration_one_step
+```
+
+每步比较 `‖Δq‖/dt` 和 `‖q候选−2q上一命令+q上上命令‖/dt²`。
+报告同时包含每个任务/seed 等权和每个控制步等权的均值、逐步改善数量、
+配对 bootstrap 区间，以及与此前整段轨迹的变化对照。主表沿用旧指标
+有效帧口径（速度去首帧，加速度去首两帧），含初始化帧的结果也保留。
+候选保留本体碰撞检查；无物理步进，不检测环境接触，不评价任务成功。
+求解失败不按“保持不动”计入改善；主比较使用五组均有效的共同步。
+
+每个任务/seed 的 `steps.jsonl.gz` 保存每步共同历史、目标、冻结约束及
+五个候选的关节值、指标、代价、求解状态与碰撞信息。系数 0 的影子求解
+须逐帧复现载体命令，载体的全轨迹指标须复现旧记录；审核后生成
+`completion.json` 和源码快照。结论适用于系数 0 轨迹形成的状态集合。

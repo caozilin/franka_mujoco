@@ -1,0 +1,7 @@
+{
+  "profile": "default",
+  "trace_physics": false,
+  "physics_steps": 0,
+  "tasktol_optimizer_imported": false,
+  "driver_sha256": "3ffbf437563c45bf289f4f7ffb28ef37e37e88f072381bb0cc9d01ba2488dc0e"
+}

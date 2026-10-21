@@ -163,7 +163,8 @@ def probe_design(config):
     return design
 
 
-def search_stage(config, design, settings, code, *, arm="post", repeat=0):
+def search_stage(config, design, settings, code, *, arm="post", repeat=0,
+                 stop_velocity_below=None):
     """Query the real maintained backend after ask; no future outcomes loaded."""
     domain = candidates(design)
     if len(design["initial_caps_deg"]) > settings["budget"]:
@@ -175,6 +176,11 @@ def search_stage(config, design, settings, code, *, arm="post", repeat=0):
     search_config = dict(stage_config_sha256=config["config_sha256"], design_sha256=digest(design),
         arm=arm, repeat=repeat, search_seed=seed, settings=settings, code_sha256=code,
         retain_clearance_only=arm=="b", independent_model_rng=stage=="pregrasp")
+    if stop_velocity_below is not None:
+        if not np.isfinite(stop_velocity_below) or stop_velocity_below <= 0:
+            raise ValueError("Early witness threshold must be a finite positive velocity")
+        search_config.update(stop_velocity_below_rad_s=float(stop_velocity_below),
+            stop_epsilon_rad_s=1e-12, stop_only_after_initial_design=True)
     target = Path(config["root"]) / "search" / f"{arm}_{repeat:03d}.json"
     state, elapsed = None, 0.
     if target.exists():
@@ -191,6 +197,11 @@ def search_stage(config, design, settings, code, *, arm="post", repeat=0):
     search = (SpearmintGridSearch(domain, seed, **kwargs) if arm=="post" else
               ClearanceOnlySearch(domain, seed, retain=arm=="b", reburn=False, **kwargs))
     while len(search.state["observations"]) < min(settings["budget"], len(domain)):
+        if (stop_velocity_below is not None
+                and len(search.state["observations"]) >= len(design["initial_caps_deg"])
+                and any(o["success"] and o["velocity_rad_s"] < stop_velocity_below - 1e-12
+                        for o in search.state["observations"])):
+            break
         started = time.monotonic()
         index = search.ask()
         row = observe(config, domain[index])

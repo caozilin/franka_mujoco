@@ -1,0 +1,118 @@
+{
+  "mujoco": "3.10.0",
+  "profile": "legacy-collision",
+  "models": [
+    {
+      "before": {
+        "timestep": 0.002,
+        "integrator": 0,
+        "cone": 1,
+        "solver": 2,
+        "jacobian": 2,
+        "iterations": 100,
+        "ls_iterations": 50,
+        "noslip_iterations": 0,
+        "ccd_iterations": 35,
+        "tolerance": 1e-08,
+        "ls_tolerance": 0.01,
+        "noslip_tolerance": 1e-06,
+        "ccd_tolerance": 1e-06,
+        "impratio": 20.0,
+        "gravity": [
+          0.0,
+          0.0,
+          -9.81
+        ],
+        "density": 1.2,
+        "viscosity": 2e-05,
+        "disableflags": 0,
+        "enableflags": 0,
+        "native_ccd": true,
+        "multiccd": true
+      },
+      "after": {
+        "timestep": 0.002,
+        "integrator": 0,
+        "cone": 1,
+        "solver": 2,
+        "jacobian": 2,
+        "iterations": 100,
+        "ls_iterations": 50,
+        "noslip_iterations": 0,
+        "ccd_iterations": 35,
+        "tolerance": 1e-08,
+        "ls_tolerance": 0.01,
+        "noslip_tolerance": 1e-06,
+        "ccd_tolerance": 1e-06,
+        "impratio": 20.0,
+        "gravity": [
+          0.0,
+          0.0,
+          -9.81
+        ],
+        "density": 1.2,
+        "viscosity": 2e-05,
+        "disableflags": 655360,
+        "enableflags": 0,
+        "native_ccd": false,
+        "multiccd": false
+      }
+    },
+    {
+      "before": {
+        "timestep": 0.002,
+        "integrator": 0,
+        "cone": 1,
+        "solver": 2,
+        "jacobian": 2,
+        "iterations": 100,
+        "ls_iterations": 50,
+        "noslip_iterations": 0,
+        "ccd_iterations": 35,
+        "tolerance": 1e-08,
+        "ls_tolerance": 0.01,
+        "noslip_tolerance": 1e-06,
+        "ccd_tolerance": 1e-06,
+        "impratio": 20.0,
+        "gravity": [
+          0.0,
+          0.0,
+          -9.81
+        ],
+        "density": 1.2,
+        "viscosity": 2e-05,
+        "disableflags": 0,
+        "enableflags": 0,
+        "native_ccd": true,
+        "multiccd": true
+      },
+      "after": {
+        "timestep": 0.002,
+        "integrator": 0,
+        "cone": 1,
+        "solver": 2,
+        "jacobian": 2,
+        "iterations": 100,
+        "ls_iterations": 50,
+        "noslip_iterations": 0,
+        "ccd_iterations": 35,
+        "tolerance": 1e-08,
+        "ls_tolerance": 0.01,
+        "noslip_tolerance": 1e-06,
+        "ccd_tolerance": 1e-06,
+        "impratio": 20.0,
+        "gravity": [
+          0.0,
+          0.0,
+          -9.81
+        ],
+        "density": 1.2,
+        "viscosity": 2e-05,
+        "disableflags": 655360,
+        "enableflags": 0,
+        "native_ccd": false,
+        "multiccd": false
+      }
+    }
+  ]
+}

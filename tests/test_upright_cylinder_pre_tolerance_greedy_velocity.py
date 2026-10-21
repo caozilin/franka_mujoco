@@ -35,6 +35,9 @@ def test_velocity_only_objective_zeroes_every_other_soft_loss() -> None:
     assert weights.pop("velocity_weight") == 1.0
     conditioning = weights.pop("conditioning")
     weights.pop("sigma_min_length_scale_m")
+    weights.pop("sigma_min_loss_kind")
+    weights.pop("sigma_min_warning_threshold")
+    weights.pop("sigma_min_reciprocal_epsilon")
     weights.pop("release_loss_power")
     assert not conditioning["enabled"]
     assert all(value == 0.0 for value in weights.values())

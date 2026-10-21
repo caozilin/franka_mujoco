@@ -117,13 +117,11 @@ def test_adapter_round_trip_over_local_websocket() -> None:
 
 
 def test_adapter_preserves_aligned_task_tolerance_output() -> None:
-    frame_code = np.array((0.6, 0.8))
     def handler(connection: ServerConnection) -> None:
-        connection.send(msgpack_numpy.packb({"model": "joint15"}))
+        connection.send(msgpack_numpy.packb({"model": "tasktol-7-plus-6"}))
         msgpack_numpy.unpackb(connection.recv())
         connection.send(msgpack_numpy.packb({
             "actions": np.arange(32 * 7, dtype=float).reshape(32, 7),
-            "tolerance_frame_code": np.tile(frame_code, (32, 1)),
             "rotation_tolerance": np.tile((0.0, 0.0, 0.5, 0.5, 0.0, 0.0), (32, 1)),
         }))
 
@@ -136,10 +134,12 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
         ))
         result = policy.infer({"prompt": "pick"})
         assert result["actions"].shape == (32, 7)
-        assert result["tolerance_frame_code"].shape == (32, 2)
+        assert "tolerance_frame_code" not in result
         assert "tolerance_frame" not in result
         assert result["rotation_tolerance"].shape == (32, 6)
-        np.testing.assert_allclose(result["tolerance_frame_code"][7], frame_code)
+        np.testing.assert_allclose(
+            result["rotation_tolerance"][7], (0.0, 0.0, 0.5, 0.5, 0.0, 0.0),
+        )
     finally:
         server.shutdown()
         thread.join(timeout=2.0)
@@ -148,7 +148,6 @@ def test_adapter_preserves_aligned_task_tolerance_output() -> None:
 def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
     steps = _policy_steps({
         "actions": np.column_stack((np.arange(3), np.zeros((3, 6)))),
-        "tolerance_frame_code": np.tile((0.0, 1.0), (3, 1)),
         "rotation_tolerance": np.column_stack((
             np.arange(3) + 30, np.arange(3) + 30,
             np.zeros((3, 4)),
@@ -156,19 +155,60 @@ def test_runner_keeps_action_and_prediction_rows_aligned() -> None:
     })
     for index, step in enumerate(steps):
         assert step.action[0] == index
-        np.testing.assert_allclose(step.tolerance_frame_code, (0.0, 1.0))
+        assert step.has_predicted_tolerance
         assert step.rotation_tolerance_rad[0] == index + 30
     legacy = _policy_steps(np.zeros((2, 7)))
     assert len(legacy) == 2 and not legacy[0].has_predicted_tolerance
 
 
-def test_runner_rejects_obsolete_joint19_output() -> None:
-    with pytest.raises(KeyError, match="obsolete 'stage_target_pose'"):
-        _policy_steps({
-            "actions": np.zeros((1, 7)),
-            "stage_target_pose": np.zeros((1, 6)),
-            "rotation_tolerance": np.zeros((1, 6)),
-        })
+def _adapter_for_output(output: dict) -> adapter.OpenPIWebsocketPolicy:
+    class Client:
+        def infer(self, observation: dict) -> dict:
+            return output
+
+    policy = object.__new__(adapter.OpenPIWebsocketPolicy)
+    policy.config = adapter.OpenPIClientConfig()
+    policy._client = Client()
+    return policy
+
+
+@pytest.mark.parametrize("key, columns", [
+    ("stage_target_pose", 6), ("tolerance_frame_code", 2), ("tolerance_frame", 3),
+])
+def test_policy_boundaries_reject_obsolete_predictions(key: str, columns: int) -> None:
+    output = {
+        "actions": np.zeros((1, 7)),
+        key: np.zeros((1, columns)),
+        "rotation_tolerance": np.zeros((1, 6)),
+    }
+    with pytest.raises(KeyError, match=f"obsolete '{key}'"):
+        _policy_steps(output)
+    with pytest.raises(KeyError, match=f"obsolete '{key}'"):
+        _adapter_for_output(output).infer({})
+
+
+@pytest.mark.parametrize("output", [
+    {"actions": np.zeros((0, 7))},
+    {"actions": np.zeros((2, 15))},
+    {"actions": np.zeros((2, 13))},
+    {"actions": np.full((1, 7), np.nan)},
+    {"actions": np.zeros((2, 7)), "rotation_tolerance": np.zeros((1, 6))},
+    {"actions": np.zeros((2, 7)), "rotation_tolerance": np.zeros((2, 2))},
+    {"actions": np.zeros((2, 7)), "rotation_tolerance": np.full((2, 6), np.inf)},
+])
+def test_policy_boundaries_reject_malformed_chunks(output: dict) -> None:
+    with pytest.raises(ValueError):
+        _policy_steps(output)
+    with pytest.raises(ValueError):
+        _adapter_for_output(output).infer({})
+
+
+def test_single_step_7_plus_6_output() -> None:
+    output = {"actions": np.zeros(7), "rotation_tolerance": np.arange(6) * 0.1}
+    result = _adapter_for_output(output).infer({})
+    steps = _policy_steps(result)
+    assert len(steps) == 1
+    np.testing.assert_allclose(steps[0].rotation_tolerance_rad, output["rotation_tolerance"])
 
 
 if __name__ == "__main__":

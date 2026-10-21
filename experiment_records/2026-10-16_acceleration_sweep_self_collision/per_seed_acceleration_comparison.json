@@ -1,0 +1,626 @@
+[
+  {
+    "task_id": "geometry_plate_ball",
+    "weight": 0.1,
+    "improved": 6,
+    "worsened": 44,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.07051538400717483,
+    "best": {
+      "task_id": "geometry_plate_ball",
+      "seed": 1,
+      "weight": 0.1,
+      "baseline": 0.1740054290669659,
+      "candidate": 0.17394669325368137,
+      "improvement_percent": 0.03375516131851608
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "weight": 0.1,
+      "baseline": 0.17615026782026735,
+      "candidate": 0.17715743581184187,
+      "improvement_percent": -0.5717663697236919
+    }
+  },
+  {
+    "task_id": "geometry_plate_ball",
+    "weight": 1,
+    "improved": 5,
+    "worsened": 45,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.5397616035624497,
+    "best": {
+      "task_id": "geometry_plate_ball",
+      "seed": 1,
+      "weight": 1,
+      "baseline": 0.1740054290669659,
+      "candidate": 0.17344547141198105,
+      "improvement_percent": 0.3218047034436733
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "weight": 1,
+      "baseline": 0.17615026782026735,
+      "candidate": 0.18614907005650352,
+      "improvement_percent": -5.6762912483552475
+    }
+  },
+  {
+    "task_id": "geometry_plate_ball",
+    "weight": 10,
+    "improved": 1,
+    "worsened": 49,
+    "ties": 0,
+    "improved_more_than_1percent": 1,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -2.2126973423831964,
+    "best": {
+      "task_id": "geometry_plate_ball",
+      "seed": 16,
+      "weight": 10,
+      "baseline": 0.16755315939923554,
+      "candidate": 0.16259032020985287,
+      "improvement_percent": 2.96194903586241
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "weight": 10,
+      "baseline": 0.17615026782026735,
+      "candidate": 0.18945352565093848,
+      "improvement_percent": -7.552221177571483
+    }
+  },
+  {
+    "task_id": "geometry_plate_ball",
+    "weight": 100,
+    "improved": 0,
+    "worsened": 50,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -12.09874629687817,
+    "best": {
+      "task_id": "geometry_plate_ball",
+      "seed": 20,
+      "weight": 100,
+      "baseline": 0.19518640024989997,
+      "candidate": 0.20272479068169413,
+      "improvement_percent": -3.862149423393557
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 47,
+      "weight": 100,
+      "baseline": 0.1580843207354929,
+      "candidate": 0.2110796820933608,
+      "improvement_percent": -33.52347728813656
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_upright_stable",
+    "weight": 0.1,
+    "improved": 8,
+    "worsened": 42,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.07150480773964185,
+    "best": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 34,
+      "weight": 0.1,
+      "baseline": 0.19553242817229527,
+      "candidate": 0.19530182673388732,
+      "improvement_percent": 0.11793513769733366
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 25,
+      "weight": 0.1,
+      "baseline": 0.20517661395661846,
+      "candidate": 0.2056692542497462,
+      "improvement_percent": -0.2401054796780544
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_upright_stable",
+    "weight": 1,
+    "improved": 7,
+    "worsened": 43,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.8452319359600668,
+    "best": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 26,
+      "weight": 1,
+      "baseline": 0.2006445911880577,
+      "candidate": 0.20050917109120137,
+      "improvement_percent": 0.06749252300023434
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 15,
+      "weight": 1,
+      "baseline": 0.21279649037715834,
+      "candidate": 0.21844586173747663,
+      "improvement_percent": -2.654823559498287
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_upright_stable",
+    "weight": 10,
+    "improved": 1,
+    "worsened": 49,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -3.5169749221875435,
+    "best": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 26,
+      "weight": 10,
+      "baseline": 0.2006445911880577,
+      "candidate": 0.199401780104561,
+      "improvement_percent": 0.6194092131453721
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 20,
+      "weight": 10,
+      "baseline": 0.29225237540368193,
+      "candidate": 0.35186885791657235,
+      "improvement_percent": -20.398972781844282
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_upright_stable",
+    "weight": 100,
+    "improved": 0,
+    "worsened": 50,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -17.226119607498404,
+    "best": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 17,
+      "weight": 100,
+      "baseline": 0.22338521645047976,
+      "candidate": 0.22467113476797154,
+      "improvement_percent": -0.5756505904574327
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 7,
+      "weight": 100,
+      "baseline": 0.20446472064958318,
+      "candidate": 0.5134402547638871,
+      "improvement_percent": -151.11435025694925
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_lying_stable",
+    "weight": 0.1,
+    "improved": 26,
+    "worsened": 24,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": 0.0012785463104014738,
+    "best": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 3,
+      "weight": 0.1,
+      "baseline": 0.31277196380803973,
+      "candidate": 0.3123174807132212,
+      "improvement_percent": 0.14530813097348716
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 10,
+      "weight": 0.1,
+      "baseline": 0.3146912952256924,
+      "candidate": 0.3150643391688939,
+      "improvement_percent": -0.11854282239804892
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_lying_stable",
+    "weight": 1,
+    "improved": 9,
+    "worsened": 41,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.15569839292535192,
+    "best": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 17,
+      "weight": 1,
+      "baseline": 0.25249340030428485,
+      "candidate": 0.2510793123447643,
+      "improvement_percent": 0.5600494736957007
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 32,
+      "weight": 1,
+      "baseline": 0.17443281487911402,
+      "candidate": 0.17975094489421956,
+      "improvement_percent": -3.048812815863289
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_lying_stable",
+    "weight": 10,
+    "improved": 3,
+    "worsened": 47,
+    "ties": 0,
+    "improved_more_than_1percent": 2,
+    "improved_more_than_5percent": 1,
+    "median_improvement_percent": -1.6548330190282678,
+    "best": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 30,
+      "weight": 10,
+      "baseline": 0.23464198523647695,
+      "candidate": 0.21528273400883757,
+      "improvement_percent": 8.250548685107962
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 27,
+      "weight": 10,
+      "baseline": 0.1592929122278757,
+      "candidate": 0.1792641182935898,
+      "improvement_percent": -12.537410350778444
+    }
+  },
+  {
+    "task_id": "geometry_plate_cylinder_lying_stable",
+    "weight": 100,
+    "improved": 2,
+    "worsened": 48,
+    "ties": 0,
+    "improved_more_than_1percent": 2,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -11.373444815551526,
+    "best": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 17,
+      "weight": 100,
+      "baseline": 0.25249340030428485,
+      "candidate": 0.24006548419691573,
+      "improvement_percent": 4.922075623518074
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 35,
+      "weight": 100,
+      "baseline": 0.18868078056893603,
+      "candidate": 0.9170256463855035,
+      "improvement_percent": -386.0196378350581
+    }
+  },
+  {
+    "task_id": "cylinder_to_narrow_box",
+    "weight": 0.1,
+    "improved": 22,
+    "worsened": 28,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.000849991473983458,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 19,
+      "weight": 0.1,
+      "baseline": 0.2184933928027569,
+      "candidate": 0.21810067508767808,
+      "improvement_percent": 0.17973894315117533
+    },
+    "worst": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 26,
+      "weight": 0.1,
+      "baseline": 0.15804492981434282,
+      "candidate": 0.15842947039178865,
+      "improvement_percent": -0.24331092297460444
+    }
+  },
+  {
+    "task_id": "cylinder_to_narrow_box",
+    "weight": 1,
+    "improved": 15,
+    "worsened": 35,
+    "ties": 0,
+    "improved_more_than_1percent": 2,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.03381292487821819,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 30,
+      "weight": 1,
+      "baseline": 0.3123572419442851,
+      "candidate": 0.30365262638793805,
+      "improvement_percent": 2.7867500372857346
+    },
+    "worst": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 26,
+      "weight": 1,
+      "baseline": 0.15804492981434282,
+      "candidate": 0.1592178554749277,
+      "improvement_percent": -0.742146971726787
+    }
+  },
+  {
+    "task_id": "cylinder_to_narrow_box",
+    "weight": 10,
+    "improved": 11,
+    "worsened": 39,
+    "ties": 0,
+    "improved_more_than_1percent": 7,
+    "improved_more_than_5percent": 2,
+    "median_improvement_percent": -1.2741356724315755,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 24,
+      "weight": 10,
+      "baseline": 0.2732359481505447,
+      "candidate": 0.25194435890516337,
+      "improvement_percent": 7.792382147919385
+    },
+    "worst": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 42,
+      "weight": 10,
+      "baseline": 0.16764916411015235,
+      "candidate": 0.18588473756590138,
+      "improvement_percent": -10.877223010648308
+    }
+  },
+  {
+    "task_id": "cylinder_to_narrow_box",
+    "weight": 100,
+    "improved": 4,
+    "worsened": 46,
+    "ties": 0,
+    "improved_more_than_1percent": 4,
+    "improved_more_than_5percent": 2,
+    "median_improvement_percent": -15.684717333699083,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 2,
+      "weight": 100,
+      "baseline": 0.2607631636783948,
+      "candidate": 0.24277692964730901,
+      "improvement_percent": 6.897536361105294
+    },
+    "worst": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 13,
+      "weight": 100,
+      "baseline": 0.15856622078553453,
+      "candidate": 0.3283959906105278,
+      "improvement_percent": -107.10337232208684
+    }
+  },
+  {
+    "task_id": "box_to_narrow_box",
+    "weight": 0.1,
+    "improved": 18,
+    "worsened": 32,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.005584818636339417,
+    "best": {
+      "task_id": "box_to_narrow_box",
+      "seed": 3,
+      "weight": 0.1,
+      "baseline": 0.2550723886529779,
+      "candidate": 0.2547022796035315,
+      "improvement_percent": 0.14509961325133158
+    },
+    "worst": {
+      "task_id": "box_to_narrow_box",
+      "seed": 9,
+      "weight": 0.1,
+      "baseline": 0.23399607726556743,
+      "candidate": 0.2345434360422058,
+      "improvement_percent": -0.23391792846900739
+    }
+  },
+  {
+    "task_id": "box_to_narrow_box",
+    "weight": 1,
+    "improved": 18,
+    "worsened": 32,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.10997210343213215,
+    "best": {
+      "task_id": "box_to_narrow_box",
+      "seed": 30,
+      "weight": 1,
+      "baseline": 0.2302309150390187,
+      "candidate": 0.2285366076756028,
+      "improvement_percent": 0.7359165310743654
+    },
+    "worst": {
+      "task_id": "box_to_narrow_box",
+      "seed": 9,
+      "weight": 1,
+      "baseline": 0.23399607726556743,
+      "candidate": 0.24043102598568897,
+      "improvement_percent": -2.7500241864389707
+    }
+  },
+  {
+    "task_id": "box_to_narrow_box",
+    "weight": 10,
+    "improved": 10,
+    "worsened": 40,
+    "ties": 0,
+    "improved_more_than_1percent": 5,
+    "improved_more_than_5percent": 1,
+    "median_improvement_percent": -1.2197284011593035,
+    "best": {
+      "task_id": "box_to_narrow_box",
+      "seed": 19,
+      "weight": 10,
+      "baseline": 0.28212330407144903,
+      "candidate": 0.2631545131542864,
+      "improvement_percent": 6.723581725938777
+    },
+    "worst": {
+      "task_id": "box_to_narrow_box",
+      "seed": 25,
+      "weight": 10,
+      "baseline": 0.19078933812537882,
+      "candidate": 0.34066780205580927,
+      "improvement_percent": -78.55704380710024
+    }
+  },
+  {
+    "task_id": "box_to_narrow_box",
+    "weight": 100,
+    "improved": 3,
+    "worsened": 47,
+    "ties": 0,
+    "improved_more_than_1percent": 3,
+    "improved_more_than_5percent": 1,
+    "median_improvement_percent": -11.493632521794517,
+    "best": {
+      "task_id": "box_to_narrow_box",
+      "seed": 27,
+      "weight": 100,
+      "baseline": 0.28813014179406454,
+      "candidate": 0.27016526721327927,
+      "improvement_percent": 6.234986200654191
+    },
+    "worst": {
+      "task_id": "box_to_narrow_box",
+      "seed": 18,
+      "weight": 100,
+      "baseline": 0.27347911490569343,
+      "candidate": 0.5661323550482481,
+      "improvement_percent": -107.01118447142602
+    }
+  },
+  {
+    "task_id": "overall",
+    "weight": 0.1,
+    "improved": 80,
+    "worsened": 170,
+    "ties": 0,
+    "improved_more_than_1percent": 0,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.009768699255030544,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 19,
+      "weight": 0.1,
+      "baseline": 0.2184933928027569,
+      "candidate": 0.21810067508767808,
+      "improvement_percent": 0.17973894315117533
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "weight": 0.1,
+      "baseline": 0.17615026782026735,
+      "candidate": 0.17715743581184187,
+      "improvement_percent": -0.5717663697236919
+    }
+  },
+  {
+    "task_id": "overall",
+    "weight": 1,
+    "improved": 54,
+    "worsened": 196,
+    "ties": 0,
+    "improved_more_than_1percent": 2,
+    "improved_more_than_5percent": 0,
+    "median_improvement_percent": -0.1544930731103289,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 30,
+      "weight": 1,
+      "baseline": 0.3123572419442851,
+      "candidate": 0.30365262638793805,
+      "improvement_percent": 2.7867500372857346
+    },
+    "worst": {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "weight": 1,
+      "baseline": 0.17615026782026735,
+      "candidate": 0.18614907005650352,
+      "improvement_percent": -5.6762912483552475
+    }
+  },
+  {
+    "task_id": "overall",
+    "weight": 10,
+    "improved": 26,
+    "worsened": 224,
+    "ties": 0,
+    "improved_more_than_1percent": 15,
+    "improved_more_than_5percent": 4,
+    "median_improvement_percent": -1.9106310982713093,
+    "best": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 30,
+      "weight": 10,
+      "baseline": 0.23464198523647695,
+      "candidate": 0.21528273400883757,
+      "improvement_percent": 8.250548685107962
+    },
+    "worst": {
+      "task_id": "box_to_narrow_box",
+      "seed": 25,
+      "weight": 10,
+      "baseline": 0.19078933812537882,
+      "candidate": 0.34066780205580927,
+      "improvement_percent": -78.55704380710024
+    }
+  },
+  {
+    "task_id": "overall",
+    "weight": 100,
+    "improved": 9,
+    "worsened": 241,
+    "ties": 0,
+    "improved_more_than_1percent": 9,
+    "improved_more_than_5percent": 3,
+    "median_improvement_percent": -12.487682092604523,
+    "best": {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 2,
+      "weight": 100,
+      "baseline": 0.2607631636783948,
+      "candidate": 0.24277692964730901,
+      "improvement_percent": 6.897536361105294
+    },
+    "worst": {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 35,
+      "weight": 100,
+      "baseline": 0.18868078056893603,
+      "candidate": 0.9170256463855035,
+      "improvement_percent": -386.0196378350581
+    }
+  }
+]

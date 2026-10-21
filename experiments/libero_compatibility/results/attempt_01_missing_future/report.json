@@ -1,0 +1,31 @@
+{
+  "status": "failed",
+  "python": "3.12.3 (main, Mar 23 2026, 19:04:32) [GCC 13.3.0]",
+  "executable": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/bin/python",
+  "output": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/results/unmodified",
+  "stages": [
+    {
+      "name": "imports",
+      "status": "failed",
+      "error": "ModuleNotFoundError(\"No module named 'future'\")",
+      "traceback": "Traceback (most recent call last):\n  File \"/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/smoke_test.py\", line 67, in stage\n    yield record\n  File \"/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/smoke_test.py\", line 87, in main\n    from libero.libero.envs import OffScreenRenderEnv\n  File \"/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/__init__.py\", line 1, in <module>\n    from .bddl_base_domain import TASK_MAPPING\n  File \"/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/bddl_base_domain.py\", line 15, in <module>\n    import libero.libero.envs.bddl_utils as BDDLUtils\n  File \"/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/envs/bddl_utils.py\", line 1, in <module>\n    from bddl.parsing import *\n  File \"/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/bddl/__init__.py\", line 1, in <module>\n    from bddl.backend_abc import BDDLBackend\n  File \"/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/bddl/backend_abc.py\", line 3, in <module>\n    from future.utils import with_metaclass\nModuleNotFoundError: No module named 'future'\n",
+      "elapsed_s": 1.2497860420000961
+    }
+  ],
+  "packages": {
+    "mujoco": "3.10.0",
+    "numpy": "2.5.1",
+    "robosuite": "1.4.1",
+    "numba": "0.68.0",
+    "scipy": "1.18.1",
+    "cyipopt": "1.7.0",
+    "h5py": "3.16.0",
+    "gym": "0.25.2",
+    "bddl": "1.0.1"
+  },
+  "tasktol_checkout": "/media/czl/sata/franka_my_code/franka_mujoco",
+  "libero_checkout": "/media/czl/sata/franka_my_code/openpi/third_party/libero",
+  "renderer": "egl",
+  "scope": "Environment compatibility only. Original OSC controller; TaskTol optimizer not controlling rollout.",
+  "error": "ModuleNotFoundError(\"No module named 'future'\")"
+}

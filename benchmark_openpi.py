@@ -51,8 +51,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--all-workspace-boundary-tasks", action="store_true",
         help=(
-            "run the 15 Geometric Basis Tasks at the selected robot's IK boundary; "
-            "move only the source object and keep the Post target nominal"
+            "run all 22 short training tasks at the selected robot's IK boundary; "
+            "move the source/device, keep the Post target nominal, exclude long tasks"
         ),
     )
     parser.add_argument(
@@ -87,7 +87,7 @@ def parse_args() -> argparse.Namespace:
         "--model-name",
         help=(
             "model/checkpoint label embedded in every result directory; "
-            "for example pi05_franka_mujoco_joint15_10000"
+            "for example pi05_franka_mujoco_13d_10000"
         ),
     )
     parser.add_argument(
@@ -141,7 +141,7 @@ def parse_args() -> argparse.Namespace:
         help=(
             "TaskTol source: off (Specific), dataset (oracle target pose plus "
             "hard-coded v1_tolerance_summary_v2 tolerance), or policy "
-            "(joint15 frame-code and tolerance prediction)"
+            "(7D actions plus 6D directional tolerance prediction)"
         ),
     )
     args = parser.parse_args()

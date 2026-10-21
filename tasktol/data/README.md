@@ -52,7 +52,7 @@ To collect only the first industrial-button model
 uv run python collect_dataset.py --single-task --robot panda --scene "Press Button" --task "Press the button" --episodes 200 --variant-index 0 --output datasets/panda/button/press_button
 ```
 
-完整的 schema 7.0 中文字段、坐标系、时序对齐和训练读取说明见
+完整的 schema 8.0 中文字段、时序对齐和延后容差标注接口说明见
 [DATASET_FORMAT_ZH.md](DATASET_FORMAT_ZH.md)。
 
 Generate the first supported task as a reproducible batch:
@@ -156,6 +156,11 @@ uv run python annotate_tolerance.py --scene geometry_plate_cylinder_lying --task
 
 ## Build the mixed-observation v3 dataset
 
+These mixture generators now emit schema 8.0 base records. Their CSV/search
+bounds configure replay only; six-dimensional supervision is attached later
+through `tolerance_labels.json`. Existing datasets are not rewritten by this
+format change.
+
 `generate_v3_dataset.py` clones v2 and deterministically selects the nearest
 20% of episodes in every task by default. Only those rollouts are replayed with SQP
 release, using the final task-level bounds merged into
@@ -240,8 +245,8 @@ blocks_blue_block_to_plate/
 
 `task_metadata.json` owns the schema, scene and task identity, control
 frequency, action and phase conventions, rotation representation, video
-format, controller configuration, objective weights, and task-level rotation
-tolerance profiles. `instructions.json` owns equivalent language commands.
+format, controller configuration, objective weights, and the optional
+six-dimensional label-file contract. `instructions.json` owns equivalent language commands.
 `manifest.json` is only the episode index.
 
 Each episode contains only its unique data:
@@ -251,6 +256,7 @@ episode_XXXX_seed_N/
   main_rgb.mp4
   wrist_rgb.mp4
   trajectory.json
+  tolerance_labels.json  # optional; attached after base collection
 ```
 
 Every task keeps a stable internal `task_id` and English `task_name` in
@@ -278,32 +284,31 @@ tokens `pregrasp`, `grasp`, `postgrasp`, and `release`; UI labels use
 Pre-grasp, Grasp, Post-grasp, and Release.
 Every frame also stores a zero-based `subtask_index`. It advances after a
 completed Release-to-Pre-grasp transition, so repeated pick-place cycles in a
-long task keep independent stage endpoints and tolerance annotations.
+long task keep independent later tolerance labels.
 
-This MP4 layout is schema version `7.0`; the collector only supports this
+This MP4 layout is schema version `8.0`; the collector only supports this
 two-video representation.
 
-Stage targets and tolerance frames vary by episode but repeat for many frames.
-They are therefore stored once in each episode's `stage_annotations` array.
-Every trajectory frame contains a `stage_annotation_id`. The annotation's
-`rotation_tolerance_profile` resolves to six non-negative directional rotation
-magnitudes in `[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative,
-Rz positive]` order from
-task-level `task_metadata.json`. These values bound fixed-axis XYZ/RPY
-coordinates in the stage tolerance frame. With `[roll, pitch, yaw]`, the
-offset is composed as `Rz(yaw) @ Ry(pitch) @ Rx(roll)` (fixed X, then fixed Y,
-then fixed Z). Multi-axis bounds therefore describe one ordered Euler chart,
-not component-wise bounds on a rotation vector.
+Base collection contains no stage annotations, stored tolerance coordinate
+systems or default tolerance values. A separate script later writes
+`tolerance_labels.json`, bound by SHA-256 to that episode's `trajectory.json`.
+Pre/Post labels are assigned by `subtask_index` and the row's actual `phase`;
+Grasp/Release always resolve to zero. Missing labels are unknown rather than
+zero. `load_rotation_tolerance` returns row-aligned `[N,6]` targets in radians,
+ordered `[Rx-, Rx+, Ry-, Ry+, Rz-, Rz+]`. The reference is constructed from the
+current action-integrated nominal pose, with fixed-axis XYZ/RPY coordinates
+composed as `Rz(yaw) @ Ry(pitch) @ Rx(roll)`.
 
-Each phase run's stage target is its final `nominal_target_pose`, not its
-measured `ee_state`. The tolerance frame is constructed from that same nominal
-orientation, so controller tracking error remains only part of the observation
-and cannot bias task-tolerance labels.
+`write_bayesian_tolerance_labels` connects selected search observations to this
+file through the existing verified complete-rollout peak-label interface.
+`annotate_dataset_tolerance.py` supports both direct label JSON and selected
+Bayesian observations; neither path changes videos, trajectory or manifest.
+See [the format specification](DATASET_FORMAT_ZH.md) for Python and CLI examples.
 
-All absolute EE orientations, nominal targets, stage targets, and tolerance
-frames are serialized as three-component rotation vectors in the Panda base
-frame. Each episode starts branch lifting from `[pi, 0, 0]`, the Franka Home
-orientation, and every following sample selects the equivalent `2*pi` branch
+Absolute EE orientations and nominal targets are serialized as continuous
+three-component rotation vectors in the selected robot's base frame. Each
+episode starts branch lifting from that robot's Home orientation, and every
+following sample selects the equivalent `2*pi` branch
 nearest its previous value. Actual EE orientation is additionally aligned with
 the current nominal-target branch. This keeps sequential axis-angle data
 continuous across the principal-logarithm boundary at 180 degrees. Per-step
@@ -337,13 +342,11 @@ release advances to the next planned subtask instead of ending a long episode.
 If the generated long-task plan exceeds the legacy frame budget, collection
 automatically extends the episode to cover the complete scripted plan.
 
-For the blue box task, Pre-grasp uses rotational tolerance `(0, pi/6, 0)` and
-Post-grasp uses `(0, 0, pi/4)`. The tolerance frame has world-vertical Z and a
-horizontal Y axis aligned with the phase endpoint orientation. Grasp and
-Release execute with `(0, 0, 0)` and therefore keep all rotational axes
-Specific. In the saved supervision, Grasp retains its `grasp` phase label but
-its first half references the Pre-grasp annotation and its second half the
-Post-grasp annotation. Release references its own zero-tolerance annotation.
+For the blue box task, the controller's declared release axes remain separate
+from learned labels. Its runtime frame has world-vertical Z and a
+horizontal Y axis derived from the current nominal orientation. Grasp and
+Release keep all rotational axes Specific. Their later labels are always zero
+and never inherit neighbouring Pre/Post values.
 
 ## Local viewer
 

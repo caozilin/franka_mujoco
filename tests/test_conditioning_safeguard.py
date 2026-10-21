@@ -169,8 +169,8 @@ def test_conditioning_objective_gradient_matches_full_cost_difference() -> None:
     settings = ObjectiveSettings.delta_q_squared_conditioning_safeguard(
         motion_weight=0.7,
         conditioning_weight=0.1,
-        eta_low=0.1,
-        eta_high=0.2,
+        eta_low=0.4,
+        eta_high=0.6,
         finite_difference_relative_step=1.0e-5,
     )
     objective = TaskObjective(
@@ -285,4 +285,4 @@ def test_sqp_reports_complete_conditioning_diagnostics_for_accepted_command() ->
     assert diagnostics.conditioning_active == (
         diagnostics.inverse_condition_index < 0.2
     )
-    assert diagnostics.sigma_min == diagnostics.sigma_min_raw
+    assert diagnostics.sigma_min == diagnostics.sigma_min_normalized

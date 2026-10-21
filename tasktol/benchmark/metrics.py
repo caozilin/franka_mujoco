@@ -9,6 +9,9 @@ import mujoco
 import numpy as np
 
 from ..config import TELEOP_DT
+from ..control.task_space.conditioning import (
+    SIGMA_MIN_NORMALIZATION, velocity_normalized_sigma_min,
+)
 from ..geometry import rotation_matrix, rotation_vector
 from ..simulation.robot import RobotHandles, ee_pose
 
@@ -47,6 +50,8 @@ class EvaluationSummary:
     minimum_sigma_min_full: float | None = None
     joint_acceleration_samples: int = 0
     joint_jerk_samples: int = 0
+    minimum_sigma_min_velocity_normalized: float | None = None
+    sigma_min_normalization: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -56,14 +61,15 @@ def standard_kinematic_metrics(summary: EvaluationSummary) -> dict[str, float | 
     """The standard four metrics, evaluated on optimized 10 Hz commands.
 
     Movement uses the common TELEOP_DT time scale, so dividing by it yields
-    mean joint speed. sigma_min is the full-trajectory minimum, not a mean
-    or a singular value from a task-conditioned/normalized Jacobian.
+    mean joint speed. sigma_min is the time minimum of per-state
+    velocity-capability-normalized singular values. Historical raw-only
+    results have no normalized metric; never substitute their raw value.
     """
     return {
         "velocity_rad_s": summary.mean_joint_movement_rad / TELEOP_DT,
         "acceleration_rad_s2": summary.mean_joint_acceleration_rad_s2,
         "mY": summary.mean_manipulability,
-        "sigma_min": summary.minimum_sigma_min_full,
+        "sigma_min": summary.minimum_sigma_min_velocity_normalized,
     }
 
 
@@ -108,6 +114,7 @@ class BenchmarkSummary:
     mean_manipulability: float
     mean_policy_latency_ms: float
     mean_minimum_sigma_min_full: float = 0.0
+    mean_minimum_sigma_min_velocity_normalized: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -141,6 +148,11 @@ def aggregate_episode_results(
         for result in results
         if result.optimized_10hz_trajectory.minimum_sigma_min_full is not None
     ]
+    normalized_sigma_values = [
+        result.optimized_10hz_trajectory.minimum_sigma_min_velocity_normalized
+        for result in results
+        if result.optimized_10hz_trajectory.minimum_sigma_min_velocity_normalized is not None
+    ]
     return BenchmarkSummary(
         episodes=count,
         successes=successes,
@@ -173,6 +185,9 @@ def aggregate_episode_results(
             float(np.mean(minimum_sigma_min_values))
             if minimum_sigma_min_values else 0.0
         ),
+        mean_minimum_sigma_min_velocity_normalized=(
+            float(np.mean(normalized_sigma_values)) if normalized_sigma_values else None
+        ),
     )
 
 
@@ -192,6 +207,7 @@ class EvaluationRecorder:
         self._acceleration_samples = 0
         self._jerk_samples = 0
         self._minimum_sigma_min_full: float | None = None
+        self._minimum_sigma_min_velocity_normalized: float | None = None
         self._exceeded = 0
         self.last_acceleration_norm = float("nan")
         self.last_jerk_norm = float("nan")
@@ -212,6 +228,7 @@ class EvaluationRecorder:
         self._acceleration_samples = 0
         self._jerk_samples = 0
         self._minimum_sigma_min_full = None
+        self._minimum_sigma_min_velocity_normalized = None
         self._exceeded = 0
         self.last_acceleration_norm = float("nan")
         self.last_jerk_norm = float("nan")
@@ -232,6 +249,7 @@ class EvaluationRecorder:
         *,
         commanded: bool,
         sigma_min_full: float | None = None,
+        sigma_min_velocity_normalized: float | None = None,
     ) -> EvaluationSummary:
         if not self.recording:
             return self.summary
@@ -243,6 +261,14 @@ class EvaluationRecorder:
                 sigma_min_full
                 if self._minimum_sigma_min_full is None
                 else min(self._minimum_sigma_min_full, sigma_min_full)
+            )
+        if sigma_min_velocity_normalized is not None:
+            value = float(sigma_min_velocity_normalized)
+            if not np.isfinite(value) or value < 0:
+                raise ValueError("sigma_min_velocity_normalized must be finite and non-negative")
+            self._minimum_sigma_min_velocity_normalized = (
+                value if self._minimum_sigma_min_velocity_normalized is None
+                else min(self._minimum_sigma_min_velocity_normalized, value)
             )
         # ``commanded`` is retained for call-site compatibility and metadata;
         # measurement is deliberately controller-independent, so every frame
@@ -323,6 +349,8 @@ class EvaluationRecorder:
             self._exceeded,
             means[5],
             minimum_sigma_min_full=self._minimum_sigma_min_full,
+            minimum_sigma_min_velocity_normalized=self._minimum_sigma_min_velocity_normalized,
+            sigma_min_normalization=SIGMA_MIN_NORMALIZATION if self._minimum_sigma_min_velocity_normalized is not None else None,
             joint_acceleration_samples=self._acceleration_samples,
             joint_jerk_samples=self._jerk_samples,
         )
@@ -578,7 +606,7 @@ class MultiRateEvaluationRecorder:
         q: np.ndarray,
         *,
         include_sigma_min: bool = False,
-    ) -> tuple[np.ndarray, np.ndarray, float, float | None]:
+    ) -> tuple[np.ndarray, np.ndarray, float, float | None, float | None]:
         """Evaluate one joint waypoint, optionally including full-Jacobian σmin."""
         self._scratch.qpos[self.handles.qpos_ids] = q
         mujoco.mj_forward(self.model, self._scratch)
@@ -597,7 +625,11 @@ class MultiRateEvaluationRecorder:
             float(np.linalg.svd(jacobian, compute_uv=False)[-1])
             if include_sigma_min else None
         )
-        return position, rotation, manipulability, sigma_min_full
+        normalized = (
+            velocity_normalized_sigma_min(jacobian, self.handles.spec.joint_velocity_limits)
+            if include_sigma_min else None
+        )
+        return position, rotation, manipulability, sigma_min_full, normalized
 
     def sample_physics(
         self,
@@ -652,6 +684,7 @@ class MultiRateEvaluationRecorder:
                 filtered_rotation,
                 filtered_manipulability,
                 _,
+                _,
             ) = self._joint_state_metrics(filtered_q)
             self._filtered_100hz.sample(
                 reference_position,
@@ -685,6 +718,7 @@ class MultiRateEvaluationRecorder:
                     rotation,
                     manipulability,
                     sigma_min_full,
+                    sigma_min_velocity_normalized,
                 ) = self._joint_state_metrics(
                     self._optimized_q,
                     include_sigma_min=True,
@@ -699,6 +733,7 @@ class MultiRateEvaluationRecorder:
                     self.control_dt,
                     commanded=True,
                     sigma_min_full=sigma_min_full,
+                    sigma_min_velocity_normalized=sigma_min_velocity_normalized,
                 )
                 self._derivative_traces["optimized_10hz"].append((
                     self._control_interval_index,

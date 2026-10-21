@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import mujoco
 import numpy as np
@@ -27,6 +27,9 @@ class RobotHandles:
     link_body_ids: np.ndarray
     joint_lower: np.ndarray
     joint_upper: np.ndarray
+    # Fixed rotation from a model's control site to the physical tool frame.
+    # Identity preserves all existing robot definitions.
+    ee_rotation_offset: np.ndarray = field(default_factory=lambda: np.eye(3), compare=False)
 
 
 def find_handles(model: mujoco.MjModel, spec: RobotSpec = PANDA) -> RobotHandles:
@@ -171,5 +174,5 @@ def set_home(model: mujoco.MjModel, data: mujoco.MjData, handles: RobotHandles) 
 def ee_pose(data: mujoco.MjData, handles: RobotHandles) -> tuple[np.ndarray, np.ndarray]:
     return (
         data.site_xpos[handles.ee_site_id].copy(),
-        data.site_xmat[handles.ee_site_id].reshape(3, 3).copy(),
+        data.site_xmat[handles.ee_site_id].reshape(3, 3) @ handles.ee_rotation_offset,
     )

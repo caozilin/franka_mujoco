@@ -23,6 +23,11 @@ from tasktol.teleop.nominal_preparation import _prepare
 TASKS = {t.task_id: (s.runtime_scene, t.runtime_task) for s, t in training_tasks()}
 
 
+@pytest.fixture(autouse=True)
+def serial_mocked_candidate_checks(monkeypatch):
+    monkeypatch.setenv("TASKTOL_NOMINAL_CANDIDATE_WORKERS", "1")
+
+
 def setup(uid, seed=0):
     scene, task = TASKS[uid]
     model = load_scene_model(scene, "panda")
@@ -156,7 +161,9 @@ def test_public_fk_backend_reaches_every_deferred_subtask(uid, count, tmp_path, 
         # Check orchestration independently of solve quality. Real IK is
         # tested by the normal nominal-table/FK regression and smoke runs.
         q = data.qpos[controller.handles.qpos_ids].copy()
-        return q, SimpleNamespace(feasible=True, status='test_feasible'), None, None, None
+        reference = state.accepted_rotation.copy()
+        step = SimpleNamespace(stage_reference_rotation=lambda: reference)
+        return q, SimpleNamespace(feasible=True, status='test_feasible'), None, None, step
     with patch('tasktol.counterfactual.runner.solve_stage_relative_target', side_effect=solve), \
          patch('tasktol.counterfactual.runner._kinematic_collision_failure', return_value=None), \
          patch('tasktol.tolerance.release_state.RotationReleaseState.candidate',
@@ -170,6 +177,9 @@ def test_public_fk_backend_reaches_every_deferred_subtask(uid, count, tmp_path, 
     assert result.evaluation['pending_subtasks'] == 0
     assert result.evaluation['physics_steps'] == 0
     assert len(result.evaluation['sqp_subtask_stage_release_extrema_deg']) == count
+    angular = result.evaluation['sqp_rotation_release']
+    assert len(angular['subtasks']) == count
+    assert angular['whole_episode_release_deg'] == pytest.approx(0, abs=1e-10)
     assert len(result.domain_randomization['nominal_plan_tables']) == (2 if uid == 'stack_yellow_red_purple' else 1)
 
 
@@ -182,7 +192,7 @@ def test_stored_long_replay_does_not_schedule_additional_subtasks():
     assert executor._pending_subtask_planners
     plan = build_counterfactual_plan(executor.frames, 'pregrasp', 'x', 0.)
     marker = object()
-    def replay(*args):
+    def replay(*args, **kwargs):
         assert args[5] is executor and not executor._pending_subtask_planners
         return marker
     with patch('tasktol.counterfactual.runner._setup_trial', return_value=(model, data, handles, plan, executor, {})), \

@@ -1,0 +1,115 @@
+{
+  "status": "passed",
+  "python": "3.8.20 (default, Oct  2 2024, 16:34:12) \n[Clang 18.1.8 ]",
+  "executable": "/media/czl/sata/franka_my_code/openpi/examples/libero/.venv/bin/python",
+  "output": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/results/drift_same_old",
+  "stages": [
+    {
+      "name": "imports",
+      "status": "passed",
+      "assets_referenced_in_place": true,
+      "elapsed_s": 0.012992476999897917
+    },
+    {
+      "name": "load_demonstration_and_task",
+      "status": "passed",
+      "action_count": 1,
+      "elapsed_s": 0.01443169299955116
+    },
+    {
+      "name": "construct_native_libero_environment",
+      "status": "passed",
+      "controller": "OperationalSpaceController",
+      "elapsed_s": 1.989296462999846
+    },
+    {
+      "name": "reset_restore_and_settle",
+      "status": "passed",
+      "state_finite": true,
+      "initial_success": false,
+      "elapsed_s": 3.392473504999998
+    },
+    {
+      "name": "native_model_data_and_jacobian",
+      "status": "passed",
+      "native_model": true,
+      "native_data": true,
+      "arm_jacobian_shape": [
+        6,
+        7
+      ],
+      "eef_site": "gripper0_grip_site",
+      "position_observation_error_m": 2.1584673672414557e-06,
+      "live_derived_pose_lag_m": 2.129802070357539e-06,
+      "diagnostic_reference": "mj_forward on independent MjData copy at current qpos; no live state mutation",
+      "joint_names": [
+        "robot0_joint1",
+        "robot0_joint2",
+        "robot0_joint3",
+        "robot0_joint4",
+        "robot0_joint5",
+        "robot0_joint6",
+        "robot0_joint7"
+      ],
+      "nq": 65,
+      "nv": 57,
+      "nu": 9,
+      "physics_dt": 0.002,
+      "elapsed_s": 0.000689793999754329
+    },
+    {
+      "name": "native_osc_demonstration_replay",
+      "status": "passed",
+      "executed_steps": 1,
+      "physics_advanced_s": 0.050000000000000044,
+      "expected_control_dt": 0.05,
+      "success_any": false,
+      "success_final": false,
+      "finite_states": true,
+      "tasktol_controls_enabled": false,
+      "elapsed_s": 0.07893061200002194
+    }
+  ],
+  "packages": {
+    "mujoco": "3.2.3",
+    "numpy": "1.22.4",
+    "robosuite": "1.4.1",
+    "numba": "0.53.1",
+    "scipy": "1.10.1",
+    "cyipopt": null,
+    "h5py": "3.10.0",
+    "gym": "0.25.2",
+    "bddl": "1.0.1"
+  },
+  "tasktol_checkout": "/media/czl/sata/franka_my_code/franka_mujoco",
+  "libero_checkout": "/media/czl/sata/franka_my_code/openpi/third_party/libero",
+  "renderer": "egl",
+  "scope": "Environment compatibility only. Original OSC controller; TaskTol optimizer not controlling rollout.",
+  "probe_sha256": "23304297e137c99f52f22359e2760ffcc814cc5596eda8ae364d788c00d34e08",
+  "compatibility_sha256": "2abd6c3424ba3facdb116554cfc8af8f6cfbf6501f5513b79c8ba403bcc17a91",
+  "libero_paths": {
+    "assets": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/assets",
+    "bddl_files": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/bddl_files",
+    "init_states": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/init_files",
+    "datasets": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/datasets"
+  },
+  "task": {
+    "suite": "libero_10",
+    "task_id": 0,
+    "name": "LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket",
+    "demo": "demo_10",
+    "bddl": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/bddl_files/libero_10/LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket.bddl",
+    "source_hdf5": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/datasets/libero_10/LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket_demo.hdf5",
+    "bddl_sha256": "2e661058917f683a25bce480015197f0a2c1911bcbc2b9dd9d947199069c9618",
+    "initial_state_sha256": "5c2ace094755a54481c5ecc57ab5b91ec310ef756bb463336404e1403140859d",
+    "actions_sha256": "b2e51abb9028ec4f2480f4202bc4502d81618be6c4ce6026dac7d9316227f8c5",
+    "retained_source_indices": [
+      0
+    ],
+    "initial_state_source": "First saved state of the original demonstration, not torch benchmark .pruned_init",
+    "seed": 7,
+    "settling_steps": 10,
+    "control_freq_hz": 20
+  },
+  "task_success": false
+}

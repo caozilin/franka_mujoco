@@ -13,6 +13,7 @@ import numpy as np
 
 from tasktol.data.viewer import DatasetCatalog, create_server
 from tasktol.data.viewer.server import dataset_display_name
+from tasktol.data.tolerance_labels import trajectory_sha256, write_tolerance_labels
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -132,6 +133,36 @@ def test_catalog_can_show_benchmarks_without_a_dataset_root(tmp_path) -> None:
     assert listed[0]["relative_path"] == benchmark_name
 
 
+def test_schema8_viewer_reads_optional_labels_without_changing_base_data(tmp_path) -> None:
+    name, episode_name = _fixture(tmp_path)
+    episode = tmp_path / name / episode_name
+    trajectory = episode / "trajectory.json"
+    _write_json(trajectory, {
+        "schema_version": "8.0",
+        "episode": {"frame_count": 1},
+        "trajectory": [{
+            "index": 0, "video_frame_index": 0, "time_s": 0.,
+            "action": [0.] * 7, "phase": "pregrasp", "subtask_index": 0,
+            "nominal_target_pose": {"position_m": [0.4, 0., 0.5], "rotation_vector_base_rad": [np.pi, 0., 0.]},
+        }],
+    })
+    content = trajectory.read_bytes()
+    catalog = DatasetCatalog(tmp_path)
+    pending = catalog.episode(name, episode_name)
+    assert pending["tolerance_label_status"] == "unlabeled"
+    assert pending["trajectory"][0]["rotation_tolerance_rad"] is None
+    assert "stage_annotations" not in pending
+    write_tolerance_labels(
+        episode, [{"subtask_index": 0, "pregrasp": [0.1] * 6}],
+        expected_trajectory_sha256=trajectory_sha256(episode), source={"method": "test"},
+    )
+    labeled = catalog.episode(name, episode_name)
+    assert labeled["tolerance_label_status"] == "labeled"
+    assert labeled["trajectory"][0]["rotation_tolerance_rad"] == [0.1] * 6
+    assert "tolerance_frame_code" not in json.dumps(labeled)
+    assert trajectory.read_bytes() == content
+
+
 def test_catalog_and_http_range() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -178,7 +209,7 @@ def test_catalog_and_http_range() -> None:
         assert rollout_payload["stage_annotations"][0]["rotation_tolerance_rad"][3] == 0.52
         assert rollout_payload["dataset"]["source_type"] == "benchmark"
 
-        # New joint15 rollout schema is rendered through one dynamic
+        # The policy rollout schema is rendered through one dynamic
         # annotation per frame. In tolerance-off mode the prediction remains
         # visible instead of being zeroed by runtime ranged_axes.
         rollout = json.loads(rollout_path.read_text(encoding="utf-8"))
@@ -203,7 +234,6 @@ def test_catalog_and_http_range() -> None:
         }
         first["policy_task_tolerance_prediction"] = {
             "descriptor_filter": {
-                "tolerance_frame_code": [0.0, -1.0],
                 "rotation_tolerance_rad": [0.01, 0.02, 0.3, 0.4, 0.05, 0.06],
             },
         }
@@ -225,7 +255,7 @@ def test_catalog_and_http_range() -> None:
         )
         assert dynamic["viewer_parameter_source"] == {
             "stage_target_pose": "seeded_preset_ground_truth",
-            "rotation_tolerance": "joint15_descriptor_not_applied",
+            "rotation_tolerance": "policy_tolerance_not_applied",
         }
         assert dynamic["viewer_respect_runtime_ranged_axes"] is False
 

@@ -45,7 +45,8 @@ def test_twenty_percent_selects_exactly_forty_of_two_hundred() -> None:
 def test_trajectory_type_is_labeled_on_episode_and_every_frame() -> None:
     payload = {
         "episode": {},
-        "trajectory": [{"index": 0}, {"index": 1}],
+        "stage_annotations": [{"tolerance_frame_code": [1., 0.]}],
+        "trajectory": [{"index": 0, "stage_annotation_id": 0}, {"index": 1}],
     }
     result = _label_trajectory_payload(payload, "tolerance")
 
@@ -54,6 +55,9 @@ def test_trajectory_type_is_labeled_on_episode_and_every_frame() -> None:
     assert result["episode"]["action_is_nominal"] is True
     assert all(frame["trajectory_type"] == "tolerance" for frame in result["trajectory"])
     assert all(frame["trajectory_is_tolerance"] is True for frame in result["trajectory"])
+    assert result["schema_version"] == "8.0"
+    assert "stage_annotations" not in result
+    assert all("stage_annotation_id" not in frame for frame in result["trajectory"])
 
 
 def test_tolerance_observations_keep_actions_from_nominal_source_frames() -> None:

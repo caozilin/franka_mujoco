@@ -1,0 +1,13 @@
+[robosuite WARNING] No private macro file found! (macros.py:53)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:54)
+[robosuite WARNING] To setup, run: python /media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_closed_loop/.venv/lib/python3.12/site-packages/robosuite/scripts/setup_macros.py (macros.py:55)
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+libero_10/00 1/285 feasible=True tracking_mm=2.615 success=False
+libero_10/00 21/285 feasible=True tracking_mm=0.406 success=False
+libero_10/00 41/285 feasible=True tracking_mm=0.520 success=False
+libero_10/00 61/285 feasible=True tracking_mm=0.387 success=False
+libero_10/00 81/285 feasible=True tracking_mm=0.695 success=False
+libero_10/00 101/285 feasible=True tracking_mm=0.390 success=False
+libero_10/00 121/285 feasible=True tracking_mm=0.436 success=False

@@ -20,7 +20,7 @@ import numpy as np
 
 from ...geometry import canonical_rotation_vector, rotation_matrix
 from ...tolerance.annotations import box_tolerance_frame
-from ...tolerance.frame import heading_code
+from ..tolerance_labels import DATASET_SCHEMA_VERSION, load_rotation_tolerance
 
 
 STATIC_ROOT = Path(__file__).with_name("static")
@@ -272,9 +272,11 @@ class DatasetCatalog:
                         "subtask_index": subtask_index,
                         "source_phase": name,
                         "stage_target_pose": stage.get("stage_target_pose", {}),
-                        "tolerance_frame_code": heading_code(rotation_matrix(
+                        "viewer_tolerance_rotation_matrix": box_tolerance_frame(rotation_matrix(
                             stage.get(
-                                "tolerance_frame_rotation_vector_base_rad",
+                                "stage_target_pose", {},
+                            ).get(
+                                "rotation_vector_base_rad",
                                 [0.0, 0.0, 0.0],
                             )
                         )).tolist(),
@@ -286,7 +288,7 @@ class DatasetCatalog:
                         "rotation_tolerance_profile": name,
                     })
 
-        # Current benchmark rollouts store stage truth and joint15 prediction
+        # Current benchmark rollouts store stage truth and policy prediction
         # per frame rather than the episode-level oracle. Build a
         # viewer-only annotation for every frame so the dataset inspector and
         # timeline can render changing model/EMA parameters without flattening
@@ -367,7 +369,7 @@ class DatasetCatalog:
             respect_runtime_axes = bool(bounds is not None)
             if not isinstance(bounds, list) or len(bounds) != 6:
                 bounds = descriptor.get("rotation_tolerance_rad")
-                bounds_source = "joint15_descriptor_not_applied"
+                bounds_source = "policy_tolerance_not_applied"
                 respect_runtime_axes = False
             if not isinstance(bounds, list) or len(bounds) != 6:
                 bounds = (
@@ -398,7 +400,7 @@ class DatasetCatalog:
                         target_matrix,
                     ).tolist(),
                 },
-                "tolerance_frame_code": heading_code(tolerance_matrix).tolist(),
+                "viewer_tolerance_rotation_matrix": tolerance_matrix.tolist(),
                 "rotation_tolerance_rad": bounds,
                 "rotation_tolerance_profile": phase,
                 "viewer_parameter_source": {
@@ -481,6 +483,11 @@ class DatasetCatalog:
             f"{record.relative_path}/{episode_path}/trajectory.json"
         )
         payload = _read_json(trajectory_path)
+        if payload.get("schema_version") == DATASET_SCHEMA_VERSION:
+            labels = load_rotation_tolerance(trajectory_path.parent, require_labels=False)
+            payload["tolerance_label_status"] = "unlabeled" if labels is None else "labeled"
+            for index, frame in enumerate(payload["trajectory"]):
+                frame["rotation_tolerance_rad"] = None if labels is None else labels[index].tolist()
         payload["dataset"] = {
             "relative_path": record.relative_path,
             "metadata": record.metadata,

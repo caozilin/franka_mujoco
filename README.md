@@ -34,9 +34,11 @@ motion cannot tilt tool Y out of the horizontal plane.
 Every mixed-mask constraint is evaluated in one chart about
 `R_ref,k = Q_s @ R_nom,k`, expressed in the current EMA-filtered tolerance
 frame. A Specific coordinate equals zero. A tolerant coordinate stays inside
-the EMA-filtered directional box; when the last accepted command is already
-outside a newly contracted box, only its violated side expands to that current
-coordinate, preventing further violation without imposing a recovery cost.
+the EMA-filtered directional box. Rotation of the tolerance frame never
+widens that box, even when a large release on one axis projects onto another.
+After an explicit contraction, an existing out-of-box command may recover
+within a temporary envelope capped by the previous effective bounds; that
+envelope can only shrink toward the requested limits.
 For supervision only, Grasp frames keep the `grasp` phase token while their
 first and second halves reference the standard Pre-grasp and Post-grasp
 annotations respectively; this does not alter zero-tolerance execution.
@@ -63,6 +65,11 @@ use `--ipopt-max-iterations 100 --ipopt-max-time 0.95`; defaults remain
 The former conditioning objective (`w_c`) is suspended: it is absent from the
 UI and maintained CLI, and maintained execution paths reject attempts to
 enable it. Its low-level implementation remains only for historical tests.
+Manual tolerance edits remain in effect across EXECUTE and nominal replanning.
+Pre-grasp and Post-grasp keep separate limits; each run starts with the edited
+Pre-grasp configuration. Ranged-axis, target, and frame edits are retained for
+their task and subtask during the UI session. Limits accept 0–180 degrees;
+zero makes that axis Specific. Invalid fields must be corrected before EXECUTE.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
@@ -73,6 +80,16 @@ the trajectory, 10 Hz controller, physics timestep, gripper speed, and solver
 budget stay identical to 1×. Use `--simulation-speed-scale 1` to start at 1×
 (`--teleop-speed-scale` is retained as an alias). The achieved playback rate
 depends on available computation; headless execution remains unthrottled.
+
+The live telemetry panel shows **Current σmin (velocity-normalized, full J)**
+at 10 Hz using the measured configuration: `sigma_min(Dx^-1 Jg Dq)`.
+`Dx = diag(0.15, 0.15, 0.15, π/4, π/4, π/4)` and `Dq` contains the robot's
+joint velocity limits (Panda: 2.175 rad/s for J1–J4, 2.61 for J5–J7).
+This dimensionless metric is not clipped to [0, 1]. Reference speeds are
+normalization scales, not added motion constraints. The display uses six
+decimal places and updates during Home hold independently of the optimizer.
+It shows the current-pose singular value; offline trajectory summaries take
+its minimum over time. Historical raw σmin values remain in separate fields.
 
 Headless smoke test:
 
@@ -95,6 +112,13 @@ During collection, idle source frames are removed before JSON and both videos
 are written, using the shared action/joint/gripper rule documented below. A
 separate exporter will map this synchronized source schema to LeRobot.
 
+Current collection uses schema 8.0: first record the base seven-action trajectory
+and both synchronized videos, then attach six-dimensional tolerance labels in
+`tolerance_labels.json`. No stage tolerance frame is stored. The optional label
+file is bound to the base trajectory by SHA-256 and can be populated through
+`annotate_dataset_tolerance.py` or the Bayesian-result adapter. See the
+[dataset format](tasktol/data/DATASET_FORMAT_ZH.md) for the two-step interface.
+
 See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
 ## OpenPI policy benchmark
@@ -110,9 +134,11 @@ Add `--tolerance dataset` to evaluate the same policy with dataset-equivalent or
 Pre-grasp/Post-grasp tolerance parameters; the default remains the traditional VLA
 baseline with no tolerance release.
 
-The `pi05_franka_mujoco_joint16` configuration additionally predicts a stage
-target, tolerance frame and rotational tolerance. Add `--tolerance policy`
-to use them. Without this flag the extra predictions are recorded for analysis
+The TaskTol policy interface returns `actions[H,7]` and six directional
+`rotation_tolerance[H,6]` values in radians. Add `--tolerance policy` to use
+the predicted bounds; the shared backend constructs the tolerance frame from
+the current action-integrated nominal EE orientation. Without this flag the
+extra predictions are recorded for analysis
 but control remains fully Specific, enabling a direct release on/off ablation
 with the same checkpoint. The exact server command is documented in
 [tasktol/benchmark/README.md](tasktol/benchmark/README.md).
@@ -191,7 +217,11 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## 标准评估指标
 
-控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
+速度目标的贝叶斯容差标注统一使用 `speed_best_complete_rollout_signed_release_peaks_v1`：先按整段速度选择已观测的最优合格容差盒（完整求解、通过原验收及5mm净空），再取**这一条完整闭环轨迹**中每个子任务、PRE/POST、各正负方向累计释放量的历史最大值作为训练标签。未释放方向为0，保持连续值，不取末帧、不取整、不把未用满的上限自动扩到30°。这不是跨搜索候选取最大值。
+
+标签文件的 `pre_caps_deg` / `post_caps_deg` 是实际释放峰值；`search_pre_caps_deg` / `search_post_caps_deg` 保留生成该轨迹的搜索上限。搜索检查点及选择报告中的原 `pre_caps_deg` / `post_caps_deg` 仍是执行输入，新标签放在 `tolerance_annotation` 中。先PRE=0标注POST、再固定POST搜索PRE的流程不变：固定的是原POST搜索上限，最终PRE/POST标签均从最后速度最优轨迹提取，不重新优化POST，也不以标签替换上限重跑。旧实验记录不自动覆盖。
+
+控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 经速度能力归一化后的最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
 
 ## Architecture
 

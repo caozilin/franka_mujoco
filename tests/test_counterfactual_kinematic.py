@@ -43,6 +43,9 @@ def test_kinematic_counterfactual_has_no_task_interaction() -> None:
         "actual_geometry_contact_distance_m <= 0"
     )
     assert result.domain_randomization["execution_mode"] == "kinematic"
+    angular=result.evaluation['sqp_rotation_release']
+    assert angular['whole_episode_release_deg'] is None  # Only an 8-frame prefix.
+    assert angular['subtasks'][0]['pregrasp']['samples']==8
 
 
 def test_unknown_execution_mode_is_rejected() -> None:
@@ -140,8 +143,13 @@ def test_table_contact_only_truncates_the_default_backend(continue_table):
         assert result.trajectory_kinematics['samples']==result.evaluation['planned_frames']
         assert result.evaluation['robot_table_clearance']['distribution']['minimum_m']==-.001
         assert result.evaluation['table_contact_count']>0
+        angular=result.evaluation['sqp_rotation_release']
+        assert angular['whole_episode_release_deg'] is not None
+        for stage in ('pregrasp','postgrasp'):
+            assert angular['subtasks'][0][stage]['samples']==result.evaluation['sqp_subtask_stage_release_sample_counts'][0][stage]
     else:
         assert result.evaluation['executed_frames']==0
+        assert result.evaluation['sqp_rotation_release']['whole_episode_release_deg'] is None
 
 
 def test_continuing_table_contacts_is_not_permitted_in_physics_or_without_recording():

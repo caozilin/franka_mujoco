@@ -1,0 +1,52 @@
+{
+  "date": "2026-10-20",
+  "profiles": [
+    {
+      "case": "final_libero_10_00",
+      "label": "新版默认",
+      "success": false,
+      "max_error_mm": 60.00563283059127
+    },
+    {
+      "case": "drift_no_native",
+      "label": "仅关闭 Native CCD",
+      "success": false,
+      "max_error_mm": 60.75235561343611
+    },
+    {
+      "case": "drift_no_multiccd",
+      "label": "仅关闭 MultiCCD",
+      "success": false,
+      "max_error_mm": 60.419069455508165
+    },
+    {
+      "case": "drift_legacy_collision",
+      "label": "关闭两项 CCD",
+      "success": false,
+      "max_error_mm": 61.43028138704629
+    },
+    {
+      "case": "drift_no_islands",
+      "label": "仅关闭约束岛分组",
+      "success": false,
+      "max_error_mm": 60.00556571524796
+    },
+    {
+      "case": "drift_old_warmstart",
+      "label": "仅恢复 forward 的旧 warmstart 更新",
+      "success": false,
+      "max_error_mm": 60.005628267015574
+    },
+    {
+      "case": "drift_legacy_combined",
+      "label": "CCD + 约束岛 + warmstart 组合恢复",
+      "success": false,
+      "max_error_mm": 21.10511591269702
+    }
+  ],
+  "sources": [
+    "https://mujoco.readthedocs.io/en/3.3.7/changelog.html#version-3-3-6-september-15-2025",
+    "https://mujoco.readthedocs.io/en/3.3.5/computation/#convex-collisions"
+  ],
+  "conclusion": "Solver history/islanding and collision settings affect the replay, but single-factor restoration did not fix it; combination reduced max error to about 21 mm without task success. Exact root implementation change remains unconfirmed."
+}

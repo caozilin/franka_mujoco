@@ -1,0 +1,35 @@
+{
+  "native_sources_identical": true,
+  "files": [
+    {
+      "path": "controllers/joint_pos.py",
+      "original_sha256": "7a8fab0200c499722e238e39a3735347bdc518138105e4d823490a9575071793",
+      "closed_loop_sha256": "7a8fab0200c499722e238e39a3735347bdc518138105e4d823490a9575071793",
+      "identical": true
+    },
+    {
+      "path": "controllers/base_controller.py",
+      "original_sha256": "61f99a2daeb4eb6e39bfb996d94c5a5689ef3bc771d030d070193ea56d6a8332",
+      "closed_loop_sha256": "61f99a2daeb4eb6e39bfb996d94c5a5689ef3bc771d030d070193ea56d6a8332",
+      "identical": true
+    },
+    {
+      "path": "environments/base.py",
+      "original_sha256": "60eab4afd3dc95b4ac4cf0659fb9afe6360161912a4ac6931efe86ce1e1de519",
+      "closed_loop_sha256": "60eab4afd3dc95b4ac4cf0659fb9afe6360161912a4ac6931efe86ce1e1de519",
+      "identical": true
+    },
+    {
+      "path": "robots/single_arm.py",
+      "original_sha256": "38237d7b68c876b413f0df811b135ca3b2fb91061c011696baab07db5e87fa14",
+      "closed_loop_sha256": "38237d7b68c876b413f0df811b135ca3b2fb91061c011696baab07db5e87fa14",
+      "identical": true
+    },
+    {
+      "path": "models/grippers/panda_gripper.py",
+      "original_sha256": "a3760a8fc4599fa6f79914304b82466f3c1bda1a945943ca693bb57f00dc59eb",
+      "closed_loop_sha256": "a3760a8fc4599fa6f79914304b82466f3c1bda1a945943ca693bb57f00dc59eb",
+      "identical": true
+    }
+  ]
+}

@@ -122,6 +122,9 @@ class RotationReleaseState:
         repr=False,
         compare=False,
     )
+    _accepted_step: RotationReleaseStep | None = field(
+        default=None, init=False, repr=False, compare=False,
+    )
 
     def reset(self) -> None:
         self.stage_key = None
@@ -129,6 +132,7 @@ class RotationReleaseState:
         self.stage_handoff_nominal_rotation = np.eye(3)
         self.accepted_rotation = np.eye(3)
         self.accepted_nominal_rotation = np.eye(3)
+        self._accepted_step = None
 
     def begin_stage(
         self,
@@ -155,6 +159,7 @@ class RotationReleaseState:
         self.stage_handoff_nominal_rotation = nominal.copy()
         self.accepted_rotation = optimized.copy()
         self.accepted_nominal_rotation = nominal.copy()
+        self._accepted_step = None
         if rotation_for_joint is not None:
             self.rotation_for_joint = rotation_for_joint
 
@@ -172,6 +177,7 @@ class RotationReleaseState:
         self.stage_handoff_nominal_rotation = anchor.copy()
         self.accepted_rotation = anchor.copy()
         self.accepted_nominal_rotation = anchor.copy()
+        self._accepted_step = None
 
     def prepare_cycle(
         self,
@@ -225,6 +231,38 @@ class RotationReleaseState:
             self.stage_handoff_nominal_rotation,
             frame,
         )
+        # A rotating chart can mix an accepted large Ry release into a tightly
+        # bounded Rx. That changes the required correction, not the hard box.
+        # Only an explicit contraction of the authored limits may temporarily
+        # admit the carried pose. A recovery envelope may shrink, never grow
+        # merely because the chart moved again on the next cycle.
+        effective_lower = lower.copy()
+        effective_upper = upper.copy()
+        previous = self._accepted_step
+        if previous is not None:
+            epsilon = 1.0e-12
+            relax_lower = (lower > previous.lower_limits + epsilon) | (
+                previous.effective_lower_limits < previous.lower_limits - epsilon
+            )
+            relax_upper = (upper < previous.upper_limits - epsilon) | (
+                previous.effective_upper_limits > previous.upper_limits + epsilon
+            )
+            effective_lower = np.where(
+                relax_lower,
+                np.minimum(
+                    lower,
+                    np.maximum(effective_box_baseline_error, previous.effective_lower_limits),
+                ),
+                lower,
+            )
+            effective_upper = np.where(
+                relax_upper,
+                np.maximum(
+                    upper,
+                    np.minimum(effective_box_baseline_error, previous.effective_upper_limits),
+                ),
+                upper,
+            )
         return RotationReleaseStep(
             nominal_rotation=nominal.copy(),
             stage_handoff_rotation=self.stage_handoff_rotation.copy(),
@@ -236,12 +274,8 @@ class RotationReleaseState:
             lower_limits=lower.copy(),
             upper_limits=upper.copy(),
             effective_box_baseline_error=effective_box_baseline_error.copy(),
-            effective_lower_limits=np.minimum(
-                lower, effective_box_baseline_error,
-            ),
-            effective_upper_limits=np.maximum(
-                upper, effective_box_baseline_error,
-            ),
+            effective_lower_limits=effective_lower,
+            effective_upper_limits=effective_upper,
             carried_rotation=carried_rotation.copy(),
             release_loss_reference_rotation=loss_reference.copy(),
         )
@@ -288,6 +322,7 @@ class RotationReleaseState:
             raise ValueError("Accepted rotation must have shape (3, 3)")
         self.accepted_rotation = accepted
         self.accepted_nominal_rotation = step.nominal_rotation.copy()
+        self._accepted_step = step
 
 
 __all__ = (

@@ -683,6 +683,58 @@ class StandFallenBottle:
                 ))
         return tuple(seeds)
 
+    def _grasp_positions(
+        self,
+        data: mujoco.MjData,
+        body_id: int,
+        local_min: np.ndarray,
+        local_max: np.ndarray,
+    ) -> tuple[np.ndarray, ...]:
+        """Return the fixed grasp templates independently of IK feasibility."""
+        radius = 0.5 * float(np.max(local_max[:2] - local_min[:2]))
+        deepest, shallowest = self.gripper_envelope.object_center_offset_range(radius)
+        offset_z = 0.5 * (deepest + shallowest)
+        if self.handles.spec.uid in ("xarm7", "ur5e"):
+            offset_z += 0.010
+        center = 0.5 * (local_min[:2] + local_max[:2])
+        positions = []
+        for fraction in _GRASP_AXIAL_FRACTIONS:
+            local_point = np.array((
+                center[0], center[1],
+                local_min[2] + fraction * (local_max[2] - local_min[2]),
+            ))
+            point = data.xpos[body_id] + data.xmat[body_id].reshape(3, 3) @ local_point
+            point[2] += offset_z
+            positions.append(point)
+        return tuple(positions)
+
+    def grasp_position(self, data: mujoco.MjData) -> np.ndarray:
+        """Expose the fixed grasp target for scene placement, even beyond reach."""
+        mujoco.mj_forward(self.model, data)
+        body_id = self._active_body(data)
+        local_min, local_max, _ = _bottle_local_geometry(self.model, body_id)
+        return self._grasp_positions(data, body_id, local_min, local_max)[0].copy()
+
+    @staticmethod
+    def _grasp_rotation(body_rotation: np.ndarray, sign: float) -> np.ndarray:
+        axis = body_rotation[:, 2].copy()
+        axis[2] = 0.0
+        axis /= max(float(np.linalg.norm(axis)), 1e-12)
+        up = np.array((0.0, 0.0, 1.0))
+        closing = np.cross(up, axis)
+        closing = sign * closing / np.linalg.norm(closing)
+        tool_x = np.cross(closing, -up)
+        tool_x /= np.linalg.norm(tool_x)
+        return np.column_stack((tool_x, closing, -up))
+
+    @staticmethod
+    def _release_body_position(local_min, local_max, table_top, table_bounds):
+        xy = np.mean(table_bounds, axis=1) + _UNIFIED_RELEASE_OFFSET_M
+        margin = 0.5 * float(np.max(local_max[:2] - local_min[:2])) + _TABLE_EDGE_MARGIN_M
+        if np.any(xy < table_bounds[:, 0] + margin) or np.any(xy > table_bounds[:, 1] - margin):
+            raise RuntimeError("Unified Adjust Bottle release point is off table")
+        return np.array((xy[0], xy[1], table_top - local_min[2]))
+
     def _fixed_grasp_branches(
         self,
         data: mujoco.MjData,
@@ -695,40 +747,15 @@ class StandFallenBottle:
     ) -> list[_GraspBranch]:
         body_position = data.xpos[body_id].copy()
         body_rotation = data.xmat[body_id].reshape(3, 3).copy()
-        bottle_axis = body_rotation[:, 2].copy()
-        bottle_axis[2] = 0.0
-        bottle_axis /= max(float(np.linalg.norm(bottle_axis)), 1e-12)
-        world_up = np.array((0.0, 0.0, 1.0))
-        base_closing = np.cross(world_up, bottle_axis)
-        base_closing /= np.linalg.norm(base_closing)
-        radius = 0.5 * float(np.max(local_max[:2] - local_min[:2]))
-        deepest, shallowest = self.gripper_envelope.object_center_offset_range(
-            radius,
-        )
-        gripper_offset_z = 0.5 * (deepest + shallowest)
-        if self.handles.spec.uid in ("xarm7", "ur5e"):
-            gripper_offset_z += 0.010
-        center_xy_local = 0.5 * (local_min[:2] + local_max[:2])
         branches: list[_GraspBranch] = []
         serial = 0
-        for fraction in _GRASP_AXIAL_FRACTIONS:
-            local_point = np.array((
-                center_xy_local[0],
-                center_xy_local[1],
-                local_min[2] + fraction * (local_max[2] - local_min[2]),
-            ))
-            point = body_position + body_rotation @ local_point
+        for point in self._grasp_positions(data, body_id, local_min, local_max):
             for sign in (1.0, -1.0):
                 if grasp_index is not None and serial != grasp_index:
                     serial += 1
                     continue
-                closing = sign * base_closing
-                tool_z = -world_up
-                tool_x = np.cross(closing, tool_z)
-                tool_x /= np.linalg.norm(tool_x)
-                grasp_rotation = np.column_stack((tool_x, closing, tool_z))
+                grasp_rotation = self._grasp_rotation(body_rotation, sign)
                 grasp_position = point.copy()
-                grasp_position[2] += gripper_offset_z
                 pregrasp_position = grasp_position.copy()
                 pregrasp_position[2] += _PREGRASP_CLEARANCE_M
                 lifted_position = grasp_position.copy()
@@ -812,23 +839,13 @@ class StandFallenBottle:
         *, placement_index: int | None = None,
     ) -> tuple[list[_PlacementCandidate], int]:
         del data
-        placement_xy = np.mean(table_bounds, axis=1) + _UNIFIED_RELEASE_OFFSET_M
-        radius = 0.5 * float(np.max(local_max[:2] - local_min[:2]))
-        edge_margin = radius + _TABLE_EDGE_MARGIN_M
-        if np.any(placement_xy < table_bounds[:, 0] + edge_margin) or np.any(
-            placement_xy > table_bounds[:, 1] - edge_margin
-        ):
-            raise RuntimeError("Unified Adjust Bottle release point is off table")
+        body_position = self._release_body_position(local_min, local_max, table_top, table_bounds)
+        placement_xy = body_position[:2].copy()
 
         candidates: list[_PlacementCandidate] = []
         sampled = 0
         serial = 0
         base_up = np.array((0.0, 0.0, 1.0))
-        body_position = np.array((
-            placement_xy[0],
-            placement_xy[1],
-            table_top - local_min[2],
-        ))
         body_above = body_position + np.array((0.0, 0.0, _TURN_CLEARANCE_M))
         for branch in branches:
             planner.set_carried_transform(
@@ -1379,6 +1396,19 @@ class StandFallenBottle:
         bottle_axis = data.xmat[body_id].reshape(3, 3)[:, 2]
         if abs(float(bottle_axis[2])) > 0.30:
             raise RuntimeError("Bottle must start fallen with a near-horizontal axis")
+
+        def infeasible(message):
+            error = PlanningInfeasibleError(message)
+            if candidate_index is not None:
+                body_rotation = data.xmat[body_id].reshape(3, 3)
+                grasp = self._grasp_rotation(body_rotation,
+                    1. if (candidate_index // 2) % 2 == 0 else -1.)
+                body_in_gripper = grasp.T @ body_rotation
+                place = axis_angle_matrix(np.array((0., 0., 1.)),
+                    _FINAL_BASE_YAWS_RAD[candidate_index % 2]) @ body_in_gripper.T
+                error.context["nominal_reference_rotations"] = (grasp, place)
+            return error
+
         table_geom, table_top, table_bounds = _table_geometry(
             self.model,
             data,
@@ -1402,7 +1432,7 @@ class StandFallenBottle:
             grasp_index=None if candidate_index is None else candidate_index // 2,
         )
         if not branches:
-            raise PlanningInfeasibleError("No fixed top-down bottle grasp passed CPU IK")
+            raise infeasible("No fixed top-down bottle grasp passed CPU IK")
         reachable_branches_before_rotation_rule = len(branches)
         rotation_preferred_branches = _select_rotation_efficient_grasp_branches(
             branches,
@@ -1422,13 +1452,13 @@ class StandFallenBottle:
             placement_index=None if candidate_index is None else candidate_index % 2,
         )
         if not candidates:
-            raise PlanningInfeasibleError("No placement candidate passed CPU filters")
+            raise infeasible("No placement candidate passed CPU filters")
         try:
             planned, rrt_attempted = self._select_rrt_candidate(planner, current_q, candidates)
         except RuntimeError as error:
             if str(error) != "CPU RRTConnect found no collision-free Adjust Bottle path":
                 raise
-            raise PlanningInfeasibleError(str(error)) from error
+            raise infeasible(str(error)) from error
         forced_branch_env = os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH")
         if forced_branch_env is not None:
             try:

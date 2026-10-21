@@ -46,40 +46,29 @@ class OpenPIWebsocketPolicy:
         actions = np.asarray(response[self.config.action_key], dtype=float)
         if actions.ndim == 1:
             actions = actions[None, :]
-        if actions.ndim != 2 or actions.shape[1] < 7:
-            raise ValueError("OpenPI actions must have shape [horizon, >=7]")
+        if actions.ndim != 2 or actions.shape[0] == 0 or actions.shape[1] != 7:
+            raise ValueError("OpenPI actions must have non-empty shape [horizon, 7]")
+        if not np.all(np.isfinite(actions)):
+            raise ValueError("OpenPI actions must be finite")
         result = dict(response)
-        result[self.config.action_key] = actions[:, :7]
-        if "stage_target_pose" in response:
-            raise KeyError(
-                "OpenPI returned obsolete 'stage_target_pose'; joint15 requires "
-                "'tolerance_frame_code'"
-            )
-        tolerance_keys = ("tolerance_frame_code", "rotation_tolerance")
-        present = [key in response for key in tolerance_keys]
-        if any(present) and not all(present):
-            missing = [key for key, exists in zip(tolerance_keys, present) if not exists]
-            raise KeyError(
-                "Incomplete OpenPI TaskTol output; missing " + ", ".join(missing)
-            )
-        if all(present):
-            result.pop("tolerance_frame", None)
-            columns_by_key = {
-                "tolerance_frame_code": 2,
-                "rotation_tolerance": 6,
-            }
-            for key in tolerance_keys:
-                value = np.asarray(response[key], dtype=float)
-                if value.ndim == 1:
-                    value = value[None, :]
-                columns = columns_by_key[key]
-                if value.shape != (actions.shape[0], columns):
-                    raise ValueError(
-                        f"OpenPI {key} must have shape [{actions.shape[0]}, {columns}]"
-                    )
-                if not np.all(np.isfinite(value)):
-                    raise ValueError(f"OpenPI {key} must be finite")
-                result[key] = value
+        result[self.config.action_key] = actions
+        for key in ("stage_target_pose", "tolerance_frame_code", "tolerance_frame"):
+            if key in response:
+                raise KeyError(
+                    f"OpenPI returned obsolete {key!r}; TaskTol requires only "
+                    "7D actions and 6D rotation_tolerance"
+                )
+        if "rotation_tolerance" in response:
+            value = np.asarray(response["rotation_tolerance"], dtype=float)
+            if value.ndim == 1:
+                value = value[None, :]
+            if value.shape != (actions.shape[0], 6):
+                raise ValueError(
+                    f"OpenPI rotation_tolerance must have shape [{actions.shape[0]}, 6]"
+                )
+            if not np.all(np.isfinite(value)):
+                raise ValueError("OpenPI rotation_tolerance must be finite")
+            result["rotation_tolerance"] = value
         return result
 
     def reset(self) -> None:

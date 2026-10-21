@@ -37,7 +37,9 @@ class RobotKinematics:
         self._data.qpos[self.handles.qpos_ids] = q
         mujoco.mj_forward(self.model, self._data)
         position = self._data.site_xpos[self.handles.ee_site_id].copy()
-        rotation = self._data.site_xmat[self.handles.ee_site_id].reshape(3, 3).copy()
+        rotation = self._data.site_xmat[self.handles.ee_site_id].reshape(3, 3) @ getattr(
+            self.handles, "ee_rotation_offset", np.eye(3),
+        )
         jac_pos = np.zeros((3, self.model.nv))
         jac_rot = np.zeros((3, self.model.nv))
         mujoco.mj_jacSite(self.model, self._data, jac_pos, jac_rot, self.handles.ee_site_id)

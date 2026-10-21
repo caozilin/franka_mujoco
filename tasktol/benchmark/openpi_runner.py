@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ..data.task_sets import short_training_tasks
 from ..policies.openpi.client import OpenPIClientConfig, OpenPIWebsocketPolicy
 from .catalog import (
     benchmark_only_tasks_for_robot,
@@ -57,15 +58,20 @@ WORKSPACE_BOUNDARY_GEOMETRY_TASKS = frozenset({
     "geometry_region_cylinder_lying",
     "box_to_narrow_box",
 })
+WORKSPACE_BOUNDARY_TASKS = frozenset(
+    task.task_id for _, task in short_training_tasks()
+)
 
 
 def _workspace_boundary_task_family(task: Any) -> str:
     task_key = task.directory.name
-    if task_key not in WORKSPACE_BOUNDARY_GEOMETRY_TASKS:
+    if task_key not in WORKSPACE_BOUNDARY_TASKS:
         raise ValueError(
-            f"Task {task_key!r} is not one of the 15 Geometric Basis "
+            f"Task {task_key!r} is not one of the 22 short training "
             "workspace-boundary tasks",
         )
+    if task_key not in WORKSPACE_BOUNDARY_GEOMETRY_TASKS:
+        return "contextual"
     if task_key.endswith("_to_narrow_box"):
         return "box"
     return "region" if task_key.startswith("geometry_region_") else "tray"
@@ -342,7 +348,7 @@ def _write_summary(
                     "seeded preset-demonstration target plus hard-coded "
                     "datasets/v1_tolerance_summary_v2.csv"
                     if config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
-                    else "OpenPI pi05_franka_mujoco_joint15 output"
+                    else "OpenPI 7D actions + 6D rotation_tolerance output"
                 )
             ),
             "environment_randomization": (
@@ -519,15 +525,15 @@ def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
         )
     if config.workspace_boundary:
         available = {task.directory.name: task for task in tasks}
-        missing = sorted(WORKSPACE_BOUNDARY_GEOMETRY_TASKS - available.keys())
+        missing = sorted(WORKSPACE_BOUNDARY_TASKS - available.keys())
         if missing:
             raise ValueError(
-                "Workspace-boundary suite is missing geometry tasks: "
+                "Workspace-boundary suite is missing short training tasks: "
                 + ", ".join(missing),
             )
         tasks = tuple(
             task for task in tasks
-            if task.directory.name in WORKSPACE_BOUNDARY_GEOMETRY_TASKS
+            if task.directory.name in WORKSPACE_BOUNDARY_TASKS
         )
 
     policy_metadata = _read_policy_server_metadata(config)

@@ -82,6 +82,7 @@ from ..tolerance.runtime import (
 )
 from ..tolerance.annotations import box_tolerance_frame
 from ..tolerance.frame import (
+    TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
     TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
     TOLERANCE_FRAME_MODES,
     heading_code,
@@ -200,6 +201,12 @@ class BenchmarkEnvironmentConfig:
         if self.tolerance_frame_mode not in TOLERANCE_FRAME_MODES:
             raise ValueError(
                 f"Unknown tolerance-frame mode: {self.tolerance_frame_mode}",
+            )
+        if self.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
+            # Policy output contains bounds only. The shared backend constructs
+            # the frame from each action-integrated nominal pose, as in the UI.
+            object.__setattr__(
+                self, "tolerance_frame_mode", TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
             )
         if self.scene_variant_index is not None and self.scene_variant_index < 0:
             raise ValueError("scene_variant_index must be non-negative")
@@ -762,17 +769,15 @@ class MuJoCoVLABenchmarkEnvironment:
         phase: ManipulationPhase,
         policy_step: PolicyStep,
     ) -> DecodedStagePrediction | None:
-        """Decode joint15 output only during Pre/Post stages."""
+        """Decode six policy tolerance bounds only during Pre/Post stages."""
         self._decoded_prediction = None
         if not policy_step.has_predicted_tolerance:
             return None
         if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             return None
-        assert policy_step.tolerance_frame_code is not None
         assert policy_step.rotation_tolerance_rad is not None
         self._decoded_prediction = self._prediction_decoder.decode(
             phase,
-            policy_step.tolerance_frame_code,
             policy_step.rotation_tolerance_rad,
         )
         return self._decoded_prediction
@@ -801,9 +806,8 @@ class MuJoCoVLABenchmarkEnvironment:
                 )
             ):
                 raise RuntimeError(
-                    "tolerance modes require tolerance_frame_code and "
-                    "rotation_tolerance from OpenPI; start "
-                    "the server with --policy.config=pi05_franka_mujoco_joint15"
+                    "policy tolerance mode requires 6D rotation_tolerance "
+                    "alongside 7D actions from the OpenPI output transform"
                 )
             stage = int(phase)
             if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
@@ -841,14 +845,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 stage_key = _orientation_semantic_key(
                     phase, self._active_subtask_index,
                 )
-                if self.config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE:
-                    tolerance_frame = box_tolerance_frame(target_rotation)
-                else:
-                    assert decoded_prediction is not None
-                    _, tolerance_frame = state.resolve_tolerance_frame_code(
-                        decoded_prediction.frame_code,
-                        stage_key=stage_key,
-                    )
+                tolerance_frame = box_tolerance_frame(target_rotation)
                 state.configure_stage(
                     stage,
                     target_rotation,
@@ -913,7 +910,7 @@ class MuJoCoVLABenchmarkEnvironment:
             "mode": self.config.tolerance_mode,
             "frame_mode": self.config.tolerance_frame_mode,
             "parameter_source": (
-                "joint15_descriptor_ema"
+                "policy_rotation_tolerance_ema"
                 if self.config.tolerance_mode
                 == TOLERANCE_MODE_POLICY_PREDICTED
                 else "hard_coded_v1_tolerance_summary_v2"
@@ -1046,9 +1043,8 @@ class MuJoCoVLABenchmarkEnvironment:
                 dt=TELEOP_DT,
             )
             if self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED:
-                # Joint15 predicts the tolerance frame and bounds, not an
-                # absolute stage target. The integrated VLA action remains
-                # the nominal rotation reference for this control cycle.
+                # The policy predicts only bounds. The integrated VLA action
+                # supplies the nominal reference and the backend derives its frame.
                 state.target = self.target.rotation.copy()
         self.gripper_closed = next_gripper_closed
         nominal_target_position = self.target.position.copy()
@@ -1132,9 +1128,6 @@ class MuJoCoVLABenchmarkEnvironment:
             "action": _array(action),
             "policy_task_tolerance_prediction": (
                 None if not policy_step.has_predicted_tolerance else {
-                    "tolerance_frame_code_raw": _array(
-                        policy_step.tolerance_frame_code,
-                    ),
                     "rotation_tolerance_rad_raw": _array(
                         policy_step.rotation_tolerance_rad,
                     ),
@@ -1152,12 +1145,6 @@ class MuJoCoVLABenchmarkEnvironment:
                             "alpha": (
                                 self._rotational_tolerance
                                 .tolerance_prediction_ema_alpha
-                            ),
-                            "tolerance_frame_code": _array(
-                                self._rotational_tolerance.tolerance_frame_code,
-                            ),
-                            "tolerance_frame_rotation_matrix": _array(
-                                self._rotational_tolerance.frame,
                             ),
                             "rotation_tolerance_rad": _array(
                                 np.column_stack((

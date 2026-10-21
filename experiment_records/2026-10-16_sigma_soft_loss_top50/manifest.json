@@ -1,0 +1,4817 @@
+{
+  "points": [
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 127,
+      "trajectory_complete": true,
+      "sigma_min": 0.10317306976095342,
+      "sigma_min_raw": 0.010545914426553057,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2658287075116935,
+      "acceleration_rad_s2": 0.5608309273877276,
+      "mY": 0.06317457010611,
+      "minimum_clearance_m": 0.055511364064714463,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 167,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.986449905202296,
+            0.000383202783535063,
+            16.907521331195515,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 79,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            3.3192183363815286,
+            29.999999957347228
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00127/trials/baseline_30.json",
+      "raw_trial_sha256": "4a7c39942172a2d8512b4a18c0e790be4ef3c75b57a403c75232b0daf54143f9",
+      "elapsed_seconds_this_invocation": 2.41061523299868,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00127/trials/baseline_30.json",
+      "previous_raw_sha256": "c00af08371c127494cfb550e1438e270d13032625243cf0d6546c95dec06b4d4",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00127/pair.json",
+      "source_pair_sha256": "c6d221b7f92e1db14645e5d9bf55ce0d38f7349d13e9f4991ee85ec3990c5ba7",
+      "rank": 1
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 827,
+      "trajectory_complete": true,
+      "sigma_min": 0.15170994997843945,
+      "sigma_min_raw": 0.015557558398337492,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.25419384746486184,
+      "acceleration_rad_s2": 0.47177781025815557,
+      "mY": 0.0698573365368073,
+      "minimum_clearance_m": 0.05445040457193251,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 168,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            17.665956480878076,
+            0.001828179984409486,
+            0.0,
+            21.901413601324222
+          ]
+        },
+        "postgrasp": {
+          "samples": 85,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.99999918514154,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00827/trials/baseline_30.json",
+      "raw_trial_sha256": "2a48853c184705e2491e7ef43f7830f692f2e417dfd3ace5a20477e9595cf876",
+      "elapsed_seconds_this_invocation": 8.859861532997456,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00827/trials/baseline_30.json",
+      "previous_raw_sha256": "347505b4e700ab43379c9274a1d9650b10806f0db74a323e23efbeae6428cc70",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00827/pair.json",
+      "source_pair_sha256": "78b864ccadfaf2eed30ea9ff11faddaf6e363d56d6c705db5f94555ff262a3ee",
+      "rank": 2
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 860,
+      "trajectory_complete": true,
+      "sigma_min": 0.16427331056282782,
+      "sigma_min_raw": 0.01679685705750443,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.26401228212325983,
+      "acceleration_rad_s2": 0.4931928466795742,
+      "mY": 0.06520045333532666,
+      "minimum_clearance_m": 0.07449680230935496,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 165,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.88939154455263,
+            0.0,
+            23.152593640869966,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 81,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.5994112659034628,
+            29.99999970189665
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00860/trials/baseline_30.json",
+      "raw_trial_sha256": "825e665f3c4bd5caac9c26fcbb5d0ef7475dc045423b6953ffdd9c5fc1a3c1a9",
+      "elapsed_seconds_this_invocation": 2.7043140649984707,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00860/trials/baseline_30.json",
+      "previous_raw_sha256": "a90a1185de9a0b1aa1c6f7ae2704a9f34294b9d5803eb6ae80849fd86735994b",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00860/pair.json",
+      "source_pair_sha256": "3d9a1afd4caf9a7aefbfda7e53d4d92793f4a22b978437e3f18a88c0de78e80e",
+      "rank": 3
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 213,
+      "trajectory_complete": true,
+      "sigma_min": 0.1758247792031494,
+      "sigma_min_raw": 0.017832245974576322,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2691552643176465,
+      "acceleration_rad_s2": 0.5117164810658648,
+      "mY": 0.066086581464045,
+      "minimum_clearance_m": 0.042231764598370636,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 172,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 56,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.999998851057455,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 85,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00213/555a65ad5c1f312b3eecf1776376c841ec7ed905941e1bb3cf00ec2b60b36523.json",
+        "entry_key": "555a65ad5c1f312b3eecf1776376c841ec7ed905941e1bb3cf00ec2b60b36523",
+        "selected_candidate_id": "grasp2_place0",
+        "feasible_candidates": 13,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.09720514062954,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 88.79975583998987,
+        "selected_score": 1.4472920385980792
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00213/trials/baseline_30.json",
+      "raw_trial_sha256": "7455117605be422291bab8d4317b11cb98e66829d0cb3bb0e632cc465bbc71f9",
+      "elapsed_seconds_this_invocation": 1.991737139000179,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00213/trials/baseline_30.json",
+      "previous_raw_sha256": "f7e6c68ffe0936e644c86a73411ea8f87e4b2a2b0a05b46436f6e23c842196ca",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00213/pair.json",
+      "source_pair_sha256": "8afcb1b31f61dd1c1edfffbaacd30020f7e8028dcd013de22fb8ab9745c4fa0c",
+      "rank": 4
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 697,
+      "trajectory_complete": true,
+      "sigma_min": 0.2212529725772633,
+      "sigma_min_raw": 0.022845012178425963,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2444907634904345,
+      "acceleration_rad_s2": 0.35938005179230503,
+      "mY": 0.0662038810534367,
+      "minimum_clearance_m": 0.05242846860080187,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 174,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.145690160301026,
+            0.0,
+            0.0,
+            21.44033413875697
+          ]
+        },
+        "postgrasp": {
+          "samples": 91,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.99999700507676,
+            4.653635914950756
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00697/trials/baseline_30.json",
+      "raw_trial_sha256": "3c1dfbcfc88e920c3181ba5eaa720866dc7d5a39398919d0ec59d28eacb27259",
+      "elapsed_seconds_this_invocation": 2.1022260729987465,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00697/trials/baseline_30.json",
+      "previous_raw_sha256": "fc1581d2fd8c8c3f8ff2720e32d38b42c8d331ae2c2e6bcbb0af476407dcade7",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00697/pair.json",
+      "source_pair_sha256": "2acff34af968e883deb5055faa812b0d3fd10bf7e60c6ff69c8a6477c8cebfbb",
+      "rank": 5
+    },
+    {
+      "task_id": "geometry_region_box_lying",
+      "task_name": "躺下长方体→白色区域",
+      "seed": 225,
+      "trajectory_complete": true,
+      "sigma_min": 0.23914883668386694,
+      "sigma_min_raw": 0.024140162760716198,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2460490544760702,
+      "acceleration_rad_s2": 0.3805054928820363,
+      "mY": 0.07985354736637919,
+      "minimum_clearance_m": 0.04384132353545467,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 186,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            22.323610132888106,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 102,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Box/panda/seed_00225/8fee04bba3518ebe97f3a3a22f235414241e332b704336102c9f8d46f9f4d609.json",
+        "entry_key": "8fee04bba3518ebe97f3a3a22f235414241e332b704336102c9f8d46f9f4d609",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 1,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.9227787688113014,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 39.79530110440724,
+        "selected_score": 1.3778965877110478
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_lying/seed_00225/trials/baseline_30.json",
+      "raw_trial_sha256": "3072d6d0dcb33e469c94e080e9da4e951c75a5a929f812737dff5fc04ae5610c",
+      "elapsed_seconds_this_invocation": 2.255653615000483,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_lying/seed_00225/trials/baseline_30.json",
+      "previous_raw_sha256": "c434eee8caefcb3615f3628e63ddcb9ddb1ca281a855794e23d9572487b8a104",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_lying/seed_00225/pair.json",
+      "source_pair_sha256": "34b0ad5930a9780a65c48af25aac83f7f352f35682495262dd6f62687965e7e4",
+      "rank": 6
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 17,
+      "trajectory_complete": true,
+      "sigma_min": 0.3117135588853273,
+      "sigma_min_raw": 0.0320403460368397,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2336483381142363,
+      "acceleration_rad_s2": 0.32142831389991755,
+      "mY": 0.06587520286214252,
+      "minimum_clearance_m": 0.07190994624598912,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 173,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 54,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            26.69865824120166,
+            0.0,
+            13.959562449970269,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 88,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.99998724343252
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00017/trials/baseline_30.json",
+      "raw_trial_sha256": "dfac278a83afdb3f190a3cb0f518f12db7f361e22972d8affb103190f2bb23cd",
+      "elapsed_seconds_this_invocation": 1.6706122510004207,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00017/trials/baseline_30.json",
+      "previous_raw_sha256": "eb4564164772e069995f1a1bb4b1ce5c1489ff287cff3f44a2ad5d1da19253a8",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00017/pair.json",
+      "source_pair_sha256": "fbbd05b9b460d035c9535375147f9a3d6b1ddb9f719e5de0a83e8e832197a945",
+      "rank": 7
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 422,
+      "trajectory_complete": true,
+      "sigma_min": 0.32030671925824983,
+      "sigma_min_raw": 0.03323426094533461,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.23815542437392315,
+      "acceleration_rad_s2": 0.43059265144058917,
+      "mY": 0.07815154123793039,
+      "minimum_clearance_m": 0.05403589574816581,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 150,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 51,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            13.316065067011127,
+            0.0,
+            0.0,
+            8.04002010581251
+          ]
+        },
+        "postgrasp": {
+          "samples": 68,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            22.591246719387733,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00422/trials/baseline_30.json",
+      "raw_trial_sha256": "1cfe9d53752460ff5311e705027919d3fa2c40f5189985cc3bc94c71125f669a",
+      "elapsed_seconds_this_invocation": 16.353147671001352,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00422/trials/baseline_30.json",
+      "previous_raw_sha256": "96a6f0c949fac0703afc1631b3a495a473257708e98e9b3d008e9894c41659b2",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00422/pair.json",
+      "source_pair_sha256": "1036c8decd04e9a5e0178c9345b796d3f288e1968b3fc3bca9b9954717ca76f6",
+      "rank": 8
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 586,
+      "trajectory_complete": true,
+      "sigma_min": 0.34707806841119787,
+      "sigma_min_raw": 0.03601256479300876,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.23333664050250105,
+      "acceleration_rad_s2": 0.27157788754875417,
+      "mY": 0.06188764181502228,
+      "minimum_clearance_m": 0.07334186934221654,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 177,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.999996383869014,
+            0.0,
+            0.0,
+            5.294559375197262
+          ]
+        },
+        "postgrasp": {
+          "samples": 93,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.991410374266163,
+            10.672891232099705
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00586/trials/baseline_30.json",
+      "raw_trial_sha256": "3a0f7c0085e81a07b16cd1f5a9f9d53a71c16ec3e98246c6f70af09ca4eb15aa",
+      "elapsed_seconds_this_invocation": 2.3551638429999002,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00586/trials/baseline_30.json",
+      "previous_raw_sha256": "0c21ed16c67a4ec0e7cb66a61ace67f635d8a9225ec107de422256b4d52b151e",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00586/pair.json",
+      "source_pair_sha256": "001f9932c6c6ff280777271d5869d0134d80f96783561db6ee22d9e1ad154ffc",
+      "rank": 9
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 800,
+      "trajectory_complete": true,
+      "sigma_min": 0.3806670427485233,
+      "sigma_min_raw": 0.039036525969183375,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2541275339244042,
+      "acceleration_rad_s2": 0.4392732309775188,
+      "mY": 0.06355837022753634,
+      "minimum_clearance_m": 0.07202254259636665,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 158,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.646692030660056,
+            0.0,
+            23.409241414875154,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 74,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.9049478633342141,
+            29.99999999915789
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00800/trials/baseline_30.json",
+      "raw_trial_sha256": "0a177318a16351872d36f4332e688c655000547bf38a23f36977f3946c229813",
+      "elapsed_seconds_this_invocation": 5.0518256799987284,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00800/trials/baseline_30.json",
+      "previous_raw_sha256": "76269dc23c7b4cb4b3f55b4be871e08c463019332636136d37bee7e6c0c1595b",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00800/pair.json",
+      "source_pair_sha256": "a06b707e4641f68ec188cb75d63ad95fa00163fd3452238d2ee94aa936b0bf16",
+      "rank": 10
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 724,
+      "trajectory_complete": true,
+      "sigma_min": 0.435497147081515,
+      "sigma_min_raw": 0.0441844271702119,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.24355421401482946,
+      "acceleration_rad_s2": 0.33029434990773954,
+      "mY": 0.0635619187227014,
+      "minimum_clearance_m": 0.07234228606942683,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 167,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.999999733138033,
+            0.0,
+            3.1077186114465776,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 83,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            7.3942543662306734,
+            16.061836104436296
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00724/trials/baseline_30.json",
+      "raw_trial_sha256": "cb4aa8ec070bb0126ba5efda017209a793b50a3fa2d8f73154e63a672cf45591",
+      "elapsed_seconds_this_invocation": 8.22655886299981,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00724/trials/baseline_30.json",
+      "previous_raw_sha256": "5ab1390a0894724a91e3da20635155c95ec928e8ec9a5a8e10b45a2f5fd40f03",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00724/pair.json",
+      "source_pair_sha256": "4dfc7667e5a7e1ddb02da74bd11790c4cc792bcf8f4b0f3b1a3e89be3df41c63",
+      "rank": 11
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 850,
+      "trajectory_complete": true,
+      "sigma_min": 0.439119267086923,
+      "sigma_min_raw": 0.045691295336089906,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21418069580236376,
+      "acceleration_rad_s2": 0.2473900014632644,
+      "mY": 0.07032405972575234,
+      "minimum_clearance_m": 0.07410019904257859,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 179,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 55,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            26.75184563546175,
+            0.0,
+            0.9981871998585228,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 93,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999998009833686
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00850/trials/baseline_30.json",
+      "raw_trial_sha256": "808b293dfb49cd6a0b36529a704882fc280f91259448b5a51ca86e68c12b25f0",
+      "elapsed_seconds_this_invocation": 2.9877986629981024,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00850/trials/baseline_30.json",
+      "previous_raw_sha256": "a04ea4ed1eb147d2a430dfd0a92172cc8c6dc9dce05fb45bd4f7c7c769d313a9",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00850/pair.json",
+      "source_pair_sha256": "0ea781a59e25443de862bf9fc82ceb98bc0641f764b96e9242aedb4c9081ca97",
+      "rank": 12
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 213,
+      "trajectory_complete": true,
+      "sigma_min": 0.45067771651937294,
+      "sigma_min_raw": 0.04704253540591572,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2270080559148031,
+      "acceleration_rad_s2": 0.2626050904820107,
+      "mY": 0.06665866235190382,
+      "minimum_clearance_m": 0.06226407104326337,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 170,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 54,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.427525980854366,
+            0.0,
+            7.808331333099917,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 85,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            18.758086445283933,
+            15.996602202834502
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00213/trials/baseline_30.json",
+      "raw_trial_sha256": "3913e814306d65deabe1b802bf197d56924064d3dcc5b78460fa864db9075da6",
+      "elapsed_seconds_this_invocation": 1.5616488560008293,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00213/trials/baseline_30.json",
+      "previous_raw_sha256": "45b2045fcaf7aa049c91cfdfaf61476566469da9e4861b80f6e2d0e6fb59ad06",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00213/pair.json",
+      "source_pair_sha256": "7b9108e5a11b75e2cde117f9e429b5ed997b1e0f5a2a24466c7ae18e672d32e3",
+      "rank": 13
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 534,
+      "trajectory_complete": true,
+      "sigma_min": 0.4544487194078519,
+      "sigma_min_raw": 0.047445160434420014,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22489897784100205,
+      "acceleration_rad_s2": 0.3019960840022772,
+      "mY": 0.07301640333291014,
+      "minimum_clearance_m": 0.074897388613135,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 174,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 60,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            19.474399889412872,
+            0.0,
+            0.0,
+            29.999997618344693
+          ]
+        },
+        "postgrasp": {
+          "samples": 83,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999998492974,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00534/trials/baseline_30.json",
+      "raw_trial_sha256": "f346b59d41cefb3919b3b4b03aef28387da224ddd05f5cab205c5f40d36c3729",
+      "elapsed_seconds_this_invocation": 1.6161027669986652,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00534/trials/baseline_30.json",
+      "previous_raw_sha256": "bc05e2fc51b596f0a421cc4f3c2ccbda4812f4a102550a46904001ddbafca32f",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00534/pair.json",
+      "source_pair_sha256": "2a4357eb7ffda707906cb48b2e8c021ca6c6a5c90944ae23d342fa6a80504715",
+      "rank": 14
+    },
+    {
+      "task_id": "geometry_region_box_lying",
+      "task_name": "躺下长方体→白色区域",
+      "seed": 32,
+      "trajectory_complete": true,
+      "sigma_min": 0.4608942247677141,
+      "sigma_min_raw": 0.04711210700290917,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.3183301365172456,
+      "acceleration_rad_s2": 0.38469723544613293,
+      "mY": 0.06576008566789898,
+      "minimum_clearance_m": 0.03393152764453544,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 180,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 55,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.99999942001381,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 94,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Box/panda/seed_00032/094d9ee26249c4e5474d4d31cf98a2103d17aac6f22244937d8a3d4de769b622.json",
+        "entry_key": "094d9ee26249c4e5474d4d31cf98a2103d17aac6f22244937d8a3d4de769b622",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 3,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 5.0004884439033805,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 134.07520250113913,
+        "selected_score": 1.6781560831431226
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_lying/seed_00032/trials/baseline_30.json",
+      "raw_trial_sha256": "be8adbe5e6ba89c342a8e1878d851cbc30b979352a8aa3fe748075020395aef7",
+      "elapsed_seconds_this_invocation": 2.1480648340002517,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_lying/seed_00032/trials/baseline_30.json",
+      "previous_raw_sha256": "e5294e96fd2585def6deff7bb89748740c9064d2fe8db3203ce561e053828114",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_lying/seed_00032/pair.json",
+      "source_pair_sha256": "148a9254271262190484a15ab2c6149055bbf321fac09cf12ab9526031032112",
+      "rank": 15
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 450,
+      "trajectory_complete": true,
+      "sigma_min": 0.4640645118045492,
+      "sigma_min_raw": 0.04828258676733727,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22425349827254304,
+      "acceleration_rad_s2": 0.3325045541736015,
+      "mY": 0.07687273605689161,
+      "minimum_clearance_m": 0.05422736085236701,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 158,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 54,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            19.995120624579023,
+            0.0,
+            16.981038467687895,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 73,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.9999999298338
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00450/trials/baseline_30.json",
+      "raw_trial_sha256": "941d184e4e87fbd0458fa156b72be3ad480012ea81f97e1f0ce286d05482edc0",
+      "elapsed_seconds_this_invocation": 18.883997774999443,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00450/trials/baseline_30.json",
+      "previous_raw_sha256": "4797e04b9355a7fb5c08dd4d82d265d14f5c2584432b9d904b6d05cf926c53db",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00450/pair.json",
+      "source_pair_sha256": "0efb4b9aa7894e3b62461c204e6ae4021a6cc20715928a4ead9e963e4837cd9f",
+      "rank": 16
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 668,
+      "trajectory_complete": true,
+      "sigma_min": 0.47571306697512766,
+      "sigma_min_raw": 0.04976585502923027,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.23194345350635562,
+      "acceleration_rad_s2": 0.30420488296647447,
+      "mY": 0.07254972120140943,
+      "minimum_clearance_m": 0.054634177536708635,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 176,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 55,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            23.21086107564256,
+            0.0,
+            29.981478555545255,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 90,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999851793326
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00668/trials/baseline_30.json",
+      "raw_trial_sha256": "df9186d82c7fcf31a8aa396dfd784aef3c39560c04a6cd4a83f819124f530df7",
+      "elapsed_seconds_this_invocation": 8.813213417997758,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00668/trials/baseline_30.json",
+      "previous_raw_sha256": "8588928a7fb80bd2e0137f2e0d81b989142d7b926e7fea6736ef721613fd4d82",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00668/pair.json",
+      "source_pair_sha256": "6183034a5b71ef8b8a8280a4848dfc8b4dc3bc4cb41414ac55db6882a7b928e3",
+      "rank": 17
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 151,
+      "trajectory_complete": true,
+      "sigma_min": 0.4831986589786071,
+      "sigma_min_raw": 0.0497787255047788,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21860871253662767,
+      "acceleration_rad_s2": 0.28624802255039755,
+      "mY": 0.07643545127060726,
+      "minimum_clearance_m": 0.04457503228385019,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 173,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 55,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            23.498650121199166,
+            0.00014101641432694736,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 87,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00151/e6abf0dc2edc11abe8189f4bdad6dd5637517958da1b54d24ff4d1237adcf3b7.json",
+        "entry_key": "e6abf0dc2edc11abe8189f4bdad6dd5637517958da1b54d24ff4d1237adcf3b7",
+        "selected_candidate_id": "grasp2_place3",
+        "feasible_candidates": 12,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.4551484453630965,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 65.67404679389836,
+        "selected_score": 1.2633899957295163
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00151/trials/baseline_30.json",
+      "raw_trial_sha256": "087803dc9d2dd42180e5aa91b89283f3c70ec89424d6ff3e2d896b33cb66db77",
+      "elapsed_seconds_this_invocation": 11.613495880999835,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00151/trials/baseline_30.json",
+      "previous_raw_sha256": "561ee13b8c394610e5b74adcbfb1975bd17ec46f03757472a1387cea4520b60a",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00151/pair.json",
+      "source_pair_sha256": "f7a5b0af1d36a1afb0fa3efcd886c5b9d4b4f8618fef23b9cb168c7ea2db5dcd",
+      "rank": 18
+    },
+    {
+      "task_id": "geometry_region_box_lying",
+      "task_name": "躺下长方体→白色区域",
+      "seed": 213,
+      "trajectory_complete": true,
+      "sigma_min": 0.4908765090196835,
+      "sigma_min_raw": 0.05152343704316726,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2573576651292091,
+      "acceleration_rad_s2": 0.31300376949242387,
+      "mY": 0.06842985187890037,
+      "minimum_clearance_m": 0.01223183290929808,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 175,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 59,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.999999413800825,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 85,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Box/panda/seed_00213/9aa78d3ca8d517872c67a36b07e9e177a35997042a842a34d1db66a8132e0ae1.json",
+        "entry_key": "9aa78d3ca8d517872c67a36b07e9e177a35997042a842a34d1db66a8132e0ae1",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 4,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.782036083589419,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 95.21883780697405,
+        "selected_score": 1.6059355365197672
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_lying/seed_00213/trials/baseline_30.json",
+      "raw_trial_sha256": "e5bd9586d01e271bd6f55adb2e5c35ec1053d1594d0e269dcd072bb63bc7512b",
+      "elapsed_seconds_this_invocation": 1.7236186370028008,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_lying/seed_00213/trials/baseline_30.json",
+      "previous_raw_sha256": "7a5bf3a17616d05a8d6899e2ef0eac2c996635732d6a0026bf1fe3c9c7cea121",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_lying/seed_00213/pair.json",
+      "source_pair_sha256": "71313e13e58652eac5b864e02b75ba4606d163223432f0bc3a27cfc7ce264428",
+      "rank": 19
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 151,
+      "trajectory_complete": true,
+      "sigma_min": 0.5078253317695313,
+      "sigma_min_raw": 0.05265502474663961,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.20901070017526313,
+      "acceleration_rad_s2": 0.2609392139251257,
+      "mY": 0.07682378399574095,
+      "minimum_clearance_m": 0.06471098101454131,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 171,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.861512173202488,
+            0.00033635246771509,
+            6.950470959772651,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 87,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.72702970609697,
+            0.24807502420249686
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00151/trials/baseline_30.json",
+      "raw_trial_sha256": "c7c1b6bbb2457c5986d7c30adcb929b264027edd2e900ddba84cdd8516d1a92f",
+      "elapsed_seconds_this_invocation": 2.0323291320019052,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00151/trials/baseline_30.json",
+      "previous_raw_sha256": "cb83cb8d247a829c8f9969108a94eb32f22a056a45d9ffb840fce371119653f8",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00151/pair.json",
+      "source_pair_sha256": "adf501b60e8feaef087192120eea63baf9be173de1de8623581fdc20614e24e7",
+      "rank": 20
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 403,
+      "trajectory_complete": true,
+      "sigma_min": 0.5185984957437021,
+      "sigma_min_raw": 0.05358681091745234,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.23398253787788276,
+      "acceleration_rad_s2": 0.3431210687101415,
+      "mY": 0.07413983291757141,
+      "minimum_clearance_m": 0.053482701040286955,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 152,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            22.87722415139911,
+            0.0,
+            20.786419327993798,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 69,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            4.30949174343617,
+            11.202015069157792
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00403/trials/baseline_30.json",
+      "raw_trial_sha256": "337e3869642d809a8af70f74b1975177978cc538be368a415a84204efe76abde",
+      "elapsed_seconds_this_invocation": 21.177699042000313,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00403/trials/baseline_30.json",
+      "previous_raw_sha256": "bcd106e650126a891ee545de8f4aee5148f427d57415d406859dfd5d37ae8587",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00403/pair.json",
+      "source_pair_sha256": "4fcf6063b544d23cbaa58a20560b5cc9994081039862d1b8d9873757484673f4",
+      "rank": 21
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 333,
+      "trajectory_complete": true,
+      "sigma_min": 0.5225395311160237,
+      "sigma_min_raw": 0.053496659941630456,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22020521313922414,
+      "acceleration_rad_s2": 0.3056910233355586,
+      "mY": 0.07346208535474735,
+      "minimum_clearance_m": 0.06277085222883716,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 158,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            26.02899579823478,
+            0.0,
+            2.730994148954996,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 75,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            18.66951861108048,
+            0.08990416130591872
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00333/trials/baseline_30.json",
+      "raw_trial_sha256": "221aaca8229ebe084e4f4c5666f16547a39576997692d45cefd681d2f4bbcda5",
+      "elapsed_seconds_this_invocation": 6.508607661999122,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00333/trials/baseline_30.json",
+      "previous_raw_sha256": "eb7fc0b22ef69aa8ad649bd8dd0b4d377e289a5548602f4a32f36c4c64008cc5",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00333/pair.json",
+      "source_pair_sha256": "3bb5e3fe09aab67509eff2fb21faab3293f94e771510974f06a3ab16867923f8",
+      "rank": 22
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 83,
+      "trajectory_complete": true,
+      "sigma_min": 0.527906568712018,
+      "sigma_min_raw": 0.05478416407853952,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2308054776395822,
+      "acceleration_rad_s2": 0.2834933818202976,
+      "mY": 0.06911642013070234,
+      "minimum_clearance_m": 0.04346876363023855,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 173,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 58,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.99999852717453,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 84,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00083/2cc64885f5eb0c87d9c5f5d841ad08c5fa90d8aad307aba0ded0d6d059889fc4.json",
+        "entry_key": "2cc64885f5eb0c87d9c5f5d841ad08c5fa90d8aad307aba0ded0d6d059889fc4",
+        "selected_candidate_id": "grasp2_place0",
+        "feasible_candidates": 13,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.71644871797405,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 43.81815976380335,
+        "selected_score": 1.5638768428422312
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00083/trials/baseline_30.json",
+      "raw_trial_sha256": "c2ee9d8fffcb8171eeeafb923b77b7ca996b917fa283246b74841d5b050eb46b",
+      "elapsed_seconds_this_invocation": 8.528821817002608,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00083/trials/baseline_30.json",
+      "previous_raw_sha256": "0854947ee5a46cdab9628ec127b111dc954749e19cc7a92399dfd93ae9e17a6b",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00083/pair.json",
+      "source_pair_sha256": "681a4d61b2eb1f6e261d4b8e1660c74d3891e8d59c65bcaee50a12928bb03cd8",
+      "rank": 23
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 572,
+      "trajectory_complete": true,
+      "sigma_min": 0.5313417490606308,
+      "sigma_min_raw": 0.055202421341046796,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22725191400128508,
+      "acceleration_rad_s2": 0.3292512750541536,
+      "mY": 0.07447095869801618,
+      "minimum_clearance_m": 0.054009247069226725,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 151,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            22.561944646723465,
+            0.0,
+            0.0,
+            17.03695919081995
+          ]
+        },
+        "postgrasp": {
+          "samples": 68,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            5.708370695168154,
+            6.681232443976232
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00572/trials/baseline_30.json",
+      "raw_trial_sha256": "18694e7aac323070a7c47b26042132b4520493f6e90a24a6229a611cd9d5f7a6",
+      "elapsed_seconds_this_invocation": 7.429814777999127,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00572/trials/baseline_30.json",
+      "previous_raw_sha256": "a26ab5d7fd4fe3265281c44b4aff151f6aae4c6de30281f4bf83cb3629035116",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00572/pair.json",
+      "source_pair_sha256": "19c9ac4b9f0b4b99b8a52818fe5d74bfe36d531173906863e69366e133452781",
+      "rank": 24
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 94,
+      "trajectory_complete": true,
+      "sigma_min": 0.5332174929479673,
+      "sigma_min_raw": 0.05621434868724084,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21322765979075778,
+      "acceleration_rad_s2": 0.2754077403521305,
+      "mY": 0.08021328178165,
+      "minimum_clearance_m": 0.04317718890853528,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 187,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            15.341336561010934,
+            0.47442322978571316,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 99,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00094/d8bbbaf3e55ce3b52fbcb79afc8067ea84609cd178880037c0a15e35f8051cea.json",
+        "entry_key": "d8bbbaf3e55ce3b52fbcb79afc8067ea84609cd178880037c0a15e35f8051cea",
+        "selected_candidate_id": "grasp3_place1",
+        "feasible_candidates": 12,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.72022077664384,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 99.72506307153476,
+        "selected_score": 1.3578017524553307
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00094/trials/baseline_30.json",
+      "raw_trial_sha256": "1fb84521a42149208d85bc2c85d55bfbc0bd6817adc85455f1d1973ac322180e",
+      "elapsed_seconds_this_invocation": 6.1991139499987185,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00094/trials/baseline_30.json",
+      "previous_raw_sha256": "ea6b320e4b595c584ca659569aa4e3ff2bad625876b655b369e6b52c13498f6b",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00094/pair.json",
+      "source_pair_sha256": "1792e8fc2087b42020c215134d32849423756f4c29c5297b36441af31d88d4ac",
+      "rank": 25
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 46,
+      "trajectory_complete": true,
+      "sigma_min": 0.5652556132460537,
+      "sigma_min_raw": 0.058884770776463896,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.23331465587745964,
+      "acceleration_rad_s2": 0.3277526187362092,
+      "mY": 0.08148334823096484,
+      "minimum_clearance_m": 0.07375128565011091,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 149,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 49,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            20.734628469604015,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 69,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00046/0f96f689990811a4ffc17a345baf40a5e89da0b55b65331b4639be00a1c66eb7.json",
+        "entry_key": "0f96f689990811a4ffc17a345baf40a5e89da0b55b65331b4639be00a1c66eb7",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 13,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.08830421994884,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 54.961952182193606,
+        "selected_score": 1.1456325842858097
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00046/trials/baseline_30.json",
+      "raw_trial_sha256": "ef58fc8918b1bbe899437c4f58a1709c445894aa46a1994550d676f012880339",
+      "elapsed_seconds_this_invocation": 1.2267185539967613,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00046/trials/baseline_30.json",
+      "previous_raw_sha256": "8b9e679cf8d30580594e3a1b829e6c4366497e669c3fd854d5754029f3df9641",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00046/pair.json",
+      "source_pair_sha256": "91fed70c4e8a7177c572bccae0d555a9667d049b74f12f1e828f7f303dad5aed",
+      "rank": 26
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 407,
+      "trajectory_complete": true,
+      "sigma_min": 0.5923639781866055,
+      "sigma_min_raw": 0.06277208507785853,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22892254711614246,
+      "acceleration_rad_s2": 0.2710499428824508,
+      "mY": 0.06949492247235761,
+      "minimum_clearance_m": 0.05360452698016892,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 162,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 56,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.47135284394333,
+            0.0,
+            18.50793949077142,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 75,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            6.534453408782278,
+            27.248129470898753
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00407/trials/baseline_30.json",
+      "raw_trial_sha256": "ddda9657d919941205d5a87f1ee4007d93e395ff90daa95eb990aa36cf0d33a3",
+      "elapsed_seconds_this_invocation": 7.439402421001432,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00407/trials/baseline_30.json",
+      "previous_raw_sha256": "1f87bbcda2444a9470e7e2ee4a83a478f13612afaa6d6f9f3a1974a8340ddcdc",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00407/pair.json",
+      "source_pair_sha256": "a8356e8a0278b4c850e3abd2d66fbca8b24999916f2e4643472711999bddf74d",
+      "rank": 27
+    },
+    {
+      "task_id": "geometry_region_box_lying",
+      "task_name": "躺下长方体→白色区域",
+      "seed": 94,
+      "trajectory_complete": true,
+      "sigma_min": 0.5968083022368275,
+      "sigma_min_raw": 0.0634139410588693,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2125554198618487,
+      "acceleration_rad_s2": 0.2605857018629466,
+      "mY": 0.07980943353481294,
+      "minimum_clearance_m": 0.0130453427545265,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 187,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            17.021836424486533,
+            0.07717460459070408,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 99,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Box/panda/seed_00094/0cb5d898c997656aecc6cb506917281f14d6836d372a1b7c992de8a4e578cfdf.json",
+        "entry_key": "0cb5d898c997656aecc6cb506917281f14d6836d372a1b7c992de8a4e578cfdf",
+        "selected_candidate_id": "grasp1_place0",
+        "feasible_candidates": 3,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.805341616517248,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 99.72506307153476,
+        "selected_score": 1.3804245056053968
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_lying/seed_00094/trials/baseline_30.json",
+      "raw_trial_sha256": "b32dc0cb4406046ed534eae741185b218384c1c5451daced68634d0f16557dd9",
+      "elapsed_seconds_this_invocation": 5.395461467996938,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_lying/seed_00094/trials/baseline_30.json",
+      "previous_raw_sha256": "edfe988f9ea57f6dc524a4a5acdfdf2d5a836cb0d07ae8812ef25e835a2d6f49",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_lying/seed_00094/pair.json",
+      "source_pair_sha256": "37226be0ad286428039d9e88f1499cc03c54bb5dff5bb7a8878559c1387d3228",
+      "rank": 28
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 32,
+      "trajectory_complete": true,
+      "sigma_min": 0.5990950605452104,
+      "sigma_min_raw": 0.062401646329790526,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.20327816253280784,
+      "acceleration_rad_s2": 0.25483302799904445,
+      "mY": 0.08049053968391079,
+      "minimum_clearance_m": 0.0542888930248447,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 178,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.57391743260984,
+            0.0012443858318012394,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 94,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00032/1c02ff390e5ab3adc728c25311f17fb0cb37a0999411ead6badca0ec1cc857f9.json",
+        "entry_key": "1c02ff390e5ab3adc728c25311f17fb0cb37a0999411ead6badca0ec1cc857f9",
+        "selected_candidate_id": "grasp1_place3",
+        "feasible_candidates": 12,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.370872607068207,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 66.60455225307894,
+        "selected_score": 1.2391979488895684
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00032/trials/baseline_30.json",
+      "raw_trial_sha256": "d7c35b681171d06fc5e9a515693751c1a00ce74aa905f05a11a25c0c66bf03c4",
+      "elapsed_seconds_this_invocation": 2.177704399000504,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00032/trials/baseline_30.json",
+      "previous_raw_sha256": "73bbfaefb27119c3b0ec3cf35dccc01de7859d130d98776cf0bc6347f462967d",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00032/pair.json",
+      "source_pair_sha256": "3e7d889a1b55c15226b90adb7d85e1f919e7ff824eb3fae932371f1de8ee010f",
+      "rank": 29
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 94,
+      "trajectory_complete": true,
+      "sigma_min": 0.6036547483397482,
+      "sigma_min_raw": 0.06429691312510687,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2063533989112634,
+      "acceleration_rad_s2": 0.2536439447811336,
+      "mY": 0.08155741740400503,
+      "minimum_clearance_m": 0.06324119390827576,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 187,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            14.156300751949438,
+            0.8148317788915325,
+            29.998999467102212,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 99,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999856394183
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00094/trials/baseline_30.json",
+      "raw_trial_sha256": "78381b0169b71a56ac7e62f95c3767bd8ab86a17b8aaea72044c77705b94b99b",
+      "elapsed_seconds_this_invocation": 2.568855011002597,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00094/trials/baseline_30.json",
+      "previous_raw_sha256": "14442f4b9518c5fc48e7848f754016b17e4c1b436e827f39232718c09918c3c5",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00094/pair.json",
+      "source_pair_sha256": "2039c90e18e68ac49b06551307a395e3953f5109779aef1dc83c56430a600ac5",
+      "rank": 30
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 505,
+      "trajectory_complete": true,
+      "sigma_min": 0.6046630219518893,
+      "sigma_min_raw": 0.06403293617129505,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.24315165672775776,
+      "acceleration_rad_s2": 0.29529313882650793,
+      "mY": 0.07035191821439932,
+      "minimum_clearance_m": 0.06377458627634869,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 182,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 55,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            28.595396013351458,
+            0.0,
+            0.0,
+            29.999996842628857
+          ]
+        },
+        "postgrasp": {
+          "samples": 96,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999997400631834,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00505/trials/baseline_30.json",
+      "raw_trial_sha256": "ef6a50d0c53c48bc15e4384af8c1076101c74d2f54baa3e02f566f51d1df580f",
+      "elapsed_seconds_this_invocation": 22.471763913999894,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00505/trials/baseline_30.json",
+      "previous_raw_sha256": "9d51917fd88c6834a8dbd964e139f256c2cc9d603cb80de7c30b679ab27ccb05",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00505/pair.json",
+      "source_pair_sha256": "ee68cb3cf7b7946db4f4884ea9063f42e01e29aeccff021d74651626a43d8935",
+      "rank": 31
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 103,
+      "trajectory_complete": true,
+      "sigma_min": 0.6064217351709196,
+      "sigma_min_raw": 0.06374683108415286,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2301218834959782,
+      "acceleration_rad_s2": 0.2411447982758047,
+      "mY": 0.08273001395842469,
+      "minimum_clearance_m": 0.07525896131067011,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 213,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 63,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            17.149253440679736,
+            1.7387357288941132,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 119,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00103/c60aabf83373bbc5d4c88b8076305402b94f0fcdbfbfd2781124fcb732d1a61a.json",
+        "entry_key": "c60aabf83373bbc5d4c88b8076305402b94f0fcdbfbfd2781124fcb732d1a61a",
+        "selected_candidate_id": "grasp3_place0",
+        "feasible_candidates": 10,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.699078747194751,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 27.05488103529187,
+        "selected_score": 1.5535866094580795
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00103/trials/baseline_30.json",
+      "raw_trial_sha256": "6e9e2cfea6a732417cc74715eec8d667548aa710ae1ef5bfa2e5678fd7326788",
+      "elapsed_seconds_this_invocation": 2.3309693549999793,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00103/trials/baseline_30.json",
+      "previous_raw_sha256": "7ecddcac5475cd0a7422e320d825072bee2ae527891bafb6df3b855b87e1645a",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00103/pair.json",
+      "source_pair_sha256": "5ed5b14127ee3ecca0a365598c72b1e71c60abdc84bb1d9159f39d1ac3bffc5b",
+      "rank": 32
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 564,
+      "trajectory_complete": true,
+      "sigma_min": 0.609613784633322,
+      "sigma_min_raw": 0.06346494203910978,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21143123738220207,
+      "acceleration_rad_s2": 0.26067222914787325,
+      "mY": 0.07657350116155909,
+      "minimum_clearance_m": 0.06283409882203794,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 162,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 51,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            22.424281420302524,
+            0.0,
+            0.0,
+            26.132684208235727
+          ]
+        },
+        "postgrasp": {
+          "samples": 80,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            27.998187480543805,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00564/trials/baseline_30.json",
+      "raw_trial_sha256": "31c41bc6a393d0e1024071bb509b2e626198ce4285b28285ef18bc361f18575a",
+      "elapsed_seconds_this_invocation": 4.852484620998439,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00564/trials/baseline_30.json",
+      "previous_raw_sha256": "8773aacb8ffe6092700f8dbe754dc4c656a964df9d19e425c059a9aa11e161e1",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00564/pair.json",
+      "source_pair_sha256": "51345df3741fab54b973b6cb1f3f7b68edfc539ad485a4ecbcba8cf6ca5bad52",
+      "rank": 33
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 616,
+      "trajectory_complete": true,
+      "sigma_min": 0.6231148669215995,
+      "sigma_min_raw": 0.052253951218833625,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2994229006513991,
+      "acceleration_rad_s2": 0.2821484205485819,
+      "mY": 0.061661031388455106,
+      "minimum_clearance_m": 0.05445671671694252,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 268,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 89,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            15.207201549929119,
+            0.0,
+            29.999999995043346
+          ]
+        },
+        "postgrasp": {
+          "samples": 148,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999997157346,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00616/trials/baseline_30.json",
+      "raw_trial_sha256": "c0722d1d3c9ffc0b39778458b89560f4beb6c414ba0d512494b10185beecd84c",
+      "elapsed_seconds_this_invocation": 2.6211404830028187,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00616/trials/baseline_30.json",
+      "previous_raw_sha256": "1ae63e28f48533947980ee9917a445111ef6b6ab8cfd2f922fb044dabb0c23b1",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00616/pair.json",
+      "source_pair_sha256": "9c13d3da00e94daffb5500d5591b4a3841faeacc88b9aa186efa5a37f752fca1",
+      "rank": 34
+    },
+    {
+      "task_id": "geometry_region_box_lying",
+      "task_name": "躺下长方体→白色区域",
+      "seed": 30,
+      "trajectory_complete": true,
+      "sigma_min": 0.6302827308672526,
+      "sigma_min_raw": 0.07571644860558686,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.3349352244630108,
+      "acceleration_rad_s2": 0.5188081286165828,
+      "mY": 0.055380008056542564,
+      "minimum_clearance_m": 0.013705628137410497,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 158,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 60,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            24.51701341956977,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 67,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Box/panda/seed_00030/1a0b02fe72f809097bfb3966ccc315becce88da005a8ce659510f940fb36a171.json",
+        "entry_key": "1a0b02fe72f809097bfb3966ccc315becce88da005a8ce659510f940fb36a171",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 3,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.5919501302057055,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 169.46481631958426,
+        "selected_score": 1.6218150824008275
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_lying/seed_00030/trials/baseline_30.json",
+      "raw_trial_sha256": "976b364db12803bac68b9e8a727dc8c0e46cb816c099227341fa601072e58aed",
+      "elapsed_seconds_this_invocation": 1.4078068589988106,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_lying/seed_00030/trials/baseline_30.json",
+      "previous_raw_sha256": "2afcb79f06d9f56d8c992e8a0633f5b2ca2ca21546a320dd7e583ee159467a26",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_lying/seed_00030/pair.json",
+      "source_pair_sha256": "80cf74fd841482853e27e873fe04b4b160621463d3c630a5311d72a4bd6da54b",
+      "rank": 35
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 202,
+      "trajectory_complete": true,
+      "sigma_min": 0.6350257555533165,
+      "sigma_min_raw": 0.06568183009601147,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22247397823092208,
+      "acceleration_rad_s2": 0.2696147287961019,
+      "mY": 0.06919471657837671,
+      "minimum_clearance_m": 0.05234199817824881,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 174,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.99999919255133,
+            0.0,
+            0.0,
+            18.638453175225393
+          ]
+        },
+        "postgrasp": {
+          "samples": 86,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.99999999356274,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00202/trials/baseline_30.json",
+      "raw_trial_sha256": "b0a1dd5750375abbf9c1a27eb2ab20f2fb71fda48b6f496f12e323ff9441cf09",
+      "elapsed_seconds_this_invocation": 4.047710996997921,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00202/trials/baseline_30.json",
+      "previous_raw_sha256": "022c8230f783dadd74dd7e799d7a6524fa9d2488dc1a2095a537d976f00d2100",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00202/pair.json",
+      "source_pair_sha256": "2be95982e649f2c89e010bff6df51f88d230c9d842bb2d85b505d692db512903",
+      "rank": 36
+    },
+    {
+      "task_id": "geometry_region_cylinder_lying",
+      "task_name": "躺下圆柱→白色区域",
+      "seed": 32,
+      "trajectory_complete": true,
+      "sigma_min": 0.6429155078673946,
+      "sigma_min_raw": 0.06735584351081257,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.26883389340620123,
+      "acceleration_rad_s2": 0.29678095433195867,
+      "mY": 0.075231724369632,
+      "minimum_clearance_m": -0.00891508872996194,
+      "clearance_status": "table_contact_or_penetration",
+      "annotation_success": false,
+      "reason": "robot_table_clearance",
+      "frames": 183,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        30.0,
+        30.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        30.0,
+        30.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            24.951408448259116,
+            29.999999976623698,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 95,
+          "peak_directional_deg": [
+            29.999999996499497,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Cylinder/panda/seed_00032/5c27d7915f96d3879b2a89ff940115ce9c38d119dd0341767d3836a97e6e7dda.json",
+        "entry_key": "5c27d7915f96d3879b2a89ff940115ce9c38d119dd0341767d3836a97e6e7dda",
+        "selected_candidate_id": "grasp0_place0",
+        "feasible_candidates": 3,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 5.106411963345197,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 134.07520250113913,
+        "selected_score": 1.6991174844705088
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_lying/seed_00032/trials/baseline_30.json",
+      "raw_trial_sha256": "2943ffee21d0bc4a208c0f60569f11c3c3c6ca46f0a659421722fed7aab2c2d4",
+      "elapsed_seconds_this_invocation": 2.1183738639992953,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_lying/seed_00032/trials/baseline_30.json",
+      "previous_raw_sha256": "b3a2c53ac1169a23212016e0e6e04e523f2eec84f3f67edb4df6b1b72382e17a",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_lying/seed_00032/pair.json",
+      "source_pair_sha256": "68c1f6668d20060960a294cb65b806fbb9f9f45835506bae2feefcfed56b203a",
+      "rank": 37
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 121,
+      "trajectory_complete": true,
+      "sigma_min": 0.6447554140229748,
+      "sigma_min_raw": 0.06923407352690547,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.20717717050858328,
+      "acceleration_rad_s2": 0.210110271699636,
+      "mY": 0.07541364149213037,
+      "minimum_clearance_m": 0.07342703132651296,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 191,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            25.686092300946754,
+            0.0,
+            18.345052719939076,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 107,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999791100308
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00121/trials/baseline_30.json",
+      "raw_trial_sha256": "c38bf8b6c6ff89a704dcedf55689ebc0bf358e9f3e7c2cefde2029a491a70461",
+      "elapsed_seconds_this_invocation": 2.7131451179993746,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00121/trials/baseline_30.json",
+      "previous_raw_sha256": "fa85573aff0c81001c3202e27a10f8fe93050cbe9abaa9c584720fa8e9a9f2a3",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00121/pair.json",
+      "source_pair_sha256": "585be6667c305b05eb32060ac253bf0e80c1aba2c19ab465482424faec5ddd0b",
+      "rank": 38
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 554,
+      "trajectory_complete": true,
+      "sigma_min": 0.6473407838625804,
+      "sigma_min_raw": 0.06905336258777109,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.20180864000601811,
+      "acceleration_rad_s2": 0.24617723482225887,
+      "mY": 0.0809354877704543,
+      "minimum_clearance_m": 0.05395862764777015,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 174,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            17.191441171992267,
+            0.0,
+            24.480446414445186,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 91,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999815923303
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00554/trials/baseline_30.json",
+      "raw_trial_sha256": "1082c730b78db7373c0cb6086015f7c33cb5138224271641ee59316f8084bccb",
+      "elapsed_seconds_this_invocation": 9.779404184999294,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00554/trials/baseline_30.json",
+      "previous_raw_sha256": "afa43a75256bb8ab837aa32a8b8c3f599b3352a3d8e1f9503e4cdf98f2af558b",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00554/pair.json",
+      "source_pair_sha256": "b48baaf813ea4faaa661d263bb60cf195d81db5b086587bb829b1b0c4ed2d2fa",
+      "rank": 39
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 525,
+      "trajectory_complete": true,
+      "sigma_min": 0.6489068593540555,
+      "sigma_min_raw": 0.06796310052008045,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21097880949759137,
+      "acceleration_rad_s2": 0.26276184656277674,
+      "mY": 0.0784206931787801,
+      "minimum_clearance_m": 0.07517177181048285,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 161,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            20.73812781107595,
+            0.0,
+            27.704871403228633,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 78,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            25.32424333029243
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00525/trials/baseline_30.json",
+      "raw_trial_sha256": "219218559f9facc71541e302f2a965b935987fc96538cc9d6c1a3688054022d2",
+      "elapsed_seconds_this_invocation": 5.147119440000097,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00525/trials/baseline_30.json",
+      "previous_raw_sha256": "f72d270f5f06c4418a2d1b0bd0e85ca6733e7980b1bb42e83464c36639b3bb8e",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00525/pair.json",
+      "source_pair_sha256": "3e94283ebaab5019e85e1ff599b302bf51b32ae4910f21d81be693ffc012657a",
+      "rank": 40
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 634,
+      "trajectory_complete": true,
+      "sigma_min": 0.6754056225849233,
+      "sigma_min_raw": 0.06972362470991814,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21397542338156503,
+      "acceleration_rad_s2": 0.2789262870196498,
+      "mY": 0.07416274980270404,
+      "minimum_clearance_m": 0.0628606307957219,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 156,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            28.529872662802646,
+            0.0,
+            0.0,
+            7.618473777391044
+          ]
+        },
+        "postgrasp": {
+          "samples": 72,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            2.6744428642845333,
+            8.767792327788563
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00634/trials/baseline_30.json",
+      "raw_trial_sha256": "6a062748e4d6100dfbd6311302b1875752db027fa78c9af712ba2b2883011713",
+      "elapsed_seconds_this_invocation": 1.4172584430016286,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00634/trials/baseline_30.json",
+      "previous_raw_sha256": "01ee12c50d06bd9dac533e865467b81272df4af87ebab5ee1f9370b33867b923",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00634/pair.json",
+      "source_pair_sha256": "d296a03d73351687f2a3ebaef68af055b515b36fd671a6fea6025f50ef1cbcb2",
+      "rank": 41
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 93,
+      "trajectory_complete": true,
+      "sigma_min": 0.6845117859307264,
+      "sigma_min_raw": 0.07415164643918273,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.19300762029387758,
+      "acceleration_rad_s2": 0.2307564340006921,
+      "mY": 0.08578487442067205,
+      "minimum_clearance_m": 0.0542293745129412,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 184,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            8.626367425973124,
+            0.0883424518955395,
+            0.0,
+            19.929783860393236
+          ]
+        },
+        "postgrasp": {
+          "samples": 100,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999927734162,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00093/trials/baseline_30.json",
+      "raw_trial_sha256": "7a19c17cf4907e5f038196451071b8b1eb4240d14c56c076eec1f026709e8abe",
+      "elapsed_seconds_this_invocation": 2.5659721289994195,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00093/trials/baseline_30.json",
+      "previous_raw_sha256": "b85a9092dee6e128fea6b6c61078c50de9af314938aebbcaa31ce1c08eb0f078",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00093/pair.json",
+      "source_pair_sha256": "9c4ffaede09e6f273bf9e8c06c582086aee59daff540ff5e820a7ea692a052ff",
+      "rank": 42
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 729,
+      "trajectory_complete": true,
+      "sigma_min": 0.6900414321408016,
+      "sigma_min_raw": 0.07177692595007142,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2121323282843282,
+      "acceleration_rad_s2": 0.25927021093645153,
+      "mY": 0.07536322968197488,
+      "minimum_clearance_m": 0.07292998043329402,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 160,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 52,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            26.63573094527482,
+            0.0,
+            0.0,
+            21.99027695310904
+          ]
+        },
+        "postgrasp": {
+          "samples": 77,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            24.663829180621537,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00729/trials/baseline_30.json",
+      "raw_trial_sha256": "db375c8497e953baa4c1428b8e807625da871f0b286b78f920a998b694b153aa",
+      "elapsed_seconds_this_invocation": 3.2261632999980066,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00729/trials/baseline_30.json",
+      "previous_raw_sha256": "5af059863459f4983471f1e5ee65cded4e7c9d54ab64ee25b621e71bd49e2cfe",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00729/pair.json",
+      "source_pair_sha256": "9da4dd2e7d015dc0a48d94fc014ed130451135f43f099153b3a994c73553cfb5",
+      "rank": 43
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 355,
+      "trajectory_complete": true,
+      "sigma_min": 0.6903025212326578,
+      "sigma_min_raw": 0.07474797314371079,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.22483292475983838,
+      "acceleration_rad_s2": 0.23590224044268845,
+      "mY": 0.07682041685372326,
+      "minimum_clearance_m": 0.05467329354772166,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 209,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 61,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            20.144312875051227,
+            0.0,
+            0.0,
+            29.99999944479297
+          ]
+        },
+        "postgrasp": {
+          "samples": 117,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999804623688,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00355/trials/baseline_30.json",
+      "raw_trial_sha256": "69c9176d6825e7c9cd601168baf37ad8f5e757877360e3caa2a4ba455a7a7f89",
+      "elapsed_seconds_this_invocation": 4.354360838999128,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00355/trials/baseline_30.json",
+      "previous_raw_sha256": "776f9e1a5b00cff96e0e12ee92614aeb24034a992cbfb3caf80e9d1d13df3df1",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00355/pair.json",
+      "source_pair_sha256": "2d128c5f35f16336b63a629a38dc15b0b7d81ecd978369c353e272abeabda3d3",
+      "rank": 44
+    },
+    {
+      "task_id": "geometry_region_box_upright",
+      "task_name": "竖直长方体→白色区域",
+      "seed": 50,
+      "trajectory_complete": true,
+      "sigma_min": 0.6911926794069062,
+      "sigma_min_raw": 0.07243496894295079,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2562895335056597,
+      "acceleration_rad_s2": 0.34802170358769535,
+      "mY": 0.06769323439158917,
+      "minimum_clearance_m": 0.04368794033397605,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 159,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 58,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            29.999999951145092,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 70,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Upright_Box/panda/seed_00050/cfffd05f18bc5f6e823d6089a49270463600639ee36db1763c3dbc23b4950e6e.json",
+        "entry_key": "cfffd05f18bc5f6e823d6089a49270463600639ee36db1763c3dbc23b4950e6e",
+        "selected_candidate_id": "grasp3_place0",
+        "feasible_candidates": 12,
+        "candidate_count": 16,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 4.104669719237256,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 62.72830121532739,
+        "selected_score": 1.4340849809143403
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_box_upright/seed_00050/trials/baseline_30.json",
+      "raw_trial_sha256": "cc50167d655e03b9d4bd90c8806dc796bff729e81ea01b9023928c5936d502fa",
+      "elapsed_seconds_this_invocation": 1.339699356998608,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_box_upright/seed_00050/trials/baseline_30.json",
+      "previous_raw_sha256": "b8121d133ec423b63372b797ef95b01e224411393293cde70c3132c16ece74f4",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_box_upright/seed_00050/pair.json",
+      "source_pair_sha256": "8a0957b9cb1b602557ccca72bf48ebf2ad926fa10d4f7334dc4f48a466560c66",
+      "rank": 45
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 32,
+      "trajectory_complete": true,
+      "sigma_min": 0.6967460016502001,
+      "sigma_min_raw": 0.07390956776747219,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.1921758073046705,
+      "acceleration_rad_s2": 0.22492518488052038,
+      "mY": 0.08129849105752819,
+      "minimum_clearance_m": 0.05435894221190507,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 178,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 53,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            20.77698698473276,
+            0.0014268880857379756,
+            0.0,
+            5.323462107120242
+          ]
+        },
+        "postgrasp": {
+          "samples": 94,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.99999985651881,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00032/trials/baseline_30.json",
+      "raw_trial_sha256": "ab7b7c313467aa30017068248fb3b359f8b453c9b3da75334b0924993e71fa62",
+      "elapsed_seconds_this_invocation": 1.3696633230028965,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00032/trials/baseline_30.json",
+      "previous_raw_sha256": "426d6c34a1d8a608a624b14c65a1a9cc8b1f5377ffb2992ad0e969a6ce85f6f8",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00032/pair.json",
+      "source_pair_sha256": "a3048f9f52174e3120fd14668e0852acf44c871384a395b6a9cbd9a53030f3b6",
+      "rank": 46
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 400,
+      "trajectory_complete": true,
+      "sigma_min": 0.7052961290473582,
+      "sigma_min_raw": 0.07663927777420795,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2139670170497603,
+      "acceleration_rad_s2": 0.2862857274572003,
+      "mY": 0.08302979817947706,
+      "minimum_clearance_m": 0.055593280142993584,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 149,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            5.306414729680944,
+            1.8260528828460605,
+            0.0,
+            29.983834991498952
+          ]
+        },
+        "postgrasp": {
+          "samples": 61,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.4179394978942284,
+            12.713103114087854
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00400/trials/baseline_30.json",
+      "raw_trial_sha256": "18cd1f0194652ed7adeeaa7760df7e4f9dd746acd223ceb02d3510a9433d51ab",
+      "elapsed_seconds_this_invocation": 13.896693664002669,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00400/trials/baseline_30.json",
+      "previous_raw_sha256": "92db57d82e1b0c964a0083f7d4eaee20851666fc64ef224dd2c080dea5c7aa0e",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00400/pair.json",
+      "source_pair_sha256": "69c557b4481b020d5ae3abf4d688819696f03e3b376fcb0aa041b995ec32d8aa",
+      "rank": 47
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 390,
+      "trajectory_complete": true,
+      "sigma_min": 0.709188071133553,
+      "sigma_min_raw": 0.0771556656317662,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.21879222918705724,
+      "acceleration_rad_s2": 0.24731609420056416,
+      "mY": 0.07886231591722152,
+      "minimum_clearance_m": 0.05584640729644408,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 210,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 73,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            7.2092668580247965,
+            3.0195125815000305,
+            0.0,
+            29.999999851704523
+          ]
+        },
+        "postgrasp": {
+          "samples": 106,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.999999947870975,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00390/trials/baseline_30.json",
+      "raw_trial_sha256": "8b9dd3813e8faa259fba26e628888f2386ce88098e6fbcda378686adb2106e3f",
+      "elapsed_seconds_this_invocation": 18.474924587000714,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00390/trials/baseline_30.json",
+      "previous_raw_sha256": "5957f39c998e45772a7c362b1c48ee700e459aa07bf241b533e3510d539de37f",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00390/pair.json",
+      "source_pair_sha256": "2f8e9badd71be1f805fb25ac716b0c15f6654468f8d0a8db8e1fb1ba05764c82",
+      "rank": 48
+    },
+    {
+      "task_id": "geometry_region_cylinder_lying",
+      "task_name": "躺下圆柱→白色区域",
+      "seed": 25,
+      "trajectory_complete": true,
+      "sigma_min": 0.7102794949198195,
+      "sigma_min_raw": 0.07585920916826543,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.1950680248776746,
+      "acceleration_rad_s2": 0.20971485225876682,
+      "mY": 0.07452401502448318,
+      "minimum_clearance_m": -0.0005763932495812529,
+      "clearance_status": "table_contact_or_penetration",
+      "annotation_success": false,
+      "reason": "robot_table_clearance",
+      "frames": 184,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        30.0,
+        30.0,
+        30.0,
+        30.0,
+        0.0,
+        0.0
+      ],
+      "post_caps_deg": [
+        30.0,
+        30.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 59,
+          "peak_directional_deg": [
+            1.7014896155208992,
+            0.1301018229253234,
+            29.99989557678949,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 94,
+          "peak_directional_deg": [
+            4.722759522320945,
+            29.999999994794162,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": {
+        "path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/nominal_plan_table/v5/Geometry_Region_-_Lying_Cylinder/panda/seed_00025/1e2bfcd636f0df99205ef0ccd2e74cb68bb01de34b4be0bb12c05d5e207624ab.json",
+        "entry_key": "1e2bfcd636f0df99205ef0ccd2e74cb68bb01de34b4be0bb12c05d5e207624ab",
+        "selected_candidate_id": "grasp1_place0",
+        "feasible_candidates": 2,
+        "candidate_count": 4,
+        "selection_metric": "log_joint_travel_plus_rotation",
+        "selected_total_joint_travel_rad": 3.9498279072839693,
+        "rotation_score_policy": {
+          "power": 1.5,
+          "scale_deg": 180.0,
+          "travel_floor_rad": 1e-12,
+          "weight": 0.10674311180193222
+        },
+        "selected_rotation_deg": 53.47083991454765,
+        "selected_score": 1.3909545119830748
+      },
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_lying/seed_00025/trials/baseline_30.json",
+      "raw_trial_sha256": "6415894cda73a8f41f475aa853a4dc40500f74f94a84ad8eb63e3eb94f914857",
+      "elapsed_seconds_this_invocation": 1.6812395179986197,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_lying/seed_00025/trials/baseline_30.json",
+      "previous_raw_sha256": "518c9c9e666465dfe43a382f1d23f2abed6e980c2b8f8468c7d58e58e9ff8dc4",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_lying/seed_00025/pair.json",
+      "source_pair_sha256": "b187668991706b34b57cb25c920a7e648bad5f04d6c214782faf16ac717f8914",
+      "rank": 49
+    },
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 841,
+      "trajectory_complete": true,
+      "sigma_min": 0.7172208331397555,
+      "sigma_min_raw": 0.0777611078819764,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.24268454658231642,
+      "acceleration_rad_s2": 0.3181482929860201,
+      "mY": 0.07142113296986484,
+      "minimum_clearance_m": 0.05538950357041195,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 172,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 77,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            5.364791710522931,
+            2.595978964810534,
+            0.0,
+            29.999999989826776
+          ]
+        },
+        "postgrasp": {
+          "samples": 64,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            11.764515334500768,
+            0.0
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00841/trials/baseline_30.json",
+      "raw_trial_sha256": "10128ebbf7ec58f95cebc7fc10d682cfa5dae864e656acb6d77f7015f39669a7",
+      "elapsed_seconds_this_invocation": 3.6072646270004043,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00841/trials/baseline_30.json",
+      "previous_raw_sha256": "07752e2fde717389f9d70f75ae77dc86ba0b7d7ed4210ce87c732b7c8d96b0ef",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00841/pair.json",
+      "source_pair_sha256": "a4d3e7fab65e2ead19aa39d4ee2338041320b05bf8b00ca3043490bbe30fa285",
+      "rank": 50
+    }
+  ],
+  "source_cohort": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/top50.json",
+  "source_cohort_sha256": "50769e9f3bb2cdd23d922d69096127e96fe809092c545bfa57359b6f1e676cbf",
+  "source_sha256": "7868e73b89019b9d7589280912ed66648b2414431437d9f3fbb7d7ed03755fd5",
+  "weights": [
+    0.0001,
+    0.001,
+    0.01,
+    0.1,
+    1.0
+  ],
+  "profiles": {
+    "A": "delta_q_squared_sigma_min_squared_hinge",
+    "B": "delta_q_squared_sigma_min_reciprocal_squared_hinge"
+  },
+  "conditions": [
+    [
+      "baseline",
+      0.0
+    ],
+    [
+      "A",
+      0.0001
+    ],
+    [
+      "B",
+      0.0001
+    ],
+    [
+      "A",
+      0.001
+    ],
+    [
+      "B",
+      0.001
+    ],
+    [
+      "A",
+      0.01
+    ],
+    [
+      "B",
+      0.01
+    ],
+    [
+      "A",
+      0.1
+    ],
+    [
+      "B",
+      0.1
+    ],
+    [
+      "A",
+      1.0
+    ],
+    [
+      "B",
+      1.0
+    ]
+  ],
+  "warning_threshold": 1.0,
+  "reciprocal_epsilon": 0.001,
+  "motion_weight": 1.0,
+  "ema_weight": 0.0,
+  "acceleration_weight": 0.0,
+  "workers": 10,
+  "metrics": [
+    "mean_joint_velocity_rad_s",
+    "mean_joint_acceleration_rad_s2",
+    "mean_manipulability",
+    "minimum_sigma_min_velocity_normalized"
+  ],
+  "policy": "paired frozen nominal; original declared PRE/POST bounds; table annotation only; self collision abort; zero physics"
+}

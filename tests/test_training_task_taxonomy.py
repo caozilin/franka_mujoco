@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from collections import Counter
 
-from tasktol.benchmark.openpi_runner import WORKSPACE_BOUNDARY_GEOMETRY_TASKS
+from tasktol.benchmark.openpi_runner import (
+    WORKSPACE_BOUNDARY_GEOMETRY_TASKS,
+    WORKSPACE_BOUNDARY_TASKS,
+)
 from tasktol.data.task_sets import (
     CONTEXTUAL_SUBCATEGORY,
     GEOMETRIC_BASIS_SUBCATEGORY,
     MULTI_SUBTASK_SUBCATEGORY,
     training_tasks,
+    short_training_tasks,
     training_tasks_for_subcategory,
 )
 from tasktol.tasks.catalog import POT_LID_TASKS, pot_lid_task_spec
@@ -45,6 +49,16 @@ def test_workspace_boundary_is_exactly_the_geometric_basis_subset() -> None:
         )
     }
     assert WORKSPACE_BOUNDARY_GEOMETRY_TASKS == geometric_ids
+
+
+def test_workspace_boundary_covers_all_short_tasks_and_excludes_long_tasks() -> None:
+    expected = {
+        task.task_id for scene, task in training_tasks()
+        if scene.subcategory != MULTI_SUBTASK_SUBCATEGORY
+    }
+    assert len(expected) == 22
+    assert WORKSPACE_BOUNDARY_TASKS == expected
+    assert {task.task_id for _, task in short_training_tasks()} == expected
 
 
 def test_every_training_task_has_declared_app_exec_masks() -> None:

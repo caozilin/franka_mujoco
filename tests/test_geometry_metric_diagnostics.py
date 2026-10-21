@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import mujoco
+from types import SimpleNamespace
 
 from benchmark_geometry_metric_diagnostics import (
     _objective_settings,
@@ -199,7 +200,7 @@ def test_multirate_evaluator_records_minimum_for_optimized_waypoint_only() -> No
     mujoco.mj_forward(model, data)
     indices = np.arange(6)
     handles = RobotHandles(
-        spec=None,  # Only site and arm indices are used by this evaluator test.
+        spec=SimpleNamespace(joint_velocity_limits=np.ones(6)),
         joint_ids=indices,
         qpos_ids=indices,
         dof_ids=indices,
@@ -223,7 +224,11 @@ def test_multirate_evaluator_records_minimum_for_optimized_waypoint_only() -> No
 
     minimum = summary.optimized_10hz.minimum_sigma_min_full
     assert minimum is not None and np.isfinite(minimum)
+    normalized = summary.optimized_10hz.minimum_sigma_min_velocity_normalized
+    assert normalized is not None and np.isfinite(normalized)
+    assert summary.optimized_10hz.sigma_min_normalization == "velocity_capability_v1"
     assert summary.actual_1khz.minimum_sigma_min_full is None
+    assert summary.actual_1khz.minimum_sigma_min_velocity_normalized is None
 
 
 def test_minimum_sigma_summary_uses_seed_paired_changes() -> None:

@@ -7,8 +7,6 @@ from typing import Any
 
 import numpy as np
 
-from ..geometry import rotation_matrix
-from ..tasks.phases import ManipulationPhase
 from ..tasks.catalog import (
     BANANA_TO_PLATE_TASK,
     BANANA_TO_TRAY_TASK,
@@ -31,7 +29,7 @@ from ..tasks.catalog import (
 )
 from ..tasks.planning.pot_lid import active_pot_lid_variant
 from .specification import symmetric_rotation_tolerance_bounds
-from .frame import box_tolerance_frame, heading_code
+from .frame import box_tolerance_frame
 from ..simulation.scenes import (
     ADJUST_CYLINDRICAL_BOTTLE_SCENE,
     ADJUST_RECTANGULAR_BOTTLE_SCENE,
@@ -190,109 +188,10 @@ STACK_ROTATION_TOLERANCE_BOUNDS_RAD = {
 
 
 def task_rotation_tolerance_profiles(task: str) -> dict[str, np.ndarray]:
-    """Return the declared profile used by collection and benchmarking."""
+    """Return declared controller bounds; these are not dataset labels."""
     profiles = (
         STACK_ROTATION_TOLERANCE_BOUNDS_RAD
         if task in (*COLOR_BLOCK_STACK_TASKS, STACK_COLORED_BLOCKS_TASK)
         else BOX_ROTATION_TOLERANCE_BOUNDS_RAD
     )
     return {name: value.copy() for name, value in profiles.items()}
-
-
-def _pose(position: np.ndarray, rotvec: np.ndarray) -> dict[str, Any]:
-    return {
-        "position_m": np.asarray(position, dtype=float).tolist(),
-        "rotation_vector_base_rad": np.asarray(rotvec, dtype=float).tolist(),
-    }
-
-
-def annotate_box_phases(
-    frames: list[dict[str, Any]],
-    *,
-    initial_rotation_vector: np.ndarray | None = None,
-) -> list[dict[str, Any]]:
-    """Attach stage endpoint, tolerance frame and tolerance to every frame.
-
-    Pre-grasp, Post-grasp and Release runs receive their own final nominal
-    target pose. Measured EE tracking error must remain an observation and
-    must not shift either the task goal or its tolerance frame. Grasp keeps
-    its own phase label but its first/second halves reference the neighbouring
-    Pre-grasp/Post-grasp annotations. Release references its zero profile.
-    """
-    if not frames:
-        raise ValueError("Cannot annotate an empty trajectory")
-    if initial_rotation_vector is None:
-        initial_rotation_vector = np.asarray(
-            frames[0]["ee_state"]["rotation_vector_base_rad"], dtype=float,
-        )
-    else:
-        initial_rotation_vector = np.asarray(initial_rotation_vector, dtype=float)
-    if initial_rotation_vector.shape != (3,) or not np.all(np.isfinite(initial_rotation_vector)):
-        raise ValueError("Initial rotation-vector reference must contain three finite values")
-    phases = [ManipulationPhase.from_key(str(frame["phase"])) for frame in frames]
-
-    runs: list[tuple[int, int, ManipulationPhase]] = []
-    start = 0
-    for index in range(1, len(frames) + 1):
-        if index == len(frames) or phases[index] != phases[start]:
-            runs.append((start, index, phases[start]))
-            start = index
-
-    episode_annotations: list[dict[str, Any]] = []
-    run_annotations: dict[int, dict[str, Any]] = {}
-    for run_index, (first, end, phase) in enumerate(runs):
-        if phase is ManipulationPhase.GRASP:
-            continue
-        final = frames[end - 1]
-        nominal_target = final["nominal_target_pose"]
-        target_rotvec = np.asarray(
-            nominal_target["rotation_vector_base_rad"], dtype=float,
-        )
-        rotation = rotation_matrix(target_rotvec)
-        target = _pose(np.asarray(nominal_target["position_m"]), target_rotvec)
-        frame_code = heading_code(rotation)
-        annotation = {
-            "id": len(episode_annotations),
-            "subtask_index": int(final.get("subtask_index", 0)),
-            "source_phase": phase.key,
-            "stage_target_pose": target,
-            "tolerance_frame_code": frame_code.tolist(),
-            "rotation_tolerance_profile": phase.key,
-        }
-        episode_annotations.append(annotation)
-        run_annotations[run_index] = annotation
-
-    for run_index, (first, end, phase) in enumerate(runs):
-        if phase is not ManipulationPhase.GRASP:
-            assignments = [run_annotations[run_index]] * (end - first)
-        else:
-            previous = max((
-                index for index in run_annotations
-                if index < run_index
-                and runs[index][2] is ManipulationPhase.PREGRASP
-            ), default=None)
-            following = min((
-                index for index in run_annotations
-                if index > run_index
-                and runs[index][2] is ManipulationPhase.POSTGRASP
-            ), default=None)
-            # Failed attempts may never establish Post-grasp. They are still
-            # serialized for diagnostics, so fall back to the one available
-            # stable side; successful demonstrations always have both.
-            if previous is None:
-                previous = following
-            if following is None:
-                following = previous
-            if previous is None or following is None:
-                raise ValueError(
-                    "Grasp annotation has neither Pre-grasp nor Post-grasp context"
-                )
-            midpoint = first + (end - first) // 2
-            assignments = [
-                run_annotations[previous if index < midpoint else following]
-                for index in range(first, end)
-            ]
-        for frame, annotation in zip(frames[first:end], assignments, strict=True):
-            frame["stage_annotation_id"] = int(annotation["id"])
-
-    return episode_annotations

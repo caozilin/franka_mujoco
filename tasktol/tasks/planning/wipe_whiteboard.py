@@ -68,12 +68,36 @@ class WipeWhiteboard:
         plastic = data.geom("board_eraser_plastic").xpos.copy()
         board = data.body("wipe_board").xpos.copy()
         board_top = float(data.geom("wipe_board_surface").xpos[2] + 0.002)
-        offset = gripper_vertical_envelope(
-            self.model, self.handles,
-        ).upper_box_center_offset(0.0075, height_bias_m=0.002)
+        table_geom = int(self.model.body_geomadr[int(self.model.body("work_surface").id)])
+        table_top = float(data.geom_xpos[table_geom, 2] + self.model.geom_size[table_geom, 2])
+        # The cloth supports the thin plastic above the table. Treating the
+        # plastic bottom as the support plane raises the fingers to its top,
+        # leaving no nominal side contact. Use the actual table and require
+        # contact overlap through the shared grasp-envelope solver.
+        envelope = gripper_vertical_envelope(self.model, self.handles)
+        plastic_half_height = float(self.model.geom("board_eraser_plastic").size[2])
+        panda = self.handles.spec.uid == "panda"
+        # Panda's 17 mm contact band can cover the 15 mm plastic side with
+        # their upper edges flush. The cloth leaves room below the plastic.
+        offset = envelope.safe_tabletop_center_offset(
+            plastic_half_height,
+            support_plane_from_center_m=table_top - float(plastic[2]),
+            preferred_center_offset_m=(
+                plastic_half_height - envelope.contact_upper_above_ee_m if panda else None
+            ),
+            finger_support_clearance_m=0.001 if panda else 0.013,
+            height_bias_m=0.0,
+        )
         grasp = plastic.copy()
         grasp[2] += offset
-        relative_z = grasp[2] - eraser[2]
+        cloth_bottom = min(
+            float(data.geom(name).xpos[2] - np.abs(
+                data.geom(name).xmat.reshape(3, 3)[2]
+            ) @ self.model.geom(name).size)
+            for name in ("board_eraser_cloth_center", "board_eraser_cloth_left",
+                         "board_eraser_cloth_right")
+        )
+        grasp_to_cloth_bottom = grasp[2] - cloth_bottom
         # Grip the eraser's local 4 cm side at its sampled tabletop yaw.
         # The fingers are symmetric: the two grasp headings differ by 180
         # degrees around tool Z. Compare them with the actual current pose.
@@ -154,10 +178,10 @@ class WipeWhiteboard:
         wipe_rotation = (_choose_wipe_rotation(current_rotation, wipe_rotation)
                          if candidate_index is None else
                          wipe_rotation @ np.diag((-1., -1., 1.)) if candidate_index % 2 else wipe_rotation)
-        # The plastic can settle at different heights between the fingers at
-        # different pickup yaws. Reserve enough cloth compression for all
-        # tabletop orientations; the plastic does not collide with the board.
-        target_z = board_top + relative_z - 0.003
+        # Contact is defined by the cloth's bottom face. The eraser body origin
+        # is at the plastic base, 8 mm above it; using that origin would drive
+        # the deeper grip through the board/table. Request 3 mm of compression.
+        target_z = board_top + grasp_to_cloth_bottom - 0.003
         mark_positions = np.array([
             self.model.geom(f"wipe_mark_{row}_{point:02d}").pos[:2]
             for row in range(3) for point in range(61)

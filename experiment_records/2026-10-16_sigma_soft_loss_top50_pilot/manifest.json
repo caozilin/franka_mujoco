@@ -1,0 +1,167 @@
+{
+  "points": [
+    {
+      "task_id": "geometry_region_cylinder_upright",
+      "task_name": "竖直圆柱→白色区域",
+      "seed": 127,
+      "trajectory_complete": true,
+      "sigma_min": 0.10317306976095342,
+      "sigma_min_raw": 0.010545914426553057,
+      "sigma_min_normalization": {
+        "version": "velocity_capability_v1",
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": [
+          0.15,
+          0.15,
+          0.15,
+          0.7853981633974483,
+          0.7853981633974483,
+          0.7853981633974483
+        ],
+        "joint_velocity_limits_rad_s": [
+          2.175,
+          2.175,
+          2.175,
+          2.175,
+          2.61,
+          2.61,
+          2.61
+        ],
+        "dimensionless": true,
+        "full_geometric_jacobian": true
+      },
+      "velocity_rad_s": 0.2658287075116935,
+      "acceleration_rad_s2": 0.5608309273877276,
+      "mY": 0.06317457010611,
+      "minimum_clearance_m": 0.055511364064714463,
+      "clearance_status": "pass_5mm",
+      "annotation_success": true,
+      "reason": "kinematic_success",
+      "frames": 167,
+      "prefix_diagnostic": null,
+      "pre_caps_deg": [
+        0.0,
+        0.0,
+        30.0,
+        30.0,
+        30.0,
+        30.0
+      ],
+      "post_caps_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        30.0,
+        30.0
+      ],
+      "actual_release": {
+        "pregrasp": {
+          "samples": 57,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            21.986449905202296,
+            0.000383202783535063,
+            16.907521331195515,
+            0.0
+          ]
+        },
+        "postgrasp": {
+          "samples": 79,
+          "peak_directional_deg": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            3.3192183363815286,
+            29.999999957347228
+          ]
+        }
+      },
+      "nominal_plan_table": null,
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/cases/geometry_region_cylinder_upright/seed_00127/trials/baseline_30.json",
+      "raw_trial_sha256": "4a7c39942172a2d8512b4a18c0e790be4ef3c75b57a403c75232b0daf54143f9",
+      "elapsed_seconds_this_invocation": 2.41061523299868,
+      "exact_original_reproduction": true,
+      "previous_raw_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_1958_20261016/cases/geometry_region_cylinder_upright/seed_00127/trials/baseline_30.json",
+      "previous_raw_sha256": "c00af08371c127494cfb550e1438e270d13032625243cf0d6546c95dec06b4d4",
+      "source_pair_path": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/difficult_seed_screen_current_plan_20261012/geometry_region_cylinder_upright/seed_00127/pair.json",
+      "source_pair_sha256": "c6d221b7f92e1db14645e5d9bf55ce0d38f7349d13e9f4991ee85ec3990c5ba7",
+      "rank": 1
+    }
+  ],
+  "source_cohort": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/full30_low_sigma_normalized_1958_20261016/top50.json",
+  "source_cohort_sha256": "50769e9f3bb2cdd23d922d69096127e96fe809092c545bfa57359b6f1e676cbf",
+  "source_sha256": "7868e73b89019b9d7589280912ed66648b2414431437d9f3fbb7d7ed03755fd5",
+  "weights": [
+    0.0001,
+    0.001,
+    0.01,
+    0.1,
+    1.0
+  ],
+  "profiles": {
+    "A": "delta_q_squared_sigma_min_squared_hinge",
+    "B": "delta_q_squared_sigma_min_reciprocal_squared_hinge"
+  },
+  "conditions": [
+    [
+      "baseline",
+      0.0
+    ],
+    [
+      "A",
+      0.0001
+    ],
+    [
+      "B",
+      0.0001
+    ],
+    [
+      "A",
+      0.001
+    ],
+    [
+      "B",
+      0.001
+    ],
+    [
+      "A",
+      0.01
+    ],
+    [
+      "B",
+      0.01
+    ],
+    [
+      "A",
+      0.1
+    ],
+    [
+      "B",
+      0.1
+    ],
+    [
+      "A",
+      1.0
+    ],
+    [
+      "B",
+      1.0
+    ]
+  ],
+  "warning_threshold": 1.0,
+  "reciprocal_epsilon": 0.001,
+  "motion_weight": 1.0,
+  "ema_weight": 0.0,
+  "acceleration_weight": 0.0,
+  "workers": 1,
+  "metrics": [
+    "mean_joint_velocity_rad_s",
+    "mean_joint_acceleration_rad_s2",
+    "mean_manipulability",
+    "minimum_sigma_min_velocity_normalized"
+  ],
+  "policy": "paired frozen nominal; original declared PRE/POST bounds; table annotation only; self collision abort; zero physics"
+}

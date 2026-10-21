@@ -1,0 +1,443 @@
+{
+  "date": "2026-10-20",
+  "environment_compatibility": "passed_with_local_api_bridge",
+  "physics_equivalence": "not_equivalent_on_tested_long_task",
+  "tasktol_controller_integration": "not_tested",
+  "scope": "Native LIBERO OSC replay plus reuse of existing TaskTol FK/Jacobian. No TaskTol optimization commands were executed.",
+  "baseline_success_count": 4,
+  "candidate_success_count": 3,
+  "baseline_packages": {
+    "mujoco": "3.2.3",
+    "numpy": "1.22.4",
+    "robosuite": "1.4.1",
+    "numba": "0.53.1",
+    "scipy": "1.10.1",
+    "cyipopt": null,
+    "h5py": "3.10.0",
+    "gym": "0.25.2",
+    "bddl": "1.0.1"
+  },
+  "candidate_packages": {
+    "mujoco": "3.10.0",
+    "numpy": "2.5.1",
+    "robosuite": "1.4.1",
+    "numba": "0.68.0",
+    "scipy": "1.18.1",
+    "cyipopt": "1.7.0",
+    "h5py": "3.16.0",
+    "gym": "0.25.2",
+    "bddl": "1.0.1"
+  },
+  "assets_root": "/media/czl/sata/franka_my_code/openpi/third_party/libero/libero/libero/assets",
+  "robosuite_asset_comparison": {
+    "files": 833,
+    "differences": []
+  },
+  "paired_results": [
+    {
+      "suite": "libero_spatial",
+      "task_id": 0,
+      "task_name": "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+      "demo": "demo_10",
+      "steps": 93,
+      "baseline_success": true,
+      "candidate_success": true,
+      "max_eef_difference_m": 0.0007985621404227743,
+      "final_eef_difference_m": 0.0007985621404227743,
+      "first_eef_difference_over_1mm": null,
+      "max_joint_vector_difference_rad": 0.0027027080244583944,
+      "tasktol_fk_error_m": 0.0,
+      "tasktol_jacobian_error": 2.3314683517128287e-15,
+      "baseline_report": "results/baseline_libero_spatial_00/report.json",
+      "candidate_report": "results/final_spatial_00/report.json",
+      "baseline_video": "results/baseline_libero_spatial_00/replay.mp4",
+      "candidate_video": "results/final_spatial_00/replay.mp4",
+      "baseline_final": "results/baseline_libero_spatial_00/after_0093.png",
+      "candidate_final": "results/final_spatial_00/after_0093.png"
+    },
+    {
+      "suite": "libero_object",
+      "task_id": 0,
+      "task_name": "pick_up_the_alphabet_soup_and_place_it_in_the_basket",
+      "demo": "demo_7",
+      "steps": 153,
+      "baseline_success": true,
+      "candidate_success": true,
+      "max_eef_difference_m": 0.0003248690808644495,
+      "final_eef_difference_m": 0.00026465737507083876,
+      "first_eef_difference_over_1mm": null,
+      "max_joint_vector_difference_rad": 0.0011136810102674117,
+      "tasktol_fk_error_m": 0.0,
+      "tasktol_jacobian_error": 2.9976021664879227e-15,
+      "baseline_report": "results/baseline_libero_object_00/report.json",
+      "candidate_report": "results/final_libero_object_00/report.json",
+      "baseline_video": "results/baseline_libero_object_00/replay.mp4",
+      "candidate_video": "results/final_libero_object_00/replay.mp4",
+      "baseline_final": "results/baseline_libero_object_00/after_0153.png",
+      "candidate_final": "results/final_libero_object_00/after_0153.png"
+    },
+    {
+      "suite": "libero_goal",
+      "task_id": 0,
+      "task_name": "open_the_middle_drawer_of_the_cabinet",
+      "demo": "demo_23",
+      "steps": 137,
+      "baseline_success": true,
+      "candidate_success": true,
+      "max_eef_difference_m": 0.00024941153699374933,
+      "final_eef_difference_m": 0.00024941153699374933,
+      "first_eef_difference_over_1mm": null,
+      "max_joint_vector_difference_rad": 0.0004368023336809224,
+      "tasktol_fk_error_m": 0.0,
+      "tasktol_jacobian_error": 3.1086244689504383e-15,
+      "baseline_report": "results/baseline_libero_goal_00/report.json",
+      "candidate_report": "results/final_libero_goal_00/report.json",
+      "baseline_video": "results/baseline_libero_goal_00/replay.mp4",
+      "candidate_video": "results/final_libero_goal_00/replay.mp4",
+      "baseline_final": "results/baseline_libero_goal_00/after_0137.png",
+      "candidate_final": "results/final_libero_goal_00/after_0137.png"
+    },
+    {
+      "suite": "libero_10",
+      "task_id": 0,
+      "task_name": "LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket",
+      "demo": "demo_10",
+      "steps": 285,
+      "baseline_success": true,
+      "candidate_success": false,
+      "max_eef_difference_m": 0.060005632830591266,
+      "final_eef_difference_m": 0.031670637100534194,
+      "first_eef_difference_over_1mm": 52,
+      "max_joint_vector_difference_rad": 0.32078006972496986,
+      "tasktol_fk_error_m": 0.0,
+      "tasktol_jacobian_error": 4.218847493575595e-15,
+      "baseline_report": "results/baseline_libero_10_00/report.json",
+      "candidate_report": "results/final_libero_10_00/report.json",
+      "baseline_video": "results/baseline_libero_10_00/replay.mp4",
+      "candidate_video": "results/final_libero_10_00/replay.mp4",
+      "baseline_final": "results/baseline_libero_10_00/after_0285.png",
+      "candidate_final": "results/final_libero_10_00/after_0285.png"
+    }
+  ],
+  "checks": [
+    {
+      "name": "libero_spatial:same_replay_clock",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:environment_runs",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:all_runtime_stages_pass",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:initial_state_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:actions_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:bddl_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:retained_source_indices",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:seed",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:settling_steps",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_input:control_freq_hz",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_original_assets_path",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:tasktol_fk_and_jacobian_match",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:same_final_probe_source",
+      "passed": true
+    },
+    {
+      "name": "baseline_libero_spatial_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "final_spatial_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_replay_clock",
+      "passed": true
+    },
+    {
+      "name": "libero_object:environment_runs",
+      "passed": true
+    },
+    {
+      "name": "libero_object:all_runtime_stages_pass",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:initial_state_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:actions_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:bddl_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:retained_source_indices",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:seed",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:settling_steps",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_input:control_freq_hz",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_original_assets_path",
+      "passed": true
+    },
+    {
+      "name": "libero_object:tasktol_fk_and_jacobian_match",
+      "passed": true
+    },
+    {
+      "name": "libero_object:same_final_probe_source",
+      "passed": true
+    },
+    {
+      "name": "baseline_libero_object_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "final_libero_object_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_replay_clock",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:environment_runs",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:all_runtime_stages_pass",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:initial_state_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:actions_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:bddl_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:retained_source_indices",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:seed",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:settling_steps",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_input:control_freq_hz",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_original_assets_path",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:tasktol_fk_and_jacobian_match",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:same_final_probe_source",
+      "passed": true
+    },
+    {
+      "name": "baseline_libero_goal_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "final_libero_goal_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_replay_clock",
+      "passed": true
+    },
+    {
+      "name": "libero_10:environment_runs",
+      "passed": true
+    },
+    {
+      "name": "libero_10:all_runtime_stages_pass",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:initial_state_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:actions_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:bddl_sha256",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:retained_source_indices",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:seed",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:settling_steps",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_input:control_freq_hz",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_original_assets_path",
+      "passed": true
+    },
+    {
+      "name": "libero_10:tasktol_fk_and_jacobian_match",
+      "passed": true
+    },
+    {
+      "name": "libero_10:same_final_probe_source",
+      "passed": true
+    },
+    {
+      "name": "baseline_libero_10_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "final_libero_10_00:video_full_decode",
+      "passed": true
+    },
+    {
+      "name": "robosuite_asset_contents_identical",
+      "passed": true
+    },
+    {
+      "name": "api_bridge_unit_tests",
+      "passed": true
+    },
+    {
+      "name": "dependency_consistency",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:tasktol_source_unchanged:pyproject.toml",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:tasktol_source_unchanged:tasktol/control/ipopt/controller.py",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:tasktol_source_unchanged:tasktol/control/task_space/kinematics.py",
+      "passed": true
+    },
+    {
+      "name": "libero_spatial:tasktol_source_unchanged:tasktol/tolerance/runtime.py",
+      "passed": true
+    },
+    {
+      "name": "libero_object:tasktol_source_unchanged:pyproject.toml",
+      "passed": true
+    },
+    {
+      "name": "libero_object:tasktol_source_unchanged:tasktol/control/ipopt/controller.py",
+      "passed": true
+    },
+    {
+      "name": "libero_object:tasktol_source_unchanged:tasktol/control/task_space/kinematics.py",
+      "passed": true
+    },
+    {
+      "name": "libero_object:tasktol_source_unchanged:tasktol/tolerance/runtime.py",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:tasktol_source_unchanged:pyproject.toml",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:tasktol_source_unchanged:tasktol/control/ipopt/controller.py",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:tasktol_source_unchanged:tasktol/control/task_space/kinematics.py",
+      "passed": true
+    },
+    {
+      "name": "libero_goal:tasktol_source_unchanged:tasktol/tolerance/runtime.py",
+      "passed": true
+    },
+    {
+      "name": "libero_10:tasktol_source_unchanged:pyproject.toml",
+      "passed": true
+    },
+    {
+      "name": "libero_10:tasktol_source_unchanged:tasktol/control/ipopt/controller.py",
+      "passed": true
+    },
+    {
+      "name": "libero_10:tasktol_source_unchanged:tasktol/control/task_space/kinematics.py",
+      "passed": true
+    },
+    {
+      "name": "libero_10:tasktol_source_unchanged:tasktol/tolerance/runtime.py",
+      "passed": true
+    }
+  ],
+  "failed_checks": [],
+  "check_count": 79,
+  "recommendation": "Single-process execution is feasible, but keep the current production environments. Investigate physics/control numerical drift before using this upgraded stack as a LIBERO-equivalent tolerance benchmark."
+}

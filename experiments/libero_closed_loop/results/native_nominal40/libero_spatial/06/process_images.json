@@ -1,0 +1,278 @@
+{
+  "view": "agentview",
+  "records": [
+    {
+      "index": 0,
+      "video_frame_index": 0,
+      "time_s": 0.0,
+      "phase": "APP",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0000_APP.png",
+      "source_index": 0,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 16.761482000219985,
+        "position_residual_m": 2.7755575615628914e-16,
+        "strict_rotation_residual_rad": 8.743052765680384e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 19,
+      "video_frame_index": 19,
+      "time_s": 0.95,
+      "phase": "APP",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0019_APP.png",
+      "source_index": 19,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.291446999981417,
+        "position_residual_m": 9.992007221626409e-15,
+        "strict_rotation_residual_rad": 2.2460927040767925e-14
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 20,
+      "video_frame_index": 20,
+      "time_s": 1.0,
+      "phase": "APP",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0020_APP.png",
+      "source_index": 20,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.83592499991937,
+        "position_residual_m": 8.43769498715119e-15,
+        "strict_rotation_residual_rad": 2.0054977800466634e-14
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 42,
+      "video_frame_index": 42,
+      "time_s": 2.1,
+      "phase": "APP",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0042_APP.png",
+      "source_index": 42,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 17.93611600078293,
+        "position_residual_m": 5.551115123125783e-17,
+        "strict_rotation_residual_rad": 4.4195120026728194e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 43,
+      "video_frame_index": 43,
+      "time_s": 2.15,
+      "phase": "ENG",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0043_ENG.png",
+      "source_index": 43,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 19.269843000074616,
+        "position_residual_m": 3.3306690738754696e-16,
+        "strict_rotation_residual_rad": 1.5321174062851508e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 69,
+      "video_frame_index": 69,
+      "time_s": 3.45,
+      "phase": "ENG",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0069_ENG.png",
+      "source_index": 69,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.183118001004914,
+        "position_residual_m": 2.220446049250313e-16,
+        "strict_rotation_residual_rad": 9.99566343829008e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 70,
+      "video_frame_index": 70,
+      "time_s": 3.5,
+      "phase": "EXEC",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0070_EXEC.png",
+      "source_index": 70,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.625168000042322,
+        "position_residual_m": 2.220446049250313e-16,
+        "strict_rotation_residual_rad": 9.376173803829584e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 95,
+      "video_frame_index": 95,
+      "time_s": 4.75,
+      "phase": "EXEC",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0095_EXEC.png",
+      "source_index": 95,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 25.34927300075651,
+        "position_residual_m": 2.7755575615628914e-16,
+        "strict_rotation_residual_rad": 8.119336636124411e-17
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 97,
+      "video_frame_index": 97,
+      "time_s": 4.85,
+      "phase": "EXEC",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0097_EXEC.png",
+      "source_index": 97,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.212251000775723,
+        "position_residual_m": 2.6423307986078726e-14,
+        "strict_rotation_residual_rad": 5.792095086721186e-14
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 98,
+      "video_frame_index": 98,
+      "time_s": 4.9,
+      "phase": "DIS",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0098_DIS.png",
+      "source_index": 98,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.412968999953591,
+        "position_residual_m": 1.1102230246251565e-16,
+        "strict_rotation_residual_rad": 6.341122493615631e-17
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 119,
+      "video_frame_index": 119,
+      "time_s": 5.95,
+      "phase": "DIS",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0119_DIS.png",
+      "source_index": 119,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.503664999414468,
+        "position_residual_m": 4.440892098500626e-16,
+        "strict_rotation_residual_rad": 5.581078875981388e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 120,
+      "video_frame_index": 120,
+      "time_s": 6.0,
+      "phase": "outside_subtask",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0120_outside_subtask.png",
+      "source_index": 120,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 15.73143299901858,
+        "position_residual_m": 2.220446049250313e-16,
+        "strict_rotation_residual_rad": 2.9992812871230923e-16
+      },
+      "effective_mask": "000"
+    },
+    {
+      "index": 123,
+      "video_frame_index": 123,
+      "time_s": 6.15,
+      "phase": "outside_subtask",
+      "subtask_index": 0,
+      "observation_timing": "pre_action",
+      "image": "keyframes/0123_outside_subtask.png",
+      "source_index": 123,
+      "solver": {
+        "backend": "ipopt",
+        "solver_called": true,
+        "feasible": true,
+        "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "iterations": 4,
+        "elapsed_ms": 14.732190000358969,
+        "position_residual_m": 1.9539925233402755e-14,
+        "strict_rotation_residual_rad": 3.767434255689808e-14
+      },
+      "effective_mask": "000"
+    }
+  ]
+}

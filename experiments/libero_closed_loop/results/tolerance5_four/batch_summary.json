@@ -1,0 +1,39 @@
+{
+  "complete": false,
+  "expected": 4,
+  "results": [
+    {
+      "suite": "libero_spatial",
+      "task_id": 0,
+      "returncode": 0,
+      "report": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_closed_loop/results/tolerance5_four/libero_spatial/00/report.json",
+      "status": "passed",
+      "success": true,
+      "frames": 93,
+      "feasible_frames": 93,
+      "error": null
+    },
+    {
+      "suite": "libero_object",
+      "task_id": 0,
+      "returncode": 0,
+      "report": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_closed_loop/results/tolerance5_four/libero_object/00/report.json",
+      "status": "passed",
+      "success": true,
+      "frames": 153,
+      "feasible_frames": 153,
+      "error": null
+    },
+    {
+      "suite": "libero_goal",
+      "task_id": 0,
+      "returncode": 0,
+      "report": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_closed_loop/results/tolerance5_four/libero_goal/00/report.json",
+      "status": "passed",
+      "success": true,
+      "frames": 137,
+      "feasible_frames": 137,
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+START imports
+/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/__init__.py:22: SyntaxWarning: invalid escape sequence '\ '
+  __logo__ = """
+[robosuite WARNING] No private macro file found! (macros.py:53)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:54)
+[robosuite WARNING] To setup, run: python /media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/.venv/lib/python3.12/site-packages/robosuite/scripts/setup_macros.py (macros.py:55)
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+PASSED imports
+START load_demonstration_and_task
+PASSED load_demonstration_and_task
+START construct_native_libero_environment
+PASSED construct_native_libero_environment
+START reset_restore_and_settle
+PASSED reset_restore_and_settle
+START native_model_data_and_jacobian
+PASSED native_model_data_and_jacobian
+START native_osc_demonstration_replay
+REPLAY 25/137
+REPLAY 50/137
+REPLAY 75/137
+REPLAY 100/137
+REPLAY 125/137
+PASSED native_osc_demonstration_replay
+{"status": "passed", "packages": {"mujoco": "3.10.0", "numpy": "2.5.1", "robosuite": "1.4.1", "numba": "0.68.0", "scipy": "1.18.1", "cyipopt": "1.7.0", "h5py": "3.16.0", "gym": "0.25.2", "bddl": "1.0.1"}, "output": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/results/final_libero_goal_00"}

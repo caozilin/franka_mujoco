@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tasktol.benchmark import openpi_runner
 from tasktol.benchmark.catalog import dataset_tasks_for_robot, resolve_dataset_task
 from tasktol.benchmark.openpi_runner import OpenPIBenchmarkConfig
@@ -98,24 +100,26 @@ def test_model_directory_label_includes_checkpoint_version(tmp_path):
         task="*", count=1, output_root=tmp_path / "results",
     )
     v2 = openpi_runner._model_directory_label(config, {
-        "policy_config": "pi05_franka_mujoco_joint15",
-        "checkpoint_path": "/checkpoints/franka_mujoco_v2_joint15_lora/30000",
+        "policy_config": "tasktol_13d",
+        "checkpoint_path": "/checkpoints/franka_mujoco_v2_13d_lora/30000",
     })
     v3 = openpi_runner._model_directory_label(config, {
-        "policy_config": "pi05_franka_mujoco_joint15",
-        "checkpoint_path": "/checkpoints/franka_mujoco_v3_joint15_lora/30000",
+        "policy_config": "tasktol_13d",
+        "checkpoint_path": "/checkpoints/franka_mujoco_v3_13d_lora/30000",
     })
-    assert v2 == "pi05_franka_mujoco_joint15_v2_30000"
-    assert v3 == "pi05_franka_mujoco_joint15_v3_30000"
+    assert v2 == "tasktol_13d_v2_30000"
+    assert v3 == "tasktol_13d_v3_30000"
 
 
+@pytest.mark.parametrize("robot_uid", ("panda", "xarm7", "ur5e"))
 def test_workspace_boundary_suite_marks_all_tasks_and_accepts_any_count(
-    monkeypatch, tmp_path,
+    monkeypatch, tmp_path, robot_uid,
 ):
     dataset_root = tmp_path / "datasets" / "v1"
-    for name in sorted(openpi_runner.WORKSPACE_BOUNDARY_GEOMETRY_TASKS):
-        _write_task(dataset_root, "geometry", name)
-    _write_task(dataset_root, "other", "bell")
+    for name in sorted(openpi_runner.WORKSPACE_BOUNDARY_TASKS):
+        _write_task(dataset_root, "training", name, robot=robot_uid)
+    _write_task(dataset_root, "other", "bell", robot=robot_uid)
+    _write_task(dataset_root, "other", "apple_then_banana_to_tray", robot=robot_uid)
     calls: list[OpenPIBenchmarkConfig] = []
 
     def fake_run(config: OpenPIBenchmarkConfig) -> Path:
@@ -134,7 +138,7 @@ def test_workspace_boundary_suite_marks_all_tasks_and_accepts_any_count(
     )
     config = OpenPIBenchmarkConfig(
         task="*", count=3, dataset_root=dataset_root,
-        output_root=tmp_path / "results", robot_uid="panda",
+        output_root=tmp_path / "results", robot_uid=robot_uid,
     )
     suite_path = openpi_runner.run_openpi_workspace_boundary_suite(config)
     suite = json.loads(suite_path.read_text(encoding="utf-8"))
@@ -144,22 +148,37 @@ def test_workspace_boundary_suite_marks_all_tasks_and_accepts_any_count(
     assert suite["workspace_boundary_strategy_schedule"] == (
         "object_pre_boundary_only"
     )
-    assert suite["requested_tasks"] == 15
+    assert suite["requested_tasks"] == 22
     assert suite["episodes_per_task"] == 3
     assert calls and all(call.workspace_boundary for call in calls)
     assert {
         call.task for call in calls
-    } == openpi_runner.WORKSPACE_BOUNDARY_GEOMETRY_TASKS
+    } == openpi_runner.WORKSPACE_BOUNDARY_TASKS
 
     arbitrary = OpenPIBenchmarkConfig(
         task="*", count=2, dataset_root=dataset_root,
-        output_root=tmp_path / "arbitrary", robot_uid="panda",
+        output_root=tmp_path / "arbitrary", robot_uid=robot_uid,
     )
     arbitrary_path = openpi_runner.run_openpi_workspace_boundary_suite(
         arbitrary,
     )
     arbitrary_suite = json.loads(arbitrary_path.read_text(encoding="utf-8"))
     assert arbitrary_suite["episodes_per_task"] == 2
+
+
+def test_boundary_suite_requires_contextual_tasks_before_connecting(monkeypatch, tmp_path):
+    for name in openpi_runner.WORKSPACE_BOUNDARY_GEOMETRY_TASKS:
+        _write_task(tmp_path / "datasets", "geometry", name)
+
+    def unexpected_connection(config):
+        raise AssertionError("Incomplete catalogue must fail before contacting the policy server")
+
+    monkeypatch.setattr(openpi_runner, "_read_policy_server_metadata", unexpected_connection)
+    with pytest.raises(ValueError, match="missing short training tasks:.*adjust_cylindrical_bottle"):
+        openpi_runner.run_openpi_workspace_boundary_suite(OpenPIBenchmarkConfig(
+            task="*", count=1, dataset_root=tmp_path / "datasets",
+            output_root=tmp_path / "results",
+        ))
 
 
 def test_environment_randomization_ratio_has_exact_reproducible_count() -> None:
@@ -196,16 +215,14 @@ def test_workspace_boundary_mode_is_object_only_for_every_task() -> None:
         def __init__(self, name: str) -> None:
             self.directory = Path(name)
 
-    plate = Task("geometry_plate_ball")
-    region = Task("geometry_region_cylinder_lying")
-    assert tuple(
-        openpi_runner._workspace_boundary_mode(plate, index)
-        for index in range(3)
-    ) == ("pre_boundary",) * 3
-    assert tuple(
-        openpi_runner._workspace_boundary_mode(region, index)
-        for index in range(3)
-    ) == ("pre_boundary",) * 3
+    for task_id in openpi_runner.WORKSPACE_BOUNDARY_TASKS:
+        assert tuple(
+            openpi_runner._workspace_boundary_mode(Task(task_id), index)
+            for index in range(3)
+        ) == ("pre_boundary",) * 3
+    for task_id in ("apple_then_banana_to_tray", "unknown_task"):
+        with pytest.raises(ValueError, match="short training"):
+            openpi_runner._workspace_boundary_mode(Task(task_id), 0)
 
 
 def test_single_task_prefers_execution_robot_then_falls_back(tmp_path):
@@ -250,7 +267,7 @@ def test_builtin_catalogue_is_used_without_a_dataset(tmp_path):
     ur5e_tasks = dataset_tasks_for_robot(dataset_root, "ur5e")
 
     assert len(panda_tasks) == 25
-    assert len(xarm_tasks) == len(ur5e_tasks) == 15
+    assert len(xarm_tasks) == len(ur5e_tasks) == 22
     assert all(not task.directory.exists() for task in panda_tasks)
     assert all(task.width == 640 and task.height == 480 for task in panda_tasks)
 
@@ -282,5 +299,5 @@ def test_single_task_uses_builtin_fallback_when_real_catalogue_lacks_it(tmp_path
     assert task.instructions == ("Press the button.",)
 
     cross_robot = resolve_dataset_task(dataset_root, "press_button", "xarm7")
-    assert cross_robot.robot_uid == "panda"
+    assert cross_robot.robot_uid == "xarm7"
     assert cross_robot.scene == "Press Button"

@@ -1,0 +1,23 @@
+START imports
+[robosuite WARNING] No private macro file found! (macros.py:53)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:54)
+[robosuite WARNING] To setup, run: python /media/czl/sata/franka_my_code/openpi/examples/libero/.venv/lib/python3.8/site-packages/robosuite/scripts/setup_macros.py (macros.py:55)
+PASSED imports
+START load_demonstration_and_task
+PASSED load_demonstration_and_task
+START construct_native_libero_environment
+PASSED construct_native_libero_environment
+START reset_restore_and_settle
+PASSED reset_restore_and_settle
+START native_model_data_and_jacobian
+PASSED native_model_data_and_jacobian
+START native_osc_demonstration_replay
+REPLAY 25/137
+REPLAY 50/137
+REPLAY 75/137
+REPLAY 100/137
+REPLAY 125/137
+PASSED native_osc_demonstration_replay
+{"status": "passed", "packages": {"mujoco": "3.2.3", "numpy": "1.22.4", "robosuite": "1.4.1", "numba": "0.53.1", "scipy": "1.10.1", "cyipopt": null, "h5py": "3.10.0", "gym": "0.25.2", "bddl": "1.0.1"}, "output": "/media/czl/sata/franka_my_code/franka_mujoco/experiments/libero_compatibility/results/baseline_libero_goal_00"}
+/media/czl/sata/franka_my_code/openpi/examples/libero/.venv/lib/python3.8/site-packages/numba/np/arraymath.py:3845: DeprecationWarning: `np.MachAr` is deprecated (NumPy 1.22).
+  @overload(np.MachAr)

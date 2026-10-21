@@ -1,0 +1,26 @@
+{
+  "source": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision",
+  "source_completion_sha256": "a1528755b6dfc11437dacefd859741921acdfa1c895c15573e32a24627a80b9f",
+  "source_sha256": "cffa75ac73ba3c9c1ec7308534e61ade424bd9d5e3a824bcf0c51dc826b7fc5e",
+  "tasks": [
+    "geometry_plate_ball",
+    "geometry_plate_cylinder_upright_stable",
+    "geometry_plate_cylinder_lying_stable",
+    "cylinder_to_narrow_box",
+    "box_to_narrow_box"
+  ],
+  "seeds": [
+    0
+  ],
+  "weights": [
+    0.0,
+    0.1,
+    1.0,
+    10.0,
+    100.0
+  ],
+  "workers": 5,
+  "carrier_weight": 0,
+  "protocol": "All weights fork identical live state, history, warm start, target, tolerance, release box. Only coefficient 0 advances carrier. Every endpoint checks self collision. No physics, no task-success evaluation.",
+  "metrics": "velocity=norm(q_candidate-q_previous)/dt; acceleration=norm(q_candidate-2*q_previous+q_previous2)/dt²; initial history stationary. Also report historical valid sample domains (omit first 1/2 frames)."
+}

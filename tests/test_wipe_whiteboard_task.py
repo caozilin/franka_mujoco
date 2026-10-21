@@ -29,6 +29,8 @@ from tasktol.tasks.planning.wipe_whiteboard import (
 )
 from tasktol.geometry import axis_angle_matrix, rotation_vector
 from tasktol.tasks.planning.types import MotionLimits
+from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
+from tasktol.tasks.planning.perturbations import grasp_height_floor
 from tasktol.tasks.registry import create_task_evaluator
 
 SCENE = "Whiteboard"
@@ -78,6 +80,55 @@ def test_board_eraser_dimensions_and_curated_registration():
         (0, 1, 0), (0, 0, 1),
     )
     assert PresetTaskExecutor.task_names(SCENE) == (WIPE_WHITEBOARD_TASK,)
+
+
+@pytest.mark.parametrize("robot_uid", ("panda", "xarm7", "ur5e"))
+@pytest.mark.parametrize("seed", (-1, 19))
+@pytest.mark.parametrize("candidate_index", range(4))
+@pytest.mark.parametrize("settled", (False, True))
+def test_eraser_grasp_has_side_contact_and_table_clearance(robot_uid, seed, candidate_index, settled):
+    model = load_scene_model(SCENE, robot_uid)
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=SCENE)
+    manager.activate(data, SCENE)
+    handles = find_handles(model, get_robot_spec(robot_uid))
+    set_home(model, data, handles)
+    ObjectLayoutRandomizer(model, manager).apply(data, seed)
+    if settled:
+        PresetSimulationBackend(model, data, handles).settle(0.2)
+    executor = PresetTaskExecutor(model, handles)
+    executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, *ee_pose(data, handles),
+                   episode_seed=seed, nominal_selection_enabled=False,
+                   _nominal_candidate_index=candidate_index)
+    grasp = next(f for f in executor.frames if f.phase == "Grip eraser")
+    envelope = gripper_vertical_envelope(model, handles)
+    finger_bottom = grasp.position[2] - envelope.closed_finger_bottom_z_offset_m
+    finger_top = grasp.position[2] + envelope.contact_upper_above_ee_m
+    plastic = data.geom("board_eraser_plastic").xpos[2]
+    half_height = model.geom("board_eraser_plastic").size[2]
+    overlap = min(finger_top, plastic + half_height) - max(finger_bottom, plastic - half_height)
+    # Cloth compression and +/-2 mm semantic grasp-height noise must still
+    # leave a useful pinch, rather than touching only the plastic top edge.
+    assert overlap >= (0.012 if robot_uid == "panda" else 0.005)
+    table_geom = int(model.body_geomadr[int(model.body("work_surface").id)])
+    table_top = data.geom_xpos[table_geom, 2] + model.geom_size[table_geom, 2]
+    lowest_finger = grasp.position[2] - max(envelope.open_finger_bottom_z_offset_m,
+                                          envelope.closed_finger_bottom_z_offset_m)
+    assert lowest_finger - table_top >= (0.0 if robot_uid == "panda" else 0.011) - 1e-9
+    assert grasp.position[2] >= grasp_height_floor(model, data, handles)(grasp.rotation)
+    if seed == -1 and robot_uid == "panda":
+        assert finger_top == pytest.approx(plastic + half_height)
+        assert overlap == pytest.approx(2. * half_height)
+    if seed == -1 and not settled:
+        assert overlap == pytest.approx(0.015 if robot_uid == "panda" else 0.010)
+    if seed == -1:
+        cloth_bottom = min(float(data.geom(name).xpos[2] - np.abs(
+            data.geom(name).xmat.reshape(3, 3)[2]) @ model.geom(name).size)
+            for name in ("board_eraser_cloth_center", "board_eraser_cloth_left", "board_eraser_cloth_right"))
+        press = next(f for f in reversed(executor.frames) if f.phase == "Press cloth onto whiteboard")
+        board_top = data.geom("wipe_board_surface").xpos[2] + model.geom("wipe_board_surface").size[2]
+        expected_cloth_bottom = press.position[2] - (grasp.position[2] - cloth_bottom)
+        assert expected_cloth_bottom == pytest.approx(board_top - 0.003)
 
 
 def test_manual_ui_observes_whiteboard_ink_without_starting_preset(monkeypatch):

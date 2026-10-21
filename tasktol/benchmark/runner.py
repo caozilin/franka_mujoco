@@ -92,47 +92,31 @@ def _policy_steps(output: np.ndarray | dict[str, Any]) -> list[PolicyStep]:
         actions = np.asarray(output, dtype=float)
         if actions.ndim == 1:
             actions = actions[None, :]
-        if actions.ndim != 2 or actions.shape[0] == 0 or actions.shape[1] < 7:
-            raise ValueError("Policy actions must have non-empty shape [horizon, >=7]")
+        if actions.ndim != 2 or actions.shape[0] == 0 or actions.shape[1] != 7:
+            raise ValueError("Policy actions must have non-empty shape [horizon, 7]")
         if not np.all(np.isfinite(actions)):
             raise ValueError("Policy actions must be finite")
-        return [PolicyStep(row[:7].copy()) for row in actions]
+        return [PolicyStep(row.copy()) for row in actions]
 
     if "actions" not in output:
         raise KeyError("Policy output is missing 'actions'")
-    actions_raw = np.asarray(output["actions"], dtype=float)
-    if actions_raw.ndim == 1:
-        actions_raw = actions_raw[None, :]
-    if actions_raw.ndim != 2 or actions_raw.shape[0] == 0 or actions_raw.shape[1] < 7:
-        raise ValueError("Policy actions must have non-empty shape [horizon, >=7]")
-    if not np.all(np.isfinite(actions_raw)):
-        raise ValueError("Policy actions must be finite")
-    actions = actions_raw[:, :7]
-
-    if "stage_target_pose" in output:
-        raise KeyError(
-            "Policy output contains obsolete 'stage_target_pose'; joint15 "
-            "requires 'tolerance_frame_code'"
-        )
-    keys = ("tolerance_frame_code", "rotation_tolerance")
-    present = [key in output for key in keys]
-    if any(present) and not all(present):
-        missing = [key for key, exists in zip(keys, present) if not exists]
-        raise KeyError("Incomplete policy TaskTol output; missing " + ", ".join(missing))
-    if not all(present):
+    actions = _matrix(output["actions"], "actions", columns=7)
+    for key in ("stage_target_pose", "tolerance_frame_code", "tolerance_frame"):
+        if key in output:
+            raise KeyError(
+                f"Policy output contains obsolete {key!r}; TaskTol requires only "
+                "7D actions and 6D rotation_tolerance"
+            )
+    if "rotation_tolerance" not in output:
         return [PolicyStep(row.copy()) for row in actions]
 
-    matrices = [
-        _matrix(output["tolerance_frame_code"], "tolerance_frame_code", columns=2),
-        _matrix(output["rotation_tolerance"], "rotation_tolerance", columns=6),
-    ]
-    if any(matrix.shape[0] != actions.shape[0] for matrix in matrices):
+    bounds = _matrix(output["rotation_tolerance"], "rotation_tolerance", columns=6)
+    if bounds.shape[0] != actions.shape[0]:
         raise ValueError("TaskTol predictions must use the same horizon as actions")
     return [
         PolicyStep(
             actions[index].copy(),
-            matrices[0][index].copy(),
-            matrices[1][index].copy(),
+            rotation_tolerance_rad=bounds[index].copy(),
         )
         for index in range(actions.shape[0])
     ]

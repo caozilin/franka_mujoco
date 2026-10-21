@@ -117,10 +117,8 @@ def geometry_grasp_height_range(
                 "variant_index": variant_index,
                 "pregrasp_z_m": float(endpoint[2]),
             })
-    if len(records) != 33:
-        raise RuntimeError(
-            f"Expected 33 geometry task variants, found {len(records)}",
-        )
+    if not records:
+        raise RuntimeError("No geometry task variants provide nominal grasp heights")
     heights = np.asarray([record["pregrasp_z_m"] for record in records], dtype=float)
     return float(np.min(heights)), float(np.max(heights)), records
 

@@ -1,0 +1,187 @@
+<div id="pre-bo-history" style="position:relative">
+  <h3 id="pre-bo-title">原PRE搜索点与当轮GP曲面</h3>
+  <div class="text-small" id="pre-bo-caption"></div>
+  <div class="viz-controls">
+    <label class="form-label">点击后查看
+      <select class="form-select" id="pre-bo-timing">
+        <option value="before">当轮选点前的模型</option>
+        <option value="after">纳入该点反馈后的模型</option>
+      </select>
+    </label>
+    <button type="button" class="btn" id="pre-bo-final">恢复最终模型</button>
+  </div>
+  <div id="pre-bo-status" class="text-small" aria-live="polite"></div>
+  <canvas id="pre-bo-canvas" role="img" aria-label="真实搜索点及可按轮次回看的贝叶斯速度拟合曲面"></canvas>
+  <div class="text-small" id="pre-bo-legend"></div>
+  <div id="pre-bo-points" class="viz-row" aria-label="全部原始搜索点"></div>
+  <div id="pre-bo-detail" class="text-small tabular-nums" aria-live="polite"></div>
+  <div class="pre-bo-maps">
+    <section><h3>运动学可解概率（不含净空）</h3><svg id="pre-bo-solver" role="img" aria-label="完整运动学可解概率预测及所有真实求解成败"></svg></section>
+    <section><h3>最小桌面净空预测（mm）</h3><svg id="pre-bo-clearance" role="img" aria-label="完整轨迹最小桌面净空预测及5毫米边界"></svg></section>
+  </div>
+  <div class="text-small">辅助图：○完整求解／净空合格，×求解失败／净空不足；灰色为当轮未纳入。散点为四维观测投影，隐藏坐标见上方。失败处的净空颜色仅为GP外推，非实测；净空均值≥5mm不代表运动学可解。</div>
+  <div class="tooltip" id="pre-bo-tip" role="tooltip" hidden></div>
+</div>
+<style>
+  #pre-bo-history canvas {display:block;width:100%;touch-action:none;user-select:none;cursor:grab;}
+  #pre-bo-history canvas.is-dragging {cursor:grabbing;}
+  #pre-bo-history #pre-bo-points {gap:4px;margin:8px 0;}
+  #pre-bo-history #pre-bo-tip {position:absolute;pointer-events:none;white-space:pre-wrap;max-width:290px;z-index:2;}
+  #pre-bo-history .pre-bo-maps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px;}
+  #pre-bo-history .pre-bo-maps svg {display:block;width:100%;}
+  @media(max-width:620px){#pre-bo-history .pre-bo-maps {grid-template-columns:1fr;}}
+</style>
+<script>@@D3@@</script>
+<script>
+@@ORBIT@@
+@@STATE@@
+@@MAPS@@
+(() => {
+  const root=document.getElementById('pre-bo-history'), data=@@DATA@@;
+  const canvas=root.querySelector('#pre-bo-canvas'),ctx=canvas.getContext('2d');
+  const status=root.querySelector('#pre-bo-status'), detail=root.querySelector('#pre-bo-detail');
+  const tip=root.querySelector('#pre-bo-tip'), buttons=[];
+  const queryLabel=query=>boQueryLabel(query,data.initial);
+  const incomplete=data.observations.filter(o=>!o.complete).length;
+  root.querySelector('#pre-bo-title').textContent=data.title||'扶圆柱瓶 seed 27｜原PRE搜索点与当轮GP曲面';
+  root.querySelector('#pre-bo-caption').textContent=`初1～初${data.initial}：初始化 · #01～#${String(data.total-data.initial).padStart(2,'0')}：额外贝叶斯选择${data.domain_note?' · '+data.domain_note:''} · 点击预览4秒`;
+  root.querySelector('#pre-bo-legend').textContent='●合格　×完整可解但不合格　灰色：当轮尚未纳入'+(data.hidden.length?'　空心：不在当前切片':'')+(incomplete?`　†求解未完成（${incomplete}点，无速度、不入3D）`:'');
+  const probe=document.createElement('span');probe.hidden=true;root.append(probe);
+  const color=name=>{probe.style.color=`var(${name})`;return getComputedStyle(probe).color;};
+  const saved=window.openai?.widgetState?.privateContent?.boReplayView;
+  const view={yaw:-.85,pitch:.64,zoom:1,panX:0,panY:0,...saved};
+  let width=0,height=0,hits=[],axisBoxes=[],active=null,controls=null;
+  const allFrames=[data.final,...data.frames.before,...data.frames.after].filter(Boolean);
+  const values=[0,...data.observations.filter(p=>p.speed!==null).map(p=>p.speed-data.nominal_speed),...allFrames.flatMap(f=>f.mean.map(v=>v-data.nominal_speed))];
+  const minimum=Math.min(...values),maximum=Math.max(...values),pad=Math.max((maximum-minimum)*.08,.001);
+  const xmax=data.main_maximum?.[0]??30,ymax=data.main_maximum?.[1]??30;
+  const bounds={x:[0,xmax],y:[0,ymax],z:[minimum-pad,maximum+pad]};
+  const project=p=>{
+    const nx=(p.x-xmax/2)/xmax*1.6,ny=(p.y-ymax/2)/ymax*1.6;
+    const nz=(p.z-(bounds.z[0]+bounds.z[1])/2)/(bounds.z[1]-bounds.z[0])*1.15;
+    const a=nx*Math.cos(view.yaw)-ny*Math.sin(view.yaw),b=nx*Math.sin(view.yaw)+ny*Math.cos(view.yaw);
+    const vertical=nz*Math.cos(view.pitch)+b*Math.sin(view.pitch),depth=b*Math.cos(view.pitch)-nz*Math.sin(view.pitch);
+    const scale=Math.min(width*.28,height*.32)*view.zoom;
+    return {x:width/2+a*scale+view.panX,y:height/2-vertical*scale+view.panY,depth};
+  };
+  const save=()=>window.openai?.setWidgetState({
+    modelContent:{case:data.case,preview_query:active?.query??null,preview_label:active?.query?queryLabel(active.query):null,timing:active?.mode,
+      model_observations:active?.trained,hidden_caps:active?.frame?.anchor},privateContent:{boReplayView:view}
+  })?.catch(()=>{});
+  function line(a,b,c,alpha=1){const p=project(a),q=project(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.strokeStyle=c;ctx.globalAlpha=alpha;ctx.stroke();ctx.globalAlpha=1;}
+  function label(value,p,dx=0,dy=0){const q=project(p);ctx.fillStyle=color('--foreground');ctx.textAlign='center';ctx.textBaseline='middle';const half=ctx.measureText(value).width/2+4,x=Math.max(half,Math.min(width-half,q.x+dx)),y=Math.max(10,Math.min(height-10,q.y+dy));ctx.fillText(value,x,y);axisBoxes.push({left:x-half,right:x+half,top:y-9,bottom:y+9});}
+  function showMapTip(event,text){tip.textContent=text;tip.hidden=false;const rb=root.getBoundingClientRect();tip.style.left=Math.max(0,Math.min(width-tip.offsetWidth,event.clientX-rb.left+12))+'px';tip.style.top=Math.max(0,event.clientY-rb.top-tip.offsetHeight-12)+'px';}
+  function drawMaps(){
+    if(!window.d3)return;
+    for(const kind of ['solver','clearance'])drawBOPredictionMap(root.querySelector('#pre-bo-'+kind),data,active,kind,color,
+      query=>{tip.hidden=true;replay.preview(query);save();},showMapTip,()=>{tip.hidden=true;});
+  }
+  function draw(){
+    if(!active||!width)return;
+    ctx.clearRect(0,0,width,height);ctx.font='12px system-ui';ctx.lineWidth=1;hits=[];axisBoxes=[];
+    canvas.dataset.previewQuery=active.query===null?'final':String(active.query);
+    canvas.dataset.trained=String(active.trained);canvas.dataset.hasSurface=String(Boolean(active.frame));
+    canvas.dataset.yaw=String(view.yaw);canvas.dataset.pitch=String(view.pitch);
+    const z0=bounds.z[0],z1=bounds.z[1],fg=color('--foreground'),border=color('--border');
+    const zDigits=z1-z0<.005?5:3;
+    const primary=color('--viz-series-1'),bad=color('--viz-series-2');
+    for(let i=0;i<=4;i++){
+      const nx=xmax*i/4,ny=ymax*i/4,z=z0+(z1-z0)*i/4;
+      line({x:nx,y:0,z:z0},{x:nx,y:ymax,z:z0},border,.6);
+      line({x:0,y:ny,z:z0},{x:xmax,y:ny,z:z0},border,.6);
+      line({x:0,y:ymax,z},{x:xmax,y:ymax,z},border,.4);
+    }
+    // Surface samples are used ONLY as mesh vertices, never as search markers.
+    if(active.frame){
+      const f=active.frame,ny=f.axes[1].length,faces=[];
+      for(let i=0;i<f.axes[0].length-1;i++)for(let j=0;j<ny-1;j++){
+        const at=(a,b)=>({x:f.axes[0][a],y:f.axes[1][b],z:f.mean[a*ny+b]-data.nominal_speed});
+        const corners=[at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)];
+        faces.push({corners,depth:corners.reduce((s,p)=>s+project(p).depth,0)/4});
+      }
+      faces.sort((a,b)=>b.depth-a.depth);
+      for(const face of faces){const p=face.corners.map(project);ctx.beginPath();p.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fillStyle=primary;ctx.globalAlpha=.25;ctx.fill();}
+      ctx.globalAlpha=1;
+    }
+    const zero=[{x:0,y:0,z:0},{x:xmax,y:0,z:0},{x:xmax,y:ymax,z:0},{x:0,y:ymax,z:0}].map(project);
+    ctx.beginPath();zero.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fg;ctx.globalAlpha=.04;ctx.fill();ctx.globalAlpha=1;
+    const fixed=active.frame?.anchor;
+    for(const o of data.observations.filter(o=>o.speed!==null)){
+      const p={x:o.pre[data.main[0]],y:o.pre[data.main[1]],z:o.speed-data.nominal_speed},q=project(p);
+      if(q.x<7||q.x>width-7||q.y<7||q.y>height-7)continue;
+      const known=o.query<=active.trained,onSlice=Boolean(fixed&&data.hidden.every(i=>Math.abs(o.pre[i]-fixed[i])<1e-8));
+      const selected=o.query===active.query;
+      ctx.strokeStyle=selected?fg:known?(o.qualified?primary:bad):color('--muted-foreground');
+      ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=selected?2.5:1.6;ctx.beginPath();
+      if(o.qualified){ctx.arc(q.x,q.y,selected?6:4,0,Math.PI*2);if(onSlice)ctx.fill();else ctx.stroke();}
+      else{ctx.moveTo(q.x-4,q.y-4);ctx.lineTo(q.x+4,q.y+4);ctx.moveTo(q.x+4,q.y-4);ctx.lineTo(q.x-4,q.y+4);ctx.stroke();}
+      if(selected)ctx.strokeRect(q.x-8,q.y-8,16,16);
+      hits.push({o,q,onSlice,known});
+    }
+    const origin={x:0,y:0,z:z0};
+    line(origin,{x:xmax,y:0,z:z0},fg);line(origin,{x:0,y:ymax,z:z0},fg);line(origin,{x:0,y:0,z:z1},fg);
+    const outward=end=>{const a=project(origin),b=project(end),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;let x=-dy/len,y=dx/len;if(x*((a.x+b.x)/2-width/2)+y*((a.y+b.y)/2-height/2)<0){x=-x;y=-y;}return {x,y};};
+    const xo=outward({x:xmax,y:0,z:z0}),yo=outward({x:0,y:ymax,z:z0});
+    const ticks=width<440?3:4;
+    for(let i=0;i<=ticks;i++){const nx=xmax*i/ticks,ny=ymax*i/ticks,z=z0+(z1-z0)*i/ticks;label(Number(nx.toFixed(1)).toString(),{x:nx,y:0,z:z0},xo.x*14,xo.y*14);label(Number(ny.toFixed(1)).toString(),{x:0,y:ny,z:z0},yo.x*14,yo.y*14);label(z.toFixed(zDigits),{x:0,y:0,z},-27,0);}
+    label(data.labels[data.main[0]]+' 上限 (°)',{x:xmax/2,y:0,z:z0},xo.x*48,xo.y*48);
+    label(data.labels[data.main[1]]+' 上限 (°)',{x:0,y:ymax/2,z:z0},yo.x*48,yo.y*48);
+    label('Δ速度 (rad/s)',{x:0,y:0,z:z1},20,-22);
+    const queryLabels=layoutBOQueryLabels(hits.map(h=>({query:h.o.query,text:queryLabel(h.o.query),x:h.q.x,y:h.q.y})),width,height,
+      text=>ctx.measureText(text).width,axisBoxes);
+    for(const l of queryLabels){
+      const hit=hits.find(h=>h.o.query===l.query);hit.label=l;
+      const end={x:Math.max(l.left,Math.min(l.right,hit.q.x)),y:Math.max(l.top,Math.min(l.bottom,hit.q.y))};
+      ctx.lineWidth=.8;ctx.strokeStyle=color('--muted-foreground');ctx.globalAlpha=.6;
+      ctx.beginPath();ctx.moveTo(hit.q.x,hit.q.y);ctx.lineTo(end.x,end.y);ctx.stroke();ctx.globalAlpha=1;
+      ctx.fillStyle=color('--background');ctx.fillRect(l.left,l.top,l.right-l.left,l.bottom-l.top);
+      ctx.fillStyle=fg;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(l.text,l.x,l.y);
+    }
+    canvas.dataset.queryLabels=queryLabels.map(l=>l.query).join(',');
+    for(const b of buttons)b.button.setAttribute('aria-pressed',String(b.query===active.query));
+  }
+  function changed(value){
+    active=value;
+    const f=value.frame;
+    const fixed=f?data.hidden.map(i=>`${data.labels[i]}=${f.anchor[i].toFixed(3)}°`).join('，'):'';
+    const post=data.observations[0].post;
+    const postLabel=post.some(v=>v)?`POST=[${post.join(', ')}]°`:'POST全0°';
+    const modelNote=f?.origin==='prefix_refit_for_forced_last_candidate'?' · 最后候选直接选取；此曲面为同前缀重拟合':'';
+    status.textContent=value.isFinal?`最终${data.total}点拟合 · ${fixed?fixed+' · ':''}${postLabel}`:
+      f?`预览 ${queryLabel(value.query)}｜${value.mode==='before'?'选点前':'反馈后'}｜已纳入${Math.min(value.trained,data.initial)}个初始化＋${Math.max(0,value.trained-data.initial)}次搜索反馈${fixed?'｜'+fixed:''}${modelNote}`:
+      `${queryLabel(value.query)} 属于初始化阶段：当时没有GP曲面；尚未使用后续数据拟合`;
+    if(value.query!==null){const o=data.observations[value.query-1];detail.textContent=`${queryLabel(o.query)} PRE=[${o.pre.map(v=>v.toFixed(3)).join(', ')}]° · V=${o.speed===null?'未定义':o.speed.toFixed(6)+' rad/s'} · 净空=${o.clearance_mm===null?'未定义':o.clearance_mm.toFixed(4)+' mm'} · ${o.qualified?'合格':o.complete?'净空不合格':'未完成求解'}`;}
+    else detail.textContent=`散点仅来自原${data.total}次查询；`+(data.hidden.length?'曲面为GP二维条件切片。':'曲面为二维GP预测，不是新增实测点。')+(incomplete?' †点无完整速度，仅通过按钮回看对应轮次。':'')+(data.reference_note?' '+data.reference_note:'');
+    if(value.query!==null&&f?.solver_probability){
+      const o=data.observations[value.query-1],i=f.axes[0].indexOf(o.pre[data.main[0]]),j=f.axes[1].indexOf(o.pre[data.main[1]]);
+      if(i>=0&&j>=0){const k=i*f.axes[1].length+j;detail.textContent+=`｜当轮GP：可解${(100*f.solver_probability[k]).toFixed(1)}%，净空${f.clearance_mean_mm[k].toFixed(2)}±${f.clearance_sd_mm[k].toFixed(2)} mm（1σ）`;}
+    }
+    draw();drawMaps();
+  }
+  const replay=createBOReplayState(data,changed,setTimeout,clearTimeout);
+  for(const o of data.observations){
+    const b=document.createElement('button');b.type='button';b.className='btn btn-ghost';b.textContent=queryLabel(o.query)+(o.complete?'':'†');
+    b.setAttribute('aria-label',o.initialization?`查看初始化点${o.query}`:`查看第${o.query-data.initial}次贝叶斯选择`);b.setAttribute('aria-pressed','false');
+    b.onclick=()=>{tip.hidden=true;replay.preview(o.query);save();};
+    root.querySelector('#pre-bo-points').append(b);buttons.push({button:b,query:o.query});
+  }
+  function hover(event){
+    const box=canvas.getBoundingClientRect(),x=event.clientX-box.left,y=event.clientY-box.top;
+    const hit=hits.find(h=>h.label&&x>=h.label.left&&x<=h.label.right&&y>=h.label.top&&y<=h.label.bottom)||
+      hits.reduce((best,h)=>{const d=(h.q.x-x)**2+(h.q.y-y)**2;return d<best.d?{...h,d}:best;},{d:324});
+    if(!hit.o){tip.hidden=true;return;}
+    const o=hit.o;
+    tip.textContent=`${queryLabel(o.query)} ${o.initialization?'初始化':'BO采样'}\nPRE=[${o.pre.map(v=>v.toFixed(3)).join(', ')}]°\n速度=${o.speed.toFixed(6)} rad/s\n净空=${o.clearance_mm.toFixed(4)} mm\n${o.qualified?'合格':'净空不合格'}；${hit.onSlice?'当前切片内':'4维投影点，不在当前切片'}`;
+    tip.hidden=false;const rb=root.getBoundingClientRect();tip.style.left=Math.max(0,Math.min(width-tip.offsetWidth,event.clientX-rb.left+12))+'px';tip.style.top=Math.max(0,event.clientY-rb.top-tip.offsetHeight-12)+'px';
+    if(event.type==='pointerup'||event.type==='mouseup'){replay.preview(o.query);save();}
+  }
+  controls=bindCoupledOrbitControls(canvas,view,()=>{tip.hidden=true;draw();},hover,save,()=>({width,height}));
+  canvas.onpointerleave=()=>{tip.hidden=true;if(!controls.isDragging()&&replay.current().query!==null)replay.restore();};
+  root.querySelector('#pre-bo-timing').onchange=e=>{replay.setMode(e.target.value);save();};
+  root.querySelector('#pre-bo-final').onclick=()=>{replay.restore();save();};
+  const resize=()=>{width=canvas.parentElement.clientWidth;height=Math.min(560,Math.max(400,width*.78));const dpr=devicePixelRatio||1;canvas.width=width*dpr;canvas.height=height*dpr;canvas.style.height=height+'px';ctx.setTransform(dpr,0,0,dpr,0,0);draw();drawMaps();};
+  changed(replay.current());new ResizeObserver(resize).observe(canvas.parentElement);resize();
+  new MutationObserver(()=>{draw();drawMaps();}).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  window.addEventListener('openai:set_globals',event=>{const incoming=event.detail?.globals?.widgetState?.privateContent?.boReplayView;if(incoming&&!controls.isDragging()){Object.assign(view,incoming);draw();}});
+})();
+</script>

@@ -1,4 +1,4 @@
-"""POST-only ordinary CBO for the frozen 250 domain-randomized difficult cases.
+"""POST-only ordinary CBO for frozen domain-randomized cohorts.
 
 Scheduling only: reuse the existing stage search and formal kinematic backend.
 The adaptive budget excludes all deduplicated corner initial observations.
@@ -6,6 +6,7 @@ The adaptive budget excludes all deduplicated corner initial observations.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import math
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 import time
 
 from annotate_custom_layouts import write_json
+from tasktol.tolerance.labeling import RELEASE_PEAK_LABEL_POLICY, label_from_observation
 from benchmark_difficult_seed_screen import OUTPUT as SOURCE
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest
@@ -83,11 +85,82 @@ def prepare(source, output, additional_budget=16):
         source_summary_sha256=sha(source/"summary.json"), backend_code_sha256=fingerprint,
         cases=cases, settings=settings, code_sha256={p:sha(p) for p in SEARCH_FILES},
         environment=environment_manifest(DEFAULT_CACHE), protocol_sha256=sha(PROTOCOL),
-        budget_semantics="deduplicated initial corners PLUS16 adaptive queries; probe separate",
+        budget_semantics=f"deduplicated initial corners PLUS{additional_budget} adaptive queries; probe separate",
         execution_mode="kinematic", pre_fixed_caps_deg=[0]*6, clearance_m=.005,
         post_policy="ordinary Spearmint CEI; feasible full velocities only; frozen initial normalization",
         observation_policy="continue after table contact; still infeasible below5mm",
         partial_probe_policy="record partial peaks; zero POST samples do not define a zero domain",
+        reference_collection=False, pre_search=False, repeats=1)
+    immutable_json(output/"manifest.json", manifest)
+    return manifest
+
+
+def validate_cohort(cohort):
+    """Require the frozen ten-task 25 difficult + five improvable input."""
+    if (not cohort["complete"] or cohort["robot"] != "panda"
+            or not cohort["domain_randomization_enabled"]
+            or cohort["execution_mode"] != "kinematic" or cohort["clearance_m"] != .005
+            or len(cohort["tasks"]) != 10 or len(cohort["cases"]) != 300):
+        raise ValueError("Require completed DR kinematic 300-case cohort")
+    ids = [(c["task_id"], c["seed"]) for c in cohort["cases"]]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Duplicate cohort task/seed")
+    counts = Counter((c["task_id"], c["group"]) for c in cohort["cases"])
+    hard = "full30_failed_or_velocity_worse"
+    soft = "full30_success_better_than_zero_but_not_optimal"
+    task_ids = {t["task_id"] for t in cohort["tasks"]}
+    if (len(task_ids) != 10 or {c["task_id"] for c in cohort["cases"]} != task_ids
+            or any(counts[(uid, hard)] != 25 or counts[(uid, soft)] != 5 for uid in task_ids)):
+        raise ValueError("Require 25 difficult and five improvable cases per task")
+
+
+def prepare_cohort(cohort_path, output, additional_budget=8):
+    # No task runner or rollout is added: reuse the existing POST scheduler.
+    cohort_path, output = Path(cohort_path), Path(output)
+    cohort = read(cohort_path)
+    validate_cohort(cohort)
+    query_counts(dict(initial_caps_deg=[[0]*6], grid_point_count=1), additional_budget)
+    fingerprint = code_fingerprint()
+    if fingerprint != cohort["backend_code_sha256"]:
+        raise ValueError("Cohort backend changed; do not silently relabel a different planner")
+    names = {t["task_id"]: t["task_name"] for t in cohort["tasks"]}
+    cases = []
+    for entry in cohort["cases"]:
+        for key in ("pair", "base_config"):
+            if sha(entry[f"{key}_path"]) != entry[f"{key}_sha256"]:
+                raise ValueError("Changed cohort source file")
+        pair, base = read(entry["pair_path"]), read(entry["base_config_path"])
+        identity = base.pop("config_sha256")
+        if (digest(base) != identity or pair["config_sha256"] != identity
+                or base["code_sha256"] != fingerprint
+                or (pair["task_id"], pair["seed"]) != (entry["task_id"], entry["seed"])
+                or base["environment_seed"] != entry["seed"]
+                or base["environment_randomization_probability"] != 1
+                or base["execution_mode"] != "kinematic" or base["clearance_m"] != .005):
+            raise ValueError("Cohort scene, planner or feasibility conditions changed")
+        for path, expected in zip(pair["raw_trial_paths"], pair["raw_trial_sha256"]):
+            if sha(path) != expected:
+                raise ValueError("Changed screening raw trial")
+        base.update(step_deg=5, kinematic_continue_after_table_contact=True)
+        config = stage_config(base, "postgrasp", output/"cases"/base["case_id"]/"post")
+        config["config_sha256"] = digest(config)
+        immutable_json(Path(config["root"])/"base_config.json", config)
+        cases.append(dict(case=base["case_id"], task_name=names[entry["task_id"]],
+            group=entry["group"], config=config,
+            source_pair_path=entry["pair_path"], source_pair_sha256=entry["pair_sha256"],
+            source_nominal_path=pair["raw_trial_paths"][1],
+            source_nominal_sha256=pair["raw_trial_sha256"][1]))
+    manifest = dict(source=str(cohort_path.resolve()), source_cohort_sha256=sha(cohort_path),
+        backend_code_sha256=fingerprint, cases=cases,
+        settings=dict(additional_budget=additional_budget, master_seed=20261012,
+            burnin=100, mcmc_iters=10, cache=str(DEFAULT_CACHE.resolve())),
+        code_sha256={p:sha(p) for p in SEARCH_FILES}, environment=environment_manifest(DEFAULT_CACHE),
+        budget_semantics=f"deduplicated initial corners PLUS{additional_budget} adaptive queries; probe separate",
+        execution_mode="kinematic", pre_fixed_caps_deg=[0]*6, clearance_m=.005,
+        post_policy="ordinary Spearmint CEI; feasible full velocities only; frozen initial normalization",
+        observation_policy="continue after table contact; still infeasible below5mm",
+        partial_probe_policy="record partial peaks; zero POST samples do not define a zero domain",
+        stop_policy="grid exhaustion or fixed budget only; no witness/CEI early stop",
         reference_collection=False, pre_search=False, repeats=1)
     immutable_json(output/"manifest.json", manifest)
     return manifest
@@ -163,6 +236,8 @@ def run_case(job):
             post_search_sha256=sha(root/"search/post_000.json"),
             selection_scope="best observed qualified full velocity, not a global-optimum claim")
     result["elapsed_seconds_this_invocation"] = time.monotonic()-started
+    if "group" in case:
+        result["group"] = case["group"]
     write_json(root.parent/"post_selection.json", result)
     return result
 
@@ -176,7 +251,8 @@ def summarize(output, manifest, errors=()):
     tasks = []
     for task_id in dict.fromkeys(c["config"]["case"]["task_id"] for c in manifest["cases"]):
         rows = [r for r in results if r["case"].startswith(task_id+"/")]
-        tasks.append(dict(task_id=task_id, completed=len(rows), total=25,
+        total = sum(c["config"]["case"]["task_id"] == task_id for c in manifest["cases"])
+        tasks.append(dict(task_id=task_id, completed=len(rows), total=total,
             selected=sum(r["status"]=="selected" for r in rows),
             queries=sum(r["post_queries"] for r in rows),
             adaptive_queries=sum(r["adaptive_queries"] for r in rows)))
@@ -187,12 +263,36 @@ def summarize(output, manifest, errors=()):
         adaptive_queries=sum(r["adaptive_queries"] for r in results),
         post_queries=sum(r["post_queries"] for r in results), probe_calls=len(results))
     write_json(output/"summary.json", result)
+    if result["complete"]:
+        by_case = {r["case"]:r for r in results}
+        labels = []
+        for case in manifest["cases"]:
+            row = by_case[case["case"]]
+            root = Path(case["config"]["root"])
+            checkpoint = read(root/"search/post_000.json") if (root/"search/post_000.json").exists() else None
+            best = best_observation(checkpoint["state"]["observations"]) if checkpoint else None
+            labels.append(dict(case=case["case"], task_id=case["config"]["case"]["task_id"],
+                seed=case["config"]["case"]["seed"], group=case.get("group"), status=row["status"],
+                pre_caps_deg=[0]*6, post_caps_deg=row["selected_post_caps_deg"],
+                velocity_rad_s=row["selected_post_velocity_rad_s"],
+                initial_queries=row["initial_queries"], adaptive_queries=row["adaptive_queries"],
+                source_pair_path=case["source_pair_path"], source_pair_sha256=case["source_pair_sha256"],
+                post_config_path=str((root/"base_config.json").resolve()),
+                selection_path=str((root.parent/"post_selection.json").resolve()),
+                raw_trial_path=best["raw_trial_path"] if best else None,
+                raw_trial_sha256=best["raw_trial_sha256"] if best else None))
+            if best is not None:
+                labels[-1].update(label_from_observation(best))
+        write_json(output/"post_labels.json", dict(complete=True, source_manifest_sha256=sha(output/"manifest.json"),
+            label_policy=RELEASE_PEAK_LABEL_POLICY,
+            additional_budget=manifest["settings"]["additional_budget"], cases=labels))
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--cohort", type=Path, help="Frozen 300-case cohort.json; overrides --source")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--additional-budget", type=int, default=16)
@@ -201,7 +301,8 @@ def main():
     if args.workers < 1 or args.additional_budget < 0:
         parser.error("Positive workers and nonnegative additional budget required")
     os.environ.update(_THREAD_ENV)
-    manifest = prepare(args.source, args.output, args.additional_budget)
+    manifest = (prepare_cohort(args.cohort, args.output, args.additional_budget) if args.cohort else
+                prepare(args.source, args.output, args.additional_budget))
     if args.prepare_only:
         return
     errors = []

@@ -22,6 +22,13 @@ SCENE = "Geometry Region - Lying Cylinder"
 TASK = "Place the object on the paper region"
 
 
+@pytest.fixture(autouse=True)
+def serial_candidate_checks(monkeypatch):
+    # Mocked backend observations stay in this process; real process parity
+    # has a separate integration test.
+    monkeypatch.setenv("TASKTOL_NOMINAL_CANDIDATE_WORKERS", "1")
+
+
 def spec(seed=25):
     return CounterfactualTrialSpec(scene=SCENE, task=TASK, seed=seed,
         environment_seed=seed, environment_randomization_probability=1,
@@ -232,20 +239,25 @@ def test_cache_only_missing_or_partial_never_solves_or_waits_for_lock(tmp_path, 
     assert index == 3 and metadata['cache_hit']
 
 
-def test_all_candidates_failed_no_legacy_fallback(tmp_path,monkeypatch):
+def test_all_candidates_failed_choose_rotation_without_tolerance(tmp_path,monkeypatch):
     monkeypatch.setenv('TASKTOL_NOMINAL_PLAN_TABLE_ROOT',str(tmp_path))
     model,data,handles,plan,_,_=setup()
     candidates=[dict(candidate_id=str(i)) for i in range(4)]
     arguments=dict(scene=SCENE,task=TASK,episode_seed=25,candidates=candidates,
                    build_candidate=lambda i:dict(frames=plan.frames,perturbations={}))
     with patch('tasktol.counterfactual.runner.run_counterfactual_trial',side_effect=[fake_result(i,False) for i in range(4)]):
-        with pytest.raises(PlanningInfeasibleError) as exc:
-            select_nominal_candidate(model,data,handles,**arguments)
-    entry=json.loads(open(exc.value.context['nominal_plan_table']['path']).read())
-    assert entry['complete'] and entry['selected_candidate_id'] is None
+        index, metadata = select_nominal_candidate(model,data,handles,**arguments)
+    entry=json.loads(open(metadata['path']).read())
+    assert index == 0 and metadata['selection_reason'] == 'minimum_reference_rotation'
+    assert not metadata['selected_nominal_feasible']
+    assert entry['complete'] and entry['selected_candidate_id'] == '0'
+    assert entry['validation_phase'] == 'strict'
+    assert len(entry['observations']) == 4
+    assert all(o['validation_tolerance_deg'] == 0 for o in entry['observations'])
     assert all(o['velocity_rad_s'] is None for o in entry['observations'])
     with patch('tasktol.counterfactual.runner.run_counterfactual_trial',side_effect=AssertionError('rerun')):
-        with pytest.raises(PlanningInfeasibleError):select_nominal_candidate(model,data,handles,**arguments)
+        warm_index, warm = select_nominal_candidate(model,data,handles,**arguments)
+    assert warm_index == index and warm['cache_hit']
 
 
 def test_selection_uses_absolute_travel_not_mean_velocity(tmp_path, monkeypatch):

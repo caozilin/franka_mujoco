@@ -62,6 +62,33 @@ def test_solver_failure_is_negative_not_a_distance_observation():
     assert value['minimum_clearance_m'] is None
 
 
+def test_self_collision_is_kinematic_failure_without_prefix_metrics():
+    row = dict(outcome('solver'), reason='robot_self_collision')
+    evaluation = dict(optimizer_feasible=True, trajectory_complete=False,
+        kinematic_feasible_without_table=False,
+        motion_failure_reasons=['robot_self_collision'])
+    raw = dict(rollout=dict(execution_mode='kinematic', physics_steps=0,
+        counterfactual_result=dict(evaluation=evaluation),
+        robot_table_clearance=dict(distribution=dict(minimum_m=.05))))
+    value = solver_outcome(row, raw)
+    assert value['solver_pass'] is False
+    assert value['solver_provenance'] == 'explicit_robot_self_collision'
+    assert all(value[k] is None for k in ('observed_velocity_rad_s',
+        'minimum_clearance_m', 'censored_clearance_upper_bound_m'))
+    for key, bad in [('trajectory_complete', True), ('optimizer_feasible', False),
+                     ('kinematic_feasible_without_table', True), ('motion_failure_reasons', [])]:
+        changed = deepcopy(raw)
+        changed['rollout']['counterfactual_result']['evaluation'][key] = bad
+        with pytest.raises(ValueError, match='explicit backend evidence'):
+            solver_outcome(row, changed)
+
+
+def test_self_collision_does_not_accept_partial_velocity():
+    row = dict(outcome('solver'), reason='robot_self_collision', observed_velocity_rad_s=.2)
+    with pytest.raises(ValueError, match='Partial trajectories'):
+        solver_outcome(row, {})
+
+
 def test_common_frozen_normalizations_and_checkpoint_validation():
     caps=[[i] for i in range(8)]
     a,b=(ThreeModelSearch(caps,9,retain=r) for r in (False,True))

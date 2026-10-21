@@ -136,7 +136,6 @@ def test_quadratic_sigma_min_cost_and_gradient_match_definition() -> None:
     settings = ObjectiveSettings.delta_q_squared_sigma_min(
         motion_weight=0.7,
         sigma_min_weight=0.2,
-        length_scale_m=0.5,
     )
     objective = TaskObjective(
         controller.kinematics,

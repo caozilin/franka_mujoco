@@ -5,6 +5,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 import copy
 import multiprocessing
 import os
+import signal
 
 import mujoco
 
@@ -17,6 +18,10 @@ class PreparationPending(Exception):
 
 
 def _initialize_worker():
+    # Candidate validators inherit this owned group. Cancelling a UI request
+    # must stop the complete preparation tree, including in-flight validators.
+    if hasattr(os, "setsid"):
+        os.setsid()
     os.environ.update({name: "1" for name in (
         "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")})
     if hasattr(os, "nice"):
@@ -112,21 +117,31 @@ class BackgroundNominalPreparation:
         return self.future.result()
 
     def cancel(self):
-        if self.future is not None:
-            self.future.cancel()
+        if self.future is not None and not self.future.done() and not self.future.cancel():
+            self._stop_pool()
         self.future = None
         self.key = None
 
     def close(self):
         self.cancel()
+        self._stop_pool()
+
+    def _stop_pool(self):
         if self.pool is not None:
             # Python 3.12 has no public ProcessPool termination API. Snapshot
             # only this owned pool's process handles before shutdown; terminate
             # them so interpreter exit/scene switching cannot wait on a solve.
             # Atomic table writes and OS file locks keep checkpoints resumable.
             processes = tuple(getattr(self.pool, "_processes", {}).values())
-            self.pool.shutdown(wait=False, cancel_futures=True)
             for process in processes:
                 if process.is_alive():
-                    process.terminate()
+                    pid = getattr(process, "pid", None)
+                    try:
+                        if pid is not None and hasattr(os, "killpg") and os.getpgid(pid) == pid:
+                            os.killpg(pid, signal.SIGTERM)
+                        else:
+                            process.terminate()
+                    except ProcessLookupError:
+                        pass
+            self.pool.shutdown(wait=False, cancel_futures=True)
             self.pool = None

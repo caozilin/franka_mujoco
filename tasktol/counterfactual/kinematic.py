@@ -44,8 +44,13 @@ class TrajectoryKinematicMetrics:
     # Sum of sampled joint-space L2 increments, including the initial pose
     # when supplied by the execution backend. No duration normalization.
     total_joint_travel_rad: float = 0.0
+    # Full raw 6-D geometric Jacobian, minimum over recorded states.
+    # None distinguishes historical/missing observations from a singular pose.
+    minimum_sigma_min_full: float | None = None
+    # Dx^-1 Jg Dq, velocity_capability_v1; historical raw-only data stays None.
+    minimum_sigma_min_velocity_normalized: float | None = None
 
-    def as_dict(self) -> dict[str, float | int]:
+    def as_dict(self) -> dict[str, float | int | None]:
         return asdict(self)
 
     @classmethod

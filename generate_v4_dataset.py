@@ -52,7 +52,7 @@ from tasktol.data.frame_filter import (
 from tasktol.data import CollectionConfig
 from tasktol.data.collector import _camera_calibration
 from tasktol.data.instructions import resolve_episode_instruction
-from tasktol.tolerance.annotations import annotate_box_phases
+from tasktol.data.tolerance_labels import DATASET_SCHEMA_VERSION, tolerance_label_metadata
 
 
 PROVENANCE_FILENAME = "v4_generation.json"
@@ -253,7 +253,6 @@ def _render_episode(job: V4RenderJob) -> dict[str, Any]:
         payload["episode"]["frame_count"] = len(full_trajectory)
         payload = filter_trajectory_payload(payload, retained, frequency_hz=10.0)
         frames = payload["trajectory"]
-        payload["stage_annotations"] = annotate_box_phases(frames)
         output_frame_count = len(frames)
 
         filtered.mkdir(parents=True)
@@ -455,6 +454,7 @@ def _update_task_manifest(
             "current-scene preset action integration before SQP; release excluded"
         ),
     }
+    manifest["schema_version"] = DATASET_SCHEMA_VERSION
     _atomic_json(output_task / "manifest.json", manifest)
 
 
@@ -470,24 +470,13 @@ def _update_task_metadata(
         (source_task / "task_metadata.json").read_text(encoding="utf-8"),
     )
 
-    def profile(stage: str) -> list[float]:
-        return [
-            math.radians(float(row[f"{stage}_r{axis}_{side}"]))
-            for axis in "xyz"
-            for side in ("neg", "pos")
-        ]
-
-    annotation = metadata.setdefault("annotation", {})
-    profiles = annotation.setdefault("rotation_tolerance_profiles_rad", {})
-    profiles.update({
-        "pregrasp": profile("pre"),
-        "postgrasp": profile("post"),
-        "grasp": [0.0] * 6,
-        "release": [0.0] * 6,
-    })
-    annotation["v4_tolerance_source"] = (
-        f"{tolerance_summary_name}:task_level_final_bounds"
-    )
+    # Search bounds affect the generated motion, not its later training labels.
+    metadata["schema_version"] = DATASET_SCHEMA_VERSION
+    metadata.pop("annotation", None)
+    for key in tuple(metadata.get("rotation_representation", {})):
+        if key.startswith("fixed_tolerance_frame"):
+            del metadata["rotation_representation"][key]
+    metadata["tolerance_labels"] = tolerance_label_metadata()
     metadata["v4_generation"] = {
         "all_episodes_replayed_with_current_code": True,
         "actions_are_nominal": True,

@@ -63,11 +63,6 @@ from ..tasks.catalog import (
 )
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.runtime import advance_reference_pose
-from ..tolerance.specification import (
-    ROTATION_TOLERANCE_COMPOSITION,
-    ROTATION_TOLERANCE_COORDINATE_CONVENTION,
-    ROTATION_TOLERANCE_PROFILE_ORDER,
-)
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
     DATASET_JOINT_STATE_DIMENSION,
@@ -84,11 +79,10 @@ from ..simulation.scenes import (
 from ..simulation.randomization.table import TableRandomizer
 from ..simulation.randomization.routing import RandomizationSeedRouting
 from ..reachability.layout import apply_blocks_difficulty
-from ..tolerance.annotations import annotate_box_phases, task_rotation_tolerance_profiles
 from ..tolerance.annotations import (
-    POT_LID_STAGE_ROTATION_MASKS,
     active_pot_lid_stage_rotation_masks,
 )
+from .tolerance_labels import DATASET_SCHEMA_VERSION, tolerance_label_metadata
 from .instructions import (
     TASK_LANGUAGE,
     load_or_create_instructions,
@@ -101,9 +95,8 @@ from .frame_filter import (
 from .seeding import sample_batch_seeds
 
 
-DATASET_SCHEMA_VERSION = "7.0"
-DATASET_RELEASE_VERSION = "4.2"
-GENERATOR_VERSION = "3.3.0"
+DATASET_RELEASE_VERSION = "5.0"
+GENERATOR_VERSION = "4.0.0"
 _PRE_RECORD_SETTLE_TIME_S = 1.0
 _DATASET_SQP_SETTINGS = IpoptSettings(
     max_iterations=20,
@@ -412,7 +405,6 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
     # is structurally inactive but remains part of the recorded configuration.
     weights = ObjectiveSettings.delta_q_squared_conditioning_safeguard()
     tracker = JointReferenceTrackerSettings()
-    tolerance_profiles = task_rotation_tolerance_profiles(config.task)
     return {
         "schema_version": DATASET_SCHEMA_VERSION,
         "dataset_release_version": DATASET_RELEASE_VERSION,
@@ -460,11 +452,6 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             ),
             "initial_branch_reference_source": "selected robot Home EE pose",
             "branch_rule": "nearest equivalent 2*pi branch to previous frame",
-            "fixed_tolerance_frame_type": "2-D horizontal heading code [cos(phi), sin(phi)]",
-            "fixed_tolerance_frame_reconstruction": (
-                "y_F=[cos(phi), sin(phi), 0], z_F=[0, 0, 1], "
-                "x_F=normalize(y_F cross z_F)"
-            ),
         },
         "video": {
             "resolution": [OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT],
@@ -545,49 +532,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "task": ["object_layout", "semantic_goal_perturbations"],
             },
         },
-        "annotation": {
-            "stage_target_source": (
-                "final nominal target pose of each pregrasp, postgrasp, and release run; "
-                "grasp first/second halves reference neighbouring pregrasp/postgrasp annotations"
-            ),
-            "rotation_tolerance_profiles_rad": {
-                name: _json_array(value)
-                for name, value in tolerance_profiles.items()
-            },
-            "rotation_tolerance_profile_order": list(
-                ROTATION_TOLERANCE_PROFILE_ORDER,
-            ),
-            "rotation_tolerance_coordinate_convention": (
-                ROTATION_TOLERANCE_COORDINATE_CONVENTION
-            ),
-            "rotation_tolerance_composition": ROTATION_TOLERANCE_COMPOSITION,
-            "rotation_tolerance_frame_semantics": (
-                "stage-fixed axes expressed in base; active rotations are "
-                "applied about fixed x, then y, then z"
-            ),
-            "tolerance_frame_code_source": (
-                "horizontal unit y-axis of the gravity-aligned tolerance frame "
-                "constructed from the stage-end nominal rotation"
-            ),
-            "rotation_tolerance_value_encoding": (
-                "non-negative directional magnitudes; negate each negative-direction "
-                "magnitude to recover the signed lower bound"
-            ),
-            "transition_assignment": "first half uses preceding stable annotation; second half uses following stable annotation",
-            **(
-                {
-                    "seeded_variant_stage_rotation_masks": {
-                        kind: {
-                            "pregrasp": list(masks[0]),
-                            "postgrasp": list(masks[1]),
-                        }
-                        for kind, masks in POT_LID_STAGE_ROTATION_MASKS.items()
-                    },
-                }
-                if config.scene in _POT_LID_SCENES
-                else {}
-            ),
-        },
+        "tolerance_labels": tolerance_label_metadata(),
         "success_evaluation": {
             "source": "MuJoCo privileged state and physics contacts",
             "required_stable_frames": 0,
@@ -1022,9 +967,15 @@ def _collect_episode(
         main_renderer.close()
         wrist_renderer.close()
 
-    stage_annotations = annotate_box_phases(
-        frames, initial_rotation_vector=home_rotation_vector,
-    )
+    video_frame_counts = {}
+    for video_path in (main_video_path, wrist_video_path):
+        count, _ = imageio_ffmpeg.count_frames_and_secs(str(video_path))
+        if count != len(frames):
+            raise RuntimeError(
+                f"{video_path.name} has {count} frames; trajectory has {len(frames)}"
+            )
+        video_frame_counts[video_path.name] = int(count)
+
     block_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_tall_block")
     plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "teleop_plate")
     horizontal_error = (
@@ -1035,12 +986,17 @@ def _collect_episode(
     evaluation = evaluator.result(not executor.active, timed_out)
 
     payload = {
+        "schema_version": DATASET_SCHEMA_VERSION,
         "episode": {
+            "robot_uid": config.robot_uid,
+            "scene": config.scene,
+            "task_id": config.task,
             "instruction_index": instruction_index,
             "instruction": instruction,
             "seed": seed,
             "episode_index": episode_index,
             "frame_count": len(frames),
+            "video_frame_counts": video_frame_counts,
             "frame_filter": frame_filter_metadata(
                 source_frame_count, len(frames),
             ),
@@ -1088,7 +1044,6 @@ def _collect_episode(
                 ),
             },
         },
-        "stage_annotations": stage_annotations,
         "trajectory": frames,
     }
     metadata_path = episode_dir / "trajectory.json"

@@ -42,6 +42,15 @@ def solver_outcome(row, raw):
         label, provenance = True, 'complete_solver_success'
     elif row['reason'] == 'optimizer_failure' and evaluation['optimizer_feasible'] is False:
         label, provenance = False, 'explicit_optimizer_failure'
+    elif row['reason'] == 'robot_self_collision':
+        # K denotes a complete admissible kinematic trajectory, not merely
+        # successful IPOPT iterates before an abort. Never fit prefix V/c.
+        if (evaluation.get('trajectory_complete') is not False
+                or evaluation.get('optimizer_feasible') is not True
+                or evaluation.get('kinematic_feasible_without_table') is not False
+                or 'robot_self_collision' not in evaluation.get('motion_failure_reasons', ())):
+            raise ValueError('Self-collision outcome lacks explicit backend evidence')
+        label, provenance = False, 'explicit_robot_self_collision'
     elif row['reason'] == 'robot_table_collision' and evaluation['optimizer_feasible'] is True:
         label, provenance = None, 'contact_truncated_solver_unknown'
     else:

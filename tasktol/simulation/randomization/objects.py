@@ -1242,9 +1242,16 @@ class ObjectLayoutRandomizer:
         }
         board_group = groups["wipe_board"]
         eraser_group = groups["board_eraser"]
-        for _ in range(self.limits.maximum_group_attempts):
-            board_anchor = board_group.anchor_xy + rng.uniform(
-                (-0.060, -0.120), (0.060, 0.120), size=2,
+        for attempt in range(2 * self.limits.maximum_group_attempts):
+            # Preserve the authored neighbourhood when it fits. Some robot
+            # workspaces (notably UR5e) cannot contain the board there, so
+            # continue with the shared tabletop sampler and the same checks.
+            board_anchor = (
+                board_group.anchor_xy + rng.uniform(
+                    (-0.060, -0.120), (0.060, 0.120), size=2,
+                )
+                if attempt < self.limits.maximum_group_attempts
+                else self._sample_uniform_anchor(rng, preferred_center, position_std)
             )
             board_yaw = float(rng.uniform(-math.pi / 12.0, math.pi / 12.0))
             board_footprint = (

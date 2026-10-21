@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+import shlex
 import zlib
 
 import mujoco
 import numpy as np
 
 from ..config import PROJECT_ROOT
+from ..data.task_sets import MULTI_SUBTASK_SUBCATEGORY, training_tasks
 from ..simulation.robot import RobotHandles, ee_pose
 from ..simulation.randomization.objects import (
     body_planar_footprint,
@@ -17,11 +19,19 @@ from ..simulation.randomization.objects import (
 )
 from ..simulation.scenes import SceneManager
 from ..tasks.catalog import (
+    ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
     BLOCK_TO_PLATE_TASK,
     CUBE_TO_PLATE_TASK,
     CYLINDER_TO_PLATE_TASK,
+    CLOSE_CYLINDRICAL_POT_LID_TASK,
+    CLOSE_HANDLE_POT_LID_TASK,
+    PRESS_BUTTON_TASK,
+    ROTATE_KNOB_TASK,
+    WIPE_WHITEBOARD_TASK,
 )
+from ..tasks.planning.adjust_bottle import StandFallenBottle
+from ..tasks.planning.nominal_candidates import nominal_candidate_definitions
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.subtasks import identify_pick_place_subtasks
 from .map import ReachabilityMap
@@ -90,11 +100,18 @@ def _pre_post_endpoints(
     handles: RobotHandles,
     task_name: str,
     scene_name: str,
+    *,
+    nominal_selection_enabled: bool = True,
+    candidate_index: int | None = None,
 ) -> dict[str, np.ndarray]:
     """Return the first scripted Pre/Post endpoint for every training task."""
     position, rotation = ee_pose(data, handles)
     executor = PresetTaskExecutor(model, handles)
-    executor.start(task_name, scene_name, data, position, rotation)
+    executor.start(
+        task_name, scene_name, data, position, rotation,
+        nominal_selection_enabled=nominal_selection_enabled,
+        _nominal_candidate_index=candidate_index,
+    )
     spans = identify_pick_place_subtasks(executor.frames)
     if not spans:
         raise RuntimeError(
@@ -105,6 +122,41 @@ def _pre_post_endpoints(
         "pregrasp": executor.frames[first.pregrasp_index].position.copy(),
         "postgrasp": executor.frames[first.postgrasp_index].position.copy(),
     }
+
+
+def training_workspace_boundary_anchor(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    handles: RobotHandles,
+    task_name: str,
+    scene_name: str,
+) -> tuple[np.ndarray, str]:
+    """Resolve a task's geometric grasp/operation target before feasibility checks.
+
+    Layout sampling may intentionally go beyond the IK boundary. Bottle grasp
+    geometry therefore comes from the same template used by its CPU planner,
+    without requiring the complete stand-up path to be feasible beforehand.
+    Other tasks use the first declared template without nominal FK screening;
+    normal candidate selection remains part of execution planning.
+    """
+    if task_name == ADJUST_BOTTLE_TASK:
+        return StandFallenBottle(model, handles).grasp_position(data), "grasp"
+    if task_name == PRESS_BUTTON_TASK:
+        position, rotation = ee_pose(data, handles)
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(
+            task_name, scene_name, data, position, rotation,
+            nominal_selection_enabled=False,
+        )
+        return executor.frames[-1].position.copy(), "press"
+    return _pre_post_endpoints(
+        model, data, handles, task_name, scene_name,
+        nominal_selection_enabled=False,
+        candidate_index=(
+            0 if nominal_candidate_definitions(model, data, scene_name, task_name)
+            else None
+        ),
+    )["pregrasp"], "grasp"
 
 
 def _one_active_name(
@@ -132,7 +184,30 @@ def _training_boundary_roles(
     task_name: str,
     active_names: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    """Resolve movable roots for the 15 Geometric Basis Tasks."""
+    """Resolve source/device roots for short tasks; keep targets stationary."""
+    if any(
+        scene.runtime_scene == scene_name and task.runtime_task == task_name
+        and scene.subcategory == MULTI_SUBTASK_SUBCATEGORY
+        for scene, task in training_tasks()
+    ):
+        raise ValueError(
+            f"Workspace-boundary placement requires a short training task: "
+            f"scene={scene_name!r}, task={task_name!r}",
+        )
+    contextual_sources = {
+        ADJUST_BOTTLE_TASK: ("adjust_bottle_", None),
+        PRESS_BUTTON_TASK: ("press_button_", None),
+        ROTATE_KNOB_TASK: ("rotate_knob_", None),
+        WIPE_WHITEBOARD_TASK: (None, "board_eraser"),
+        CLOSE_CYLINDRICAL_POT_LID_TASK: (None, "teleop_pot_lid"),
+        CLOSE_HANDLE_POT_LID_TASK: (None, "teleop_pot_lift_lid"),
+    }
+    if task_name in contextual_sources:
+        prefix, exact = contextual_sources[task_name]
+        return (
+            (_one_active_name(active_names, prefix=prefix, exact=exact),),
+            (), "source_only",
+        )
     paper_sources = tuple(
         name for name in active_names if name.startswith("paper_object_")
     )
@@ -234,8 +309,8 @@ def apply_training_workspace_boundary(
 ) -> dict[str, object]:
     """Place the source object on a signed offset of the dense IK boundary.
 
-    The Post-grasp target (plate or white region) remains at its normal pose
-    for every geometry task.  Complete visual/collision footprints are constrained to
+    The Post-grasp target remains at its normal pose. Buttons use the press
+    endpoint and move the complete device root. Complete footprints are constrained to
     the far 50 cm x central 90% rectangle; equality at its edge is legal.
     """
     if mode not in WORKSPACE_BOUNDARY_MODES:
@@ -297,10 +372,20 @@ def apply_training_workspace_boundary(
         names = stage_groups[stage]
         if not names:
             continue
-        endpoints = _pre_post_endpoints(
+        endpoint, anchor_kind = training_workspace_boundary_anchor(
             model, data, handles, task_name, scene_manager.current_name,
         )
-        endpoint = endpoints[stage]
+        if not surface.z_m[0] - 1e-9 <= endpoint[2] <= surface.z_m[-1] + 1e-9:
+            raise ValueError(
+                f"Workspace-boundary {anchor_kind} height {endpoint[2]:.4f} m "
+                f"is outside surface range [{surface.z_m[0]:.4f}, "
+                f"{surface.z_m[-1]:.4f}] m. Extend the surface with "
+                "tools/build_workspace_boundary_surface.py "
+                f"--robot {handles.spec.uid} "
+                f"--output-dir {shlex.quote(str(directory))} "
+                f"--z-min {min(surface.z_m[0], endpoint[2] - 0.03):.3f} "
+                f"--z-max {max(surface.z_m[-1], endpoint[2] + 0.03):.3f}",
+            )
         rectangle = surface.search_bounds_xy_m.copy()
         table_body = int(mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
@@ -409,11 +494,16 @@ def apply_training_workspace_boundary(
                 )
                 continue
             try:
-                actual = _pre_post_endpoints(
+                actual, _ = training_workspace_boundary_anchor(
                     model, data, handles, task_name,
                     scene_manager.current_name,
-                )[stage]
+                )
             except (RuntimeError, ValueError):
+                _set_group_xy_delta(
+                    scene_manager, data, originals, names, np.zeros(2),
+                )
+                continue
+            if not np.allclose(actual, requested, atol=1e-6, rtol=0.0):
                 _set_group_xy_delta(
                     scene_manager, data, originals, names, np.zeros(2),
                 )
@@ -430,6 +520,7 @@ def apply_training_workspace_boundary(
         boundary_moved_names.extend(names)
         placements.append({
             "stage": stage,
+            "anchor_kind": anchor_kind,
             "body_names": list(names),
             "requested_endpoint_m": offset.clipped_point_m.tolist(),
             "actual_endpoint_m": actual.tolist(),
@@ -459,6 +550,8 @@ def apply_training_workspace_boundary(
         "sampled_distance_factor": requested_factor,
         "distance_factor_scale_m": 0.50,
         "surface_path": str(surface_path),
+        "boundary_reference": "fixed_home_rotation_ik",
+        "path_collision_dynamics_checked": False,
         "placements": placements,
     }
 

@@ -273,6 +273,60 @@ def test_dynamic_frame_reexpresses_the_same_carried_physical_release() -> None:
     assert not np.allclose(expected, old_chart, atol=1e-5)
 
 
+def test_rotating_chart_cannot_relax_rx_when_ry_is_released() -> None:
+    from tasktol.geometry import fixed_xyz_rotation_matrix
+
+    state = _state(np.eye(3), np.eye(3))
+    limits = np.radians((1.0, 30.0, 0.0))
+    mask = np.array((True, True, False))
+    first = state.prepare_cycle(np.eye(3), np.eye(3), mask, -limits, limits)
+    state.commit(fixed_xyz_rotation_matrix(np.radians((0.0, 20.0, 0.0))), first)
+    rotated_frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
+    step = state.prepare_cycle(rotated_frame, rotated_frame, mask, -limits, limits)
+
+    assert abs(step.effective_box_baseline_error[0]) > limits[0]
+    np.testing.assert_allclose(step.effective_lower_limits, -limits)
+    np.testing.assert_allclose(step.effective_upper_limits, limits)
+
+
+def test_roundoff_in_unchanged_bounds_does_not_count_as_a_contraction() -> None:
+    from tasktol.geometry import fixed_xyz_rotation_matrix
+
+    state = _state(np.eye(3), np.eye(3))
+    limits = np.radians((1.0, 30.0, 0.0))
+    mask = np.array((True, True, False))
+    first = state.prepare_cycle(np.eye(3), np.eye(3), mask, -limits, limits)
+    state.commit(fixed_xyz_rotation_matrix(np.radians((0.0, 20.0, 0.0))), first)
+    rounded_limits = np.nextafter(limits, 0.0)
+    frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
+    step = state.prepare_cycle(frame, frame, mask, -rounded_limits, rounded_limits)
+    assert abs(step.effective_box_baseline_error[0]) > limits[0]
+    np.testing.assert_allclose(step.effective_lower_limits, -rounded_limits)
+    np.testing.assert_allclose(step.effective_upper_limits, rounded_limits)
+
+
+@pytest.mark.parametrize("sign", (-1, 1))
+def test_contracted_box_recovery_cannot_grow_from_chart_motion(sign) -> None:
+    from tasktol.geometry import fixed_xyz_rotation_matrix
+
+    state = _state(np.eye(3), np.eye(3))
+    mask = np.array((True, True, False))
+    old_limits = np.radians((10.0, 30.0, 0.0))
+    new_limits = np.radians((1.0, 30.0, 0.0))
+    first = state.prepare_cycle(np.eye(3), np.eye(3), mask, -old_limits, old_limits)
+    accepted = fixed_xyz_rotation_matrix(np.radians((sign * 8.0, sign * 20.0, 0.0)))
+    state.commit(accepted, first)
+    contracted = state.prepare_cycle(np.eye(3), np.eye(3), mask, -new_limits, new_limits)
+    assert contracted.effective_lower_limits[0] <= sign * np.radians(8) <= contracted.effective_upper_limits[0]
+    state.commit(accepted, contracted)
+    rotated_frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
+    # Continued EMA contraction must not reset the recovery envelope outward.
+    tighter_limits = np.radians((0.5, 30.0, 0.0))
+    next_step = state.prepare_cycle(rotated_frame, rotated_frame, mask, -tighter_limits, tighter_limits)
+    assert next_step.effective_lower_limits[0] >= contracted.effective_lower_limits[0]
+    assert next_step.effective_upper_limits[0] <= contracted.effective_upper_limits[0]
+
+
 def test_cycle_data_changes_do_not_recapture_the_stage_snapshot() -> None:
     state = _state(rotation_matrix(np.array((0.1, 0.0, 0.0))), np.eye(3))
     handoff = state.stage_handoff_rotation.copy()

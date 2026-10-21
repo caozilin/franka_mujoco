@@ -49,10 +49,27 @@ This retains every existing 2 mm slice and computes only the missing slices
 below and above it. The command is idempotent once the requested range exists.
 
 Each surface covers the far 50 cm of the physical table and the central 90% of
-its Y length. Its Z range is measured from all 45 size/orientation variants of
+its Y length. Its default Z range is measured from all 33 size/orientation variants of
 the 15 Geometric Basis Tasks. The UI's **3D boundary surface** overlay automatically
-loads the selected robot. **Workspace boundary** moves only the pickup object;
-the Post-grasp plate or white region remains nominal.
+loads the selected robot. **Workspace boundary** supports all 22 short training
+tasks on Panda, xArm7 and UR5e, excluding the three Multi-Subtask Tasks. It moves
+only the pickup object or complete operation device; placement targets remain
+nominal. For contextual tasks this means the bottle, eraser, lid, button device
+or knob device, while the whiteboard and pot remain stationary. Buttons use
+the final press endpoint; the other tasks use the grasp target. The bottle
+target is computed from its planner's fixed grasp template without requiring
+IK or a feasible stand-up path during layout sampling.
+
+The shipped surfaces also cover the contextual variants' anchor heights plus
+the table randomizer's +/-3 cm vertical range. Placement rejects heights
+outside a supplied surface's Z range and provides a command with explicit
+`--z-min`/`--z-max` bounds for rebuilding it. These surfaces use the robot's Home
+rotation as a common spatial reference; complete task motion and dynamics are
+evaluated by the canonical execution backend.
+
+Whiteboard layouts first sample near the authored board pose. If a robot's
+workspace cannot fit the complete board there, sampling continues over the
+table with the same footprint, reach and separation checks.
 
 The boundary factor uses one physical scale for every robot and height:
 `signed offset = (factor - 1) * 0.50 m`. Factor 1 lies on the IK curve, 1.1 is

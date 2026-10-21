@@ -1,0 +1,2560 @@
+{
+  "points": [
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 0,
+      "rank": 1,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_00/acc_0.json",
+      "raw_trial_sha256": "c413d7b158e5dcaa56803de1d63ca4c4503cb6ddb795e40665158652655ab103",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_00/nominal.json",
+      "nominal_file_sha256": "a8b6b34ca38d992bb3b9a2b6b41780fe10aeb84d27264255aaea39397cd42970"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 0,
+      "rank": 2,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_00/acc_0.json",
+      "raw_trial_sha256": "e2b03e29b4ed9de4fbaaf0bd103916e736b0c34acac4eada5fb2022ed6752123",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_00/nominal.json",
+      "nominal_file_sha256": "61534f8b73e26e5d7ad2eef2c7b9171d1a53e08ccfe8a84864778c5edd376091"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 0,
+      "rank": 3,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_00/acc_0.json",
+      "raw_trial_sha256": "7b53c84eec099e23b7da7c55745e8aa5778fcf8d1a106b39c4a297fef1472448",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_00/nominal.json",
+      "nominal_file_sha256": "0b7584f1a033b74c8d5e84282c614e9e69063bcac88dfbc157d4bdca695e996b"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 0,
+      "rank": 4,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_00/acc_0.json",
+      "raw_trial_sha256": "4dfad2601d07a86fc10559409179840bd0029376d9b5f624f1c80e38d43ee667",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_00/nominal.json",
+      "nominal_file_sha256": "5e922297f2f8280a17041d54a8f4f64c5218e2888e8d7f0679d4b25e2140f5ab"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 0,
+      "rank": 5,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_00/acc_0.json",
+      "raw_trial_sha256": "4cbbf1b1cd3b4655339ec6d8f6c59bb600fed7a4bbeea088339bf92348db4430",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_00/nominal.json",
+      "nominal_file_sha256": "7a8072fcf2b414269e2428a9305c88558839d215b03b248e9e2d55657a4713ce"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 1,
+      "rank": 6,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_01/acc_0.json",
+      "raw_trial_sha256": "8763cf8e937d101e33b41faf8441cc377f0e4e4643c1c656caa1cf2548f8cea3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_01/nominal.json",
+      "nominal_file_sha256": "f2b553dd8f23fafc504e19653f09a18e4cd6c7be46efeae819cef98678ef8034"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 1,
+      "rank": 7,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_01/acc_0.json",
+      "raw_trial_sha256": "97b3fdb758188212ad8b1b795b2a62e53563e6519d01228d80f00df7d2cead82",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_01/nominal.json",
+      "nominal_file_sha256": "80b694a221f45bb28eae785dfe114ab406884fc5b591bb4ce6701528db097d51"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 1,
+      "rank": 8,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_01/acc_0.json",
+      "raw_trial_sha256": "ca7dac7a5823519a6c56e0920d2d2cbb7c8c56fd2371189d2f566cf9f8b15e37",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_01/nominal.json",
+      "nominal_file_sha256": "8203b305aa3baa8fcb98c55280c2644226a59782a7fe5425963dfc1cdf8da273"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 1,
+      "rank": 9,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_01/acc_0.json",
+      "raw_trial_sha256": "5ef91974d2c36b5daed5fcd4a6cbb4e1776ea8d5be139a47626c1bbe039a0a90",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_01/nominal.json",
+      "nominal_file_sha256": "172ed2c9a5f55185e77381820016cb46c8bff0901820757ba5418245b4a26b8f"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 1,
+      "rank": 10,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_01/acc_0.json",
+      "raw_trial_sha256": "63b7df0fa9517330937e3737b988ac5ce5861c9fbab3b597d832a5b840f34b6c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_01/nominal.json",
+      "nominal_file_sha256": "773e644dbe71f02bc093d1c4012b345d63cd33a6ce94debe3349e9acdc72d338"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 2,
+      "rank": 11,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_02/acc_0.json",
+      "raw_trial_sha256": "cd05e066f27405da6d12d03bf2e74e80de6fcc1cdaaf9c2504dd5045533854b7",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_02/nominal.json",
+      "nominal_file_sha256": "a906dcf8a1c3c418691510292d9edca1324f28b91760fd26072cfb2401be6f59"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 2,
+      "rank": 12,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_02/acc_0.json",
+      "raw_trial_sha256": "6b35662cda3b23bf2fcd924420fff9562ff1e7326d2a2466b48a5ae98ed63f2d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_02/nominal.json",
+      "nominal_file_sha256": "690ec2744fd30199763c69369e726d893c1fe4676bd831a581e6ebef340e0941"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 2,
+      "rank": 13,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_02/acc_0.json",
+      "raw_trial_sha256": "5b385406e1f5fcfbc06d1a9bdd187d02b4795ed81c0f66b6ac8e31a82913e6bd",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_02/nominal.json",
+      "nominal_file_sha256": "980ea7f358bf34c61451c3014d3c26621450b804822e159a4c93f4a0260ce789"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 2,
+      "rank": 14,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_02/acc_0.json",
+      "raw_trial_sha256": "3ced550ff930900d1dc5b9f5e7cc59ebb8b20f50977772c6bce844a494539c2c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_02/nominal.json",
+      "nominal_file_sha256": "7c3f333888214b558e8d4d1368ba257bcaff5e3029409b64c2e61afb85802b37"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 2,
+      "rank": 15,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_02/acc_0.json",
+      "raw_trial_sha256": "5fad87a999c84be6a8e7b6dcbdde9443bc725cf058f9560dee5bee2633b31f6a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_02/nominal.json",
+      "nominal_file_sha256": "1c090d6e3dc85d08144390b8650f962a1f22fa1dae3e96616705a4723e4947c9"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 3,
+      "rank": 16,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_03/acc_0.json",
+      "raw_trial_sha256": "c646295b868a0a77ec55cf0105c98d5a80dbe1bc3c3b4b5de96867a2050ec67d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_03/nominal.json",
+      "nominal_file_sha256": "7187f889816019a9221012563f65cbf9a3e94a793afae759a96dd543542144e9"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 3,
+      "rank": 17,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_03/acc_0.json",
+      "raw_trial_sha256": "58041858992e09e80f69d9894b459e4c21a58326c348cf18ac4121601caede55",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_03/nominal.json",
+      "nominal_file_sha256": "8737d1c1e68be16d0751799e569dc26281f7b356eb9a9721dc3aac45c5b4a8af"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 3,
+      "rank": 18,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_03/acc_0.json",
+      "raw_trial_sha256": "7456de88350254cc51cfd4764e3e8550e81e0705daa5187a7316d9e94fcf2a45",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_03/nominal.json",
+      "nominal_file_sha256": "2f6ae2a4e43c662d5b8838607b38e7f31f2d684969053dbecdad44e776b14548"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 3,
+      "rank": 19,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_03/acc_0.json",
+      "raw_trial_sha256": "7eca85de165d237fa44cad5314b52e4bf94d0c829459462664a89b43cbe899ce",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_03/nominal.json",
+      "nominal_file_sha256": "35eb1721e71b980eb978004e93f5d5a679beba4b6059b5af0513f5f8a3e335b9"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 3,
+      "rank": 20,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_03/acc_0.json",
+      "raw_trial_sha256": "9b2a0adea1ad24f9ecae5158ffca13ab55049e42f9690d1d8c10ecbfe571c9c3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_03/nominal.json",
+      "nominal_file_sha256": "fadaf00d797b94bb27dc98a29f44dad1a95df37c226f67151c02f15406199fd3"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 4,
+      "rank": 21,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_04/acc_0.json",
+      "raw_trial_sha256": "74d200b8adeb385aeb4e55c0bab5aaff31e3ee213115ce8a54ea2a40d11dd1e9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_04/nominal.json",
+      "nominal_file_sha256": "0477b1bf2c5cc77054efc950ae9d148876451443a03a75d1ef0f795e05ddc111"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 4,
+      "rank": 22,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_04/acc_0.json",
+      "raw_trial_sha256": "d77ecef0b81c8cbb78e6a437c39b938ff6d964d4404a983887e4f6fb5affc484",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_04/nominal.json",
+      "nominal_file_sha256": "281ae9f4cd9cf3142fa25b5469e9842f4af26e9833b6c6be70a956bfb7cbb22d"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 4,
+      "rank": 23,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_04/acc_0.json",
+      "raw_trial_sha256": "60e4b6532af64b80b9233c321382f531f1ef6e8c8b45c460db68287bcdcb4f98",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_04/nominal.json",
+      "nominal_file_sha256": "3872bb40711b91499900a5c40b0006cd19714d6c3fe9773013abf45c22a313f3"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 4,
+      "rank": 24,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_04/acc_0.json",
+      "raw_trial_sha256": "3fcd2de83b968e6d0e477b314877f6935cef04d7533ab2b2a119125d29426944",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_04/nominal.json",
+      "nominal_file_sha256": "a3ed9aa61080d473053a014e527bc54787566b138828832f54c0c4006ddc0f1b"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 4,
+      "rank": 25,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_04/acc_0.json",
+      "raw_trial_sha256": "9df8756482800f44784c3b3e21abdb787740557d7921d6b2bf174ecfc701ec97",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_04/nominal.json",
+      "nominal_file_sha256": "6c06833b7348f3d8bd94e1c6fb3dc2888c878abf1c8aba07c7ce5fcfa66c285b"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 5,
+      "rank": 26,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_05/acc_0.json",
+      "raw_trial_sha256": "b5117503a5bbe3d662e9cc2c4237f7522967971f70a823baf2bc6330d4e372db",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_05/nominal.json",
+      "nominal_file_sha256": "28e4a0105d0f299253d668da22919fa62125f8ec71c5b8be759f2f07b1052273"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 5,
+      "rank": 27,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_05/acc_0.json",
+      "raw_trial_sha256": "3e3bc1430ac785d4e9f657da4f993c54fc5fc76f3421dc439c1fb88b4da52427",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_05/nominal.json",
+      "nominal_file_sha256": "cd61dcfe2dff160a6107731118ec3dc03ed5bdaf665d4dc37a47a43ea7382c1b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 5,
+      "rank": 28,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_05/acc_0.json",
+      "raw_trial_sha256": "12ff125ac5a760be9032e03460b4ca981dfb9938d8ef0d34e7085ec76729571d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_05/nominal.json",
+      "nominal_file_sha256": "4969afff1bd0cf9e4ad2f51bef36a9ae1d03b927bd70ae04573d5ee875a12700"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 5,
+      "rank": 29,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_05/acc_0.json",
+      "raw_trial_sha256": "50f8a4ecf2c36565e02911bea0839d74e116a594278491a51c15faa06f0dbb19",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_05/nominal.json",
+      "nominal_file_sha256": "6064defb6a4c1b794bb2241355028dd288898acefa23b355fb0f8f898ea8addc"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 5,
+      "rank": 30,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_05/acc_0.json",
+      "raw_trial_sha256": "bf4be04f60e757dca9071f1f51def96b116da562d721a3cd084295bd44d6c866",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_05/nominal.json",
+      "nominal_file_sha256": "47fb1925c32b852ae0695b04c65db7f905965e450c7900e7ca1c667bf368ee4b"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 6,
+      "rank": 31,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_06/acc_0.json",
+      "raw_trial_sha256": "15a762f5c1f2cdaeab1e9f9a8c6cda4788438e3a67b6183d25d1c31f414dd39a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_06/nominal.json",
+      "nominal_file_sha256": "c7878c37f7a8abe334ef3fce056f8f903a2e9bb2338c5f9c993a86287a8af97e"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 6,
+      "rank": 32,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_06/acc_0.json",
+      "raw_trial_sha256": "a03cb9adf9fe56b257cedb69b82478ccfd25a917f622522c93657823467abc50",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_06/nominal.json",
+      "nominal_file_sha256": "79ff37289090f5fb9d71a270dea7829ec25c092ced58362b806a7e42f97a04ef"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 6,
+      "rank": 33,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_06/acc_0.json",
+      "raw_trial_sha256": "6f55ba8475353b772a2512daee5d04c6dc2c483a4f865bc691f496b9031ddcf3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_06/nominal.json",
+      "nominal_file_sha256": "131effc0fb3a6e474e95dcb0e5ea0213416ca5714d57ce080d4d0d9d8325be83"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 6,
+      "rank": 34,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_06/acc_0.json",
+      "raw_trial_sha256": "813a9af03e58b005c371a6d9c4d8f364a4652adb3b45b76be5a126ac4fd356d9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_06/nominal.json",
+      "nominal_file_sha256": "c332b66299dd4615c77a9e1dbdda9206d541d9bc233ca38962af46cffe1af539"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 6,
+      "rank": 35,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_06/acc_0.json",
+      "raw_trial_sha256": "760c0bad89822e0dc3882417b3ca0da56b0b125495e7eb6477d4a4cafca0d415",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_06/nominal.json",
+      "nominal_file_sha256": "2991d9414f8f64d6bb4bd88d71ac766b6741cd3ba1726b9907b42d283eea726e"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 7,
+      "rank": 36,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_07/acc_0.json",
+      "raw_trial_sha256": "24546b29f80edbea9b19a45586d9089759fb63c2084240c1dab1e8210f30971e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_07/nominal.json",
+      "nominal_file_sha256": "8f9a9d19026e91ce4c87d5705cd90338fb2e548f974dfcc130e17d0e4460218b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 7,
+      "rank": 37,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_07/acc_0.json",
+      "raw_trial_sha256": "93e8dca36c916ac8c41bf9a2f543f2b35b46ce3597c78314555d0886121f3771",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_07/nominal.json",
+      "nominal_file_sha256": "6684fb0064ed858f1c42f901e815ef93e0d09e3f7a57597f445abf6c2b2d5d4d"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 7,
+      "rank": 38,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_07/acc_0.json",
+      "raw_trial_sha256": "4b1f9184b71eafb5259d4f697204f0e6e3040c64117066cf6551cb2efe9bcc98",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_07/nominal.json",
+      "nominal_file_sha256": "6c927afed40bc97a8cd9ba95bc119f9656a9cd5ab8920f243d87a7358157044d"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 7,
+      "rank": 39,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_07/acc_0.json",
+      "raw_trial_sha256": "04a307d4530d7ad16e53e2a756979c4ae48df7c4af67273730a74efe75a453f2",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_07/nominal.json",
+      "nominal_file_sha256": "0fd6edb641023e4d9804ec86a8ae4077969ef07272c8fd8e337e5434bebbe68c"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 7,
+      "rank": 40,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_07/acc_0.json",
+      "raw_trial_sha256": "2036f54e9fe782a4d8eb104ebf61a6e7505a5b425a64a6d089b0b6a46ee2b2eb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_07/nominal.json",
+      "nominal_file_sha256": "f6e6c11397518ec3128434bee0ba189f1db96213967b32535d362667cc92e8e2"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 8,
+      "rank": 41,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_08/acc_0.json",
+      "raw_trial_sha256": "a9a49d5a86ed6b94ef7f48ada00d11b1beae5702ca4b0d40c46987e61cc5519f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_08/nominal.json",
+      "nominal_file_sha256": "f0986d9b4dcbe63620c948f9f505803275a8b013629e3e23b4884f100ad281f4"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 8,
+      "rank": 42,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_08/acc_0.json",
+      "raw_trial_sha256": "bff5cc08233df8d2fcb03f44e871df864fe7a4233ea5165e1321aa9c70385e74",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_08/nominal.json",
+      "nominal_file_sha256": "eef7112aefaa66192c256514d32f69d2535d63110ee0dc1b65d4de3eab083fad"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 8,
+      "rank": 43,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_08/acc_0.json",
+      "raw_trial_sha256": "f07dec0c0351e198db83f3cb1074d535951e911a17ab9430f0784a19a7378e9c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_08/nominal.json",
+      "nominal_file_sha256": "080f37afb3ed8cf21b46bf4892a157259936f299b8dcea9fe6676d78fc9c76bb"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 8,
+      "rank": 44,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_08/acc_0.json",
+      "raw_trial_sha256": "5bbb6c11fe52befa5c77e356a68345b5e5a9c25611fc3b4666f58a20aad9e464",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_08/nominal.json",
+      "nominal_file_sha256": "789179354dcebb4e603fc638ff230331ba57dc5479560af34b966f061ae6443f"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 8,
+      "rank": 45,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_08/acc_0.json",
+      "raw_trial_sha256": "153de741d7f09fd87f6638e275e53e3cef6719bb687ab8ad71ec01e4fdc4bb5a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_08/nominal.json",
+      "nominal_file_sha256": "e7055f6d8b34389c6de0b71c37052842e9e4f50323553cacf1c3afb07cf9a156"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 9,
+      "rank": 46,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_09/acc_0.json",
+      "raw_trial_sha256": "5438d10c6d424e58f990bc195cabfb843c4e7c74e5cc4ab2c79380265674846e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_09/nominal.json",
+      "nominal_file_sha256": "e8af34d99a9a61c9e4616d17e722d42c27068e1d9526b1e2623bcb1d1efa2126"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 9,
+      "rank": 47,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_09/acc_0.json",
+      "raw_trial_sha256": "74f99ff6a42e3dafc1aaa0bf6e8b94bb0542683c4256c8dcb7ea2c7ef44751ec",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_09/nominal.json",
+      "nominal_file_sha256": "1946a87b462dfd19e7c8476822ea983bf522609a049b218d9bab6c7f00e0e55d"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 9,
+      "rank": 48,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_09/acc_0.json",
+      "raw_trial_sha256": "a4b283315976bd4389f2a3f4bf4bae3651047c386ec86e8ce8ac8f617b1a6c10",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_09/nominal.json",
+      "nominal_file_sha256": "ecb2766d46fe32bae94b8b3faa3d35b28407462aa2edcdf1447c185a3193c5bf"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 9,
+      "rank": 49,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_09/acc_0.json",
+      "raw_trial_sha256": "f0c8cd132ab403257fdf55b77cd3587c7285ac37e153ea559913abd109e409d4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_09/nominal.json",
+      "nominal_file_sha256": "f64e0bf7e1ca82562947ad6a310bcb9025b736f3f840d308256baec8922eeea5"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 9,
+      "rank": 50,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_09/acc_0.json",
+      "raw_trial_sha256": "840cbf890e34d63d205170643b94e0c57c610a8e321e22836ab304b052ad975a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_09/nominal.json",
+      "nominal_file_sha256": "219482fce554a0d36cd48f93c2007d5a7ef890ea51048c0243966da90a861408"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 10,
+      "rank": 51,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_10/acc_0.json",
+      "raw_trial_sha256": "29040e2f0f1f47308c70ff4788a46918689a85b4e522ca0418cd25939f6f1c7b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_10/nominal.json",
+      "nominal_file_sha256": "e516e666061c9dfb03f53f7e6c9b24f8b00a35f6c10c459924666fefee3d675a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 10,
+      "rank": 52,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_10/acc_0.json",
+      "raw_trial_sha256": "75171e115d4bacbcc35332edb6251a024b61e9ee15c4fb7c9cac9719dc1e3c49",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_10/nominal.json",
+      "nominal_file_sha256": "84146c5d0b6e24923d14c0ce4f1e3ee484bc879558ecff1ccbf5003d4e89cfe3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 10,
+      "rank": 53,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_10/acc_0.json",
+      "raw_trial_sha256": "f101ef46245cd83e6adbda048d29e66ad8b5cb8ea4d95f6bc2a883fe8d453de8",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_10/nominal.json",
+      "nominal_file_sha256": "33b53ef4309f603e51225b7852c1aa6c29ba132c429d7932ee2ec6149a7be8bd"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 10,
+      "rank": 54,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_10/acc_0.json",
+      "raw_trial_sha256": "67847b5897f7e3d9e01a161b66243f7196abe456960e70650d280466339c997b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_10/nominal.json",
+      "nominal_file_sha256": "7eeb61e1788284fb5b4f098f9c5488e940f4ad3a381bea066b99d8a52554c083"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 10,
+      "rank": 55,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_10/acc_0.json",
+      "raw_trial_sha256": "8578947da923017a7c421a61766b64af5333885a315b969811202ab9d82e84e9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_10/nominal.json",
+      "nominal_file_sha256": "3e34353fc4d63e0187d6c2c1ed6912e911da85522c1d3f0dcfb86f2c85862aad"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 11,
+      "rank": 56,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_11/acc_0.json",
+      "raw_trial_sha256": "d0ee857f5b00af9cd5003c083b2ca00df682a31c3fe4e4011953cc2b7511affb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_11/nominal.json",
+      "nominal_file_sha256": "2c878e9c975aaf05c86e95ba3970a4a00a45431f5cd5c4f14b6a3cfbae6338b8"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 11,
+      "rank": 57,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_11/acc_0.json",
+      "raw_trial_sha256": "708f3cbcd37677fca2f93df409cdb711788d57b1c9d6c88035903928a5a1e2c0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_11/nominal.json",
+      "nominal_file_sha256": "19f0a3b00d24d3b2dad4f9bd85af82293ccd44b697f32f33e9601e9cde77efc6"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 11,
+      "rank": 58,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_11/acc_0.json",
+      "raw_trial_sha256": "3a5ce4e17b882e7bcf871a5ba0e7cf3caa41b2e87077f71494f7a99e9109a746",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_11/nominal.json",
+      "nominal_file_sha256": "d31a407deff8cce62c51a21b9cbaa8bc1f86d38c0a61af4fe0e6aaba4f107f91"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 11,
+      "rank": 59,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_11/acc_0.json",
+      "raw_trial_sha256": "13b748fe44d7ea33e1629c60b7449f039048991510ced90de6d1e3601ce3e4ef",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_11/nominal.json",
+      "nominal_file_sha256": "54d32435abdb73451b8e34eb312fc3391998cdbbdc4475a1cbd4f4bdb67f144f"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 11,
+      "rank": 60,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_11/acc_0.json",
+      "raw_trial_sha256": "0b047cca6131a607c6e1308f9f05f8b8f6c7f5a8ea9a346c06c9eeec03df799d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_11/nominal.json",
+      "nominal_file_sha256": "be5c248e0174a79ef4643dcfb6a7181f4aec3b8b1f1fb06369cfe478643e3ffd"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 12,
+      "rank": 61,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_12/acc_0.json",
+      "raw_trial_sha256": "30baaa9d7df0dd78c7c70580f36ee1705caa09c80032042b56e2ae9d2493ba88",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_12/nominal.json",
+      "nominal_file_sha256": "d34fb42b81bf709285c4634034b592448fd3de9a3a982f52dfb7f4a622535ec9"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 12,
+      "rank": 62,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_12/acc_0.json",
+      "raw_trial_sha256": "63fce632daefaa73975486cd4be23ce2810c8c10e4011abaf22c06814f497dd0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_12/nominal.json",
+      "nominal_file_sha256": "d6c98f0cdb8b9f6636114557be6a437987d801beee2ad91361ada70df2897d7f"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 12,
+      "rank": 63,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_12/acc_0.json",
+      "raw_trial_sha256": "1fe32fb32d887037de1500f7cf581b075029a8b90f3a8ec206008d807d0cc6bd",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_12/nominal.json",
+      "nominal_file_sha256": "7069f44377311074015b128aef35a480ec02b30e6d944b25daa674f8d4621e8c"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 12,
+      "rank": 64,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_12/acc_0.json",
+      "raw_trial_sha256": "1faa8921ec327a5b6f30ea5a5c78a9e4a766286bdf2740112221765d70a90b40",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_12/nominal.json",
+      "nominal_file_sha256": "e26ebbafb1b05a2e2af4dd490b2cbcc7d96153a3dfe05f4f5cf6b73a1b7a3c13"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 12,
+      "rank": 65,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_12/acc_0.json",
+      "raw_trial_sha256": "043ad9d919f42c2fd92ba1b288d65d66bc1ad27c1465f7898db4959032abf70e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_12/nominal.json",
+      "nominal_file_sha256": "b923e63b8572bf334e9a5dfc56500fb0b53f5ba47c4628cea445f836b6b47ec8"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 13,
+      "rank": 66,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_13/acc_0.json",
+      "raw_trial_sha256": "85b7274d34700083143882bf8756af89809e5ea55c4c75dd250d4bb4f3805afd",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_13/nominal.json",
+      "nominal_file_sha256": "a2acb144a9ca878cab562e377583185aa2965ef01c061948d5704f7ea5d789c3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 13,
+      "rank": 67,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_13/acc_0.json",
+      "raw_trial_sha256": "ebad35d463fcb8d77ca9d815894f5a9f00cea5e8e060674fd64a629fb382638c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_13/nominal.json",
+      "nominal_file_sha256": "496cf0d04c5954e5a769d8d906cc09d86474ad37640a9ad50a45907a0df1ecc1"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 13,
+      "rank": 68,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_13/acc_0.json",
+      "raw_trial_sha256": "4417cc39f3693673081940e74686e433b9954f2cf623cd3ae4d9351095b62aec",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_13/nominal.json",
+      "nominal_file_sha256": "88fb69ba6691385e9ae29688636e6a5bfe5fac2a7c805d03b2d7d2cb617a4628"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 13,
+      "rank": 69,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_13/acc_0.json",
+      "raw_trial_sha256": "9f2d2c2c62ea174e9f2a72eb771d2c8d6a556ebdcb6085577f55700c2fed3ac7",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_13/nominal.json",
+      "nominal_file_sha256": "ed2b9143011b59193e707a538ff3b4b21172af2bd51e6563213edeb6ac6369e1"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 13,
+      "rank": 70,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_13/acc_0.json",
+      "raw_trial_sha256": "c2be5d2b0714c3e15350c16cbc85a7db0b56335c558b19f47ab2cb75beef868e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_13/nominal.json",
+      "nominal_file_sha256": "381d03d8d4bce27e55f2f3cb7f313607e91e19361272ef4006c41c8dac2e035b"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 14,
+      "rank": 71,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_14/acc_0.json",
+      "raw_trial_sha256": "c81b80ba869f68c068fe339f3c34b30e3955f287f4867a7a645c1765e3c9b08b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_14/nominal.json",
+      "nominal_file_sha256": "a6f41bfbbdc860f681c4f08c75f8ffaf01e7fbfa6f34c6b1f9bb78a42d70ce7a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 14,
+      "rank": 72,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_14/acc_0.json",
+      "raw_trial_sha256": "bce369050d886bb450aadb682b1bbc70a980c83665d1228d00a2a96a9d1582bc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_14/nominal.json",
+      "nominal_file_sha256": "26525a28692f906b675fa949150fc315aa2e67056175bbb232f65c35b1a25674"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 14,
+      "rank": 73,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_14/acc_0.json",
+      "raw_trial_sha256": "34063f2b073aaba0554319a498f508aa0ac86f5f9b7390a43d97579f3f79b80b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_14/nominal.json",
+      "nominal_file_sha256": "347be60a8f7d52b364d75eb150e54e55af3d52825ae69459e5be464abcd9ba29"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 14,
+      "rank": 74,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_14/acc_0.json",
+      "raw_trial_sha256": "651b836ba98fe5873b26efec310d3a4227f4d90f0461f826c4e7a8673ac9a15b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_14/nominal.json",
+      "nominal_file_sha256": "51fd5a317b75c226c2721205b927f6e89ba3d2af2922843fe2a2bdd742814077"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 14,
+      "rank": 75,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_14/acc_0.json",
+      "raw_trial_sha256": "057c574069c3ab27a9a8d88b60368b3b111eb62a5049720003c69d4edcc86391",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_14/nominal.json",
+      "nominal_file_sha256": "0797297eedb150890edd3143317ab11eacfa44bf58a64bf9acd18859ec23a2b5"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 15,
+      "rank": 76,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_15/acc_0.json",
+      "raw_trial_sha256": "37860f57d95d81c1cdf5021e1e09c2b6d76ddb24a77e149200c22bbedfec498a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_15/nominal.json",
+      "nominal_file_sha256": "4a0cfd51669f50fee383f97a8237e52d29b629a500bbe548586725e57715c121"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 15,
+      "rank": 77,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_15/acc_0.json",
+      "raw_trial_sha256": "084f7128017a0609e29ed45860cb81a954f0964fc46255537c58487cc3dcd0db",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_15/nominal.json",
+      "nominal_file_sha256": "f9e96d8da6b0bb358a607cf6aec56bb8e3ffa18ac0b6ae30b973b76dbf2c036d"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 15,
+      "rank": 78,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_15/acc_0.json",
+      "raw_trial_sha256": "131366dec73e98336ab0329553b54fdcd83e27358bc83227989747a8130d3a1a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_15/nominal.json",
+      "nominal_file_sha256": "e17b7b54159d1dad161764ef9e354c9111aa7b938ff1b23172e99304e77c60a0"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 15,
+      "rank": 79,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_15/acc_0.json",
+      "raw_trial_sha256": "51927d10ed5036a465b08d2c766b3e3455a8f0733be7996bf1cd7bde625230b4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_15/nominal.json",
+      "nominal_file_sha256": "9c3aa3696e201e2bb0c49860b186284d6034c2359d89c642a07b7a87d6964ad9"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 15,
+      "rank": 80,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_15/acc_0.json",
+      "raw_trial_sha256": "ece14a805f5f883c3b656d4d9c869276fb24faabd6a3d238c1df33af9cae8ae8",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_15/nominal.json",
+      "nominal_file_sha256": "32ea9d1c224e6d4aaf671fee2e789e8bd286ecf6cf9b18bc434994588e40972b"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 16,
+      "rank": 81,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_16/acc_0.json",
+      "raw_trial_sha256": "c562e3cb02e2cea912de200814b09013b902853f51b1e4c13ffd4153c94c5f40",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_16/nominal.json",
+      "nominal_file_sha256": "1a9d46e0ce678e03a06bd10c4f2f51c7f08c86cafae8cc2c413702b42ddd8a8b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 16,
+      "rank": 82,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_16/acc_0.json",
+      "raw_trial_sha256": "b91af8ff095deb234731c97f00616e5fe263952295be383f1bab2ef07519cba5",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_16/nominal.json",
+      "nominal_file_sha256": "4ef903521ded1d58db613e2564df83183731c6f3e4818a57cd63bd2a8d357b23"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 16,
+      "rank": 83,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_16/acc_0.json",
+      "raw_trial_sha256": "87b7ee5b96d964e353aba362635886da143ff3541c537fc82a15ba322a19ce51",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_16/nominal.json",
+      "nominal_file_sha256": "6e26113b9c6ba0126737ef0880f18c35899fd9511978f4533789487173c15d22"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 16,
+      "rank": 84,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_16/acc_0.json",
+      "raw_trial_sha256": "5ffc939a2949389cc6dd0126d30c3ea70b0d4745d774f01daa7486609474caf1",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_16/nominal.json",
+      "nominal_file_sha256": "96e9ddbc7e961090a3a2d1703012efe95d6dd54e39e7c7d73c4b0534f48c16de"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 16,
+      "rank": 85,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_16/acc_0.json",
+      "raw_trial_sha256": "4d1d011fc92e6fa51c148404a107b22a4926436c04e91942358eba5fac972ff3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_16/nominal.json",
+      "nominal_file_sha256": "044dee125b797b927cba39d92a972be739c7ac478727b438b418ad035649f499"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 17,
+      "rank": 86,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_17/acc_0.json",
+      "raw_trial_sha256": "c0151857916e5bf2f10abe07d75de753b457828f4945f9740a37df595e6b2feb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_17/nominal.json",
+      "nominal_file_sha256": "333d0dcbb6663848cf3579bc61a5a7d83c9c4371c0d36e752ce9c71ee515c9c0"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 17,
+      "rank": 87,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_17/acc_0.json",
+      "raw_trial_sha256": "bf850799abcc292a744c01fd2e439b9c020defc72801f74cfa31121bd206eadb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_17/nominal.json",
+      "nominal_file_sha256": "1c3116730a88815df0a970ded00f8faca8d48cc1d00cedf08befaf28edccae1b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 17,
+      "rank": 88,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_17/acc_0.json",
+      "raw_trial_sha256": "484fbc618b0fe921a023ab401a4971491b26f84974b20d71858e173ec0c38d3b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_17/nominal.json",
+      "nominal_file_sha256": "40c8535d51d075c5362309709de1c74a93f26ccb85f6f2b7035bdb5f6d28edf8"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 17,
+      "rank": 89,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_17/acc_0.json",
+      "raw_trial_sha256": "57a0aa154cb60abf4cd7cdee6752579903d1035789c5561f9abcb53c812b7068",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_17/nominal.json",
+      "nominal_file_sha256": "c372d11557609335e602c626135bbabfca9a190cb700b2db2d477590c2947629"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 17,
+      "rank": 90,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_17/acc_0.json",
+      "raw_trial_sha256": "04565dd2e8d105046cf1a5820949f7cec82d2ab4a4ee37b15b9af9b147f77e4b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_17/nominal.json",
+      "nominal_file_sha256": "89557fe7d6429e43a382c20d6ee656667699e7cc87608752bb802eeb34d3ed7e"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 18,
+      "rank": 91,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_18/acc_0.json",
+      "raw_trial_sha256": "136017beb2a18e3d71913f977a32ec48d62da00544fc431b4e8cda5993c68bd5",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_18/nominal.json",
+      "nominal_file_sha256": "af98f28141ec0659802ae1a4a501594f42d5f65e98dcd83afa49329b57fe9291"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 18,
+      "rank": 92,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_18/acc_0.json",
+      "raw_trial_sha256": "25a4965f18c874f1944213eac92c5e8a9ce8e81156563d2fe7a17eb0a442308e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_18/nominal.json",
+      "nominal_file_sha256": "5ae9dc4567a00951c82adfe6ffcbd0ee7e62b3ccc04ab0312dcbb36953bb2aa6"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 18,
+      "rank": 93,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_18/acc_0.json",
+      "raw_trial_sha256": "f7fccc38d4ef71065a3ff89ff611013a9054f516ac5261082c7eb706ef014298",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_18/nominal.json",
+      "nominal_file_sha256": "f33a69b8f74e3fa7a76ac57baede03d22b98c89dfaf826d4417b709971492593"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 18,
+      "rank": 94,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_18/acc_0.json",
+      "raw_trial_sha256": "7fd89be1a7409e48ab3ccd67760373d1e602c94a404cb2532e4aeed1e6ba1fbe",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_18/nominal.json",
+      "nominal_file_sha256": "76576289b520fa2bb2e04d4f32e8fd475c7e5b13704c087644750e0285896de1"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 18,
+      "rank": 95,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_18/acc_0.json",
+      "raw_trial_sha256": "3733caa9c8ac408400858f145543f089639fd93bf35fb5bdd79cfdddc10c7633",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_18/nominal.json",
+      "nominal_file_sha256": "518af79fc45d7fa72a49753981ce2731802e368d72847ec2629b9ad3a0aacf1f"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 19,
+      "rank": 96,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_19/acc_0.json",
+      "raw_trial_sha256": "36335e27f37c39742fe600e137d0953add24281fb15879fa69cb3b4b6d4d1711",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_19/nominal.json",
+      "nominal_file_sha256": "3517a32ec657d7030bfa03ea42fcb3989e885b7f0615d0f98e07bc32490a3bbd"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 19,
+      "rank": 97,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_19/acc_0.json",
+      "raw_trial_sha256": "c74e5ae2de57bd13a6bda6861927781d50e4604111dac17edc8f72649ee9e925",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_19/nominal.json",
+      "nominal_file_sha256": "e9d43d5399a0453481bc6a6e6b0f748322ad6b59e23516002890e39392b826a9"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 19,
+      "rank": 98,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_19/acc_0.json",
+      "raw_trial_sha256": "51852d9ed62836c5a179ee04e6515265eb04b94d4be32bfc9117be6bb6096b50",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_19/nominal.json",
+      "nominal_file_sha256": "0a1b14f67821218f77d240a39588786bcabf44ff4177caa1350b0b956cb0f2db"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 19,
+      "rank": 99,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_19/acc_0.json",
+      "raw_trial_sha256": "367e087edd1180246e289ab0907df607c5a86eab1b1452456857a1f69d842cb0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_19/nominal.json",
+      "nominal_file_sha256": "4f15d8b22d5cb278d2460d9c663963ae044035939df609404d449f985e094baf"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 19,
+      "rank": 100,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_19/acc_0.json",
+      "raw_trial_sha256": "431b43cfe6d12d0553910ba272a9efc2de08e36c7bfa7a56a418bd49b5b23816",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_19/nominal.json",
+      "nominal_file_sha256": "d9bf780250fe215170f2e36428e8159e05c561298d5579402926f4148c6ea6ee"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 20,
+      "rank": 101,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_20/acc_0.json",
+      "raw_trial_sha256": "909a69e4fdf969fda41d53d659576f413fcdfae6a364157680e7230b947643d4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_20/nominal.json",
+      "nominal_file_sha256": "f3d615b8e0f99399d3f9f591533769c84297cac8beb81e91c6a30f39e278cf55"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 20,
+      "rank": 102,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_20/acc_0.json",
+      "raw_trial_sha256": "5dac9bfb5d0f5b3f94373e8424ec96c88d8e4177f662b080c5dc2441fdb3757a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_20/nominal.json",
+      "nominal_file_sha256": "18ae582183876247c52dece07385cc644ea5e0a6b0255af2d022ad700cb7f929"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 20,
+      "rank": 103,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_20/acc_0.json",
+      "raw_trial_sha256": "f53435819af89172c52ff2aee24dd106e9ff484fd12a21721702505290d89568",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_20/nominal.json",
+      "nominal_file_sha256": "5c74582e21757a412b1bd14690ea5885a274f0aeeff39f22f5294b207f8305c7"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 20,
+      "rank": 104,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_20/acc_0.json",
+      "raw_trial_sha256": "4d747754801c9eeaf4e91b2bda4bbbbf34474395e376443d791186b4c5323e3b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_20/nominal.json",
+      "nominal_file_sha256": "abe4bede36465f147a804c5f1970a7b50abc383cfd1076b3da22274508c284a3"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 20,
+      "rank": 105,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_20/acc_0.json",
+      "raw_trial_sha256": "da1c1185102c06443f42e52d48d31a2ba275a368310f1a75d53ef5de7c2a599f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_20/nominal.json",
+      "nominal_file_sha256": "4378c9b191ab5c084a5eb1f28d758cc107b9d1743f704b160e2983a2cee85795"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 21,
+      "rank": 106,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_21/acc_0.json",
+      "raw_trial_sha256": "334bfa543d81e95e849bd1e0463f4c2e2b786e591a478ac414ba323fcd1db1da",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_21/nominal.json",
+      "nominal_file_sha256": "8bb0278425a1fb2bd881d9bb82c7dd6481dd0905e71ac3968a4d9cea87cd31ba"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 21,
+      "rank": 107,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_21/acc_0.json",
+      "raw_trial_sha256": "6fae76b4fe0e2624dea6bc05bbf22d9fdd0a16343dbfc38408fb481979a0d01f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_21/nominal.json",
+      "nominal_file_sha256": "f16e17278c00e93154c4f5d259a53734f3937977b17efae40b89473005da60d2"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 21,
+      "rank": 108,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_21/acc_0.json",
+      "raw_trial_sha256": "66f62c03cfc0bf03e9c720fcc98675403a8e4b6e609d353456a588c6508802f8",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_21/nominal.json",
+      "nominal_file_sha256": "7cb41418b387367c9e3d61609471e5d51acfb4b8162f06e5249f00cc2f51ee0a"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 21,
+      "rank": 109,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_21/acc_0.json",
+      "raw_trial_sha256": "3ac9adb61e15a9319ff37b62d3b2d14e74f360e994d0bfc4b4976bda66ca92b6",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_21/nominal.json",
+      "nominal_file_sha256": "4ba51df6f8b4ab4236a57ad207e7dd09affc12c43189ea9aa21c64bcd2e3d4c7"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 21,
+      "rank": 110,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_21/acc_0.json",
+      "raw_trial_sha256": "4a624397cac00aa0b2dce8de7a50135b0d5ad1c1763a3c9a2a71da99b9fc17c1",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_21/nominal.json",
+      "nominal_file_sha256": "09c1c11657259c7482dfa865db0d8acf06344bd7411c98c462254f1b8513b1b5"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 22,
+      "rank": 111,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_22/acc_0.json",
+      "raw_trial_sha256": "856aace326d97928a4ee824ee66ced7a667dbbe022952f018aec0ec85d3988f0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_22/nominal.json",
+      "nominal_file_sha256": "d898b334d34297e8084b2d7329b28f7f730c7ce610951f26d3e2536f74ff7d5d"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 22,
+      "rank": 112,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_22/acc_0.json",
+      "raw_trial_sha256": "ba86f0eadeb17bee34ad151f20302c8907f75d70050b8f5e2921efc8e9a5517e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_22/nominal.json",
+      "nominal_file_sha256": "e26373ae030a666ea2765f41859822dc8899a9bf39f2cabd1c03b1fe4ab0e594"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 22,
+      "rank": 113,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_22/acc_0.json",
+      "raw_trial_sha256": "fe0fbf97171c1b6765c231e9ff37580c7d70b900bad7d7eed423cd42610750a6",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_22/nominal.json",
+      "nominal_file_sha256": "93e78c1443a8f7181dc438980ffc8c058da2d7cf87307b3af276d8320838a2df"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 22,
+      "rank": 114,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_22/acc_0.json",
+      "raw_trial_sha256": "82511436c2331312eb0d7efccb525ad07d2d23c5751315087285e7c04d2d2897",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_22/nominal.json",
+      "nominal_file_sha256": "5e400888343c72d9f57c91f6232647b0d341a180e6ac5a5b020ef1128c1e6338"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 22,
+      "rank": 115,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_22/acc_0.json",
+      "raw_trial_sha256": "82a3847de23197ebfaf8be3c0eb0c0775738bfd986bac3949c469febccca4959",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_22/nominal.json",
+      "nominal_file_sha256": "b8bcad1e23426422008eaa38ca43e3ecb00ad641cf3a89c863bdd701e78ff493"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 23,
+      "rank": 116,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_23/acc_0.json",
+      "raw_trial_sha256": "69821c7994c090bfef7e156d4302216371d381922768af555e9e02dd72899735",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_23/nominal.json",
+      "nominal_file_sha256": "396b1ed7df6a5c5a5cac0241a0b5030378342b60a2abe16ac517f1587be4ca9f"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 23,
+      "rank": 117,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_23/acc_0.json",
+      "raw_trial_sha256": "24c2a59432c0098ce634b40374bdd233ff976a8f1a141e168068d6bbf49f4bfc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_23/nominal.json",
+      "nominal_file_sha256": "7b28e44fbecefa45a25e3401885ee373dc7a1b8ec6590f010dccc30bd47231ce"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 23,
+      "rank": 118,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_23/acc_0.json",
+      "raw_trial_sha256": "93311b671cef3ab5057b234bc7e51b0e0174dcfa04bfc90ef6511e6e9da1d577",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_23/nominal.json",
+      "nominal_file_sha256": "d4476966bc16d18206c7e3c9ac571a83b9626cddbe450af1f9d27a494ed090aa"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 23,
+      "rank": 119,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_23/acc_0.json",
+      "raw_trial_sha256": "7cc06ca5ccca707c4f6c9f663bc968861c12d06156a82278437ca6f21a215302",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_23/nominal.json",
+      "nominal_file_sha256": "a7baa1a999232001d4a82be7376427f9f137a814b9e69f0544f752e4026117c4"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 23,
+      "rank": 120,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_23/acc_0.json",
+      "raw_trial_sha256": "e9985bfdc66c56aa1d2ae4a6df69708189bc5ee901b86969cda8acc84b0446cc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_23/nominal.json",
+      "nominal_file_sha256": "2d0dd0e07ee845cebe368c6e8a74c0152161624cde3a60f134a16a335a181184"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 24,
+      "rank": 121,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_24/acc_0.json",
+      "raw_trial_sha256": "ebb09673f18e3d3ef0bc4745bb4aecd5fcdcb6532e8877e4bf9149d618641b31",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_24/nominal.json",
+      "nominal_file_sha256": "6a17261245416e1b80035360631732fc18ce74a016ebc1dbe3be57d708f5f9b4"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 24,
+      "rank": 122,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_24/acc_0.json",
+      "raw_trial_sha256": "8f558a4a7c452376369f0949863edd32172170c4705d5b7a7fe1d45650a0fb06",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_24/nominal.json",
+      "nominal_file_sha256": "ed6aa299afc4987476c15802e1135ee1a7ca7a176b524e73bb5dd01df4bcd4a9"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 24,
+      "rank": 123,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_24/acc_0.json",
+      "raw_trial_sha256": "8a2a8ec53e8832042270b76fb9bd4c7c2b1cd3d5198d82cbaecf7f017e1438f2",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_24/nominal.json",
+      "nominal_file_sha256": "f68b6c5eb1f88d3552c9573dbcded723de28e011fba9e0855bbaa73c9f1c7aeb"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 24,
+      "rank": 124,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_24/acc_0.json",
+      "raw_trial_sha256": "6ea17a4c2a65e612935b1466488d189e20eeb39f25ba08abaccc5c3eb51aad79",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_24/nominal.json",
+      "nominal_file_sha256": "eaeb39b702ad2fc473520d6a5a0c1ddb497c2c25abc6114c85674cf56ce92343"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 24,
+      "rank": 125,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_24/acc_0.json",
+      "raw_trial_sha256": "a10954b9f7159a43f7d54548bcba2d73ec24a91c7e096671052925b46b384e82",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_24/nominal.json",
+      "nominal_file_sha256": "0838b1470941379ef2a2f3d2b9e66caf761f4a80b3f0acea5bb8ded5d1e8c987"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 25,
+      "rank": 126,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_25/acc_0.json",
+      "raw_trial_sha256": "825d0f14540db78ce14a1edbeeae99947e9c608fcdc55492cf00e419b04c3a22",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_25/nominal.json",
+      "nominal_file_sha256": "52d16b9340b7e373f483f7b9fc765941f1c714890b793bf5e04dacfe1e019f6e"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 25,
+      "rank": 127,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_25/acc_0.json",
+      "raw_trial_sha256": "35a7dc582e60a992ab0a8509fc9be12976bcdcc62f7361b621f15b07a59e253b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_25/nominal.json",
+      "nominal_file_sha256": "3ea5e817603dddd03a920553de31405c9b92ba9250c1605db34425d901dd905b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 25,
+      "rank": 128,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_25/acc_0.json",
+      "raw_trial_sha256": "33dc616b8d45678bfad30cb331f65172dff7ed16be6cbaf77fe52b4089c61fd3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_25/nominal.json",
+      "nominal_file_sha256": "ade714c981d0bf723a39dbf387c9dc57178e3e80d2d5c8bc675ef3b4e2c96d09"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 25,
+      "rank": 129,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_25/acc_0.json",
+      "raw_trial_sha256": "636e6c2e1a404bfbce678d4e4a4848281b6d5f5dcb9aefb1258050ca65742ec6",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_25/nominal.json",
+      "nominal_file_sha256": "08fe17f6759c634ef5fc6dcd1e3d2550d6315f53b78d751eb93a583b59399b3d"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 25,
+      "rank": 130,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_25/acc_0.json",
+      "raw_trial_sha256": "31c5d2f5dc6059f5aff3aab3438124a27e9183725dd072b08d029376ea8600b7",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_25/nominal.json",
+      "nominal_file_sha256": "9727cf1e47264b5dd52abf0b2956b455f9576e139dab481c0d56d0c5f7105c5b"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 26,
+      "rank": 131,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_26/acc_0.json",
+      "raw_trial_sha256": "26055e456033d17b7d6c3f361af44ac9c7a4a6a613281ff4b520d8cf55157b46",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_26/nominal.json",
+      "nominal_file_sha256": "be3774788d461daa26d361b5263c371e3bf782614c534b378a4af48d3bdd68fb"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 26,
+      "rank": 132,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_26/acc_0.json",
+      "raw_trial_sha256": "871c069d015546949a207631ec3b1ab1c886c6a5ae64b94ce9abe4a343f15d16",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_26/nominal.json",
+      "nominal_file_sha256": "60cbc7b2d0b6546e6055c32e218d1e1dc32930135d4397d992d17831a8ae40a8"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 26,
+      "rank": 133,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_26/acc_0.json",
+      "raw_trial_sha256": "35e8d2085e3c2c878c45a39915530cdccb9edba56cc5a61fa4a42a1e1889c7a0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_26/nominal.json",
+      "nominal_file_sha256": "670cb4b2a54e661fc2d4539d4521e391883d3cf8fad921e34493859aceead4e8"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 26,
+      "rank": 134,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_26/acc_0.json",
+      "raw_trial_sha256": "163654e1785df2741762d21953135129955dae13805e4f7c723a8697b4cdf892",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_26/nominal.json",
+      "nominal_file_sha256": "08edcbefa6fee5f2b6c950eb99d8b830941aca02c3974b8b15de0294c3864dce"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 26,
+      "rank": 135,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_26/acc_0.json",
+      "raw_trial_sha256": "8c994040bcbdf8c42c09935ee46213824320e1c30972cd0c490c3a8f5426b196",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_26/nominal.json",
+      "nominal_file_sha256": "4ba6a829f2fc10153e47bc9ec7f64e67873bb052d066859b261ae12340655d38"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 27,
+      "rank": 136,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_27/acc_0.json",
+      "raw_trial_sha256": "48aa061f787f1d03d0593bcad4beffd611fd964fe5f1c8faed3848de4d786b4e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_27/nominal.json",
+      "nominal_file_sha256": "4423b14b96d3d6047e25c4caeec15facd7f55d9810b833e4c7664f017e3c680a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 27,
+      "rank": 137,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_27/acc_0.json",
+      "raw_trial_sha256": "bec0ab8ca85da4a5300a8b53997a085c7bfbb93f32e86beb732ba218738ad49b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_27/nominal.json",
+      "nominal_file_sha256": "8626f04c117e0dd2e105dc6e19a66fd0b8dc624ec212c171cfe2812fd996fc32"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 27,
+      "rank": 138,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_27/acc_0.json",
+      "raw_trial_sha256": "80e8490eff8e9c93de5b2a683ef0394b548efaa393aec76bf8353523fcc05bb3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_27/nominal.json",
+      "nominal_file_sha256": "b98fe29ccdc3f6f40253efbde53319ce103c4864451a51c987b378cc43c2c318"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 27,
+      "rank": 139,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_27/acc_0.json",
+      "raw_trial_sha256": "f5848cf872bc60e1ca9d2cda5ae4eec982bb1bd8d71cf4228498979c73b75934",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_27/nominal.json",
+      "nominal_file_sha256": "cb90d43ed8987130ea418ab8db5b020651281766d6e5f3aed20965de3e392c29"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 27,
+      "rank": 140,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_27/acc_0.json",
+      "raw_trial_sha256": "0b2f073e0d90bff508fd72311615aeb645747282e9f811e2683401c96fe1d4ea",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_27/nominal.json",
+      "nominal_file_sha256": "d8b33dfcf26845d48fe5e128b285cedd227419e4f31af885d5df9e33b2b3fb80"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 28,
+      "rank": 141,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_28/acc_0.json",
+      "raw_trial_sha256": "b6e4f2467865ffe6532d522921653ace59f4ad4fe4f51b29588455d7bd39990b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_28/nominal.json",
+      "nominal_file_sha256": "c2809df05ea9f2ae9d487035a5a60a47b6bac1f4fa58b8de64d3bd9dca8e464a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 28,
+      "rank": 142,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_28/acc_0.json",
+      "raw_trial_sha256": "c417bf425bfacce61da816ba4e6ac64efb775a6ef9c2735758f9e95f6bce662c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_28/nominal.json",
+      "nominal_file_sha256": "0424e63d8f54c460ff6660bd1cd3515113b163c0bba9cff2fc54e5a940a37fad"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 28,
+      "rank": 143,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_28/acc_0.json",
+      "raw_trial_sha256": "d6e065aabe59e3ea3de7d29f192b9b19ca5e3c13bfea15517023e31460f51d0f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_28/nominal.json",
+      "nominal_file_sha256": "76e24909d03036ce3263aa9d5e4d8f3a66b48848fd7ca24d66e52462268b4555"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 28,
+      "rank": 144,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_28/acc_0.json",
+      "raw_trial_sha256": "9eb6f1dc0270dfd945bbf73c2711bff9430191eda671e674c07c00611479e2c9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_28/nominal.json",
+      "nominal_file_sha256": "313c6632043a7f86e200ffec099ca2b37236243a63f8d7b08c00f59621c1b3af"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 28,
+      "rank": 145,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_28/acc_0.json",
+      "raw_trial_sha256": "8e6df60b5b6c553969de938e1d6e27296fd4842dcb071e3e2b99c86c02b7416b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_28/nominal.json",
+      "nominal_file_sha256": "f3b89c5494519dcc8194a67c1980af46e1c10bcc021e03ae8cbfaa2a179d6d6c"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 29,
+      "rank": 146,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_29/acc_0.json",
+      "raw_trial_sha256": "95b1a914b3dbcf043b93059bd01bf9e2ce60678f89d43b1d3cd9dfbd26c3f3b9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_29/nominal.json",
+      "nominal_file_sha256": "8bb1b3b39c281270888c2bb04811959ce1ac3e93f562765697988987fcf76e0c"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 29,
+      "rank": 147,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_29/acc_0.json",
+      "raw_trial_sha256": "316b739a3c6b4e523ecfdc73f3995cf42effd90c83e862542acaed8f2afb80c1",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_29/nominal.json",
+      "nominal_file_sha256": "4614bae7bb9387709435ea6b9b4c691c4e0642a2ae31836430bbf04e759c110f"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 29,
+      "rank": 148,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_29/acc_0.json",
+      "raw_trial_sha256": "f81ff34ba92f08ad71e56b8746308867a2400dc0cdc789d06ef2670405b351e3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_29/nominal.json",
+      "nominal_file_sha256": "6932cad498ac06a39d2a724fb659246344db004765a941e98bad4f29dc67dee0"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 29,
+      "rank": 149,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_29/acc_0.json",
+      "raw_trial_sha256": "c7b234bb84d2ec8b9151d524e3fa0aaf31029b15d0e94ba591793259522464df",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_29/nominal.json",
+      "nominal_file_sha256": "1d85d6d82177794f54f9e33b7bd97e28509175b05575ded6f500871539211c16"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 29,
+      "rank": 150,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_29/acc_0.json",
+      "raw_trial_sha256": "47f244e40c7949e2db6e03d3326c1082a569b0960b32eb191ee48bf997df1814",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_29/nominal.json",
+      "nominal_file_sha256": "cd0ebe495030aff71675a3c3ceecefd537e1c5539ec3b9bf11469d0aa34bd2e2"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 30,
+      "rank": 151,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_30/acc_0.json",
+      "raw_trial_sha256": "2d915174256ec71462616505fd72390c3f85b9abb491db7c3af2639111883127",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_30/nominal.json",
+      "nominal_file_sha256": "a112ed7e29b14d75277e2766a6fcb1b9572f9a36395480db6c1c80b4dd69a1bc"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 30,
+      "rank": 152,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_30/acc_0.json",
+      "raw_trial_sha256": "6903f2f3be04381331e7a9607aeac4dd360e791774489778d3f15768d9df32e0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_30/nominal.json",
+      "nominal_file_sha256": "1a895487a6a43967653308d7ac9278790af238f6079b90db022a0681b155b861"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 30,
+      "rank": 153,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_30/acc_0.json",
+      "raw_trial_sha256": "161d4701749346e8feede9cbb98cb610d2103d5f2926201f85dc662cc2adc637",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_30/nominal.json",
+      "nominal_file_sha256": "9022b8c18e60bf837865a8763161e83b8133ef1bfcd7af244b6f94ec3ba421e0"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 30,
+      "rank": 154,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_30/acc_0.json",
+      "raw_trial_sha256": "4dd87ae558f750b08e45341d0211e08a4f0d44ca51e000fe5c5b9ca82e64f73c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_30/nominal.json",
+      "nominal_file_sha256": "7441d82b75f144546688f3b781cb318f5e284cbc54e6546b7b7a67c9e29161e6"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 30,
+      "rank": 155,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_30/acc_0.json",
+      "raw_trial_sha256": "900cd2d66c4be8fe31f72af489da227488e272ed2065f660c8a3b04fcf666554",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_30/nominal.json",
+      "nominal_file_sha256": "081e6416e47bc89f43d7e6ca43772f447574bcb3a05ea0cc08c60a994fe08a2d"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 31,
+      "rank": 156,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_31/acc_0.json",
+      "raw_trial_sha256": "5606443831526cbb4a2b85525a628c370e6e228928573bc95965dcb4fbf0539b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_31/nominal.json",
+      "nominal_file_sha256": "35f3f9bf7c9fa30a3be3480715d78829e32b0f8e1276551cb42aa98a801d9ba3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 31,
+      "rank": 157,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_31/acc_0.json",
+      "raw_trial_sha256": "8483e6a3e483b550a092757fc06e87bce30a1f963dafa58f1fc42b2670f6ce59",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_31/nominal.json",
+      "nominal_file_sha256": "2fc2fea1de8f5072e1e2e341ce8a4c2505608035599eef4f7f9eeb18d632e084"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 31,
+      "rank": 158,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_31/acc_0.json",
+      "raw_trial_sha256": "055dbccd547ec108dd35b5c43ca5c24001b8944ce48cc1e3159b466d8b92c1a2",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_31/nominal.json",
+      "nominal_file_sha256": "dacd01d32a9645e0c3c2c7a0b3c27d7480706efd3d769c3284c646f1a8e3565f"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 31,
+      "rank": 159,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_31/acc_0.json",
+      "raw_trial_sha256": "7cf0f53d8932e851e5aca02fff273e59f6b23b7a223982e6499c257e71796013",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_31/nominal.json",
+      "nominal_file_sha256": "45511041779b033948bbf73513f1759b400b579d1ef2015451250103978867a6"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 31,
+      "rank": 160,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_31/acc_0.json",
+      "raw_trial_sha256": "f298642acf94ec783344dc49c7ae702dd0b103515371eae1998acf2eb13788dd",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_31/nominal.json",
+      "nominal_file_sha256": "e6e35005b63d88d8440ace2617ce5e4f73d3edb893f73615cea8733aa1a21f88"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 32,
+      "rank": 161,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_32/acc_0.json",
+      "raw_trial_sha256": "bf2a70d3d99ed6bab8df2f15a5407013173e6135ee732b90b1dc166f4cd0ceb0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_32/nominal.json",
+      "nominal_file_sha256": "76aa2daa7f7797f553c14f13d2e363cdffd20be933ccf5f70e12ad6a793a3e42"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 32,
+      "rank": 162,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_32/acc_0.json",
+      "raw_trial_sha256": "c898319bedd6fa6e3525e549268c8c4918612e3a290be1c3a3c92a6b3167390d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_32/nominal.json",
+      "nominal_file_sha256": "fabf25f868d567688a2c0c72f11b10163fd21541ba8118ba2ef3d4c0061ce7c7"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 32,
+      "rank": 163,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_32/acc_0.json",
+      "raw_trial_sha256": "af24037e60f2ec6223c739155be8bafd9f89fd52ae7810423f3afeb9193a7ef0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_32/nominal.json",
+      "nominal_file_sha256": "60bdd1f222df64bee7c9b60488c17d1ad4668e67b5c5f5b14dd79e38ff7d8ce9"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 32,
+      "rank": 164,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_32/acc_0.json",
+      "raw_trial_sha256": "bd389543d59a10662268d5ea02ff4420a03322cd0981e41b628c22f12a3382d1",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_32/nominal.json",
+      "nominal_file_sha256": "602877b802e511fdbbced28b6689e543d70513cd891d067c1796ad5f89e63389"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 32,
+      "rank": 165,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_32/acc_0.json",
+      "raw_trial_sha256": "83b9ab44babeb21219bcf414c99d21c66d1789a9e92eb29c024dda5c1ff36cc9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_32/nominal.json",
+      "nominal_file_sha256": "e67ce710e090b7204610e5e503c0f77cf141f4c66b368a4496dd7d0f6b5fd5f5"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 33,
+      "rank": 166,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_33/acc_0.json",
+      "raw_trial_sha256": "aa059884acbb89ffed85981a730baf265eddf32bef1dac0f7339e5d8f1778904",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_33/nominal.json",
+      "nominal_file_sha256": "8a290145951688a381a3071f3c8584970d9dd04335103a31e3b22279c8ae76d3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 33,
+      "rank": 167,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_33/acc_0.json",
+      "raw_trial_sha256": "8457779ed061c479f2047181f07ae6cc137a2e2802ca85a09608c244f18ee7a5",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_33/nominal.json",
+      "nominal_file_sha256": "62e2c2bc0557c63ae7b683643d1e57a7b77adf2daf2e2b78c1abb18de6e39831"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 33,
+      "rank": 168,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_33/acc_0.json",
+      "raw_trial_sha256": "867c89fe579422e8c6e59954731ee81d037052d0eba24a8b436af3caa5fd52c9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_33/nominal.json",
+      "nominal_file_sha256": "842379942db6c9ecdaa9cc5904bcbc2aeba85fee844fd8864538ca0138b38cbc"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 33,
+      "rank": 169,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_33/acc_0.json",
+      "raw_trial_sha256": "b7b1248a864266e8c1d3bbc93b54767ea9cdde1c6b722af39b2243144b67a4d0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_33/nominal.json",
+      "nominal_file_sha256": "a1187cdf6a4c2703bcca33a65d145c2e38f7c90f0560e3208211e767b0df1b86"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 33,
+      "rank": 170,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_33/acc_0.json",
+      "raw_trial_sha256": "407e4c7690049107baafc741f97848823928a94fb73e5ccb2a88de54dfb5c811",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_33/nominal.json",
+      "nominal_file_sha256": "b1bd35cd4925fb4fd16e52a784c57f63a403e021506894c7d9ed49b1d0681efc"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 34,
+      "rank": 171,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_34/acc_0.json",
+      "raw_trial_sha256": "721443d0ee17dcedbc1214b88a21b311e824db940562373f3c71cad70b3a86d4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_34/nominal.json",
+      "nominal_file_sha256": "2d42d85e8a8fcff4cf93d56fb50c0b8dbe8688ae3920be583628187159ea33d9"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 34,
+      "rank": 172,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_34/acc_0.json",
+      "raw_trial_sha256": "1f9ec3a357d8ad4a930d20b353ca3610e5e791bc1f78c2251fb4a95f8c51e9e5",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_34/nominal.json",
+      "nominal_file_sha256": "cf44398b4aad19a58397624aa7beeed129a7648d5ad29f0c9ef6887f822cdfb1"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 34,
+      "rank": 173,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_34/acc_0.json",
+      "raw_trial_sha256": "fb500e786b5350c78168d2c22fd363c81f84348f9455eb3fbd39d5c478da1ea8",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_34/nominal.json",
+      "nominal_file_sha256": "9e6a0419a014db6858607834d7d52c30616f3abb1496e81a97048da47af5e0f8"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 34,
+      "rank": 174,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_34/acc_0.json",
+      "raw_trial_sha256": "c1832fd971eb29df6835e9a9b18e9fddc005cc87c3e92f80ba346753a1905d2d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_34/nominal.json",
+      "nominal_file_sha256": "67729725b35ee9a944565eaf458600080eb9fe6db6d4766c7e6a05aab8987953"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 34,
+      "rank": 175,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_34/acc_0.json",
+      "raw_trial_sha256": "3de7f82657c928fbd816f65bbf58bd7d95ad0708b05d5f36b0287048c35aec9b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_34/nominal.json",
+      "nominal_file_sha256": "ddc27abb54e2b74c2532dea22b028ae038b8eb4a0ecb667ff9b243414eca6c8d"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 35,
+      "rank": 176,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_35/acc_0.json",
+      "raw_trial_sha256": "c1107b0d7d3ce03d2698572d304101bec454e4b642a0794708f22df3c594500f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_35/nominal.json",
+      "nominal_file_sha256": "5cf79781d6e2f0812a829117fcf9f63e82e2905c90ea98c064a7d611078cfb17"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 35,
+      "rank": 177,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_35/acc_0.json",
+      "raw_trial_sha256": "8928ee2e416958c54a93e43e94ba35bb35fd1e244a1f59d9e6c93a865a601760",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_35/nominal.json",
+      "nominal_file_sha256": "177e610f00f3d004f4a2424b830f5e3d687abb8d72130bbbf678d7cec54fb31e"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 35,
+      "rank": 178,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_35/acc_0.json",
+      "raw_trial_sha256": "b1c5e19c39ecbce880361b54fbcda3cea6c1e3932df54275a9455fd0685a3183",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_35/nominal.json",
+      "nominal_file_sha256": "d297ea39a5f043bef7bf96dd60ea832ac5783011eeee0a6eb94ddda3401d0a04"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 35,
+      "rank": 179,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_35/acc_0.json",
+      "raw_trial_sha256": "e3d4f6c46beed6d178d0c729cd52ac42a58979436e0a6b2825c59502f0beb322",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_35/nominal.json",
+      "nominal_file_sha256": "4e35d04df957b12107a6ac34666572ac53cac1c182fcb9e7a72cb1b7dc1e3ee0"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 35,
+      "rank": 180,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_35/acc_0.json",
+      "raw_trial_sha256": "9c317b9ca8037ec160730c5e3adb241f46749a00ce9970b3cb522922d8f5be2e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_35/nominal.json",
+      "nominal_file_sha256": "88c983ab035c5a806a167ef4c643e018cd0025d4a7ff3dbcaf0db365dc83afaf"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 36,
+      "rank": 181,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_36/acc_0.json",
+      "raw_trial_sha256": "68af07bfcfd65e2a6bcc77e053a13b8636804a5a5c52405297b7893454f640c8",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_36/nominal.json",
+      "nominal_file_sha256": "85f90e2954932c564f222f6af9d80814dd7f7c10b108ce0fc823c7c9031c4a1a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 36,
+      "rank": 182,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_36/acc_0.json",
+      "raw_trial_sha256": "5542ab458820acea9c17aa3374d276d71c05fa6af7cc0d6069963dfa7fcdcb90",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_36/nominal.json",
+      "nominal_file_sha256": "dd061099cee7ad3c2ea1c985ff81ac6546d3ac9c6a606a629305fb5f6fb1fbd5"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 36,
+      "rank": 183,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_36/acc_0.json",
+      "raw_trial_sha256": "0d95987ae1e4d31c7a4c9896576517852c69c4736e302f57aa940411cde74619",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_36/nominal.json",
+      "nominal_file_sha256": "0c89755d3b9d30bfbfd414d3b677838e0dc23d4757f538398f0a67149fa87d10"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 36,
+      "rank": 184,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_36/acc_0.json",
+      "raw_trial_sha256": "9836409ea0b42eb92cb5baca70d163415b9f7ac7d22f9f7fc605d1d44b80d404",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_36/nominal.json",
+      "nominal_file_sha256": "1d9d9f58ab6611e882f46c06cff237289815b9f9d8e1a80256d0fc2ecad18289"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 36,
+      "rank": 185,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_36/acc_0.json",
+      "raw_trial_sha256": "a1115cdd2f32c66139b5282b27242de158c361d57f5cc62b4beaf05976afefc0",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_36/nominal.json",
+      "nominal_file_sha256": "553e19b025321646116721f45ce39c0985b3a5be560e039eb732e5ac809b3f28"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 37,
+      "rank": 186,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_37/acc_0.json",
+      "raw_trial_sha256": "66b30f417a78b140b7f5b86f2ae557f1141aebfc863032ec9746e82406c23af4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_37/nominal.json",
+      "nominal_file_sha256": "6c84f164372f7eacc9e5f6160201ca1d49cd5b8e991a0fd8c943f290192297ea"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 37,
+      "rank": 187,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_37/acc_0.json",
+      "raw_trial_sha256": "f6b9a44fab9eae9ef4479fe94a239ab4cf124fb8f82c2dceda29fdc05247d4cc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_37/nominal.json",
+      "nominal_file_sha256": "1545d789d4d0763276fefc315174657da9b3ea92442f1f0c66d3db33b2538eca"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 37,
+      "rank": 188,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_37/acc_0.json",
+      "raw_trial_sha256": "c6d389bf12a6930000f9c3ec8d2a98de8dd6aa189bb26c49fec065eadafa37e3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_37/nominal.json",
+      "nominal_file_sha256": "e9b523455e97d947777233c2388165c1001b4165bd1d7260f9ae8bccbde9d4eb"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 37,
+      "rank": 189,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_37/acc_0.json",
+      "raw_trial_sha256": "e57000d8fc795cd7ab550468d65823d0bac8b3e9539ff53d41031a128f4252d9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_37/nominal.json",
+      "nominal_file_sha256": "c0a85f252ad02cc4ae871500bba6f3ccc0f7be5d9a366c6257a2ebc824d44d6e"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 37,
+      "rank": 190,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_37/acc_0.json",
+      "raw_trial_sha256": "032800e3ad74c673cd586b22e1e895483d090388e1899de4582b30989bc3093e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_37/nominal.json",
+      "nominal_file_sha256": "3160ce712cb71761cf45dc4f47c2291e37807716efdf30d5f9087a26de30ea48"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 38,
+      "rank": 191,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_38/acc_0.json",
+      "raw_trial_sha256": "4145edcc60a7f7d1ed1d501273eab841dbbd7129c704516fe37ea8d3d0bec9d2",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_38/nominal.json",
+      "nominal_file_sha256": "586be64f7128d6618ec46cbd3270f800ff806037b3647233f7905570b0f1c970"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 38,
+      "rank": 192,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_38/acc_0.json",
+      "raw_trial_sha256": "34c83c81a05d6bc5aafbe00814538b615df930868ec11cbb0ba4644b29ba15d6",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_38/nominal.json",
+      "nominal_file_sha256": "70a3401345b5f71215449f58555dd94f9916c03f8db1b5471facbe8509ad53cc"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 38,
+      "rank": 193,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_38/acc_0.json",
+      "raw_trial_sha256": "e63328764d757796caa37a4daac76650b57551dbcad3c6fb49d760bc3da9ba4d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_38/nominal.json",
+      "nominal_file_sha256": "13c2eda9c09cce13ceb008025c603d7ba985d4b3a7d84aac8e3ba13dffd3d94f"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 38,
+      "rank": 194,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_38/acc_0.json",
+      "raw_trial_sha256": "228f5e9fda5f5b480eea6ac2a1a95d62228b05e14dbe60176b3bb516343e4065",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_38/nominal.json",
+      "nominal_file_sha256": "dbc1cb60f8163a097c50bb11bd4d125357672afcc1e0db36f98cb205ec3de505"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 38,
+      "rank": 195,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_38/acc_0.json",
+      "raw_trial_sha256": "db9a5e552f3072e984184d9406219a54fbe8a54706e587e0fe932fcca96f8560",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_38/nominal.json",
+      "nominal_file_sha256": "829cc5408b6d45740fd99804dd68ac8b5346ede5f68307adb92175096b61317c"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 39,
+      "rank": 196,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_39/acc_0.json",
+      "raw_trial_sha256": "98e29389fb444137c3aeaf5489c869dc7d2c5fa54795c5f9725971f14279a627",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_39/nominal.json",
+      "nominal_file_sha256": "e6872f397a672faa92ee95e7d775c2637a9a240458493adbc9953a80cd2c58c6"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 39,
+      "rank": 197,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_39/acc_0.json",
+      "raw_trial_sha256": "500ca81c77e2b20e5a8d7cf825560ec2529bfae8fb6c6424adf0cbd19272af26",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_39/nominal.json",
+      "nominal_file_sha256": "1bcacb1cc79e492528d82c864d9f508963a0d76cae01d9e546a77eaccba9ab31"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 39,
+      "rank": 198,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_39/acc_0.json",
+      "raw_trial_sha256": "f72a6dcef147d29517a9e102a920432ce0c9bbdc19a62f4ccf328fa859859800",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_39/nominal.json",
+      "nominal_file_sha256": "fabf001f137ddf2c1a1384a20ebf539d3cf0237d26bcd3835928f6dba8c8edc3"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 39,
+      "rank": 199,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_39/acc_0.json",
+      "raw_trial_sha256": "4edff4a06e29bd9c9040a42d1cc521cf881c3188cdbc0b27389bc2d9c8319c00",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_39/nominal.json",
+      "nominal_file_sha256": "415aa81c30894263e073563ca3e6edf89c38f8d73d727c557c7f1940b9cda754"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 39,
+      "rank": 200,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_39/acc_0.json",
+      "raw_trial_sha256": "09276b3183e9267f3f4d2f281a807002b66667c5a6968441b19e79194281fe12",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_39/nominal.json",
+      "nominal_file_sha256": "8b3c36e0cfcde68ad152f1b06e930759e8177eacf44a47c35febdcfadb22197e"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 40,
+      "rank": 201,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_40/acc_0.json",
+      "raw_trial_sha256": "34a5220a097e9c2a73c914fe1c91edb5e97a4a0774ec2a2531136e083ef48528",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_40/nominal.json",
+      "nominal_file_sha256": "97791c137c8ccc6480909e90070b05064bc56a7e910cb035729c53f7bf4a802b"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 40,
+      "rank": 202,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_40/acc_0.json",
+      "raw_trial_sha256": "fede71ce3c3ef7400de2fe405df1c49fb9d5c132690f3647f28c1933df308b61",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_40/nominal.json",
+      "nominal_file_sha256": "df2cc15d2945555740939dcfe53fb3eba8246419839c886f2e944596b2b94b56"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 40,
+      "rank": 203,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_40/acc_0.json",
+      "raw_trial_sha256": "d7499c29de1463c28630486cc0b56329d7b9d80c699e84302b5f120d5c8c7d3e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_40/nominal.json",
+      "nominal_file_sha256": "8fc7a894c9f99474d05d21531cbe5e177afe374c9b6adc91e23936a886c01c5f"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 40,
+      "rank": 204,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_40/acc_0.json",
+      "raw_trial_sha256": "ceee094e76af2e614c0ad261200df0168247285347a4ea4327ee69fb379bd5db",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_40/nominal.json",
+      "nominal_file_sha256": "0e39f758fba855f2de9eb9d22398010dfd9d18befdebcb790c863d5b4b867838"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 40,
+      "rank": 205,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_40/acc_0.json",
+      "raw_trial_sha256": "3709e39109b15b038905f58e6e9b2e4d190486c33d987831cc03f1ba72df9033",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_40/nominal.json",
+      "nominal_file_sha256": "dadb957d29dcf4f71f739fb7ed0c795d16a0b5e04d0f60c508060fc5309a0cbb"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 41,
+      "rank": 206,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_41/acc_0.json",
+      "raw_trial_sha256": "b9f9788312f3fc50c48836c245893dbb718bb3dc7d1c98829b653dc83ca773ef",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_41/nominal.json",
+      "nominal_file_sha256": "bc251834df7ffe93aff26b7c908de3b5cbe6f2d347f41ab42392d8fa8759e5b3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 41,
+      "rank": 207,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_41/acc_0.json",
+      "raw_trial_sha256": "f811a694c0cfcc33396049c099c4301ad3a6d79e36bdd8b414e893c925962815",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_41/nominal.json",
+      "nominal_file_sha256": "b4bbe405d199bdef9b15f47c02398435eaf41e2a0c0951caeab4b82bb0c03b2c"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 41,
+      "rank": 208,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_41/acc_0.json",
+      "raw_trial_sha256": "95bc48dc837f80afaca1e3438d9a0f691a06158ebda8715c05f7b988fd898f6b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_41/nominal.json",
+      "nominal_file_sha256": "999d5e6f1f03646a75733341844320e0e04d68fcfa388afee9811e61cd48e083"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 41,
+      "rank": 209,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_41/acc_0.json",
+      "raw_trial_sha256": "1b46ce13632ae214e606b8426db2340b6d2211ead696afcaa5ebff749b9b3527",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_41/nominal.json",
+      "nominal_file_sha256": "9d4e43cfd6a38a80dbb2906cd4befbd551dd70ddf88b6e2fbb43628046547618"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 41,
+      "rank": 210,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_41/acc_0.json",
+      "raw_trial_sha256": "c96b116154af76f4497e63ce03773e31939186a7f4c9fd99c1d25089fba73cd9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_41/nominal.json",
+      "nominal_file_sha256": "d8ac39bd4e8c4b14b064cbd80bbbced91be1f3f43ccbf77edd441fb5fd8c91c3"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 42,
+      "rank": 211,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_42/acc_0.json",
+      "raw_trial_sha256": "162cc348a5364e6f5a32a559569522d686922bce72850a49a6a65c179847e536",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_42/nominal.json",
+      "nominal_file_sha256": "d2131d1f5acc8f9a3fd8f25693f0b1161d7a6f84a819b75da90ad9bc4385eff2"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 42,
+      "rank": 212,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_42/acc_0.json",
+      "raw_trial_sha256": "b0cfd16c9f5db70a4c60da1f3c8f6950f92f48769a0a5dd7d689fb17feb460bb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_42/nominal.json",
+      "nominal_file_sha256": "59841dced49e6199f19d1847c22260faac87b914921c1d422e2910d494d39039"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 42,
+      "rank": 213,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_42/acc_0.json",
+      "raw_trial_sha256": "373a241886a2c5de909f50159ed7911f6a63950590f9cf7bb4b57269e8d51f8c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_42/nominal.json",
+      "nominal_file_sha256": "7989ed1c613f396cdc3dd366625511c6fbc1c5aa66e7a9fb14fb4eb62860e210"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 42,
+      "rank": 214,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_42/acc_0.json",
+      "raw_trial_sha256": "4849f6c582b5fee1ad31b71deb2f7c7865f3c469d06301b19286c9c14d77bbb3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_42/nominal.json",
+      "nominal_file_sha256": "90d4be9cd341fc1f79b3b76ddf07a5a55698694e0b5526eafab154ce3a31d7a8"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 42,
+      "rank": 215,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_42/acc_0.json",
+      "raw_trial_sha256": "deb5fefbac69142b9a941af860719f11cc40c11e8e1725c5fd0925ec4fad5ebe",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_42/nominal.json",
+      "nominal_file_sha256": "c276c7343ef70112ff8627354b1948a1fbb7b99a378c739ff1b42ff68d65299c"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 43,
+      "rank": 216,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_43/acc_0.json",
+      "raw_trial_sha256": "41ba602606edf0265193cbf7bd0ff817d557a41fac67518ef7216c2d36f0131d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_43/nominal.json",
+      "nominal_file_sha256": "e7256adf924f28c30d7bc1460b9c2ace80b57f084e649597db6b4e5e2eff0592"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 43,
+      "rank": 217,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_43/acc_0.json",
+      "raw_trial_sha256": "23eb1cd43470fa1edf7454c00a8ee543e5091b149a7d23f6f094ccde21f31421",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_43/nominal.json",
+      "nominal_file_sha256": "59c909ed9ad2bbd95298bc282d988f7c0e28cae8c53f276172e146a218207f17"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 43,
+      "rank": 218,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_43/acc_0.json",
+      "raw_trial_sha256": "d6ee683784ed1206d840c50878c5823a7098bd5c520b0d204f518ea0e50c021d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_43/nominal.json",
+      "nominal_file_sha256": "7875bc6b4e4aae2e53150c64a6e98732b0269af02a34494409939066a0e2e954"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 43,
+      "rank": 219,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_43/acc_0.json",
+      "raw_trial_sha256": "bc53bb10e59c65fd446d48b1836b9f44b360e69d6d0558c8d262f31b0a9c06b9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_43/nominal.json",
+      "nominal_file_sha256": "f456fc3d2b72a7e1c6caf34bd86ae433639c67e0a1f7cc64fd348d651ccfd18a"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 43,
+      "rank": 220,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_43/acc_0.json",
+      "raw_trial_sha256": "a380709b05efe15aa2c4672811324aee2175aa669a637a003aef9b779388b0c4",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_43/nominal.json",
+      "nominal_file_sha256": "a39ccd7ff9e051baa689ea531d5de759c0d0a830539fe718140e16a48d081b30"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 44,
+      "rank": 221,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_44/acc_0.json",
+      "raw_trial_sha256": "cc0e71285a6bb2ed47abec887ccccf1a537022bd51d7f8ac093411599ffb7d14",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_44/nominal.json",
+      "nominal_file_sha256": "327db088d084f72078fb60f2fe3a6a9a0cf83178f0eb9e5441cb4965620d0ba3"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 44,
+      "rank": 222,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_44/acc_0.json",
+      "raw_trial_sha256": "dc962a0681cdb83e537a67e3f7b16bc9510c452e9e9d54bd8a19efa0384430f2",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_44/nominal.json",
+      "nominal_file_sha256": "15ef0905ca3bd281dc202b211703bbb4fa8f751c1f03bbfbe752c2d5b3cfa4e7"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 44,
+      "rank": 223,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_44/acc_0.json",
+      "raw_trial_sha256": "0b02ce3be4a62b787649d30d8723df6f9979ee31a36ed8812c2a278d2cde0665",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_44/nominal.json",
+      "nominal_file_sha256": "09eecabe2f0cc7f141d2833bcc0d8b06fadb808f15ca4361220e412cf7182c43"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 44,
+      "rank": 224,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_44/acc_0.json",
+      "raw_trial_sha256": "b7df30c50293b82f07f60e8aad0a9ad414f3d496165861fbfe5bf3adbc046083",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_44/nominal.json",
+      "nominal_file_sha256": "e01f5c53abd5458b57d6084c1541aba81866d5b42b6446dd56d7991eeb78422b"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 44,
+      "rank": 225,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_44/acc_0.json",
+      "raw_trial_sha256": "e88255baa0a440402e6fd006690679e21c43bdfc0e0a68911c71808f4f0c4f25",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_44/nominal.json",
+      "nominal_file_sha256": "2df6d5479f10cdce346e9015c2cb03eea5ebb5df6067f52e7ee794335c882fa4"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 45,
+      "rank": 226,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_45/acc_0.json",
+      "raw_trial_sha256": "c7e04044625b861ad83d9f515eff63d6cbe1e178e8586be136661486e41353a9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_45/nominal.json",
+      "nominal_file_sha256": "1195cb5ff4619f1372a185c9263e7fcd19bcd99f5fd08e52621c72a5196a7218"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 45,
+      "rank": 227,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_45/acc_0.json",
+      "raw_trial_sha256": "27841b2e50417288af6440f7304c52d60d05addb998ec9678069555cc76436c3",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_45/nominal.json",
+      "nominal_file_sha256": "3c74fe64cd6f71af1dd73548a6ba163079cef476a86d9d1a4f260237a21e29ef"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 45,
+      "rank": 228,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_45/acc_0.json",
+      "raw_trial_sha256": "4626a5aac76cdd17e28682ea54988e983f670ac35cee5c7b31fef07007a0119c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_45/nominal.json",
+      "nominal_file_sha256": "1a36781959bc1f2130994d347537e54d5840e25ed00c5e1ae84b3b8ab22dae2a"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 45,
+      "rank": 229,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_45/acc_0.json",
+      "raw_trial_sha256": "965d1ad92d7de056f7b80bc7a6ae56732f14714f4a3a1586be5dadf23b01138e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_45/nominal.json",
+      "nominal_file_sha256": "c273be9b9279d0063943411a6a7dbcf032b358499579602c4f986abd6022e989"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 45,
+      "rank": 230,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_45/acc_0.json",
+      "raw_trial_sha256": "0e6877ca3f9310d9cdd63ca71d821060335b54ea5793028d58a2d3b79f38de05",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_45/nominal.json",
+      "nominal_file_sha256": "73cbd88de5c7a1fe515900fc8bc38a2654e788068cd5b535e343b960b2b60a62"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 46,
+      "rank": 231,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_46/acc_0.json",
+      "raw_trial_sha256": "efdfda9a935653293b5e48678762c07d18f10192d08cb9c6e942a156c23c77fc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_46/nominal.json",
+      "nominal_file_sha256": "c317ec42115164a93ccffc496cefba4e40095a93fd29bd5b0ecced8bf94a4494"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 46,
+      "rank": 232,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_46/acc_0.json",
+      "raw_trial_sha256": "a831b5f645954e048659e35b1fbf6fe007bc9b805ade73a294bcf8bb8a31df7f",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_46/nominal.json",
+      "nominal_file_sha256": "b7d6f1a05c14eba4e63239e250a571983a8a89e78614a245a25f87d42c42ab3c"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 46,
+      "rank": 233,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_46/acc_0.json",
+      "raw_trial_sha256": "d396251eccad2491f8815aad8f0f8ac16147052e0c980c8c4348ae548161b22e",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_46/nominal.json",
+      "nominal_file_sha256": "b4c94992a4d0ea798f9e1eb18fa18d9cfab2af1b706c729962870bca32548264"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 46,
+      "rank": 234,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_46/acc_0.json",
+      "raw_trial_sha256": "f37fac24bef4bb99622fa57961ec101aaa4eeea696a445ea27ee442fce185e7c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_46/nominal.json",
+      "nominal_file_sha256": "9d02133569b247641b62d116f9703781f6d6f53f5fb321c23c48e39e7b1e3508"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 46,
+      "rank": 235,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_46/acc_0.json",
+      "raw_trial_sha256": "0a9ab1aa92948f9f3d1f719c26a252ae2d07e88a93604a97af9737629cbcb573",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_46/nominal.json",
+      "nominal_file_sha256": "ce77581eff8f2beaf7fa965ce3c4259b37c6e617b0bf5973902c430a8a3ede81"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 47,
+      "rank": 236,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_47/acc_0.json",
+      "raw_trial_sha256": "475be3f27c74eed9f3fa1f8a33edc2b23f733d11ea77ad2e63e12f9693c60bba",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_47/nominal.json",
+      "nominal_file_sha256": "05e550680b2b5c213d20c603b204e1fb42693283e4d53aa474d629e80c1f60f0"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 47,
+      "rank": 237,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_47/acc_0.json",
+      "raw_trial_sha256": "2ccb5eeceb5d9e8e47ed80a2f27f5b75f8569621382214b77b1559842d80235d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_47/nominal.json",
+      "nominal_file_sha256": "aa181429f1e25ffdf4c4eaef8c4dff98be2bf1746278f3a45a6cd44009126531"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 47,
+      "rank": 238,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_47/acc_0.json",
+      "raw_trial_sha256": "94b48ca6e1bd4347d6980b9bdb1f62dd81deb6070ee99a9e87f184f4c22f1e41",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_47/nominal.json",
+      "nominal_file_sha256": "6249eeacfb853e728466916db47c07661a2c0fa7c20e1af5855aacde2f8b2d2a"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 47,
+      "rank": 239,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_47/acc_0.json",
+      "raw_trial_sha256": "0361830deabb2ac7f5be78f8bee31e51183497caaee78b1cc3565cb49b2f34bc",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_47/nominal.json",
+      "nominal_file_sha256": "5c321c083b7193e479ac8cad5cf9c276b3bf358e1c3caeb1d1a4f994cdf7a030"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 47,
+      "rank": 240,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_47/acc_0.json",
+      "raw_trial_sha256": "3437159c9857f5996e8bdc0eea7b25a84039faac8aaaa25741d60172b558bf5b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_47/nominal.json",
+      "nominal_file_sha256": "52d8bb9775fc755928dde4972e5d22b63e43c9808e75e09ec93ceba16254b5e5"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 48,
+      "rank": 241,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_48/acc_0.json",
+      "raw_trial_sha256": "05b06057b07f5aebc370e40e8d5c6975281d5d8bc7245b0b7eb1b08273609404",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_48/nominal.json",
+      "nominal_file_sha256": "893192fcb5bffc0e3f814c4f5157d80ad7afd618dde5024541a7951624cf0991"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 48,
+      "rank": 242,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_48/acc_0.json",
+      "raw_trial_sha256": "81b7a2b13e873804f308a47043916f116da3f547a928217031a690e8e051e9fb",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_48/nominal.json",
+      "nominal_file_sha256": "659709fd5d79139626048a167f61274ed669ae65be2c0f3b2908b14af9dd6c2a"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 48,
+      "rank": 243,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_48/acc_0.json",
+      "raw_trial_sha256": "9444cf024cb7f0a610698ba845ecb6cc390ac342c7f295144161a8cc6d98cb6a",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_48/nominal.json",
+      "nominal_file_sha256": "5c7682727988d1dddfbf3d46baab53b0ffa4d409904656835e69e8dfe903fecd"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 48,
+      "rank": 244,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_48/acc_0.json",
+      "raw_trial_sha256": "1f2fbdbf24a48ed78c617fdbeab21045632294e07d0e7781497287be6edd6798",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_48/nominal.json",
+      "nominal_file_sha256": "213d6a6a0241b11d017c586224ff317b7119c36470591968d02c429d7da6e16c"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 48,
+      "rank": 245,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_48/acc_0.json",
+      "raw_trial_sha256": "85fdd3d0fbafd7c861a621d08c8adfbc39ea517760183815ff0a2ff939f2d75b",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_48/nominal.json",
+      "nominal_file_sha256": "ba19bafa9685998383433947a4189b94193463fcccbb59ca45bd4d8f8cd5a053"
+    },
+    {
+      "task_id": "geometry_plate_ball",
+      "seed": 49,
+      "rank": 246,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_49/acc_0.json",
+      "raw_trial_sha256": "b20f0d61d182f554901849c7f0fd4e6fc68707aa30c13a41f17733eae9bc1846",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_ball/seed_49/nominal.json",
+      "nominal_file_sha256": "5068cf265dad6e5847e0cc210707f57dcc74bfcda0eafff58663a87a3744b89e"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_upright_stable",
+      "seed": 49,
+      "rank": 247,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_49/acc_0.json",
+      "raw_trial_sha256": "d85469efa8fb9b9f3d80c9a94132458f1b4177c4a208bd36412a239cced5629d",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_upright_stable/seed_49/nominal.json",
+      "nominal_file_sha256": "9fd71693da700c3678cd19bb2b15dd4e989625b0f87d9428ac3bc76da6ec46a0"
+    },
+    {
+      "task_id": "geometry_plate_cylinder_lying_stable",
+      "seed": 49,
+      "rank": 248,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_49/acc_0.json",
+      "raw_trial_sha256": "ffb6d9d53e77c80b61eb39715d5e6d9d3c5947cd9eb2fe9b418d0707cdc3aa35",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/geometry_plate_cylinder_lying_stable/seed_49/nominal.json",
+      "nominal_file_sha256": "898f1215e6e4cc7509ab0b5c85dbb42fea95f8d11b0332ca48a6de381f5047f4"
+    },
+    {
+      "task_id": "cylinder_to_narrow_box",
+      "seed": 49,
+      "rank": 249,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_49/acc_0.json",
+      "raw_trial_sha256": "f6e9b46ba4a731512ba2c2f933244e530e671ff3187d4d862512c326ab975ca9",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/cylinder_to_narrow_box/seed_49/nominal.json",
+      "nominal_file_sha256": "30e89b2adee6cf7eb50629ab77a6b568c9e7ad2daf92bb66067f74715349f51a"
+    },
+    {
+      "task_id": "box_to_narrow_box",
+      "seed": 49,
+      "rank": 250,
+      "reference_format": "acceleration_sweep",
+      "raw_trial_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_49/acc_0.json",
+      "raw_trial_sha256": "1a6f5d60b795253afded5fddd24d514d73a2a87be340515b4daaf0be550b733c",
+      "nominal_path": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/raw/box_to_narrow_box/seed_49/nominal.json",
+      "nominal_file_sha256": "dc4f5603334d34dd7bdc21ce51c0a66c261c389496d647cbb6de880c3b830e6c"
+    }
+  ],
+  "cohort": "standard_five_tasks",
+  "source_cohort": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-16_acceleration_sweep_self_collision/manifest.json",
+  "source_cohort_sha256": "65f8cb1440e506cfd0deaa932cfb154a6eda3eec1837140ca56dceb855f643b3",
+  "source_sha256": "4b128c912c3304dc692f0235a90107f75d8438600052bca1bab1c75c698dc17e",
+  "weights": [
+    0.01,
+    0.1,
+    1.0
+  ],
+  "profiles": {
+    "A": "delta_q_squared_sigma_min_squared_hinge",
+    "B": "delta_q_squared_sigma_min_reciprocal_squared_hinge"
+  },
+  "conditions": [
+    [
+      "baseline",
+      0.0
+    ],
+    [
+      "A",
+      0.01
+    ],
+    [
+      "B",
+      0.01
+    ],
+    [
+      "A",
+      0.1
+    ],
+    [
+      "B",
+      0.1
+    ],
+    [
+      "A",
+      1.0
+    ],
+    [
+      "B",
+      1.0
+    ]
+  ],
+  "warning_threshold": 1.0,
+  "reciprocal_epsilon": 0.001,
+  "motion_weight": 1.0,
+  "ema_weight": 1.0,
+  "acceleration_weight": 0.0,
+  "workers": 10,
+  "metrics": [
+    "mean_joint_velocity_rad_s",
+    "mean_joint_acceleration_rad_s2",
+    "mean_manipulability",
+    "minimum_sigma_min_velocity_normalized"
+  ],
+  "policy": "paired frozen nominal; original declared PRE/POST bounds; ignore environment collision rejection; self collision abort; zero physics"
+}

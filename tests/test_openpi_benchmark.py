@@ -20,6 +20,8 @@ from tasktol.benchmark.runner import BenchmarkCase
 from tasktol.policies.openpi.clientlib import msgpack_numpy
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK
 from tasktol.tasks.phases import ManipulationPhase
+from tasktol.geometry import rotation_matrix
+from tasktol.tolerance.frame import box_tolerance_frame
 
 
 def _task_json(root: Path) -> None:
@@ -62,7 +64,7 @@ def run_checks() -> None:
     def handler(connection: ServerConnection) -> None:
         connection.send(msgpack_numpy.packb({
             "config": (
-                "pi05_franka_mujoco_joint15"
+                "tasktol-7-plus-6"
                 if serve_tasktol["enabled"]
                 else "pi05_franka_mujoco"
             ),
@@ -75,13 +77,11 @@ def run_checks() -> None:
                 assert request["observation/image"].shape == (48, 64, 3)
                 assert request["observation/wrist_image"].shape == (48, 64, 3)
                 actions = np.zeros((2, 7), dtype=np.float32)
+                actions[:, 5] = 0.05
                 actions[:, 6] = -1.0
                 response = {"actions": actions}
                 if serve_tasktol["enabled"]:
                     response.update({
-                        "tolerance_frame_code": np.tile(
-                            (0.0, -1.0), (2, 1),
-                        ),
                         "rotation_tolerance": np.tile(
                             (0.0, 0.0, 0.2, 0.2, 0.0, 0.0), (2, 1),
                         ),
@@ -148,12 +148,12 @@ def run_checks() -> None:
             ))
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             assert summary_path.parent.name.startswith(
-                "pi05_franka_mujoco_joint15_",
+                "tasktol-7-plus-6_",
             )
             assert "_tolerance-off_" in summary_path.parent.name
             assert summary["status"] == "complete"
             assert summary["configuration"]["model_name"] == (
-                "pi05_franka_mujoco_joint15"
+                "tasktol-7-plus-6"
             )
             assert summary["completed_episodes"] == 1
             assert summary["configuration"]["tolerance_release"] is False
@@ -178,7 +178,7 @@ def run_checks() -> None:
                 "policy_task_tolerance_prediction"
             ]
             assert off_prediction is not None
-            assert len(off_prediction["tolerance_frame_code_raw"]) == 2
+            assert "tolerance_frame_code_raw" not in off_prediction
             assert len(off_prediction["rotation_tolerance_rad_raw"]) == 6
             assert off_prediction["descriptor_filter"] is None
             off_truth = rollout["rollout"][0]["task_tolerance_ground_truth"]
@@ -297,7 +297,7 @@ def run_checks() -> None:
                 predicted_summary_path.read_text(encoding="utf-8")
             )
             assert predicted_summary["configuration"]["tolerance_parameter_source"] == (
-                "OpenPI pi05_franka_mujoco_joint15 output"
+                "OpenPI 7D actions + 6D rotation_tolerance output"
             )
             predicted_episode = (
                 predicted_summary_path.parent
@@ -327,26 +327,29 @@ def run_checks() -> None:
                 prediction["rotation_tolerance_rad_raw"],
                 (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
             )
-            assert len(prediction["tolerance_frame_code_raw"]) == 2
+            assert "tolerance_frame_code_raw" not in prediction
             np.testing.assert_allclose(
                 prediction["descriptor_filter"]["rotation_tolerance_rad"],
                 (0.0, 0.0, 0.2, 0.2, 0.0, 0.0),
             )
             assert predicted_rollout["rollout"][0]["tolerance"][
                 "parameter_source"
-            ] == "joint15_descriptor_ema"
+            ] == "policy_rotation_tolerance_ema"
             np.testing.assert_allclose(
                 predicted_rollout["rollout"][0]["tolerance"][
                     "rotation_tolerance_rad"
                 ],
                 prediction["descriptor_filter"]["rotation_tolerance_rad"],
             )
-            np.testing.assert_allclose(
-                predicted_rollout["rollout"][0]["tolerance"][
-                    "tolerance_frame_rotation_matrix"
-                ],
-                prediction["descriptor_filter"]["tolerance_frame_rotation_matrix"],
-            )
+            for record in predicted_rollout["rollout"]:
+                nominal_rotation = rotation_matrix(
+                    record["vla_nominal_target_pose"]["rotation_vector_base_rad"],
+                )
+                assert record["tolerance"]["frame_mode"] == "realtime_nominal"
+                np.testing.assert_allclose(
+                    record["tolerance"]["tolerance_frame_rotation_matrix"],
+                    box_tolerance_frame(nominal_rotation), atol=1e-10,
+                )
             predicted_truth = predicted_rollout["rollout"][0][
                 "task_tolerance_ground_truth"
             ]
@@ -362,11 +365,9 @@ def run_checks() -> None:
 
             for record in predicted_rollout["rollout"]:
                 optimizer = record["optimizer"]
-                assert optimizer["requested_horizon"] == 1
-                assert optimizer["feasible_horizon"] == 1
-                assert optimizer["solved_this_cycle"] is True
-                assert optimizer["execution_index"] == 1
-                assert optimizer["plan_length"] == 1
+                assert optimizer["horizon"] == 1
+                assert optimizer["solver_called"] is True
+                assert optimizer["block_knot_index"] is None
     finally:
         server.shutdown()
         thread.join(timeout=2.0)

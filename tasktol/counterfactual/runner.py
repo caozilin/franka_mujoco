@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, replace
 import copy
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import mujoco
 import numpy as np
@@ -27,6 +27,10 @@ from ..control.ipopt import (
     IpoptSettings,
 )
 from ..control.task_space.objective import ObjectiveSettings
+from ..control.task_space.singularity import SIGMA_MIN_PENALTY_PROFILES, validate_sigma_min_loss
+from ..control.task_space.conditioning import (
+    velocity_normalized_sigma_min, sigma_min_normalization_metadata,
+)
 from ..geometry import (
     canonical_rotation_vector,
     continuous_rotation_vector,
@@ -89,6 +93,7 @@ from ..tolerance.runtime import (
 )
 from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
+from ..tolerance.metrics import StageRotationReleaseRecorder
 from .intervention import (
     apply_counterfactual_action_interventions,
     COUNTERFACTUAL_STAGES,
@@ -120,7 +125,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 64
+COUNTERFACTUAL_CACHE_VERSION = 73
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,9 @@ class CounterfactualTrialSpec:
     # runs the same stage-local counterfactual over FK/IK only: no physics
     # stepping and no object/environment task evaluator.
     execution_mode: str = "simulation"
+    # FK experiments may omit table geometry; robot self-collision is always
+    # checked with the model's contact filters and exclusions.
+    kinematic_check_table_collisions: bool = True
     # Optional geometric annotation observation on solved FK endpoints. This
     # does not impose a clearance threshold or introduce any physics steps.
     kinematic_record_robot_table_clearance: bool = False
@@ -195,6 +203,11 @@ class CounterfactualTrialSpec:
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
     # (delta-q squared, secondary objective, nominal-action EMA release).
     sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, 1.0)
+    sqp_squared_acceleration_weight: float = 0.0
+    # A/B soft protection on normalized sigma. These are configuration defaults,
+    # not calibrated safety thresholds; secondary weight remains zero by default.
+    sqp_sigma_min_warning_threshold: float = 1.0
+    sqp_sigma_min_reciprocal_epsilon: float = 0.001
     sqp_conditioning_eta_low: float = 0.05
     sqp_conditioning_eta_high: float = 0.10
     sqp_conditioning_sigma_epsilon: float = 1.0e-12
@@ -248,7 +261,31 @@ class CounterfactualTrialResult:
         if not self.dataset_trajectory:
             payload.pop("dataset_trajectory", None)
         payload["counterfactual_cache_version"] = COUNTERFACTUAL_CACHE_VERSION
+        payload["sigma_min_normalization"] = sigma_min_normalization_metadata(
+            get_robot_spec(self.spec.robot_uid).joint_velocity_limits,
+        )
         return payload
+
+
+@dataclass(frozen=True)
+class KinematicStepContext:
+    """Read-only live inputs just before a shared backend FK control step.
+
+    Observers must fork the controller and copy data/tolerance/release state
+    before trying other commands. They must never alter the carrier rollout.
+    """
+
+    frame_index: int
+    phase: str
+    subtask_index: int
+    dt: float
+    model: Any
+    data: Any
+    controller: IpoptIK
+    target: TargetPose
+    tolerance: RotationalToleranceState
+    release_state: RotationReleaseState
+    active_dofs: np.ndarray
 
 
 class _TrajectoryRecorder:
@@ -267,6 +304,8 @@ class _TrajectoryRecorder:
         self._maximum_q: np.ndarray | None = None
         self._travel_previous_q = None if initial_q is None else np.asarray(initial_q).copy()
         self._total_joint_travel_rad = 0.0
+        self._minimum_sigma_min_full: float | None = None
+        self._minimum_sigma_min_velocity_normalized: float | None = None
 
     def sample(
         self,
@@ -278,7 +317,25 @@ class _TrajectoryRecorder:
         rotation_error_rad: float | None = None,
         *,
         elapsed_frames: int = 1,
+        sigma_min_full: float | None = None,
+        sigma_min_velocity_normalized: float | None = None,
     ) -> None:
+        if sigma_min_full is not None:
+            sigma_min_full = float(sigma_min_full)
+            if not np.isfinite(sigma_min_full) or sigma_min_full < 0.0:
+                raise ValueError("sigma_min_full must be finite and non-negative")
+            self._minimum_sigma_min_full = (
+                sigma_min_full if self._minimum_sigma_min_full is None
+                else min(self._minimum_sigma_min_full, sigma_min_full)
+            )
+        if sigma_min_velocity_normalized is not None:
+            value = float(sigma_min_velocity_normalized)
+            if not np.isfinite(value) or value < 0:
+                raise ValueError("sigma_min_velocity_normalized must be finite and non-negative")
+            self._minimum_sigma_min_velocity_normalized = (
+                value if self._minimum_sigma_min_velocity_normalized is None
+                else min(self._minimum_sigma_min_velocity_normalized, value)
+            )
         # Cartesian tracking errors are controller diagnostics, not
         # counterfactual annotation quality metrics.
         if self._travel_previous_q is not None:
@@ -344,6 +401,8 @@ class _TrajectoryRecorder:
             self._samples,
             *(float(value) for value in means),
             total_joint_travel_rad=self._total_joint_travel_rad,
+            minimum_sigma_min_full=self._minimum_sigma_min_full,
+            minimum_sigma_min_velocity_normalized=self._minimum_sigma_min_velocity_normalized,
         )
 
     def joint_position_extrema_deg(self) -> dict[str, list[float]]:
@@ -432,6 +491,7 @@ def _kinematic_collision_failure(
     gripper_bodies: set[int],
     *,
     recorded_table_contacts: list[dict[str, Any]] | None = None,
+    check_table_collisions: bool = True,
 ) -> dict[str, Any] | None:
     """Return the first prohibited FK-only collision at the current frame.
 
@@ -459,11 +519,11 @@ def _kinematic_collision_failure(
             if body_a in gripper_bodies and body_b in gripper_bodies:
                 continue
             category = "robot_self_collision"
-        elif (
+        elif check_table_collisions and ((
             body_a in robot_bodies and body_b in table_bodies
         ) or (
             body_b in robot_bodies and body_a in table_bodies
-        ):
+        )):
             category = "robot_table_collision"
         if category is None:
             continue
@@ -697,7 +757,8 @@ def _setup_trial(
                 key:table[key] for key in ("path", "entry_key", "selected_candidate_id",
                                           "feasible_candidates", "candidate_count",
                                           "selection_metric", "selected_total_joint_travel_rad",
-                                          "rotation_score_policy", "selected_rotation_deg", "selected_score")
+                                          "rotation_score_policy", "selected_rotation_deg", "selected_score",
+                                          "selection_reason", "selected_nominal_feasible") if key in table
             }
         error.context = dict(
             domain_randomization=environment,
@@ -715,7 +776,8 @@ def _setup_trial(
             key:table[key] for key in ("path", "entry_key", "selected_candidate_id",
                                       "feasible_candidates", "candidate_count",
                                       "selection_metric", "selected_total_joint_travel_rad",
-                                      "rotation_score_policy", "selected_rotation_deg", "selected_score")
+                                      "rotation_score_policy", "selected_rotation_deg", "selected_score",
+                                          "selection_reason", "selected_nominal_feasible") if key in table
         }
     stage_vectors = {
         "pregrasp": np.radians(
@@ -770,7 +832,7 @@ def _plan_live_successor(spec, executor, data, target, accepted_rotation, offset
     # Exclude lookup timing/cache-hit flags so cold/warm records agree.
     keys = ('path', 'entry_key', 'selected_candidate_id', 'feasible_candidates', 'candidate_count',
             'selection_metric', 'selected_total_joint_travel_rad', 'rotation_score_policy',
-            'selected_rotation_deg', 'selected_score', 'subtask_index')
+            'selected_rotation_deg', 'selected_score', 'selection_reason', 'selected_nominal_feasible', 'subtask_index')
     environment['nominal_plan_tables'] = [
         {k: v for k, v in table.items() if k in keys}
         for table in executor.last_planning_stats.get('nominal_plan_tables', [])]
@@ -786,14 +848,15 @@ def _run_kinematic_only_trial(
     executor: PresetTaskExecutor,
     environment: dict[str, Any],
     dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
+    step_observer: Callable[[KinematicStepContext], None] | None = None,
 ) -> CounterfactualTrialResult:
     """Run the production tolerance controller over FK-only 10 Hz frames.
 
     This branch shares the nominal action integration, stage-relative release
     state and IPOPT solve used by the physics rollout.  It deliberately omits
     task dynamics and the task evaluator.  Success means that every trajectory
-    frame is optimizer-feasible and collision-free under robot self-collision
-    and robot-versus-table geometry checks.
+    frame is optimizer-feasible and free of robot self-collision. Table
+    geometry rejection is configurable for robot-only metric experiments.
     """
     source_frames: list[TaskFrame] | None = None
     if dataset_nominal_frames:
@@ -859,6 +922,14 @@ def _run_kinematic_only_trial(
             squared_delta_q_weight=float(loss_weights[0]),
             ema_release_loss_weight=float(loss_weights[2]),
         )
+    elif spec.sqp_loss_profile in SIGMA_MIN_PENALTY_PROFILES:
+        objective = ObjectiveSettings.delta_q_squared_sigma_min_penalty(
+            kind=SIGMA_MIN_PENALTY_PROFILES[spec.sqp_loss_profile],
+            warning_threshold=spec.sqp_sigma_min_warning_threshold,
+            reciprocal_epsilon=spec.sqp_sigma_min_reciprocal_epsilon,
+            motion_weight=float(loss_weights[0]), sigma_min_weight=float(loss_weights[1]),
+            ema_release_loss_weight=float(loss_weights[2]),
+        )
     elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
         objective = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
             motion_weight=float(loss_weights[0]),
@@ -877,6 +948,9 @@ def _run_kinematic_only_trial(
                 spec.sqp_conditioning_fd_relative_step
             ),
         )
+    objective = replace(
+        objective, squared_acceleration_weight=spec.sqp_squared_acceleration_weight,
+    )
     controller = IpoptIK(
         model,
         handles,
@@ -1029,6 +1103,7 @@ def _run_kinematic_only_trial(
         {stage: 0 for stage in COUNTERFACTUAL_STAGES}
         for _ in range(len(masks))
     ]
+    rotation_release_recorder = StageRotationReleaseRecorder(len(masks))
     recorder = _TrajectoryRecorder(initial_q=q)
     clearance_recorder = (
         RobotTableClearanceRecorder(model)
@@ -1163,6 +1238,14 @@ def _run_kinematic_only_trial(
         data.qpos[handles.qpos_ids] = q
         set_kinematic_gripper(frame_index, commanded_closed)
         mujoco.mj_forward(model, data)
+        if step_observer is not None:
+            step_observer(KinematicStepContext(
+                frame_index=frame_index, phase=active_phase.key,
+                subtask_index=int(phase_classifier.subtask_index), dt=TELEOP_DT,
+                model=model, data=data, controller=controller, target=target,
+                tolerance=tolerance, release_state=release_state,
+                active_dofs=active_dofs,
+            ))
         try:
             q_next, diagnostics, _, _, release_step = (
                 solve_stage_relative_target(
@@ -1214,7 +1297,12 @@ def _run_kinematic_only_trial(
             clearance_recorder.sample(
                 data, phase=active_phase.key, frame_index=frame_index,
             )
-        if spec.kinematic_continue_after_table_contact:
+        if not spec.kinematic_check_table_collisions:
+            collision = _kinematic_collision_failure(
+                model, data, robot_bodies, table_bodies, gripper_bodies,
+                check_table_collisions=False,
+            )
+        elif spec.kinematic_continue_after_table_contact:
             frame_contacts: list[dict[str, Any]] = []
             collision = _kinematic_collision_failure(
                 model, data, robot_bodies, table_bodies, gripper_bodies,
@@ -1249,6 +1337,10 @@ def _run_kinematic_only_trial(
             q,
             state.manipulability,
             rotation_error_rad=rotation_error,
+            # Tool-frame angular rows are an orthogonal row transform of the
+            # full geometric Jacobian: its singular values are unchanged.
+            sigma_min_full=float(np.linalg.svd(state.jacobian, compute_uv=False)[-1]),
+            sigma_min_velocity_normalized=velocity_normalized_sigma_min(state.jacobian, handles.spec.joint_velocity_limits),
             elapsed_frames=(
                 1 if previous_sample_index is None
                 else frame_index - previous_sample_index
@@ -1279,6 +1371,10 @@ def _run_kinematic_only_trial(
                 stage_extrema["positive"], np.maximum(release, 0.0),
             )
             sample_counts[subtask_index][stage] += 1
+            rotation_release_recorder.sample(
+                subtask_index,stage,
+                release_state.accepted_rotation @ release_step.stage_reference_rotation().T,
+            )
 
         executed = frame_index + 1
         phase_override = (
@@ -1322,12 +1418,13 @@ def _run_kinematic_only_trial(
     ]
     evaluation = {
         "backend": "kinematic_collision_checked",
+        "sigma_min_normalization": sigma_min_normalization_metadata(handles.spec.joint_velocity_limits),
         "physics_steps": 0,
         "control_rate_hz": int(round(1.0 / TELEOP_DT)),
         "task_interaction": False,
         "objects_considered": False,
         "collision_engine": "mujoco_mj_forward",
-        "collision_scope": ["robot_self", "robot_table"],
+        "collision_scope": ["robot_self", "robot_table"] if spec.kinematic_check_table_collisions else ["robot_self"],
         "collision_condition": "actual_geometry_contact_distance_m <= 0",
         "executed_frames": executed,
         "expected_frames": expected_frames,
@@ -1362,6 +1459,10 @@ def _run_kinematic_only_trial(
         ),
         "trajectory_kinematics": metrics,
     }
+    evaluation["sqp_rotation_release"] = rotation_release_recorder.summary(
+        trajectory_complete=evaluation["trajectory_complete"],
+        sampling_stride=spec.kinematic_sampling_stride,
+    )
     if spec.kinematic_continue_after_table_contact:
         evaluation.update(
             table_contact_policy="record_and_continue_fk_only",
@@ -1429,6 +1530,7 @@ def run_counterfactual_trial(
     dataset_video_source_indices: tuple[int, ...] | None = None,
     dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
     prepared_nominal: PreparedNominalTrial | None = None,
+    kinematic_step_observer: Callable[[KinematicStepContext], None] | None = None,
 ) -> CounterfactualTrialResult:
     """Run one deterministic no-render counterfactual rollout."""
     if (
@@ -1477,6 +1579,13 @@ def run_counterfactual_trial(
         )
     if spec.execution_mode not in ("simulation", "kinematic"):
         raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
+    if kinematic_step_observer is not None and spec.execution_mode != "kinematic":
+        raise ValueError("Kinematic step observers require kinematic execution")
+    if not spec.kinematic_check_table_collisions and spec.execution_mode != "kinematic":
+        raise ValueError("Disabling table collision rejection requires kinematic execution")
+    if not np.isfinite(spec.sqp_squared_acceleration_weight) or spec.sqp_squared_acceleration_weight < 0.0:
+        raise ValueError("sqp_squared_acceleration_weight must be finite and non-negative")
+    validate_sigma_min_loss("negative", spec.sqp_sigma_min_warning_threshold, spec.sqp_sigma_min_reciprocal_epsilon)
     if (isinstance(spec.kinematic_sampling_stride, bool)
             or not isinstance(spec.kinematic_sampling_stride, int)
             or spec.kinematic_sampling_stride < 1):
@@ -1523,6 +1632,7 @@ def run_counterfactual_trial(
     sqp_profiles = (
         "delta_q_squared_only",
         "delta_q_squared_sigma_min_legacy",
+        *SIGMA_MIN_PENALTY_PROFILES,
         "delta_q_squared_conditioning_safeguard",
     )
     if (
@@ -1636,6 +1746,7 @@ def run_counterfactual_trial(
             return _run_kinematic_only_trial(
                 spec, model, data, handles, plan, executor, environment,
                 dataset_nominal_frames,
+                step_observer=kinematic_step_observer,
             )
         runtime_frames = list(plan.frames)
         robot = handles.spec
@@ -1671,6 +1782,14 @@ def run_counterfactual_trial(
                 squared_delta_q_weight=float(sqp_loss_weights[0]),
                 ema_release_loss_weight=float(sqp_loss_weights[2]),
             )
+        elif spec.sqp_loss_profile in SIGMA_MIN_PENALTY_PROFILES:
+            sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_penalty(
+                kind=SIGMA_MIN_PENALTY_PROFILES[spec.sqp_loss_profile],
+                warning_threshold=spec.sqp_sigma_min_warning_threshold,
+                reciprocal_epsilon=spec.sqp_sigma_min_reciprocal_epsilon,
+                motion_weight=float(sqp_loss_weights[0]), sigma_min_weight=float(sqp_loss_weights[1]),
+                ema_release_loss_weight=float(sqp_loss_weights[2]),
+            )
         elif spec.sqp_loss_profile == "delta_q_squared_sigma_min_legacy":
             sqp_settings = ObjectiveSettings.delta_q_squared_sigma_min_legacy(
                 motion_weight=float(sqp_loss_weights[0]),
@@ -1689,6 +1808,9 @@ def run_counterfactual_trial(
                     spec.sqp_conditioning_fd_relative_step
                 ),
             )
+        sqp_settings = replace(
+            sqp_settings, squared_acceleration_weight=spec.sqp_squared_acceleration_weight,
+        )
         sqp_ik = IpoptIK(
             model,
             controller_handles,
@@ -1944,6 +2066,7 @@ def run_counterfactual_trial(
             }
             for _ in range(release_subtask_count)
         ]
+        rotation_release_recorder = StageRotationReleaseRecorder(release_subtask_count)
 
         executed_frames = 0
         try:
@@ -2285,6 +2408,8 @@ def run_counterfactual_trial(
                     joint_target,
                     optimized_state.manipulability,
                     rotation_error_rad=optimized_rotation_error,
+                    sigma_min_full=float(np.linalg.svd(optimized_state.jacobian, compute_uv=False)[-1]),
+                    sigma_min_velocity_normalized=velocity_normalized_sigma_min(optimized_state.jacobian, handles.spec.joint_velocity_limits),
                 )
 
                 if dataset_output_index is not None:
@@ -2500,6 +2625,10 @@ def run_counterfactual_trial(
                             extrema["positive"],
                             np.maximum(current_release, 0.0),
                         )
+                        rotation_release_recorder.sample(
+                            release_subtask_index,sqp_stage,
+                            release_state.accepted_rotation @ release_step.stage_reference_rotation().T,
+                        )
                         sqp_stage_final_release[
                             release_subtask_index
                         ][sqp_stage] = current_release.copy()
@@ -2519,6 +2648,8 @@ def run_counterfactual_trial(
                     q,
                     actual_kinematic_state.manipulability,
                     rotation_error_rad=tolerance_aware_rotation_error,
+                    sigma_min_full=float(np.linalg.svd(actual_kinematic_state.jacobian, compute_uv=False)[-1]),
+                    sigma_min_velocity_normalized=velocity_normalized_sigma_min(actual_kinematic_state.jacobian, handles.spec.joint_velocity_limits),
                 )
                 position_error = float(np.linalg.norm(
                     target.position - actual_position,
@@ -2600,6 +2731,7 @@ def run_counterfactual_trial(
             len(runtime_frames) + _FINAL_EVALUATION_HOLD_FRAMES,
         )
         evaluation["backend"] = "shared_preset_simulation"
+        evaluation["sigma_min_normalization"] = sigma_min_normalization_metadata(handles.spec.joint_velocity_limits)
         evaluation["execution_speed_scale"] = (
             _OFFLINE_EXECUTION_SPEED_SCALE
         )
@@ -2797,6 +2929,11 @@ def run_counterfactual_trial(
             )
             evaluation["sqp_release_signs"] = release_signs
             evaluation["sqp_zero_release_fallback_axes"] = fallback_axes
+            evaluation["sqp_rotation_release"] = rotation_release_recorder.summary(
+                trajectory_complete=bool(
+                    executor_finished and sqp_solver_rejected == 0
+                ),
+            )
         trajectory = trajectory_recorder.result()
         optimized_trajectory = optimized_trajectory_recorder.result()
         evaluation["trajectory_kinematics"] = trajectory.as_dict()

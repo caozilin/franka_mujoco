@@ -8,14 +8,16 @@ def test_standard_metrics_convert_movement_to_speed_and_keep_trajectory_minimum(
         mean_joint_acceleration_rad_s2=1.5,
         mean_manipulability=0.042,
         minimum_sigma_min_full=0.012,
+        minimum_sigma_min_velocity_normalized=0.12,
     )
     result = standard_kinematic_metrics(summary)
     assert list(result) == ['velocity_rad_s', 'acceleration_rad_s2', 'mY', 'sigma_min']
-    assert result == dict(velocity_rad_s=0.25, acceleration_rad_s2=1.5, mY=0.042, sigma_min=0.012)
+    assert result == dict(velocity_rad_s=0.25, acceleration_rad_s2=1.5, mY=0.042, sigma_min=0.12)
 
 
 def test_standard_metrics_preserve_missing_sigma_min():
     assert standard_kinematic_metrics(EvaluationSummary())['sigma_min'] is None
+    assert standard_kinematic_metrics(EvaluationSummary(minimum_sigma_min_full=.12))['sigma_min'] is None
 
 
 def test_report_first_table_contains_exactly_the_four_standard_metrics(tmp_path):

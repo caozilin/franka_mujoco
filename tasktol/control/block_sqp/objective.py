@@ -63,6 +63,7 @@ class BlockObjective:
             velocity_weight=0.0,
             jerk_weight=0.0,
             squared_delta_q_weight=0.0,
+            squared_acceleration_weight=0.0,
         )
         release_steps = rotation_release_steps or tuple(None for _ in targets)
         self.spatial = tuple(
@@ -200,15 +201,16 @@ class BlockObjective:
                 )
                 for knot in range(1, self.horizon + 1)
             )
-        if self.settings.squared_delta_q_weight != 0.0:
-            parts["delta_q_squared"] = sum(
-                self.settings.squared_delta_q_weight
-                * float(
-                    self._difference(blocks, knot, (1.0, -1.0))
-                    @ self._difference(blocks, knot, (1.0, -1.0))
+        for name, weight, coefficients in (
+            ("delta_q_squared", self.settings.squared_delta_q_weight, (1.0, -1.0)),
+            ("acceleration_squared", self.settings.squared_acceleration_weight, (1.0, -2.0, 1.0)),
+        ):
+            if weight != 0.0:
+                parts[name] = sum(
+                    weight * float(difference @ difference)
+                    for knot in range(1, self.horizon + 1)
+                    for difference in (self._difference(blocks, knot, coefficients),)
                 )
-                for knot in range(1, self.horizon + 1)
-            )
         total = float(sum(parts.values()))
         return (total, parts) if include_breakdown else total
 
@@ -291,11 +293,16 @@ class BlockObjective:
                         gradient[state_index - 1] += (
                             scale * coefficient * difference
                         )
-        if self.settings.squared_delta_q_weight != 0.0:
-            weight = self.settings.squared_delta_q_weight
+        for weight, coefficients in (
+            (self.settings.squared_delta_q_weight, (1.0, -1.0)),
+            (self.settings.squared_acceleration_weight, (1.0, -2.0, 1.0)),
+        ):
+            if weight == 0.0:
+                continue
             for knot in range(1, self.horizon + 1):
-                difference = self._difference(blocks, knot, (1.0, -1.0))
-                gradient[knot - 1] += 2.0 * weight * difference
-                if knot >= 2:
-                    gradient[knot - 2] -= 2.0 * weight * difference
+                difference = self._difference(blocks, knot, coefficients)
+                for offset, coefficient in enumerate(coefficients):
+                    state_index = knot - offset
+                    if state_index >= 1:
+                        gradient[state_index - 1] += 2.0 * weight * coefficient * difference
         return gradient.reshape(-1)

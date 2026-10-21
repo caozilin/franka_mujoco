@@ -1,0 +1,37 @@
+{
+  "baseline_cases": 250,
+  "active_baseline_cases": 5,
+  "inactive_baseline_cases": 245,
+  "unchanged": [
+    {
+      "kind": "A",
+      "weight": 0.01,
+      "exactly_same_four_metrics": 245
+    },
+    {
+      "kind": "B",
+      "weight": 0.01,
+      "exactly_same_four_metrics": 245
+    },
+    {
+      "kind": "A",
+      "weight": 0.1,
+      "exactly_same_four_metrics": 245
+    },
+    {
+      "kind": "B",
+      "weight": 0.1,
+      "exactly_same_four_metrics": 245
+    },
+    {
+      "kind": "A",
+      "weight": 1.0,
+      "exactly_same_four_metrics": 245
+    },
+    {
+      "kind": "B",
+      "weight": 1.0,
+      "exactly_same_four_metrics": 245
+    }
+  ]
+}

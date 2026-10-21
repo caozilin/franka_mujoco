@@ -65,6 +65,7 @@ def test_kinematic_only_profile_zeros_every_other_soft_loss() -> None:
         "velocity_weight": 0.15,
         "jerk_weight": 0.30,
         "squared_delta_q_weight": 0.0,
+        "squared_acceleration_weight": 0.0,
         "sigma_min_weight": 0.0,
         "manipulability_weight": 0.25,
         "self_collision_weight": 0.0,

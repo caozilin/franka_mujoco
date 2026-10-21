@@ -88,6 +88,20 @@ def _perturb(frames, noise, **kwargs):
                                grasp_floor=lambda rotation: 0.749, **kwargs)
 
 
+def test_whiteboard_contact_height_is_independent_of_lift_height_noise():
+    from dataclasses import replace
+    frames = [replace(f, phase="Press cloth onto whiteboard") if f.phase.startswith("Lower ") else f
+              for f in _plan(grasp_yaw=0.4, place_yaw=0.3)[:-10]]
+    contacts = []
+    for lift_z in (-0.009, 0.009):
+        noise = EpisodePerturbations(19, {"subtask/0/lift/z": lift_z})
+        result = _perturb(frames, noise)
+        contacts.append(result[-1].position)
+        assert result[-1].position[2] - frames[-1].position[2] == pytest.approx(
+            noise.samples["subtask/0/placement/z"])
+    np.testing.assert_allclose(contacts[0], contacts[1])
+
+
 def test_descent_and_lift_inherit_xy_and_grasp_yaw_without_tick_noise():
     frames = _plan(grasp_yaw=0.4)
     noise = EpisodePerturbations(12)

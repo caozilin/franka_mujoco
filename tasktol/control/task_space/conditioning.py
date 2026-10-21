@@ -7,9 +7,55 @@ import numpy as np
 
 
 TASK_VELOCITY_SCALES = np.array(
-    (0.10, 0.10, 0.10, np.pi / 4.0, np.pi / 4.0, np.pi / 4.0),
+    (0.15, 0.15, 0.15, np.pi / 4.0, np.pi / 4.0, np.pi / 4.0),
     dtype=float,
 )
+TASK_VELOCITY_SCALES.setflags(write=False)
+SIGMA_MIN_NORMALIZATION = "velocity_capability_v1"
+
+
+def velocity_normalized_jacobian(
+    jacobian: np.ndarray,
+    joint_velocity_limits: np.ndarray,
+    *,
+    task_velocity_scales: np.ndarray = TASK_VELOCITY_SCALES,
+) -> np.ndarray:
+    """Full-6D dimensionless Dx^-1 Jg Dq; references are not hard limits."""
+    jacobian = np.asarray(jacobian, dtype=float)
+    joint_limits = np.asarray(joint_velocity_limits, dtype=float)
+    task_scales = np.asarray(task_velocity_scales, dtype=float)
+    if jacobian.ndim != 2 or jacobian.shape[0] != 6:
+        raise ValueError("Conditioning Jacobian must have shape (6, arm_dof)")
+    if joint_limits.shape != (jacobian.shape[1],):
+        raise ValueError("Joint velocity limits must match the arm Jacobian width")
+    if task_scales.shape != (6,):
+        raise ValueError("Task velocity scales must have shape (6,)")
+    if not np.all(np.isfinite(jacobian)):
+        raise ValueError("Conditioning Jacobian must be finite")
+    if not np.all(np.isfinite(joint_limits)) or np.any(joint_limits <= 0):
+        raise ValueError("Joint velocity limits must be finite and positive")
+    if not np.all(np.isfinite(task_scales)) or np.any(task_scales <= 0):
+        raise ValueError("Task velocity scales must be finite and positive")
+    return jacobian * joint_limits[np.newaxis, :] / task_scales[:, np.newaxis]
+
+
+def velocity_normalized_sigma_min(jacobian: np.ndarray, joint_velocity_limits: np.ndarray) -> float:
+    """Velocity-capability-normalized minimum singular value, dimensionless."""
+    return float(np.linalg.svd(
+        velocity_normalized_jacobian(jacobian, joint_velocity_limits),
+        compute_uv=False,
+    )[-1])
+
+
+def sigma_min_normalization_metadata(joint_velocity_limits: np.ndarray) -> dict:
+    return {
+        "version": SIGMA_MIN_NORMALIZATION,
+        "formula": "sigma_min(Dx^-1 Jg Dq)",
+        "task_reference_velocities": TASK_VELOCITY_SCALES.tolist(),
+        "joint_velocity_limits_rad_s": np.asarray(joint_velocity_limits).tolist(),
+        "dimensionless": True,
+        "full_geometric_jacobian": True,
+    }
 
 
 @dataclass(frozen=True)
@@ -121,33 +167,12 @@ def conditioning_metrics(
     This function is deliberately kinematics-free so every solver consumes
     the same metric without triggering another FK/Jacobian evaluation.
     """
-    jacobian = np.asarray(jacobian, dtype=float)
-    joint_limits = np.asarray(joint_velocity_limits, dtype=float)
-    task_scales = np.asarray(task_velocity_scales, dtype=float)
-    if jacobian.ndim != 2 or jacobian.shape[0] != 6:
-        raise ValueError("Conditioning Jacobian must have shape (6, arm_dof)")
-    if joint_limits.shape != (jacobian.shape[1],):
-        raise ValueError(
-            "Joint velocity limits must have shape (arm_dof,) matching the "
-            "restricted Jacobian",
-        )
-    if task_scales.shape != (6,):
-        raise ValueError("Task velocity scales must have shape (6,)")
-    if not np.all(np.isfinite(jacobian)):
-        raise ValueError("Conditioning Jacobian must be finite")
-    if not np.all(np.isfinite(joint_limits)) or np.any(joint_limits <= 0.0):
-        raise ValueError("Joint velocity limits must be finite and positive")
-    if not np.all(np.isfinite(task_scales)) or np.any(task_scales <= 0.0):
-        raise ValueError("Task velocity scales must be finite and positive")
+    normalized = velocity_normalized_jacobian(
+        jacobian, joint_velocity_limits, task_velocity_scales=task_velocity_scales,
+    )
     if not np.isfinite(sigma_epsilon) or sigma_epsilon <= 0.0:
         raise ValueError("Sigma epsilon must be finite and positive")
-
     raw_singular_values = np.linalg.svd(jacobian, compute_uv=False)
-    normalized = (
-        jacobian
-        * joint_limits[np.newaxis, :]
-        / task_scales[:, np.newaxis]
-    )
     normalized_singular_values = np.linalg.svd(
         normalized, compute_uv=False,
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import copy
 from typing import Callable
 
 import mujoco
@@ -8,6 +9,7 @@ import numpy as np
 
 from ..pose import TargetPose
 from ..task_space.kinematics import RobotKinematics
+from ..task_space.singularity import SIGMA_MIN_PENALTY_PROFILES
 from ..task_space.objective import (
     MotionState,
     ObjectiveSettings,
@@ -124,8 +126,8 @@ class IpoptDiagnostics:
 
     @property
     def sigma_min(self) -> float:
-        """Compatibility alias for the former raw full-Jacobian diagnostic."""
-        return self.sigma_min_raw
+        """Current velocity-capability-normalized full-Jacobian diagnostic."""
+        return self.sigma_min_normalized
 
 
 def rotation_release_error_and_jacobian(
@@ -211,6 +213,22 @@ class IpoptIK:
         self._pending_block_index = 0
         self._pending_block_diagnostics = None
 
+    def fork(self, *, objective_settings: ObjectiveSettings | None = None) -> "IpoptIK":
+        """Copy solver history for an isolated one-step counterfactual solve.
+
+        Model and robot handles are read-only shared inputs. FK scratch data,
+        command history, warm starts and task/block state are independent.
+        """
+        result = copy.copy(self)
+        for name, value in vars(self).items():
+            if name not in ("model", "handles", "kinematics"):
+                setattr(result, name, copy.deepcopy(value))
+        result.kinematics = RobotKinematics(self.model, self.handles)
+        if objective_settings is not None:
+            result.objective_settings = objective_settings
+            result._set_loss_profile_from_initial_settings()
+        return result
+
     def reset(self) -> None:
         self._xopt = None
         self._previous_state = None
@@ -277,8 +295,12 @@ class IpoptIK:
         """Detect a constructor-supplied quadratic profile without changing it."""
         if self.objective_settings.conditioning.enabled:
             self._loss_profile = "delta_q_squared_conditioning_safeguard"
-        elif self.objective_settings.sigma_min_weight != 0.0:
-            self._loss_profile = "delta_q_squared_sigma_min_legacy"
+        elif self.objective_settings.sigma_min_weight != 0.0 or self.objective_settings.sigma_min_loss_kind != "negative":
+            self._loss_profile = next(
+                (profile for profile, kind in SIGMA_MIN_PENALTY_PROFILES.items()
+                 if kind == self.objective_settings.sigma_min_loss_kind),
+                "delta_q_squared_sigma_min_legacy",
+            )
         elif self.objective_settings.squared_delta_q_weight != 0.0:
             self._loss_profile = "delta_q_squared_only"
 
@@ -286,6 +308,9 @@ class IpoptIK:
         self,
         profile: str,
         weights: np.ndarray | None = None,
+        *,
+        sigma_min_warning_threshold: float | None = None,
+        sigma_min_reciprocal_epsilon: float | None = None,
     ) -> None:
         """Switch among the maintained reference and quadratic profiles.
 
@@ -295,6 +320,9 @@ class IpoptIK:
         ``(delta_q_squared, ema_release)``. Conditioning is suspended and a
         nonzero legacy conditioning entry is rejected instead of silently
         changing the optimization problem.
+        A/B protection profiles use ``(delta_q_squared, sigma_min, ema)``;
+        their warning threshold and reciprocal regularization are optional
+        explicit overrides of the current settings.
         """
         if profile == "delta_q_squared_sigma_min":
             profile = "delta_q_squared_sigma_min_legacy"
@@ -302,11 +330,16 @@ class IpoptIK:
             "reference",
             "delta_q_squared_only",
             "delta_q_squared_sigma_min_legacy",
+            *SIGMA_MIN_PENALTY_PROFILES,
             "delta_q_squared_ema_release",
             "delta_q_squared_conditioning_safeguard",
         )
         if profile not in profiles:
             raise ValueError(f"Unknown optimizer loss profile: {profile}")
+        if profile not in SIGMA_MIN_PENALTY_PROFILES and (
+            sigma_min_warning_threshold is not None or sigma_min_reciprocal_epsilon is not None
+        ):
+            raise ValueError("Sigma-min threshold overrides require an A/B protection profile")
         if profile == "reference":
             updated = self._reference_objective_settings
         else:
@@ -345,6 +378,16 @@ class IpoptIK:
                 updated = replace(
                     ObjectiveSettings.delta_q_squared_only(),
                     squared_delta_q_weight=motion_weight,
+                    ema_release_loss_weight=ema_weight,
+                )
+            elif profile in SIGMA_MIN_PENALTY_PROFILES:
+                updated = ObjectiveSettings.delta_q_squared_sigma_min_penalty(
+                    kind=SIGMA_MIN_PENALTY_PROFILES[profile],
+                    warning_threshold=(self.objective_settings.sigma_min_warning_threshold
+                        if sigma_min_warning_threshold is None else sigma_min_warning_threshold),
+                    reciprocal_epsilon=(self.objective_settings.sigma_min_reciprocal_epsilon
+                        if sigma_min_reciprocal_epsilon is None else sigma_min_reciprocal_epsilon),
+                    motion_weight=motion_weight, sigma_min_weight=secondary_weight,
                     ema_release_loss_weight=ema_weight,
                 )
             elif profile == "delta_q_squared_sigma_min_legacy":

@@ -94,6 +94,8 @@ def fake_raw(c,caps,**kwargs):
         trajectory_complete=True,velocity_rad_s=velocity if success else None,
         runtime_error=False,constraint_only_clearance_recording=True,annotation_clearance_pass=success,
         rollout=dict(execution_mode='kinematic',physics_steps=0,optimizer_rejected_frames=0,
+            release_statistics={stage:dict(samples=5, peak_directional_deg=[v/2 for v in box])
+                                for stage,box in (('pregrasp',pre),('postgrasp',post))},
             frames=10,executor_finished=True,task_success=True,
             trajectory_metric_domains={'optimized_10hz':{'samples':10}},
             standard_metrics={'velocity_rad_s':velocity},

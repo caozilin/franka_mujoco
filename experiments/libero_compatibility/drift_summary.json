@@ -1,0 +1,114 @@
+{
+  "conclusion": "TaskTol/IPOPT excluded; divergence originates in native contact simulation before OSC command divergence. Exact single underlying MuJoCo implementation change not isolated.",
+  "first_arm_divergence": {
+    "physics_trace_index": 1526,
+    "processed_frame": 51,
+    "substep_in_control_frame": 1,
+    "sim_time_s": 3.301999999999858,
+    "arm_constraint_torque_difference_nm": 0.3620029991921747,
+    "arm_torque_max_difference_before_and_at_event_nm": 1.6697754290362354e-12,
+    "old_contacts": [
+      {
+        "geoms": [
+          "orange_juice_1_g1",
+          "gripper0_finger1_collision"
+        ],
+        "dist": -3.6486845363230544e-05,
+        "pos": [
+          -0.0943697057484223,
+          -0.21779598555919913,
+          0.48924291757032984
+        ],
+        "dim": 4,
+        "efc_address": 111
+      }
+    ],
+    "new_contacts": [
+      {
+        "geoms": [
+          "orange_juice_1_g1",
+          "gripper0_finger1_collision"
+        ],
+        "dist": -3.656874837403219e-05,
+        "pos": [
+          -0.09436707816977777,
+          -0.21779716813640715,
+          0.48924163561248823
+        ],
+        "dim": 4,
+        "efc_address": 111
+      }
+    ]
+  },
+  "same_state_experiments": [
+    {
+      "directory": "drift_same_new",
+      "inputs_identical": true,
+      "bias_force_max_difference": 0.0,
+      "actuator_force_max_difference": 0.0,
+      "arm_constraint_torque_max_difference_nm": 0.0024745189196266892,
+      "arm_acceleration_max_difference_rad_s2": 0.0006974714128196169
+    },
+    {
+      "directory": "drift_same_legacy",
+      "inputs_identical": true,
+      "bias_force_max_difference": 0.0,
+      "actuator_force_max_difference": 0.0,
+      "arm_constraint_torque_max_difference_nm": 0.001718699016038272,
+      "arm_acceleration_max_difference_rad_s2": 0.0004745984090637201
+    }
+  ],
+  "compiled_physical_parameter_max_differences": {
+    "body_mass": 0.0,
+    "body_inertia": 0.0,
+    "geom_friction": 0.0,
+    "geom_solref": 0.0,
+    "geom_solimp": 0.0,
+    "geom_margin": 0.0,
+    "geom_gap": 0.0,
+    "dof_damping": 0.0,
+    "dof_armature": 0.0,
+    "actuator_gainprm": 0.0,
+    "actuator_biasprm": 0.0,
+    "actuator_gear": 0.0,
+    "actuator_ctrlrange": 0.0,
+    "actuator_forcerange": 0.0
+  },
+  "profiles": [
+    {
+      "directory": "final_libero_10_00",
+      "label": "新版本默认",
+      "success": false,
+      "max_eef_difference_m": 0.060005632830591266
+    },
+    {
+      "directory": "drift_no_native",
+      "label": "只关闭 Native CCD",
+      "success": false,
+      "max_eef_difference_m": 0.06075235561343611
+    },
+    {
+      "directory": "drift_no_multiccd",
+      "label": "只关闭 MultiCCD",
+      "success": false,
+      "max_eef_difference_m": 0.060419069455508165
+    },
+    {
+      "directory": "drift_legacy_collision",
+      "label": "同时关闭两项 CCD 开关",
+      "success": false,
+      "max_eef_difference_m": 0.061430281387046294
+    }
+  ],
+  "optimizer_imported_in_trace_cases": {
+    "drift_old_default": false,
+    "drift_new_default": false,
+    "drift_no_native": false,
+    "drift_no_multiccd": false,
+    "drift_legacy_collision": false,
+    "drift_same_old": false,
+    "drift_same_new": false,
+    "drift_same_legacy": false
+  },
+  "limitation": "CCD switch experiments did not restore the old trajectory. Mesh-local frame representation changes do not by themselves prove shape changes. No optimizer tuning or production environment changes were made."
+}

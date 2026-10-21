@@ -1,0 +1,53 @@
+<div id="coupled-pre-cap-grids" style="position:relative">
+  <h3 id="truth-title"></h3>
+  <div id="truth-fixed" class="text-small"></div>
+  <div class="truth-pair">
+    <section><h3>原26点GP速度预测</h3><div id="truth-prediction-meta" class="text-small"></div><div id="truth-prediction-legend" class="coupled-legend"></div><canvas id="truth-prediction-plot" role="img" aria-label="原贝叶斯模型速度预测，未使用枚举反馈训练"></canvas></section>
+    <section><h3>3°枚举实测速度曲面</h3><div id="truth-measured-meta" class="text-small"></div><div id="truth-measured-legend" class="coupled-legend"></div><canvas id="truth-measured-plot" role="img" aria-label="121个实测网格点，失败处留空"></canvas></section>
+  </div>
+  <div class="text-small">两幅速度图同步拖拽、同一z尺度。左侧圆点为原BO完整观测的二维投影；右侧为3°网格实测。速度包含净空不合格的完整轨迹，求解未完成处留空；最优标记仅限验收合格点。网格之间为分片线性插值。</div>
+  <div class="truth-pair">
+    <section><h3>GP运动学可解概率</h3><svg id="truth-solver-prediction" role="img" aria-label="原GP可解概率"></svg></section>
+    <section><h3>枚举求解成败（0/1）</h3><svg id="truth-solver-measured" role="img" aria-label="121次枚举实际求解成败"></svg></section>
+    <section><h3>GP净空均值（mm）</h3><svg id="truth-clearance-prediction" role="img" aria-label="原GP净空均值"></svg></section>
+    <section><h3>枚举实测净空（mm）</h3><svg id="truth-clearance-measured" role="img" aria-label="仅完整轨迹的实测最小净空"></svg></section>
+  </div>
+  <div class="text-small">左侧模型不吸收本次网格数据；左侧散点为原四维BO观测的二维投影。右侧全部在同一固定切片；成败不做平滑，失败处不补造速度或净空。</div>
+  <div id="truth-detail" class="text-small tabular-nums" aria-live="polite"></div>
+  <div class="coupled-tooltip tooltip" role="tooltip" hidden></div>
+</div>
+<style>
+  #coupled-pre-cap-grids .truth-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;}
+  #coupled-pre-cap-grids .truth-pair svg {display:block;width:100%;}
+  @media(max-width:680px){#coupled-pre-cap-grids .truth-pair {grid-template-columns:1fr;}}
+</style>
+<script>@@D3@@</script>
+@@SPEED_RENDERER@@
+<script>
+@@STATE@@
+@@MAPS@@
+(() => {
+  const payload=@@COMPARISON@@,root=document.getElementById('coupled-pre-cap-grids');
+  const detail=root.querySelector('#truth-detail'),tip=root.querySelector('.coupled-tooltip');
+  root.querySelector('#truth-title').textContent=payload.title;
+  root.querySelector('#truth-fixed').textContent=payload.fixed;
+  const probe=document.createElement('span');probe.hidden=true;root.append(probe);
+  const color=name=>{probe.style.color=`var(${name})`;return getComputedStyle(probe).color;};
+  const data=payload.maps;
+  function selected(query,measured){
+    const source=measured?data.measured:data.prediction,o=source.observations[query-1];
+    detail.textContent=`${measured?'网格':'原BO'} ${boQueryLabel(query,measured?0:10)} PRE=[${o.pre.map(v=>v.toFixed(4)).join(', ')}]° · ${o.complete?'完整可解':'求解失败'} · ${o.qualified?'验收合格':'验收不合格'} · V=${o.speed===null?'未定义':o.speed.toFixed(8)} · 净空=${o.clearance_mm===null?'未定义':o.clearance_mm.toFixed(4)+' mm'}`;
+  }
+  function showTip(event,text){tip.textContent=text;tip.hidden=false;const r=root.getBoundingClientRect();tip.style.left=Math.max(0,Math.min(root.clientWidth-tip.offsetWidth,event.clientX-r.left+12))+'px';tip.style.top=Math.max(0,event.clientY-r.top-tip.offsetHeight-12)+'px';}
+  function draw(){
+    if(!window.d3)return;
+    for(const kind of ['solver','clearance'])for(const mode of ['prediction','measured']){
+      const d=data[mode],state={query:null,trained:d.total,frame:d.final};
+      drawBOPredictionMap(root.querySelector(`#truth-${kind}-${mode}`),d,state,kind,color,q=>selected(q,mode==='measured'),showTip,()=>{tip.hidden=true;});
+    }
+  }
+  new ResizeObserver(draw).observe(root.querySelector('.truth-pair'));
+  new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  draw();
+})();
+</script>

@@ -192,7 +192,7 @@ def perturb_task_frames(
         lift_end = lifts[-1]
         # Separate height raises from the subsequent transfer; both inherit XY.
         lowerings = [i for i in range(lift_end + 1, end + 1)
-                     if frames[i].phase.casefold().startswith(("lower ", "insert "))]
+                     if frames[i].phase.casefold().startswith(("lower ", "insert ", "press cloth "))]
         prior_offset = (np.zeros(3) if cycle_start == 0 else
                         result[cycle_start - 1].position - frames[cycle_start - 1].position)
         prior_yaw = (0.0 if cycle_start == 0 else float(rotation_vector(

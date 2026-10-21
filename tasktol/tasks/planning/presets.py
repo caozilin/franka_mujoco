@@ -95,7 +95,7 @@ from .pick_place import (
 from .press_device import PressDevice
 from .pot_lid import ManipulatePotLid
 from .pot_fruit_sequence import RoundHandlePotPearSequence
-from .types import MotionLimits, PreparedTaskPlan, TaskAction, TaskCommand, TaskFrame
+from .types import MotionLimits, PlanningInfeasibleError, PreparedTaskPlan, TaskAction, TaskCommand, TaskFrame
 from .nominal_candidates import nominal_candidate_definitions, supports_nominal_selection
 
 
@@ -330,7 +330,11 @@ class PresetTaskExecutor:
                     options=nominal_validation_options,
                     domain_randomization_enabled=domain_randomization_enabled,
                     cache_only=nominal_cache_only)
-                build_candidate(selected_index)
+                try:
+                    build_candidate(selected_index)
+                except PlanningInfeasibleError as error:
+                    error.context["nominal_plan_table"] = table
+                    raise
                 self._nominal_configuration = configuration
                 self.last_planning_stats.update(nominal_plan_table=table,
                                                 nominal_plan_tables=[dict(table, subtask_index=0)])
@@ -1022,7 +1026,11 @@ class PresetTaskExecutor:
                    'options', 'domain_randomization_enabled', 'cache_only')},
                 candidates=candidates, build_candidate=build_candidate,
                 planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=next_index))
-            build_candidate(selected)
+            try:
+                build_candidate(selected)
+            except PlanningInfeasibleError as error:
+                error.context["nominal_plan_table"] = table
+                raise
             self.last_planning_stats.setdefault('nominal_plan_tables', []).append(dict(table, subtask_index=next_index))
         else:
             build_candidate()
