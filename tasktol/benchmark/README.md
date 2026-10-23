@@ -452,6 +452,12 @@ mY 保留原始 Jacobian 定义；σmin 统一使用速度能力归一化：
 默认目标不变，阈值不是物理安全保证。
 [A/B 公式、梯度与配置设计](../../experiment_records/2026-10-16_sigma_soft_loss_design/design.md)。
 
+当前 EMA release 项为普通平方 L2：`lambda_EMA * sum_i e_i * r_i²`，
+`r_i` 是候选姿态相对本周期冻结释放参考的旋转坐标，单位 rad；`e_i`
+继续使用原有名义动作 EMA 信号。该项不经过 Groove，不乘以 60 或 1/2，
+单步和 Block 共用同一实现。原有 EMA 信号映射、参考姿态和容差约束不变。
+此变更对应 counterfactual 缓存版本 74；历史 Groove 结果保留为历史实验。
+
 原始值继续写入 `minimum_sigma_min_full`，归一化值独立写入
 `minimum_sigma_min_velocity_normalized`。历史原始值不能仅靠一个常数
 换算成新指标；旧记录缺失归一化值时标为缺失，不混用、不当作 0。

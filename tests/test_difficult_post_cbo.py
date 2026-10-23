@@ -86,7 +86,8 @@ def test_summary_uses_actual_task_count_and_exports_best_trial(tmp_path):
     assert labels["additional_budget"]==8 and len(labels["cases"])==30
     assert labels["cases"][-1]["raw_trial_path"].endswith('/post/trial.json')
     assert labels["cases"][-1]["pre_caps_deg"]==[0]*6
-    assert labels['cases'][-1]['post_caps_deg']==[10,0,0,0,0,0]
+    assert labels['cases'][-1]['post_caps_deg']==[20,0,0,0,0,0]
+    assert labels['cases'][-1]['actual_post_release_peaks_deg']==[10,0,0,0,0,0]
     assert labels['cases'][-1]['search_post_caps_deg']==[20,0,0,0,0,0]
 
 

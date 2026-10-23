@@ -1,0 +1,24 @@
+{
+  "complete": true,
+  "cases": 2,
+  "records": 8,
+  "physics_steps": 0,
+  "recorded_frames": 1420,
+  "max_release_deg": 21.77846395917022,
+  "source_sha256": "ca7854408c6c8ed7eb7b697957324006b9b5222fdad4ca9036e4b690b1b4f5fc",
+  "manifest_sha256": "acf397a67ec7d313a1321d61cc27d5556ad706e2824c5eaff4dc865080156ebe",
+  "summary_sha256": "a555249a833c32c58a3863062aba84df8d23e7f10eeb98d94c439bddf69c1ef1",
+  "failure_counts": [],
+  "raw_sha256": {
+    "raw/adjust_cylindrical_bottle/seed_00/ema_0.json": "2ea1ca00523d620ecc8c205353ad903eb9fa51ea4b2e17903e4a966b1de66f1a",
+    "raw/adjust_cylindrical_bottle/seed_00/ema_1.json": "064a1dcec667ad6d7b56b9229464817cf9e1cae325a4a36a7be894b4fd3c4711",
+    "raw/adjust_cylindrical_bottle/seed_00/ema_10.json": "69c61189c40edf03f946dad5da013fbeeb33c37852b58cf0d827d51a833b4ee6",
+    "raw/adjust_cylindrical_bottle/seed_00/ema_100.json": "a670c31876750d3b298603339cca7b71d16b2f07a811297bc48910ee3e3502c4",
+    "raw/adjust_cylindrical_bottle/seed_00/nominal.json": "7a23a6c962562b242de95621c694dd79666fcbf419cfafe89caf1086466a5810",
+    "raw/adjust_rectangular_bottle/seed_00/ema_0.json": "900af1bbfca2f29fcafb0c51ffe25803a1e3956f286c13b78322bf4b445b1727",
+    "raw/adjust_rectangular_bottle/seed_00/ema_1.json": "53291b3633a21c25c5c7b8d05549fa4cdf6598cbb1236f670d674d8c76052a49",
+    "raw/adjust_rectangular_bottle/seed_00/ema_10.json": "9697eb24e4bb57f0b0d6b7d2051171dd987ce0767b9d5fea5b68a2474c0d13f8",
+    "raw/adjust_rectangular_bottle/seed_00/ema_100.json": "cdbf6d0078a9e6d89758daf946af79eac70c958861e51a2205b5a7d9efd13c37",
+    "raw/adjust_rectangular_bottle/seed_00/nominal.json": "8a4a4d835a7d61ecbb3cb744a3a31b1ef134484a422d6d1d5d368c8a65d131cf"
+  }
+}

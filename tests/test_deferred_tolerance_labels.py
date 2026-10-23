@@ -134,7 +134,7 @@ def test_malformed_base_trajectory_cannot_receive_labels(episode, variant):
         write(episode)
 
 
-def test_bayesian_adapter_uses_verified_selected_rollout_peaks_in_radians(episode):
+def test_bayesian_adapter_uses_selected_caps_per_subtask_in_radians(episode):
     raw = dict(success=True, trajectory_complete=True, velocity_rad_s=0.2,
         pre_caps_deg=[30.] * 6, post_caps_deg=[30.] * 6,
         rollout={"semantic_subtask_index": 0, "subtask_release_statistics": [
@@ -144,12 +144,23 @@ def test_bayesian_adapter_uses_verified_selected_rollout_peaks_in_radians(episod
     content = json.dumps(raw).encode()
     path.write_bytes(content)
     observation = dict(raw, raw_trial_path=str(path), raw_trial_sha256=hashlib.sha256(content).hexdigest())
-    write_bayesian_tolerance_labels(episode, observation, expected_trajectory_sha256=trajectory_sha256(episode))
+    # A single annotated subtask cannot label another subtask from its peaks.
+    with pytest.raises(ValueError, match='Missing tolerance labels'):
+        write_bayesian_tolerance_labels(episode, observation, expected_trajectory_sha256=trajectory_sha256(episode))
+    raw2 = json.loads(json.dumps(raw))
+    raw2['rollout']['semantic_subtask_index'] = 1
+    raw2['pre_caps_deg'][0] = 12.3456789
+    path2 = episode / 'selected_trial_1.json'
+    content2 = json.dumps(raw2).encode()
+    path2.write_bytes(content2)
+    observation2 = dict(raw2, raw_trial_path=str(path2), raw_trial_sha256=hashlib.sha256(content2).hexdigest())
+    write_bayesian_tolerance_labels(episode, [observation, observation2], expected_trajectory_sha256=trajectory_sha256(episode))
     values = load_rotation_tolerance(episode)
-    np.testing.assert_allclose(values[0], np.radians([1.123456789, 2., 3., 4., 5., 6.]))
-    np.testing.assert_allclose(values[4, 0], np.radians(2.123456789))
+    np.testing.assert_allclose(values[0], np.radians([30.]*6))
+    np.testing.assert_allclose(values[4, 0], np.radians(12.3456789))
     doc = json.loads((episode / TOLERANCE_LABEL_FILE).read_text())
-    assert doc["source"]["raw_trial_sha256"] == observation["raw_trial_sha256"]
+    assert doc["source"]["observations"][0]["raw_trial_sha256"] == observation["raw_trial_sha256"]
+    assert doc["source"]["observations"][0]["actual_pre_release_peaks_deg"][0] == 1.123456789
     path.write_text("{}")
     with pytest.raises(ValueError, match="changed"):
         write_bayesian_tolerance_labels(episode, observation, expected_trajectory_sha256=trajectory_sha256(episode), overwrite=True)

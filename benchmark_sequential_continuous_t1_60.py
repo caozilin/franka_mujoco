@@ -30,7 +30,7 @@ from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec, PreparedNominalTrial, _setup_trial,
 )
 from tasktol.tolerance.grid import box_corner_initial_caps
-from tasktol.tolerance.labeling import release_peak_label
+from tasktol.tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY, search_solution_label
 
 SOURCE = Path('analysis_results/joint_pre_post_t1_60_extra64_20261019')
 OUTPUT = Path('analysis_results/sequential_continuous_t1_60_extra16_20261019')
@@ -61,7 +61,7 @@ def pair_coordinates(stage, caps, fixed_post):
 
 
 def peak_annotation(row):
-    """Use both stage peaks from one selected full rollout, never splice labels."""
+    """Label selected search caps; retain peaks as diagnostics (historical name)."""
     if row is None:
         return None
     path = Path(row['raw_trial_path'])
@@ -73,7 +73,7 @@ def peak_annotation(row):
             or saved['row']['velocity_rad_s'] != row['velocity_rad_s']):
         raise ValueError('Annotation differs from selected physical pair')
     result = saved['result']
-    label = release_peak_label(dict(success=row['success'],
+    label = search_solution_label(dict(success=row['success'],
         trajectory_complete=row['trajectory_complete'], velocity_rad_s=row['velocity_rad_s'],
         pre_caps_deg=row['pre_caps_deg'], post_caps_deg=row['post_caps_deg'],
         rollout=dict(semantic_subtask_index=0,
@@ -259,7 +259,7 @@ def prepare(source, output, *, limit=None, additional_budget=16):
         objective='full trajectory mean joint velocity only', stage_order=['postgrasp', 'pregrasp'],
         stage_policy='PRE=0 search POST; freeze exact POST search box, search PRE; no return to POST',
         bounds='task-declared directions continuous 0..30; no peak restriction or rounding',
-        label_policy='both stage actual signed peaks from final PRE-best rollout; no replay with clipped labels',
+        label_policy=SEARCH_SOLUTION_LABEL_POLICY,
         historical_observations_enter_models=False, shutdown=False,
         expected_initial_queries=sum(d['unique_initial_count'] for d in designs),
         maximum_adaptive_queries=additional_budget*sum(bool(d['effective_dimensions']) for d in designs))

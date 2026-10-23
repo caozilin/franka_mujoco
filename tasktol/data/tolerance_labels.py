@@ -199,32 +199,43 @@ def load_rotation_tolerance(
 
 def write_bayesian_tolerance_labels(
     episode_dir: Path,
-    observation: dict[str, Any],
+    observation: dict[str, Any] | list[dict[str, Any]],
     *,
     expected_trajectory_sha256: str,
     overwrite: bool = False,
 ) -> Path:
     """Connect the existing selected-observation interface to dataset labels.
 
-    Reuse verified, complete-rollout release peaks from the selected Bayesian
-    result. Search-box upper bounds are not substituted for executed labels.
+    Use the verified selected search caps, not executed release peaks. For long
+    tasks supply one selected observation per subtask; never infer other
+    subtasks' labels from their release diagnostics in a single trial.
     """
     from ..tolerance.labeling import label_from_observation
 
-    label = label_from_observation(observation)
+    observations = observation if isinstance(observation, list) else [observation]
+    labels = [label_from_observation(item) for item in observations]
     subtasks = [{
         "subtask_index": item["subtask_index"],
         **{phase: np.radians(item[phase]).tolist() for phase in _LABELED_PHASES},
-    } for item in label["subtask_release_labels_deg"]]
+    } for label in labels for item in label["subtask_tolerance_labels_deg"]]
+    sources = [{
+        key: label[key] for key in (
+            "label_policy", "raw_trial_path", "raw_trial_sha256", "velocity_rad_s",
+            "semantic_subtask_index", "search_pre_caps_deg", "search_post_caps_deg",
+            "actual_pre_release_peaks_deg", "actual_post_release_peaks_deg",
+            "subtask_release_peaks_deg",
+        ) if key in label
+    } for label in labels]
+    source = {"method": "bayesian_search"}
+    if len(sources) == 1:
+        source.update(sources[0])
+    else:
+        from ..tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY
+
+        source.update(label_policy=SEARCH_SOLUTION_LABEL_POLICY, observations=sources)
     return write_tolerance_labels(
         episode_dir, subtasks,
         expected_trajectory_sha256=expected_trajectory_sha256,
-        source={
-            "method": "bayesian_search",
-            "label_policy": label["label_policy"],
-            "raw_trial_path": label["raw_trial_path"],
-            "raw_trial_sha256": label["raw_trial_sha256"],
-            "velocity_rad_s": label["velocity_rad_s"],
-        },
+        source=source,
         overwrite=overwrite,
     )

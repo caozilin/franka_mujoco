@@ -21,7 +21,7 @@ from benchmark_paper_cbo import unpack
 from benchmark_post_then_pre_clearance import immutable_json, trial_file
 from benchmark_seed_pre_grid_prior import code_fingerprint
 from benchmark_stage_joint_search import read, sha, digest
-from tasktol.tolerance.labeling import RELEASE_PEAK_LABEL_POLICY, label_from_observation
+from tasktol.tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY, label_from_observation
 
 SOURCE = Path('analysis_results/full30_pre_joint60_extra16_20261014')
 OUTPUT = Path('analysis_results/pre60_velocity_four_metrics_20261014')
@@ -257,7 +257,7 @@ def main(argv=None):
         labels.append(dict(dict(case=report['case'],task_id=report['task_id'],seed=report['seed'],**best),
                            **label_from_observation(observation)))
     write_json(args.output/'velocity_pre_labels.json',dict(objective='velocity_rad_s',
-        label_policy=RELEASE_PEAK_LABEL_POLICY,
+        label_policy=SEARCH_SOLUTION_LABEL_POLICY,
         cases=labels))
     if result['full_cohort']:
         write_json(args.output/'completion.json',dict(complete=True,cases=60,selection_objective='velocity_rad_s',

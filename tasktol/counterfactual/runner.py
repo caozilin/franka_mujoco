@@ -125,7 +125,9 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Reference transport and multi-subtask planning are trajectory semantics;
 # records produced by the former fixed-offset/deferred-replan path must not be
 # reused by the current controller.
-COUNTERFACTUAL_CACHE_VERSION = 73
+# EMA release now uses ordinary squared L2; former Groove-loss trajectories
+# must not be reused as results from the current objective.
+COUNTERFACTUAL_CACHE_VERSION = 74
 
 
 @dataclass(frozen=True)

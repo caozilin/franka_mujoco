@@ -28,7 +28,7 @@ from benchmark_three_model_uncensored import (
     FullTableSuccessSearch, FullTableThreeModelSearch, full_table_failure,
 )
 from prepare_spearmint_reference import DEFAULT_CACHE
-from tasktol.tolerance.labeling import RELEASE_PEAK_LABEL_POLICY, label_from_observation
+from tasktol.tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY, label_from_observation
 
 SOURCE = Path("analysis_results/tolerance_cohort_post_extra8_20261012/post_labels.json")
 OUTPUT = Path("analysis_results/tolerance_cohort_pre_four_cbo_extra16_20261012")
@@ -361,7 +361,7 @@ def summarize(output, manifest, errors=()):
             annotation = label_from_observation(row)
             labels.append(dict(row, **annotation))
         write_json(output/"pre_labels.json",dict(complete=True, fixed_post_source=manifest["source_post_labels"],
-            label_policy=RELEASE_PEAK_LABEL_POLICY,
+            label_policy=SEARCH_SOLUTION_LABEL_POLICY,
             source_manifest_sha256=sha(output/"manifest.json"), cases=labels, **provenance))
         write_json(output/"audit.json",dict(complete=True,cases=300,runs=1200,
             summary_sha256=sha(output/"summary.json"), labels_sha256=sha(output/"pre_labels.json"),

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import mujoco
 import numpy as np
+import pytest
 
 from tasktol.control.block_sqp import BlockSQPIK, BlockSQPSettings
 from tasktol.control.ipopt import IpoptIK, IpoptSettings
@@ -205,17 +207,29 @@ def test_ui_exposes_block_warm_start_switch(monkeypatch):
     assert args.no_block_warm_start
 
 
-def test_block_ema_release_loss_and_gradient_match_single_step():
+@pytest.mark.parametrize('ema_weight', (0.0, 0.4, 1.7))
+@pytest.mark.parametrize('ema_signal', (0.0, 0.45, 1.0))
+def test_block_ema_release_loss_and_gradient_match_single_step(ema_weight, ema_signal):
     from tasktol.control.block_sqp import BlockObjective
     from tasktol.tolerance.runtime import configure_rotation_axis_tasks
     _, data, handles, controller, release, tolerance, target = _setup()
+    controller.objective_settings = replace(
+        ObjectiveSettings.delta_q_squared_only(), squared_delta_q_weight=0.0,
+        ema_release_loss_weight=ema_weight,
+    )
     tolerance.update_intent(np.array((0.0, 0.02, 0.0)), 0.1)
     _, mask = configure_rotation_axis_tasks(tolerance, (controller,))
     step = release.prepare_cycle(target.rotation, tolerance.frame, mask,
                                  -tolerance.negative_limits, tolerance.positive_limits)
     problem = controller._prepare_single_step_nlp(data, target, np.ones(6, dtype=bool), tolerance.frame, step)
+    # Freeze the signal independently of filtering so the public objective
+    # contract is checked at both zero and nonzero per-axis EMA weights.
+    problem.objective.axis_tasks = tuple(
+        replace(task, ema_nominal_action=ema_signal)
+        for task in problem.objective.axis_tasks
+    )
     block = BlockObjective(
-        controller.kinematics, (target,), (controller._objective_tasks(problem.tasks),),
+        controller.kinematics, (target,), (problem.objective.axis_tasks,),
         (step.tolerance_frame,), problem.last_command, problem.previous, problem.previous2,
         controller.objective_settings, handles.joint_lower, handles.joint_upper,
         controller.settings.derivative_epsilon, controller.settings.expensive_gradient_refresh_rad,
@@ -225,13 +239,25 @@ def test_block_ema_release_loss_and_gradient_match_single_step():
     q[1] += 0.02
     expected, single_parts = problem.objective.evaluate(q, include_breakdown=True)
     actual, block_parts = block.evaluate(q, include_breakdown=True)
-    assert single_parts['pose_4_ema_release'] > 0
+    candidate = controller.kinematics.evaluate(q)
+    extra_release = step.incremental_release_coordinates(candidate.rotation)
+    assert abs(extra_release[1]) > 0
+    squared_l2 = ema_weight * ema_signal * extra_release[1] ** 2
+    np.testing.assert_allclose(single_parts['pose_4_ema_release'], squared_l2, atol=1e-14)
+    np.testing.assert_allclose(expected, squared_l2, atol=1e-14)
     assert block_parts['pose_4_ema_release'] == single_parts['pose_4_ema_release']
     np.testing.assert_allclose(actual, expected, rtol=1e-12)
-    np.testing.assert_allclose(block.gradient(q), problem.objective.gradient(
+    gradient = problem.objective.gradient(
         q, controller.settings.derivative_epsilon, handles.joint_lower, handles.joint_upper,
         controller.settings.expensive_gradient_refresh_rad,
-    ), rtol=1e-8, atol=1e-10)
+    )
+    np.testing.assert_allclose(block.gradient(q), gradient, rtol=1e-8, atol=1e-10)
+    h = 0.0000001
+    numerical = np.array([
+        (problem.objective.evaluate(q + direction) - problem.objective.evaluate(q - direction)) / (2 * h)
+        for direction in np.eye(q.size) * h
+    ])
+    np.testing.assert_allclose(gradient, numerical, rtol=0.00001, atol=0.000000001)
 
 
 def test_full_block_rejects_infeasible_future_knots_even_when_first_is_feasible(monkeypatch):

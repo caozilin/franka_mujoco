@@ -14,7 +14,7 @@ from pathlib import Path
 import time
 
 from annotate_custom_layouts import write_json
-from tasktol.tolerance.labeling import RELEASE_PEAK_LABEL_POLICY, label_from_observation
+from tasktol.tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY, label_from_observation
 from benchmark_difficult_seed_screen import OUTPUT as SOURCE
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest
@@ -284,7 +284,7 @@ def summarize(output, manifest, errors=()):
             if best is not None:
                 labels[-1].update(label_from_observation(best))
         write_json(output/"post_labels.json", dict(complete=True, source_manifest_sha256=sha(output/"manifest.json"),
-            label_policy=RELEASE_PEAK_LABEL_POLICY,
+            label_policy=SEARCH_SOLUTION_LABEL_POLICY,
             additional_budget=manifest["settings"]["additional_budget"], cases=labels))
     return result
 

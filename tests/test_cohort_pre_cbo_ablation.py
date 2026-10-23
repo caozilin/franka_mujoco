@@ -56,8 +56,10 @@ def test_four_live_arms_extra16_shared_initials_and_negative_clearance(tmp_path)
         assert result['post_caps_deg']==case['config']['fixed_post_caps_deg']
         annotation = result['tolerance_annotation']
         assert annotation['search_post_caps_deg']==result['post_caps_deg']
-        assert annotation['post_caps_deg']==[v/2 for v in result['post_caps_deg']]
-        assert annotation['pre_caps_deg']==[v/2 for v in result['pre_caps_deg']]
+        assert annotation['post_caps_deg']==result['post_caps_deg']
+        assert annotation['actual_post_release_peaks_deg']==[v/2 for v in result['post_caps_deg']]
+        assert annotation['pre_caps_deg']==result['pre_caps_deg']
+        assert annotation['actual_pre_release_peaks_deg']==[v/2 for v in result['pre_caps_deg']]
         assert result['observed_table_only_failure_speeds']>0
         if result['arm'] in ('a','t0'):
             assert result['used_table_only_failure_speeds']==0

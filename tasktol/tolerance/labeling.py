@@ -1,8 +1,7 @@
-"""Training labels from the executed peaks of a speed-selected trajectory.
+"""Selected search-box labels, with executed peaks retained as diagnostics.
 
-Search coordinates remain optimizer inputs. Labels describe the running signed
-release extrema of that SAME complete rollout, never extrema across BO trials.
-This module performs no replay and never changes a fixed POST search box.
+This module performs no replay and never changes the selected PRE/POST pair.
+The explicit legacy peak extractor remains available for historical audits.
 """
 from __future__ import annotations
 
@@ -13,6 +12,7 @@ from pathlib import Path
 
 
 RELEASE_PEAK_LABEL_POLICY = "speed_best_complete_rollout_signed_release_peaks_v1"
+SEARCH_SOLUTION_LABEL_POLICY = "speed_best_feasible_search_caps_v1"
 STAGES = ("pregrasp", "postgrasp")
 
 
@@ -24,7 +24,7 @@ def _peaks(values):
 
 
 def release_peak_label(raw):
-    """Extract unrounded per-stage peaks from a qualified full backend trial.
+    """Legacy policy: extract per-stage peaks for historical experiment audits.
 
     PRE and POST are both measured in the final selected rollout, not spliced
     from the earlier PRE=0 POST search. Long tasks retain separate subtask rows.
@@ -70,6 +70,46 @@ def release_peak_label(raw):
     )
 
 
+def search_solution_label(raw):
+    """Label the selected feasible physical box, without clipping or replay.
+
+    Only the annotated subtask's search caps are known here. Extrema for other
+    subtasks are diagnostics, never substitute labels for their own searches.
+    """
+    if not raw["success"] or not raw["trajectory_complete"]:
+        raise ValueError("Only qualified complete trajectories may supply labels")
+    velocity = raw["velocity_rad_s"]
+    if not math.isfinite(velocity) or velocity < 0:
+        raise ValueError("A label requires a finite full-trajectory velocity")
+    caps = {}
+    for stage in ("pre", "post"):
+        values = [float(v) for v in raw[f"{stage}_caps_deg"]]
+        if len(values) != 6 or any(not math.isfinite(v) or not 0 <= v <= 30 for v in values):
+            raise ValueError("Search labels require six finite caps in [0, 30] degrees")
+        caps[stage] = values
+    rollout = raw.get("rollout", {})
+    index = rollout.get("semantic_subtask_index", 0)
+    if type(index) is not int or index < 0:
+        raise ValueError("Selected semantic subtask must be a nonnegative integer")
+    label = dict(
+        label_policy=SEARCH_SOLUTION_LABEL_POLICY,
+        pre_caps_deg=caps["pre"], post_caps_deg=caps["post"],
+        search_pre_caps_deg=list(caps["pre"]), search_post_caps_deg=list(caps["post"]),
+        velocity_rad_s=velocity, semantic_subtask_index=index,
+        subtask_tolerance_labels_deg=[dict(subtask_index=index,
+            pregrasp=list(caps["pre"]), postgrasp=list(caps["post"]))],
+    )
+    if (rollout.get("subtask_release_statistics") is not None
+            or "release_statistics" in rollout):
+        peaks = release_peak_label(raw)
+        label.update(
+            actual_pre_release_peaks_deg=peaks["pre_caps_deg"],
+            actual_post_release_peaks_deg=peaks["post_caps_deg"],
+            subtask_release_peaks_deg=peaks["subtask_release_labels_deg"],
+        )
+    return label
+
+
 def label_from_observation(row):
     """Load the selected observation with provenance checks, without replay."""
     path = Path(row["raw_trial_path"])
@@ -86,5 +126,5 @@ def label_from_observation(row):
             raise ValueError("Label trial differs from the selected physical box")
     if raw["velocity_rad_s"] != row["velocity_rad_s"]:
         raise ValueError("Label trial differs from the selected velocity")
-    return dict(release_peak_label(raw), raw_trial_path=str(path.resolve()),
+    return dict(search_solution_label(raw), raw_trial_path=str(path.resolve()),
                 raw_trial_sha256=row["raw_trial_sha256"])

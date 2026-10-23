@@ -30,7 +30,7 @@ def test_pre_uses_exact_continuous_selected_post_search_box():
         pair_coordinates('pregrasp', caps, None)
 
 
-def test_peak_labels_use_one_final_rollout_not_earlier_post_or_search_caps(tmp_path):
+def test_labels_use_selected_caps_and_keep_same_rollout_peaks_as_diagnostics(tmp_path):
     extrema = [dict(pregrasp=dict(negative=[1., 2., 3.], positive=[4., 5., 6.]),
                     postgrasp=dict(negative=[.1, .2, .3], positive=[.4, .5, .6]))]
     row = dict(pre_caps_deg=[10.]*6, post_caps_deg=[20.]*6, success=True,
@@ -42,8 +42,10 @@ def test_peak_labels_use_one_final_rollout_not_earlier_post_or_search_caps(tmp_p
     write_json(path, raw)
     row.update(raw_trial_path=str(path), raw_trial_sha256=sha(path))
     label = peak_annotation(row)
-    assert label['pre_caps_deg'] == [1., 4., 2., 5., 3., 6.]
-    assert label['post_caps_deg'] == [.1, .4, .2, .5, .3, .6]
+    assert label['pre_caps_deg'] == [10.]*6
+    assert label['post_caps_deg'] == [20.]*6
+    assert label['actual_pre_release_peaks_deg'] == [1., 4., 2., 5., 3., 6.]
+    assert label['actual_post_release_peaks_deg'] == [.1, .4, .2, .5, .3, .6]
     assert label['search_pre_caps_deg'] == [10.]*6
     assert label['search_post_caps_deg'] == [20.]*6
     assert peak_annotation(None) is None

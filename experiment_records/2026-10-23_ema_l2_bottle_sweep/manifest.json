@@ -1,0 +1,626 @@
+{
+  "cases": [
+    [
+      "adjust_cylindrical_bottle",
+      0
+    ],
+    [
+      "adjust_rectangular_bottle",
+      0
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      1
+    ],
+    [
+      "adjust_rectangular_bottle",
+      1
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      2
+    ],
+    [
+      "adjust_rectangular_bottle",
+      2
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      3
+    ],
+    [
+      "adjust_rectangular_bottle",
+      3
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      4
+    ],
+    [
+      "adjust_rectangular_bottle",
+      4
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      5
+    ],
+    [
+      "adjust_rectangular_bottle",
+      5
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      6
+    ],
+    [
+      "adjust_rectangular_bottle",
+      6
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      7
+    ],
+    [
+      "adjust_rectangular_bottle",
+      7
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      8
+    ],
+    [
+      "adjust_rectangular_bottle",
+      8
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      9
+    ],
+    [
+      "adjust_rectangular_bottle",
+      9
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      10
+    ],
+    [
+      "adjust_rectangular_bottle",
+      10
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      11
+    ],
+    [
+      "adjust_rectangular_bottle",
+      11
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      12
+    ],
+    [
+      "adjust_rectangular_bottle",
+      12
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      13
+    ],
+    [
+      "adjust_rectangular_bottle",
+      13
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      14
+    ],
+    [
+      "adjust_rectangular_bottle",
+      14
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      15
+    ],
+    [
+      "adjust_rectangular_bottle",
+      15
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      16
+    ],
+    [
+      "adjust_rectangular_bottle",
+      16
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      17
+    ],
+    [
+      "adjust_rectangular_bottle",
+      17
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      18
+    ],
+    [
+      "adjust_rectangular_bottle",
+      18
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      19
+    ],
+    [
+      "adjust_rectangular_bottle",
+      19
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      20
+    ],
+    [
+      "adjust_rectangular_bottle",
+      20
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      21
+    ],
+    [
+      "adjust_rectangular_bottle",
+      21
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      22
+    ],
+    [
+      "adjust_rectangular_bottle",
+      22
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      23
+    ],
+    [
+      "adjust_rectangular_bottle",
+      23
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      24
+    ],
+    [
+      "adjust_rectangular_bottle",
+      24
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      25
+    ],
+    [
+      "adjust_rectangular_bottle",
+      25
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      26
+    ],
+    [
+      "adjust_rectangular_bottle",
+      26
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      27
+    ],
+    [
+      "adjust_rectangular_bottle",
+      27
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      28
+    ],
+    [
+      "adjust_rectangular_bottle",
+      28
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      29
+    ],
+    [
+      "adjust_rectangular_bottle",
+      29
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      30
+    ],
+    [
+      "adjust_rectangular_bottle",
+      30
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      31
+    ],
+    [
+      "adjust_rectangular_bottle",
+      31
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      32
+    ],
+    [
+      "adjust_rectangular_bottle",
+      32
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      33
+    ],
+    [
+      "adjust_rectangular_bottle",
+      33
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      34
+    ],
+    [
+      "adjust_rectangular_bottle",
+      34
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      35
+    ],
+    [
+      "adjust_rectangular_bottle",
+      35
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      36
+    ],
+    [
+      "adjust_rectangular_bottle",
+      36
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      37
+    ],
+    [
+      "adjust_rectangular_bottle",
+      37
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      38
+    ],
+    [
+      "adjust_rectangular_bottle",
+      38
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      39
+    ],
+    [
+      "adjust_rectangular_bottle",
+      39
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      40
+    ],
+    [
+      "adjust_rectangular_bottle",
+      40
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      41
+    ],
+    [
+      "adjust_rectangular_bottle",
+      41
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      42
+    ],
+    [
+      "adjust_rectangular_bottle",
+      42
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      43
+    ],
+    [
+      "adjust_rectangular_bottle",
+      43
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      44
+    ],
+    [
+      "adjust_rectangular_bottle",
+      44
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      45
+    ],
+    [
+      "adjust_rectangular_bottle",
+      45
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      46
+    ],
+    [
+      "adjust_rectangular_bottle",
+      46
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      47
+    ],
+    [
+      "adjust_rectangular_bottle",
+      47
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      48
+    ],
+    [
+      "adjust_rectangular_bottle",
+      48
+    ],
+    [
+      "adjust_cylindrical_bottle",
+      49
+    ],
+    [
+      "adjust_rectangular_bottle",
+      49
+    ]
+  ],
+  "weights": [
+    0.0,
+    1.0,
+    10.0,
+    100.0
+  ],
+  "workers": 10,
+  "objective": "delta_q_squared + lambda_EMA * sum_i e_i r_i^2; r in radians",
+  "ema_shape": "squared_l2_v1",
+  "sigma_weight": 0,
+  "acceleration_weight": 0,
+  "source_sha256": "ca7854408c6c8ed7eb7b697957324006b9b5222fdad4ca9036e4b690b1b4f5fc",
+  "metrics": [
+    "mean_joint_velocity_rad_s",
+    "mean_joint_acceleration_rad_s2",
+    "mean_manipulability",
+    "minimum_sigma_min_velocity_normalized"
+  ],
+  "base_specs": {
+    "adjust_cylindrical_bottle": {
+      "scene": "Adjust Cylindrical Bottle",
+      "task": "Stand up the fallen bottle",
+      "robot_uid": "panda",
+      "seed": 0,
+      "environment_seed": 0,
+      "environment_randomization_probability": 1.0,
+      "workspace_boundary": false,
+      "workspace_boundary_distance_min": 0.9,
+      "workspace_boundary_distance_max": 2.0,
+      "workspace_boundary_map_directory": null,
+      "scene_variant_index": null,
+      "custom_layout_path": null,
+      "trajectory_revision": 0,
+      "stage": "pregrasp",
+      "subtask_index": 0,
+      "axis": "x",
+      "direction": 1,
+      "angle_deg": 0,
+      "maximum_frames": 10000,
+      "object_clearance_m": 0.05,
+      "target_rotation_tolerance_deg": 3.0,
+      "pregrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "postgrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "controller_mode": "sqp_release",
+      "execution_mode": "kinematic",
+      "kinematic_check_table_collisions": false,
+      "kinematic_record_robot_table_clearance": false,
+      "kinematic_continue_after_table_contact": false,
+      "kinematic_sampling_stride": 1,
+      "sqp_unbounded_rotation": false,
+      "sqp_symmetric_limits_deg": [
+        30.0,
+        30.0,
+        30.0
+      ],
+      "sqp_stage_rotation_masks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "sqp_stage_negative_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_stage_positive_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_subtask_stage_rotation_masks": [],
+      "sqp_subtask_stage_negative_limits_deg": [],
+      "sqp_subtask_stage_positive_limits_deg": [],
+      "sqp_loss_profile": "delta_q_squared_only",
+      "sqp_loss_weights": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "sqp_squared_acceleration_weight": 0,
+      "sqp_sigma_min_warning_threshold": 1.0,
+      "sqp_sigma_min_reciprocal_epsilon": 0.001,
+      "sqp_conditioning_eta_low": 0.05,
+      "sqp_conditioning_eta_high": 0.1,
+      "sqp_conditioning_sigma_epsilon": 1e-12,
+      "sqp_conditioning_fd_relative_step": 1e-05,
+      "sqp_max_time_s": 0,
+      "ipopt_max_iterations": 20,
+      "sqp_diagnose_conditioning_gradient": false,
+      "nominal_plan_selection_enabled": true
+    },
+    "adjust_rectangular_bottle": {
+      "scene": "Adjust Rectangular Bottle",
+      "task": "Stand up the fallen bottle",
+      "robot_uid": "panda",
+      "seed": 0,
+      "environment_seed": 0,
+      "environment_randomization_probability": 1.0,
+      "workspace_boundary": false,
+      "workspace_boundary_distance_min": 0.9,
+      "workspace_boundary_distance_max": 2.0,
+      "workspace_boundary_map_directory": null,
+      "scene_variant_index": null,
+      "custom_layout_path": null,
+      "trajectory_revision": 0,
+      "stage": "pregrasp",
+      "subtask_index": 0,
+      "axis": "x",
+      "direction": 1,
+      "angle_deg": 0,
+      "maximum_frames": 10000,
+      "object_clearance_m": 0.05,
+      "target_rotation_tolerance_deg": 3.0,
+      "pregrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "postgrasp_rotation_vector_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "controller_mode": "sqp_release",
+      "execution_mode": "kinematic",
+      "kinematic_check_table_collisions": false,
+      "kinematic_record_robot_table_clearance": false,
+      "kinematic_continue_after_table_contact": false,
+      "kinematic_sampling_stride": 1,
+      "sqp_unbounded_rotation": false,
+      "sqp_symmetric_limits_deg": [
+        30.0,
+        30.0,
+        30.0
+      ],
+      "sqp_stage_rotation_masks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "sqp_stage_negative_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_stage_positive_limits_deg": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "sqp_subtask_stage_rotation_masks": [],
+      "sqp_subtask_stage_negative_limits_deg": [],
+      "sqp_subtask_stage_positive_limits_deg": [],
+      "sqp_loss_profile": "delta_q_squared_only",
+      "sqp_loss_weights": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "sqp_squared_acceleration_weight": 0,
+      "sqp_sigma_min_warning_threshold": 1.0,
+      "sqp_sigma_min_reciprocal_epsilon": 0.001,
+      "sqp_conditioning_eta_low": 0.05,
+      "sqp_conditioning_eta_high": 0.1,
+      "sqp_conditioning_sigma_epsilon": 1e-12,
+      "sqp_conditioning_fd_relative_step": 1e-05,
+      "sqp_max_time_s": 0,
+      "ipopt_max_iterations": 20,
+      "sqp_diagnose_conditioning_gradient": false,
+      "nominal_plan_selection_enabled": true
+    }
+  }
+}

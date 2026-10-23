@@ -54,8 +54,10 @@ The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
 secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
-`EMA release` (default `1`), which scales
-the loss on only that frame's extra tolerance release. Acceleration and jerk
+`EMA release` (default `1`), which scales the ordinary squared L2 loss
+`sum_i e_i * r_i²` on that frame's extra tolerance release, with `r_i` in
+radians and `e_i` the existing nominal-action EMA signal. There is no Groove
+transform, factor of 60, or factor of 1/2 in this term. Acceleration and jerk
 are evaluation metrics only, not optimization losses. The whole-stage
 Block optimizer is available for presets via `--preset-horizon 10`: one solve
 produces a feasible whole block, then all H targets are executed in order
@@ -217,9 +219,9 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## 标准评估指标
 
-速度目标的贝叶斯容差标注统一使用 `speed_best_complete_rollout_signed_release_peaks_v1`：先按整段速度选择已观测的最优合格容差盒（完整求解、通过原验收及5mm净空），再取**这一条完整闭环轨迹**中每个子任务、PRE/POST、各正负方向累计释放量的历史最大值作为训练标签。未释放方向为0，保持连续值，不取末帧、不取整、不把未用满的上限自动扩到30°。这不是跨搜索候选取最大值。
+速度目标的贝叶斯容差标注统一使用 `speed_best_feasible_search_caps_v1`：按整段速度选择已观测的最优合格容差盒（完整求解、通过原验收及5mm净空），直接将**搜索选中的 PRE/POST 各正负方向上限**作为训练标签。保留连续值，不取整、不裁剪到实际释放峰值，也不自动扩到30°。例如搜索上限20°、实际仅释放10°，标注仍为20°；搜索上限30°、实际未释放，标注仍为30°。
 
-标签文件的 `pre_caps_deg` / `post_caps_deg` 是实际释放峰值；`search_pre_caps_deg` / `search_post_caps_deg` 保留生成该轨迹的搜索上限。搜索检查点及选择报告中的原 `pre_caps_deg` / `post_caps_deg` 仍是执行输入，新标签放在 `tolerance_annotation` 中。先PRE=0标注POST、再固定POST搜索PRE的流程不变：固定的是原POST搜索上限，最终PRE/POST标签均从最后速度最优轨迹提取，不重新优化POST，也不以标签替换上限重跑。旧实验记录不自动覆盖。
+标签文件的 `pre_caps_deg` / `post_caps_deg` 与 `search_pre_caps_deg` / `search_post_caps_deg` 均为所选容差盒的执行上限；`actual_pre_release_peaks_deg` / `actual_post_release_peaks_deg` 及 `subtask_release_peaks_deg` 仅作实际释放诊断。训练数据导出使用 `subtask_tolerance_labels_deg`，长任务每段子任务分别搜索和关联。该规则不改变搜索、最优点选择或执行后端，也不追加裁剪验证。旧实验记录及旧标签策略不自动覆盖。
 
 控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 经速度能力归一化后的最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
 

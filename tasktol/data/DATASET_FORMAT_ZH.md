@@ -145,9 +145,15 @@ Pre/Post 尚无标签时，默认读取报错；`require_labels=False` 返回 `N
 
 `write_bayesian_tolerance_labels(...)` 接收现有搜索模块的已选 observation。
 它复用 `tasktol.tolerance.labeling.label_from_observation`，验证原 trial
-文件的 SHA-256、完整成功轨迹与已选结果，提取该轨迹各子任务实际执行的
-分方向释放峰值，并从度转换为弧度。搜索上限保留在搜索模块中，不直接
-替代训练标签，也不跨不同 trial 拼接峰值。
+文件的 SHA-256、完整成功轨迹与已选结果，直接提取所选容差盒的 PRE/POST
+分方向上限，并从度转换为弧度。采用 `speed_best_feasible_search_caps_v1`，
+不再缩小到实际释放量，也不取整或自动扩到30°。实际释放峰值仍保存于
+`source`，仅供诊断，不作为监督标签。
+
+长任务传入 observation 列表，每段子任务各提供自己的最优搜索结果。
+单条 observation 仅标注其 `semantic_subtask_index`，不能将同次执行里其他
+子任务的释放峰值当作那些子任务的搜索标签；覆盖不足会报错。已有标签
+不会自动迁移或覆盖，旧标签策略仍可从 `source.label_policy` 区分。
 
 ```python
 from tasktol.data.tolerance_labels import write_bayesian_tolerance_labels
