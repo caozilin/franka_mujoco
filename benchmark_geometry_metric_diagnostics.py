@@ -16,7 +16,7 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import mujoco
 import numpy as np
@@ -42,7 +42,7 @@ from tasktol.policies.base import PolicyStep
 from tasktol.simulation.robot import ee_pose
 from tasktol.simulation.robots import ROBOT_CHOICES
 from tasktol.tasks.planning.presets import PresetTaskExecutor
-from tasktol.tasks.phases import ManipulationPhase, scripted_manipulation_phase
+from tasktol.tasks.phases import ManipulationPhase
 from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_OFF,
@@ -473,6 +473,11 @@ def _run_condition(
     block_warm_start: bool = True,
     zero_pre_rx: bool = False,
     oracle_release_subtask_index: int | None = None,
+    trajectory_observer: Callable[[list[dict[str, Any]]], None] | None = None,
+    policy_step_transform: Callable[[MuJoCoVLABenchmarkEnvironment, PolicyStep], PolicyStep] | None = None,
+    tolerance_mode_override: str | None = None,
+    maximum_release_coordinate_step_rad: float | None = None,
+    so3_preprocessor=None,
 ) -> dict[str, Any]:
     tolerance = condition != "strict"
     objective_settings = (
@@ -491,10 +496,12 @@ def _run_condition(
         robot_uid=robot_uid,
         width=media_width,
         height=media_height,
-        tolerance_mode=(
+        tolerance_mode=tolerance_mode_override or (
             TOLERANCE_MODE_DATASET_ORACLE if tolerance else TOLERANCE_MODE_OFF
         ),
         tolerance_frame_mode=tolerance_frame_mode,
+        maximum_release_coordinate_step_rad=maximum_release_coordinate_step_rad,
+        so3_preprocessor=so3_preprocessor,
         dataset_task_id=task_id,
         custom_layout_path=(
             None if custom_layout_path is None else Path(custom_layout_path)
@@ -554,7 +561,6 @@ def _run_condition(
             episode_seed=seed,
         )
         planning_stats = dict(executor.last_planning_stats)
-        scripted_phase = ManipulationPhase.PREGRASP
         terminated = False
         while executor.active and not terminated:
             environment.refresh_dataset_oracle_segment(
@@ -567,20 +573,13 @@ def _run_condition(
                 )
                 if action is None:
                     break
-                scripted_phase = scripted_manipulation_phase(
-                    action.phase,
-                    action.gripper_closed,
-                    scripted_phase,
-                    has_future_grasp=any(
-                        future.gripper_closed
-                        for future in executor.actions[executor.index:]
-                    ),
-                )
-                _, terminated = environment.step(PolicyStep(
-                    action.value,
-                    phase_override=scripted_phase.key,
-                ), future_actions=preset_stage_lookahead(
-                    executor, preset_speed_scale, scripted_phase, preset_horizon,
+                policy_step = PolicyStep(action.value)
+                if policy_step_transform is not None:
+                    policy_step = policy_step_transform(environment, policy_step)
+                _, terminated = environment.step(policy_step, future_actions=preset_stage_lookahead(
+                    executor, preset_speed_scale,
+                    environment._active_phase or ManipulationPhase.PREGRASP,
+                    preset_horizon,
                 ))
                 if terminated:
                     break
@@ -596,6 +595,8 @@ def _run_condition(
                 break
         result = environment.result()
         frames = environment._frames
+        if trajectory_observer is not None:
+            trajectory_observer(frames)
         boundaries = _phase_boundaries(frames)
         boundary_metrics = []
         for boundary in boundaries:

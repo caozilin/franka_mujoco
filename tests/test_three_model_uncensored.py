@@ -115,7 +115,7 @@ def test_annotation_adapter_keeps_solver_success_separate_from_backend_contact_f
 
 def test_atomic_json_writer_preserves_numpy_counts_and_existing_format(tmp_path):
     import json
-    from annotate_custom_layouts import write_json
+    from tasktol.data.annotation_io import write_json
     path=tmp_path/'counts.json'
     value=dict(count=np.int64(14),velocity=np.float64(.25),complete=np.bool_(True))
     write_json(path,value)

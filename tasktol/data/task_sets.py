@@ -318,7 +318,7 @@ TRAINING_DATASET_SCENES = (
     DatasetScene(
         "button", TRAINING_TASK_GROUP, "Press Button",
         (DatasetTask(
-            "press_button", PRESS_BUTTON_TASK, 2, ("Press the button.",),
+            "press_button", PRESS_BUTTON_TASK, 2, ("Press the button",),
             VariantContract(object_names=(
                 "press_button_yellow_red",
                 "press_button_white_red",

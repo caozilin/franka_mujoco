@@ -1,0 +1,6 @@
+{
+  "status": "withdrawn",
+  "reason": "End-to-end wall time regression unresolved; second-round production patch reversed.",
+  "ema_weight": 10,
+  "later_user_changes": "preserved"
+}

@@ -16,16 +16,20 @@ from .pick_place import (
     append_dwell,
     gripper_vertical_envelope,
 )
-from .types import MotionLimits, TaskFrame
+from .types import MotionLimits, PlanningInfeasibleError, TaskFrame
 
 
-_LID_RADIUS_M = 0.0824
 _LID_HALF_HEIGHT_M = 0.0032
 _SEATED_LID_Z_OFFSET_M = 0.072
 _TRANSFER_CLEARANCE_M = 0.100
 _TABLE_RELEASE_CLEARANCE_M = 0.002
 _NON_PANDA_GRASP_BOTTOM_CLEARANCE_M = 0.002
-_POT_LID_PLANAR_CLEARANCE_M = 0.035
+# Surface-to-surface clearances, not distances between body origins. Reserve
+# covers up to 10 mm/axis placement and 4 mm/axis grasp perturbations, plus
+# a small tracking allowance. These settings are shared by UI and offline.
+LID_TABLE_EDGE_CLEARANCE_M = 0.030
+LID_OBSTACLE_CLEARANCE_M = 0.050
+LID_PLACEMENT_RESERVE_M = 0.025
 # Avoid the folded inner workspace where a Cartesian target can be nominally
 # solvable but poorly tracked while carrying the large lid.  This radius is
 # comfortably inside all three supported arms' tabletop workspaces.
@@ -84,7 +88,7 @@ def _table_bounds(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarra
     table = _id(model, mujoco.mjtObj.mjOBJ_BODY, "work_surface")
     geom = int(model.body_geomadr[table])
     center = data.geom_xpos[geom]
-    half = model.geom_size[geom]
+    half = np.abs(data.geom_xmat[geom].reshape(3, 3)) @ model.geom_size[geom]
     return np.array((center[:2] - half[:2], center[:2] + half[:2])), float(
         center[2] + half[2]
     )
@@ -98,32 +102,56 @@ def _beside_pot_xy(
     robot_base_xy: np.ndarray,
 ) -> np.ndarray:
     bounds, _ = _table_bounds(model, data)
-    lower = bounds[0] + _LID_RADIUS_M + 0.010
-    upper = bounds[1] - _LID_RADIUS_M - 0.010
-    pot_footprint = body_planar_footprint(model, data, pot_id)
-    angles = np.linspace(0.0, 2.0 * np.pi, 16, endpoint=False)
+    pot_name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, pot_id)
+    footprint = _id(model, mujoco.mjtObj.mjOBJ_SITE, f"{pot_name}_lid_footprint")
+    lid_radius = float(model.site_size[footprint, 0])
+    edge_margin = LID_TABLE_EDGE_CLEARANCE_M + LID_PLACEMENT_RESERVE_M
+    obstacle_margin = LID_OBSTACLE_CLEARANCE_M + LID_PLACEMENT_RESERVE_M
+    lower = bounds[0] + lid_radius + edge_margin
+    upper = bounds[1] - lid_radius - edge_margin
+    obstacles = [(pot_name, body_planar_footprint(
+        model, data, pot_id, include_visual_geoms=True,
+    ))]
+    # The long task uses the exact same lid planner. Its pickup pear must
+    # remain accessible after the lid is put down, including visible shape.
+    pear = int(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fruit_task_pear"))
+    if pear >= 0:
+        geoms = np.flatnonzero(model.geom_bodyid == pear)
+        if np.any((model.geom_contype[geoms] != 0) | (model.geom_conaffinity[geoms] != 0)):
+            obstacles.append(("fruit_task_pear", body_planar_footprint(
+                model, data, pear, include_visual_geoms=True,
+            )))
+    angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
     unit_directions = np.column_stack((np.cos(angles), np.sin(angles)))
-    lid_angles = np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False)
-    lid_footprint_local = _LID_RADIUS_M * np.column_stack((
+    lid_angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
+    # Circumscribed polygon: the clearance check must not under-approximate
+    # the circular edge between adjacent vertices.
+    lid_footprint_local = (lid_radius / np.cos(np.pi / 64)) * np.column_stack((
         np.cos(lid_angles), np.sin(lid_angles),
     ))
     feasible: list[tuple[float, np.ndarray]] = []
-    # Start near the former nominal displacement, then expand only when the
-    # full pot footprint (especially its long handle) blocks that ring.
-    for offset in np.arange(0.24, 0.381, 0.02):
+    # Search outward across the usable tabletop, rather than stopping at
+    # 38 cm from the pot when the pear blocks the nearby release region.
+    corners = np.array([(x, y) for x in (bounds[0, 0], bounds[1, 0])
+                        for y in (bounds[0, 1], bounds[1, 1])])
+    maximum_offset = float(np.max(np.linalg.norm(corners - pot_xy, axis=1)))
+    for offset in np.arange(0.24, maximum_offset + 0.02, 0.02):
         for direction in unit_directions:
             point = pot_xy + float(offset) * direction
             if np.any(point < lower) or np.any(point > upper):
                 continue
             lid_footprint = lid_footprint_local + point
-            if polygon_distance(lid_footprint, pot_footprint) < _POT_LID_PLANAR_CLEARANCE_M:
+            if any(polygon_distance(lid_footprint, outline) < obstacle_margin
+                   for _, outline in obstacles):
                 continue
             feasible.append((float(offset), point))
         if feasible:
             break
     if not feasible:
-        raise RuntimeError(
-            "No tabletop position beside the complete pot footprint can contain the lid",
+        raise PlanningInfeasibleError(
+            "No safe tabletop lid destination: require full lid edge clearance "
+            f"{edge_margin:.3f} m from the table and {obstacle_margin:.3f} m "
+            f"from {', '.join(name for name, _ in obstacles)}",
         )
     # At equal pot clearance, prefer the arm's well-conditioned middle
     # workspace.  The former nearest-to-base rule selected folded-arm poses
@@ -143,7 +171,7 @@ def lid_table_destination(
     *,
     expected_kind: str | None = None,
 ) -> np.ndarray:
-    """Return the shared planner's upright lid pose beside the active pot."""
+    """Return an upright lid pose clear of table edges, complete pot and pear."""
     kind, pot_name, _ = active_pot_lid_variant(model)
     if expected_kind is not None and kind != expected_kind:
         raise RuntimeError(
@@ -195,23 +223,16 @@ class ManipulatePotLid:
             )
         pot_id = _id(self.model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
         lid_id = _id(self.model, mujoco.mjtObj.mjOBJ_BODY, lid_name)
-        grasp_geom_name = (
-            "teleop_pot_lid_knob"
-            if kind == "cylindrical"
-            else "teleop_pot_lift_lid_handle_bar"
-        )
-        grasp_geom = _id(self.model, mujoco.mjtObj.mjOBJ_GEOM, grasp_geom_name)
-        grasp_center = data.geom_xpos[grasp_geom].copy()
-        grasp_radius = float(self.model.geom_size[grasp_geom, 0])
-        grasp_vertical_half_extent = (
-            float(self.model.geom_size[grasp_geom, 1])
-            if kind == "cylindrical"
-            else grasp_radius
-        )
+        # Semantic contact dimensions remain meaningful for both a frustum
+        # mesh knob and a rectangular bridge bar; mesh PCA bounds do not.
+        grasp_site = _id(self.model, mujoco.mjtObj.mjOBJ_SITE, f"{lid_name}_grasp_site")
+        grasp_center = data.site_xpos[grasp_site].copy()
+        grasp_radius = float(max(self.model.site_size[grasp_site, :2]))
+        grasp_vertical_half_extent = float(self.model.site_size[grasp_site, 2])
         closing_axis = (
             current_rotation[:, 1]
             if kind == "cylindrical"
-            else data.geom_xmat[grasp_geom].reshape(3, 3)[:, 1]
+            else data.site_xmat[grasp_site].reshape(3, 3)[:, 1]
         )
         rotation = _downward_rotation(current_rotation, closing_axis)
         if candidate_index is not None:
@@ -231,16 +252,16 @@ class ManipulatePotLid:
                 - grasp_vertical_half_extent
                 + _NON_PANDA_GRASP_BOTTOM_CLEARANCE_M
             )
-        elif kind == "handle":
+        else:
+            # Align the pad's upper edge with the wooden contact region's top.
+            # On the flared knob this keeps the pads off its narrower neck.
             grasp_offset = envelope.object_center_offset_range(
                 grasp_vertical_half_extent
             )[1]
-        else:
-            grasp_offset = None
         pick = _plan_top_pick(
             grasp_center,
-            grasp_radius,
             grasp_vertical_half_extent,
+            grasp_radius,
             envelope,
             rotation,
             current_position,
@@ -258,10 +279,17 @@ class ManipulatePotLid:
         handle_offset = grasp_center - lid_position
         ee_offset = pick.grasp_position - grasp_center
         if self.close_pot:
+            interior = mujoco.mj_name2id(
+                self.model, mujoco.mjtObj.mjOBJ_SITE, f"{pot_name}_interior_site",
+            )
+            seated_offset = (
+                float(self.model.site_pos[interior, 2] + self.model.site_size[interior, 1]) + 0.004
+                if interior >= 0 else _SEATED_LID_Z_OFFSET_M
+            )
             destination_lid = np.array((
                 pot_position[0],
                 pot_position[1],
-                pot_position[2] + _SEATED_LID_Z_OFFSET_M,
+                pot_position[2] + seated_offset,
             ))
             final_phase = "Lower lid onto pot"
         else:

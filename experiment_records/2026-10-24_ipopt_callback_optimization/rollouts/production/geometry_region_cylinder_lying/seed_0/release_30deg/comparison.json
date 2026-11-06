@@ -1,0 +1,73 @@
+{
+  "task_id": "geometry_region_cylinder_lying",
+  "seed": 0,
+  "condition": "release_30deg",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/rollouts/production/geometry_region_cylinder_lying/seed_0/release_30deg",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    20239,
+    20239
+  ],
+  "success": [
+    false,
+    false
+  ],
+  "frames": [
+    213,
+    213
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    3.659745,
+    3.325641
+  ],
+  "controller_p95_ms": [
+    4.605961799999999,
+    4.1735384
+  ],
+  "speedup_p50": 1.1004630385540712,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.00978699938515758,
+    0.01653752292344881
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

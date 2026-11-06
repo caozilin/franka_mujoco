@@ -1,0 +1,90 @@
+{
+  "joint": {
+    "states": 613,
+    "usable": 554,
+    "statuses": {
+      "latest_compatible": 366,
+      "semantic_set_empty": 59,
+      "expanded_analytic": 88,
+      "expanded_verified_local": 100
+    },
+    "timing_by_dimension": [
+      {
+        "dimension": 0,
+        "mean": 0.23816138579734666,
+        "p95": 0.3372041985130635,
+        "p99": 0.5022492694479305,
+        "maximum": 0.7386550023511518
+      },
+      {
+        "dimension": 1,
+        "mean": 0.2914892866950443,
+        "p95": 0.44455244897108065,
+        "p99": 0.5205547206060146,
+        "maximum": 0.5763340013800189
+      },
+      {
+        "dimension": 2,
+        "mean": 1.3093817812068995,
+        "p95": 2.72555320043466,
+        "p99": 4.830359238985691,
+        "maximum": 8.76817599782953
+      },
+      {
+        "dimension": 3,
+        "mean": 1.599674519004008,
+        "p95": 5.169558252418938,
+        "p99": 7.990997100205282,
+        "maximum": 9.017393997055478
+      }
+    ]
+  },
+  "tsr_scalar": {
+    "states": 613,
+    "usable": 552,
+    "statuses": {
+      "latest_compatible": 366,
+      "semantic_set_empty": 59,
+      "expanded_tsr_scalar": 186,
+      "scalar_path_unresolved": 2
+    },
+    "timing_by_dimension": [
+      {
+        "dimension": 0,
+        "mean": 0.20938435700372793,
+        "p95": 0.2287065508426167,
+        "p99": 0.25330250005936256,
+        "maximum": 0.2717600000323728
+      },
+      {
+        "dimension": 1,
+        "mean": 0.5962356999104182,
+        "p95": 1.46695540042856,
+        "p99": 1.80704452941427,
+        "maximum": 2.213359999586828
+      },
+      {
+        "dimension": 2,
+        "mean": 1.2383847372862595,
+        "p95": 2.3215072018501814,
+        "p99": 3.135695279925129,
+        "maximum": 3.2537030019739177
+      },
+      {
+        "dimension": 3,
+        "mean": 1.0734904056523689,
+        "p95": 3.398708248823823,
+        "p99": 4.936404501131623,
+        "maximum": 5.717272000765661
+      }
+    ]
+  },
+  "paired": {
+    "count": 552,
+    "joint_squared_deg2": 37044.25561299375,
+    "scalar_squared_deg2": 37195.10862938271,
+    "scalar_materially_worse": 87,
+    "scalar_materially_better": 0,
+    "compatible_disagreements": 0
+  }
+}

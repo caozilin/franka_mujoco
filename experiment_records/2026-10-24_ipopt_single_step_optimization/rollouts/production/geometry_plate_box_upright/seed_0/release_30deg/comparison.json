@@ -1,0 +1,73 @@
+{
+  "task_id": "geometry_plate_box_upright",
+  "seed": 0,
+  "condition": "release_30deg",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_single_step_optimization/rollouts/production/geometry_plate_box_upright/seed_0/release_30deg",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    18100,
+    18100
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    181,
+    181
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    4.827016,
+    4.048628
+  ],
+  "controller_p95_ms": [
+    7.56561,
+    6.384662
+  ],
+  "speedup_p50": 1.1922596988411878,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.011879716262871346,
+    0.013975490216255828
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

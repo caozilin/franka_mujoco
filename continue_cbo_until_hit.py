@@ -5,7 +5,7 @@ The full grid is assessed after ask/tell, solely to count first exact hit.
 """
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import pack, unpack
 from benchmark_post_then_pre_clearance import immutable_json
 from benchmark_stage_joint_search import read, sha

@@ -208,6 +208,7 @@ class RobotTableClearanceRecorder:
         robot_root_name: str | None = None,
         table_body_name: str = "work_surface",
         distance_limit_m: float = 2.0,
+        record_samples: bool = False,
     ) -> None:
         if not np.isfinite(distance_limit_m) or distance_limit_m <= 0.0:
             raise ValueError("distance_limit_m must be finite and positive")
@@ -251,6 +252,7 @@ class RobotTableClearanceRecorder:
         if not self.robot_geoms or not self.table_geoms:
             raise RuntimeError("Robot or table has no collidable geometry")
         self._values: list[float] = []
+        self._samples = [] if record_samples else None
         self._phase_values: dict[str, list[float]] = {}
         self._minimum: dict[str, object] | None = None
         self._fromto = np.empty(6, dtype=float)
@@ -272,6 +274,8 @@ class RobotTableClearanceRecorder:
         minimum, robot_geom, table_geom = self.minimum(data)
         minimum_pair = (robot_geom, table_geom)
         self._values.append(minimum)
+        if self._samples is not None:
+            self._samples.append(dict(frame_index=int(frame_index), phase=str(phase), distance_m=float(minimum)))
         self._phase_values.setdefault(str(phase), []).append(minimum)
         if self._minimum is None or minimum < float(self._minimum["distance_m"]):
             robot_body = int(self.model.geom_bodyid[robot_geom])
@@ -365,6 +369,7 @@ class RobotTableClearanceRecorder:
 
     def summary(self) -> dict[str, object]:
         return {
+            **({"samples": list(self._samples)} if self._samples is not None else {}),
             "minimum": self._minimum,
             "distribution": self._distribution(self._values),
             "by_phase": {

@@ -1,0 +1,42 @@
+{
+  "tasktol/tolerance/so3_preprocessor.py": {
+    "sha256": "578405eae01fce7690e9484c59203c938ee5afdcc3bcd69ad52c9bb4585be4c6",
+    "role": "this_turn_modified_or_added"
+  },
+  "benchmark_so3_tolerance_preprocessor.py": {
+    "sha256": "924ef41397b5b5a17cb6aaefd620ac2f244bba1ccad7fb67139c23a4b90844cb",
+    "role": "this_turn_modified_or_added"
+  },
+  "benchmark_so3_least_squares_comparison.py": {
+    "sha256": "1c6da4c722c7280334781dd6384eddf20ce1b1f93cdbe7988ac238c4f23ee134",
+    "role": "this_turn_modified_or_added"
+  },
+  "tests/test_so3_least_squares.py": {
+    "sha256": "07ff3c7a793495272eff08b34c5f50fb9650a2a7432a957d261a86c131aad4dd",
+    "role": "this_turn_modified_or_added"
+  },
+  "tasktol/benchmark/README.md": {
+    "sha256": "71cb9c8394e10b99abed2254b98216b8fd05617139315c48c9736800eb65481d",
+    "role": "this_turn_modified_or_added"
+  },
+  "tasktol/tolerance/release_state.py": {
+    "sha256": "3d51bbe408433339c7e582a6c1b596ac35ee401f6d90e5e5750603e432653ecc",
+    "role": "existing_integration_reused"
+  },
+  "tasktol/tolerance/runtime.py": {
+    "sha256": "f3f10b083c6061e7540764f4379a26964586016e679a758f4ee263bc051bb29c",
+    "role": "existing_integration_reused"
+  },
+  "tasktol/control/ipopt/controller.py": {
+    "sha256": "5b600438acd164c9fc7c399429d01b621108c6c81dd25f33d7e52804c3c86a25",
+    "role": "existing_integration_reused"
+  },
+  "tasktol/benchmark/environment.py": {
+    "sha256": "a3513d8c5a69283842a4b470b48409d537384e4c45f15dfd34d99efdae5fa794",
+    "role": "existing_integration_reused"
+  },
+  "tasktol/simulation/preset_runtime.py": {
+    "sha256": "bef59240102e1968ca1e50b0cb6f1a8e92327ae03075f4a357c5303fe608049d",
+    "role": "existing_integration_reused"
+  }
+}

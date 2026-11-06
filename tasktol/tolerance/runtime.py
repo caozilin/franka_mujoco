@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from copy import deepcopy
+from dataclasses import replace
 from typing import Hashable
+import time
 import numpy as np
 
 from ..control.ipopt import IpoptIK
@@ -18,7 +20,7 @@ from .frame import (
     cycle_tolerance_frame,
 )
 from .release_state import RotationReleaseState
-from .state import RotationalToleranceState
+from .state import RotationalToleranceState, STRICT_ROTATION_STAGES
 
 
 def advance_reference_pose(
@@ -28,6 +30,7 @@ def advance_reference_pose(
     *,
     tolerance: RotationalToleranceState | None = None,
     dt: float | None = None,
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Advance the independent nominal planner reference by one increment.
 
@@ -35,9 +38,10 @@ def advance_reference_pose(
     source-frame switches are intentionally absent from this API. Runtime
     control, simulation and benchmarks must all integrate the same incremental
     action from the previous nominal reference. When tolerance is active,
-    this records rotational intent before applying the nominal increment; the
-    physical FK feedback remains an observation input and never replaces this
-    nominal reference.
+    this first advances the nominal orientation, then freezes the cycle's
+    tolerance axes and samples rotational intent in those axes. Constraints
+    and release loss use the same axes. Physical FK feedback remains an
+    observation input and never replaces this nominal reference.
     """
     position_array = np.asarray(position, dtype=float)
     rotation_array = np.asarray(rotation, dtype=float)
@@ -50,10 +54,15 @@ def advance_reference_pose(
     if tolerance is not None:
         if dt is None or not np.isfinite(dt) or dt <= 0.0:
             raise ValueError("A positive finite dt is required with tolerance")
-        tolerance.update_intent(rotation_action, float(dt))
+        if tolerance_frame_mode not in TOLERANCE_FRAME_MODES:
+            raise ValueError(f"Unknown tolerance-frame mode: {tolerance_frame_mode!r}")
         advanced_rotation = tolerance.apply_increment(
             rotation_array, rotation_action,
         )
+        tolerance.frame = cycle_tolerance_frame(
+            tolerance_frame_mode, advanced_rotation, tolerance.frame,
+        )
+        tolerance.update_intent(rotation_action, float(dt))
     else:
         delta = rotation_matrix(rotation_action)
         advanced_rotation = delta @ rotation_array
@@ -64,7 +73,7 @@ def configure_rotation_axis_tasks(
     tolerance: RotationalToleranceState,
     controllers: Iterable[object],
 ) -> tuple[tuple[AxisTask, AxisTask, AxisTask], np.ndarray]:
-    """Install final tasks and derive their sole release/constraint mask."""
+    """Install requested tasks and derive their requested release mask."""
     tasks = (
         tolerance.task(0),
         tolerance.task(1),
@@ -94,11 +103,17 @@ def rebase_rotation_subtask(
     Every simulation entry point must use this operation at a real subtask
     boundary. It resets the action-integrated nominal branch, the persistent
     release coordinates, and all stage-local tolerance filter/intent history
-    as one state transition.
+    as one state transition. A globally strict replay instead keeps its
+    independent nominal origin and only clears the subtask histories.
     """
     anchor = np.asarray(accepted_rotation, dtype=float)
     if anchor.shape != (3, 3) or not np.all(np.isfinite(anchor)):
         raise ValueError("Accepted rotation must be a finite 3x3 matrix")
+    if not release_state.inherit_stage_offset:
+        # A globally strict replay keeps the recorded independent nominal
+        # branch even across subtask changes. Actual tracking error remains
+        # an initial-state/seed input, never a new hard-reference offset.
+        anchor = target.rotation.copy()
     target.rotation = anchor.copy()
     tolerance.reset_subtask_history()
     release_state.rebase_subtask(stage_key, anchor)
@@ -106,17 +121,20 @@ def rebase_rotation_subtask(
 
 
 def preset_stage_lookahead(executor, speed_scale: float, phase, horizon: int):
-    """Preview remaining actions in the current manipulation stage only."""
-    from ..tasks.phases import scripted_manipulation_phase
+    """Preview stable commands without predicting a future observed phase.
+
+    Finger settling during Grasp/Release is unknown until observed, so those
+    stages execute one control interval at a time. Stable stages latch until
+    the next gripper command edge; action labels have no execution semantics.
+    """
+    from ..tasks.phases import ManipulationPhase
+    if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
+        return ()
+    closed = phase is ManipulationPhase.POSTGRASP
     preview = executor.peek_rate_scaled_trajectory_actions(speed_scale, limit=horizon - 1)
     actions = []
-    for index, action in enumerate(preview):
-        next_phase = scripted_manipulation_phase(
-            action.phase, action.gripper_closed, phase,
-            has_future_grasp=any(item.gripper_closed for item in preview[index + 1:])
-            or any(item.gripper_closed for item in executor.actions[executor.index:]),
-        )
-        if next_phase != phase:
+    for action in preview:
+        if action.gripper_closed != closed:
             break
         actions.append(action.value)
     return tuple(actions)
@@ -130,7 +148,7 @@ def solve_stage_relative_target(
     release_state: RotationReleaseState,
     active_dofs: np.ndarray,
     *,
-    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
     future_actions: tuple[np.ndarray, ...] = (),
 ):
     """Execute one canonical stage-relative rotational IPOPT cycle.
@@ -141,10 +159,15 @@ def solve_stage_relative_target(
     feasible-state commit. Real-time mode constructs the frame directly from
     the current nominal target without descriptor EMA.
     """
+    started = time.perf_counter()
     if tolerance_frame_mode not in TOLERANCE_FRAME_MODES:
         raise ValueError(
             f"Unknown tolerance-frame mode: {tolerance_frame_mode!r}",
         )
+    if (release_state.maximum_release_coordinate_step_rad is not None or release_state.so3_preprocessor is not None) and (
+        future_actions or getattr(controller, "has_pending_block", False)
+    ):
+        raise ValueError("Prediction boundary governor currently requires single-step control")
     if tolerance_frame_mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL:
         tolerance.frame = cycle_tolerance_frame(
             tolerance_frame_mode,
@@ -156,13 +179,43 @@ def solve_stage_relative_target(
     )
     active_dofs[:3] = True
     active_dofs[3:] = ~release_mask
+    use_governor = (
+        (release_state.maximum_release_coordinate_step_rad is not None or release_state.so3_preprocessor is not None)
+        and tolerance.active_stage not in STRICT_ROTATION_STAGES
+    )
+    # Preserve raw-box experiments, while the VLA path applies stage-local
+    # EMA before TSR recovery through this same solver.
+    use_raw_limits = use_governor and (
+        release_state.maximum_release_coordinate_step_rad is not None
+        or release_state.so3_preprocessor.limits_source == 'raw'
+    )
+    negative = tolerance.raw_negative_limits if use_raw_limits else tolerance.negative_limits
+    positive = tolerance.raw_positive_limits if use_raw_limits else tolerance.positive_limits
     release_step = release_state.prepare_cycle(
         target.rotation,
         tolerance.frame,
         release_mask,
-        -tolerance.negative_limits,
-        tolerance.positive_limits,
+        -negative,
+        positive,
+        allow_boundary_governor=tolerance.active_stage not in STRICT_ROTATION_STAGES,
     )
+    release_mask = release_step.mask.copy()
+    active_dofs[3:] = ~release_mask
+    if use_governor:
+        # Constraint installation, objective metadata, and the returned mask
+        # must all describe the same final box, including temporarily relaxed
+        # axes whose newest prediction was exactly zero.
+        rotation_tasks = tuple(
+            replace(
+                rotation_tasks[axis], kind=TaskKind.FLAT_RANGE,
+                lower=float(release_step.effective_lower_limits[axis]),
+                upper=float(release_step.effective_upper_limits[axis]),
+                ema_nominal_action=float(tolerance.nominal_action_ema[axis]),
+            ) if release_mask[axis] else AxisTask(TaskKind.SPECIFIC, goal=0.)
+            for axis in range(3)
+        )
+        for axis, task in enumerate(rotation_tasks):
+            controller.set_axis_task(axis + 3, task)
     solve_options = {}
     if future_actions and not controller.has_pending_block:
         from ..config import TELEOP_DT
@@ -174,11 +227,9 @@ def solve_stage_relative_target(
         for action in future_actions:
             position, rotation = advance_reference_pose(
                 position, rotation, action, tolerance=preview_tolerance, dt=TELEOP_DT,
+                tolerance_frame_mode=tolerance_frame_mode,
             )
-            frame = cycle_tolerance_frame(
-                tolerance_frame_mode, rotation, preview_tolerance.frame,
-            )
-            preview_tolerance.frame = frame
+            frame = preview_tolerance.frame
             _, mask = configure_rotation_axis_tasks(preview_tolerance, ())
             targets.append(TargetPose(position.copy(), rotation.copy()))
             tasks.append(tuple(controller._resolve_axis_tasks(active_dofs)[:3]) + tuple(
@@ -192,12 +243,38 @@ def solve_stage_relative_target(
             horizon_targets=tuple(targets), horizon_tasks=tuple(tasks),
             horizon_release_steps=tuple(steps),
         )
+    candidate_angle = None
+    budget_exceeded = None
+    if release_step.so3_result is not None:
+        from .so3_preprocessor import rotation_distance
+        settings = release_state.so3_preprocessor
+        def accept_candidate(q):
+            nonlocal candidate_angle, budget_exceeded
+            rotation = controller.kinematics.evaluate(
+                q, include_manipulability=False, include_link_points=False,
+            ).rotation
+            candidate_angle = rotation_distance(rotation, release_step.previous_accepted_rotation)
+            budget_exceeded = bool(candidate_angle > settings.maximum_step_rad + settings.publication_tolerance_rad)
+            if not release_step.so3_result.usable:
+                return 'so3_preprocessing:' + release_step.so3_result.status
+            if settings.acceptance_mode == 'reject' and budget_exceeded:
+                return 'so3_command_budget_exceeded'
+            return None
+        solve_options['candidate_acceptance'] = accept_candidate
     joint_target, diagnostics = controller.solve(
         data, target, active_dofs, tolerance.frame,
         rotation_release_step=release_step, **solve_options,
     )
     if diagnostics.feasible:
         release_state.commit(joint_target, release_step)
+    if release_step.so3_result is not None:
+        diagnostics = replace(diagnostics, candidate_rotation_step_rad=candidate_angle,
+                              so3_budget_exceeded=budget_exceeded,
+                              control_wall_ms=(time.perf_counter()-started)*1000.)
+        if not release_step.so3_result.usable and diagnostics.prepublication_rejection_reason is None:
+            reason = 'so3_preprocessing:' + release_step.so3_result.status
+            diagnostics = replace(diagnostics, prepublication_rejection_reason=reason,
+                                  status=f'{diagnostics.status}; {reason}')
     return (
         joint_target,
         diagnostics,

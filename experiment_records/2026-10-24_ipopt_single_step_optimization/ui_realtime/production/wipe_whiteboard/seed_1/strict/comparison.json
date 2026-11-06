@@ -1,0 +1,73 @@
+{
+  "task_id": "wipe_whiteboard",
+  "seed": 1,
+  "condition": "strict",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_single_step_optimization/ui_realtime/production/wipe_whiteboard/seed_1/strict",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    17400,
+    17400
+  ],
+  "success": [
+    false,
+    false
+  ],
+  "frames": [
+    174,
+    174
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    3.824859,
+    3.4325485000000002
+  ],
+  "controller_p95_ms": [
+    4.6155840999999995,
+    4.01724585
+  ],
+  "speedup_p50": 1.1142913202828744,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.0,
+    0.0
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

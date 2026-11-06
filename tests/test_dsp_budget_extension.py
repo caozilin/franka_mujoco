@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip('botorch')
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 import benchmark_dsp_budget_extension as experiment
 from benchmark_stage_joint_search import read, sha
 

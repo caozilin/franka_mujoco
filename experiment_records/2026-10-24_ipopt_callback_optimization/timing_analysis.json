@@ -1,0 +1,266 @@
+[
+  {
+    "matrix": "rollouts",
+    "budget": "matched_iterations",
+    "condition": "release_30deg",
+    "pairs": 25,
+    "controller_p50_ms": [
+      4.188877,
+      3.822679
+    ],
+    "controller_p95_ms": [
+      6.489083999999999,
+      5.9553426
+    ],
+    "pooled_p50_time_reduction": 0.08742152132898617,
+    "median_trajectory_p50_time_reduction": 0.07471602914781206,
+    "trajectory_p50_reduction_min_max": [
+      0.040537720775081665,
+      0.10312948049776383
+    ],
+    "controller_total_s": [
+      21.832424254,
+      20.180627141
+    ],
+    "episode_total_wall_s": [
+      118.75209632999758,
+      116.73820604700086
+    ],
+    "episode_wall_reduction": 0.016958776688879462,
+    "controller_fraction_of_episode_wall": [
+      0.1838487481798246,
+      0.1728708006089705
+    ]
+  },
+  {
+    "matrix": "rollouts",
+    "budget": "matched_iterations",
+    "condition": "strict",
+    "pairs": 25,
+    "controller_p50_ms": [
+      3.3744525000000003,
+      3.113875
+    ],
+    "controller_p95_ms": [
+      4.558324100000001,
+      4.1789587500000005
+    ],
+    "pooled_p50_time_reduction": 0.0772206750576575,
+    "median_trajectory_p50_time_reduction": 0.07571682626156673,
+    "trajectory_p50_reduction_min_max": [
+      0.05216854273689964,
+      0.12231878095644577
+    ],
+    "controller_total_s": [
+      17.563809269,
+      16.090074518
+    ],
+    "episode_total_wall_s": [
+      113.49821367899858,
+      111.83253055900786
+    ],
+    "episode_wall_reduction": 0.014675853178638398,
+    "controller_fraction_of_episode_wall": [
+      0.1547496537582068,
+      0.14387651283192734
+    ]
+  },
+  {
+    "matrix": "rollouts",
+    "budget": "production",
+    "condition": "release_30deg",
+    "pairs": 25,
+    "controller_p50_ms": [
+      4.060672,
+      3.670036
+    ],
+    "controller_p95_ms": [
+      6.425142199999999,
+      5.8352636
+    ],
+    "pooled_p50_time_reduction": 0.09619984081452537,
+    "median_trajectory_p50_time_reduction": 0.08739780902030148,
+    "trajectory_p50_reduction_min_max": [
+      0.05453918922715517,
+      0.15785978340393925
+    ],
+    "controller_total_s": [
+      21.281489586,
+      19.268280985
+    ],
+    "episode_total_wall_s": [
+      120.24738061400421,
+      118.34399007299362
+    ],
+    "episode_wall_reduction": 0.015828956367211933,
+    "controller_fraction_of_episode_wall": [
+      0.17698089952008086,
+      0.16281588083277806
+    ]
+  },
+  {
+    "matrix": "rollouts",
+    "budget": "production",
+    "condition": "strict",
+    "pairs": 25,
+    "controller_p50_ms": [
+      3.210342,
+      2.939368
+    ],
+    "controller_p95_ms": [
+      4.40546505,
+      4.0886606500000005
+    ],
+    "pooled_p50_time_reduction": 0.08440658347303798,
+    "median_trajectory_p50_time_reduction": 0.07902790838321805,
+    "trajectory_p50_reduction_min_max": [
+      -0.0262806675486853,
+      0.14755963104531866
+    ],
+    "controller_total_s": [
+      16.830032929,
+      15.508644104
+    ],
+    "episode_total_wall_s": [
+      113.29835718000686,
+      110.98070684700724
+    ],
+    "episode_wall_reduction": 0.020456168921473172,
+    "controller_fraction_of_episode_wall": [
+      0.1485461338354684,
+      0.13974180327919053
+    ]
+  },
+  {
+    "matrix": "ui_realtime",
+    "budget": "production",
+    "condition": "release_30deg",
+    "pairs": 12,
+    "controller_p50_ms": [
+      4.053227,
+      3.708162
+    ],
+    "controller_p95_ms": [
+      6.5011732,
+      5.9440926
+    ],
+    "pooled_p50_time_reduction": 0.08513340111471668,
+    "median_trajectory_p50_time_reduction": 0.07238105937757383,
+    "trajectory_p50_reduction_min_max": [
+      0.05535130830365076,
+      0.11069910180295872
+    ],
+    "controller_total_s": [
+      13.083351145,
+      12.004591083000001
+    ],
+    "episode_total_wall_s": [
+      98.49001906000194,
+      98.03494677399794
+    ],
+    "episode_wall_reduction": 0.004620491399506821,
+    "controller_fraction_of_episode_wall": [
+      0.1328393604739723,
+      0.1224521609694392
+    ]
+  },
+  {
+    "matrix": "ui_realtime",
+    "budget": "production",
+    "condition": "strict",
+    "pairs": 12,
+    "controller_p50_ms": [
+      3.191274,
+      2.974784
+    ],
+    "controller_p95_ms": [
+      4.2073898,
+      3.9494953999999995
+    ],
+    "pooled_p50_time_reduction": 0.0678381110490669,
+    "median_trajectory_p50_time_reduction": 0.06906438837135609,
+    "trajectory_p50_reduction_min_max": [
+      -0.006015414390873497,
+      0.10055958022062916
+    ],
+    "controller_total_s": [
+      9.981819788,
+      9.373026179
+    ],
+    "episode_total_wall_s": [
+      97.51424492600563,
+      105.4342646970108
+    ],
+    "episode_wall_reduction": -0.08121910575234348,
+    "controller_fraction_of_episode_wall": [
+      0.10236268347844217,
+      0.08889924168329442
+    ]
+  },
+  {
+    "matrix": "cumulative",
+    "budget": "production",
+    "condition": "release_30deg",
+    "pairs": 4,
+    "controller_p50_ms": [
+      4.72898,
+      3.78816
+    ],
+    "controller_p95_ms": [
+      7.365563799999999,
+      6.0344014
+    ],
+    "pooled_p50_time_reduction": 0.19894776463423403,
+    "median_trajectory_p50_time_reduction": 0.2066948809189717,
+    "trajectory_p50_reduction_min_max": [
+      0.1990616141285707,
+      0.22231032523777383
+    ],
+    "controller_total_s": [
+      5.0680272330000005,
+      4.077277134
+    ],
+    "episode_total_wall_s": [
+      32.645085609998205,
+      31.859966208001424
+    ],
+    "episode_wall_reduction": 0.02405015601356919,
+    "controller_fraction_of_episode_wall": [
+      0.15524625340384515,
+      0.1279749359236928
+    ]
+  },
+  {
+    "matrix": "cumulative",
+    "budget": "production",
+    "condition": "strict",
+    "pairs": 4,
+    "controller_p50_ms": [
+      3.647832,
+      2.937981
+    ],
+    "controller_p95_ms": [
+      4.638448599999999,
+      3.7873045999999997
+    ],
+    "pooled_p50_time_reduction": 0.19459531031034327,
+    "median_trajectory_p50_time_reduction": 0.20790630201938348,
+    "trajectory_p50_reduction_min_max": [
+      0.13796843371317213,
+      0.2103492512860563
+    ],
+    "controller_total_s": [
+      3.8100463209999997,
+      3.0441433709999997
+    ],
+    "episode_total_wall_s": [
+      32.010896809999394,
+      30.68526219499836
+    ],
+    "episode_wall_reduction": 0.04141197989138945,
+    "controller_fraction_of_episode_wall": [
+      0.11902341704496819,
+      0.09920538894714706
+    ]
+  }
+]

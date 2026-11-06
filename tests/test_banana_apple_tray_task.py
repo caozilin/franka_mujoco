@@ -57,14 +57,21 @@ def test_apple_subtask_keeps_entry_gripper_rotation() -> None:
         rotation,
     )
 
-    banana_start = next(
-        index for index, frame in enumerate(executor.frames)
-        if frame.phase == "Move above banana"
-    )
-    apple_frames = executor.frames[:banana_start]
+    # Only the apple segment exists initially. Banana references are built
+    # from the live boundary pose, after finishing the apple placement.
+    assert executor.subtask_index == 0
+    assert executor._pending_subtask_planners
+    assert not any("banana" in frame.phase for frame in executor.frames)
+    apple_frames = tuple(executor.frames)
     assert apple_frames
     for frame in apple_frames:
         np.testing.assert_allclose(frame.rotation, rotation, atol=1e-12)
+    while not executor.needs_subtask_plan:
+        executor.trajectory_action()
+    executor.plan_next_subtask(data, apple_frames[-1].position, apple_frames[-1].rotation)
+    assert executor.subtask_index == 1
+    assert not executor._pending_subtask_planners
+    assert any(frame.phase == "Move above banana" for frame in executor.frames)
 
 
 @pytest.mark.parametrize("seed", (0, 1, 3))

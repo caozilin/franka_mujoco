@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import SpearmintGridSearch, unpack
 from benchmark_paper_cbo_clearance_only import clearance_only
 from benchmark_stage_clearance_compare import compare, rich_row, run_one

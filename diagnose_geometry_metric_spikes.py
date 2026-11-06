@@ -85,18 +85,10 @@ def _run(task_id: str, seed: int, release: bool) -> None:
             episode_seed=seed,
         )
         actions = tuple(executor.actions)
-        release_starts = [
-            index for index in range(1, len(actions))
-            if actions[index - 1].gripper_closed and not actions[index].gripper_closed
-        ]
-        final_release_start = release_starts[-1] if release_starts else len(actions)
         planner_phases = []
         for index, action in enumerate(actions):
             planner_phases.append(str(action.phase))
-            environment.step(PolicyStep(
-                action.value,
-                phase_override=("release" if index >= final_release_start else None),
-            ))
+            environment.step(PolicyStep(action.value))
 
         frames = environment._frames
         q = np.asarray([

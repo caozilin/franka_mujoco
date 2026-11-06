@@ -36,6 +36,9 @@ from .losses import (
 from .types import AxisTask, LossParameters, TaskKind
 
 
+DEFAULT_EMA_RELEASE_LOSS_WEIGHT = 10.0
+
+
 def joint_jerk_step(
     q: np.ndarray,
     previous_q: np.ndarray,
@@ -108,7 +111,7 @@ class ObjectiveSettings:
     def delta_q_squared_sigma_min_penalty(
         cls, *, kind: str, warning_threshold: float,
         sigma_min_weight: float, reciprocal_epsilon: float = 0.001,
-        motion_weight: float = 1.0, ema_release_loss_weight: float = 1.0,
+        motion_weight: float = 1.0, ema_release_loss_weight: float = DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
     ) -> "ObjectiveSettings":
         """A/B soft singularity protection. Thresholds are experiment inputs."""
         if kind not in ("squared_hinge", "reciprocal_squared_hinge"):
@@ -128,7 +131,7 @@ class ObjectiveSettings:
         motion_weight: float = 1.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
-        ema_release_loss_weight: float = 1.0,
+        ema_release_loss_weight: float = DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
     ) -> "ObjectiveSettings":
         """Historical profile name for negative velocity-normalized sigma_min.
 
@@ -154,7 +157,7 @@ class ObjectiveSettings:
         motion_weight: float = 1.0,
         sigma_min_weight: float = 1.0,
         length_scale_m: float = 1.0,
-        ema_release_loss_weight: float = 1.0,
+        ema_release_loss_weight: float = DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
     ) -> "ObjectiveSettings":
         """Compatibility alias for the explicit legacy sigma-min profile."""
         return cls.delta_q_squared_sigma_min_legacy(
@@ -174,7 +177,7 @@ class ObjectiveSettings:
         eta_high: float = 0.10,
         sigma_epsilon: float = 1.0e-12,
         finite_difference_relative_step: float = 1.0e-5,
-        ema_release_loss_weight: float = 1.0,
+        ema_release_loss_weight: float = DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
     ) -> "ObjectiveSettings":
         """Minimize motion with an optional conditioning safeguard.
 
@@ -245,7 +248,7 @@ class ObjectiveSettings:
             release_loss_weight=0.0,
             release_loss_offset=0.0,
             release_loss_gain=0.0,
-            ema_release_loss_weight=1.0,
+            ema_release_loss_weight=DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
         )
 
 

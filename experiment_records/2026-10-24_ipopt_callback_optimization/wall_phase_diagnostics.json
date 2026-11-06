@@ -1,0 +1,96 @@
+[
+  {
+    "variant": "baseline",
+    "total_wall_s": 15.963474525000493,
+    "total_cpu_s": 16.278742394000002,
+    "episode_wall_s": 15.925342263999482,
+    "phases": {
+      "environment.__init__": {
+        "calls": 1,
+        "wall_s": 7.033999281702563e-06,
+        "cpu_s": 6.391999999993958e-06
+      },
+      "planner.start": {
+        "calls": 2,
+        "wall_s": 0.016906557997572236,
+        "cpu_s": 0.016903986000000093
+      },
+      "environment.reset": {
+        "calls": 1,
+        "wall_s": 0.3654636350001965,
+        "cpu_s": 0.714750765
+      },
+      "environment.step": {
+        "calls": 457,
+        "wall_s": 15.432167637998646,
+        "cpu_s": 15.42942180100001
+      },
+      "environment.result": {
+        "calls": 1,
+        "wall_s": 0.00011425699995015748,
+        "cpu_s": 0.00011415500000211409
+      },
+      "environment.close": {
+        "calls": 1,
+        "wall_s": 5.571000656345859e-06,
+        "cpu_s": 4.558000000542961e-06
+      }
+    },
+    "controller_total_s": 1.758104211,
+    "resource_delta": {
+      "ru_minflt": 96709,
+      "ru_majflt": 0,
+      "ru_inblock": 8,
+      "ru_oublock": 632,
+      "ru_nvcsw": 205,
+      "ru_nivcsw": 187
+    }
+  },
+  {
+    "variant": "optimized",
+    "total_wall_s": 15.479729272999975,
+    "total_cpu_s": 15.477300268,
+    "episode_wall_s": 15.477314773001126,
+    "phases": {
+      "environment.__init__": {
+        "calls": 1,
+        "wall_s": 7.644997822353616e-06,
+        "cpu_s": 7.804999999194706e-06
+      },
+      "planner.start": {
+        "calls": 2,
+        "wall_s": 0.04192369899828918,
+        "cpu_s": 0.041903537999999685
+      },
+      "environment.reset": {
+        "calls": 1,
+        "wall_s": 0.31785805100298603,
+        "cpu_s": 0.31889093099999855
+      },
+      "environment.step": {
+        "calls": 457,
+        "wall_s": 15.014769735993468,
+        "cpu_s": 15.012153959000052
+      },
+      "environment.result": {
+        "calls": 1,
+        "wall_s": 7.912700311862864e-05,
+        "cpu_s": 7.924899999878221e-05
+      },
+      "environment.close": {
+        "calls": 1,
+        "wall_s": 6.021997251082212e-06,
+        "cpu_s": 5.169999997889363e-06
+      }
+    },
+    "controller_total_s": 1.514370907,
+    "resource_delta": {
+      "ru_minflt": 36191,
+      "ru_majflt": 0,
+      "ru_inblock": 0,
+      "ru_oublock": 632,
+      "ru_nvcsw": 165,
+      "ru_nivcsw": 174
+    }
+  }
+]

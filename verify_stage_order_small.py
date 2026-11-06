@@ -1,7 +1,7 @@
 """Independent checks of order pairing, actual FK bounds, budgets and data integrity."""
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import SpearmintGridSearch, pack, stable_seed, unpack
 from benchmark_stage_joint_search import candidates, digest, read, sha
 from benchmark_stage_order_small import ORDERS, OUTPUT, ZERO

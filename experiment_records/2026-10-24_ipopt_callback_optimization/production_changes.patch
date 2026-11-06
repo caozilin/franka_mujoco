@@ -1,0 +1,189 @@
+--- a/tasktol/control/ipopt/controller.py
++++ b/tasktol/control/ipopt/controller.py
+@@ -8,7 +8,7 @@
+ import numpy as np
+ 
+ from ..pose import TargetPose
+-from ..task_space.kinematics import RobotKinematics
++from ..task_space.kinematics import KinematicState, RobotKinematics
+ from ..task_space.conditioning import (
+     conditioning_activation,
+     conditioning_penalty,
+@@ -533,12 +533,15 @@
+         tasks: tuple[AxisTask, ...],
+         tolerance_rotation: np.ndarray | None,
+         rotation_release_step: RotationReleaseStep | None = None,
++        *,
++        state: KinematicState | None = None,
+     ) -> tuple[ConstraintValues, tuple[np.ndarray, np.ndarray]]:
+-        state = self.kinematics.evaluate(
+-            q,
+-            include_manipulability=False,
+-            include_link_points=False,
+-        )
++        if state is None:
++            state = self.kinematics.evaluate(
++                q,
++                include_manipulability=False,
++                include_link_points=False,
++            )
+         if rotation_release_step is None:
+             error = self.kinematics.pose_error(state, target.position, target.rotation, tolerance_rotation)
+             pose_jacobian = self.kinematics.pose_error_jacobian(state, target.rotation, tolerance_rotation)
+@@ -699,8 +702,17 @@
+             key = np.ascontiguousarray(q).tobytes()
+             cached = constraint_cache.get(key)
+             if cached is None:
++                # The objective owns an exact last-iterate cache for this solve.
++                # Its state also supplies the constraints, including any extra
++                # link/SVD inputs requested by the objective's loss profile.
++                state = objective._state(
++                    q,
++                    objective.settings.manipulability_weight != 0.0,
++                    objective.settings.self_collision_weight != 0.0,
++                )
+                 cached = self._constraint_values_and_jacobian(
+                     q, target, tasks, chart_rotation, rotation_release_step,
++                    state=state,
+                 )
+                 constraint_cache[key] = cached
+             return cached
+--- a/tasktol/control/task_space/objective.py
++++ b/tasktol/control/task_space/objective.py
+@@ -489,8 +489,16 @@
+     def evaluate(self, q: np.ndarray, include_breakdown: bool = False) -> float | tuple[float, dict[str, float]]:
+         use_manipulability = self.settings.manipulability_weight != 0.0
+         use_self_collision = self.settings.self_collision_weight != 0.0
+-        state = self._state(q, use_manipulability, use_self_collision)
+-        if self.rotation_release_step is None:
++        use_pose = any(task.kind is not TaskKind.FREE for task in self.axis_tasks)
++        state = (
++            self._state(q, use_manipulability, use_self_collision)
++            if use_pose or use_manipulability or use_self_collision
++            or self.settings.sigma_min_weight != 0.0 or self.settings.conditioning.enabled
++            else None
++        )
++        if not use_pose:
++            pose_error = None
++        elif self.rotation_release_step is None:
+             pose_error = self.kinematics.pose_error(
+                 state, self.target.position, self.target.rotation,
+                 self.tolerance_rotation,
+@@ -499,7 +507,7 @@
+             pose_error = np.zeros(6, dtype=float)
+             pose_error[:3] = state.position - self.target.position
+         incremental_release = None
+-        if self.rotation_release_step is not None:
++        if use_pose and self.rotation_release_step is not None:
+             incremental_release = self.rotation_release_step.incremental_release_coordinates(
+                 state.rotation,
+             )
+@@ -510,9 +518,11 @@
+                 continue
+             if self.rotation_release_step is not None and index >= 3:
+                 if self._uses_dynamic_tolerance_penalty(index, task):
+-                    release_loss, _, _ = self._incremental_release_loss(
+-                        float(incremental_release[index - 3]), task,
+-                    )
++                    release_loss = 0.0
++                    if self.settings.rotation_weight != 0.0 and self.settings.release_loss_weight != 0.0:
++                        release_loss, _, _ = self._incremental_release_loss(
++                            float(incremental_release[index - 3]), task,
++                        )
+                     parts[f"pose_{index}_incremental_release"] = (
+                         self.settings.rotation_weight
+                         * self.settings.release_loss_weight
+@@ -778,8 +788,16 @@
+         """
+         use_manipulability = self.settings.manipulability_weight != 0.0
+         use_self_collision = self.settings.self_collision_weight != 0.0
+-        state = self._state(q, use_manipulability, use_self_collision)
+-        if self.rotation_release_step is None:
++        use_pose = any(task.kind is not TaskKind.FREE for task in self.axis_tasks)
++        state = (
++            self._state(q, use_manipulability, use_self_collision)
++            if use_pose or use_manipulability or use_self_collision
++            or self.settings.sigma_min_weight != 0.0 or self.settings.conditioning.enabled
++            else None
++        )
++        if not use_pose:
++            pose_error = None
++        elif self.rotation_release_step is None:
+             pose_error = self.kinematics.pose_error(
+                 state,
+                 self.target.position,
+@@ -792,7 +810,7 @@
+         gradient = np.zeros_like(q)
+         incremental_release = None
+         incremental_release_jacobian = None
+-        if self.rotation_release_step is not None:
++        if use_pose and self.rotation_release_step is not None:
+             reference = (
+                 self.rotation_release_step.release_loss_reference_rotation
+             )
+@@ -806,7 +824,7 @@
+                 state.rotation, reference, angular_world,
+                 self.rotation_release_step.tolerance_frame,
+             )
+-        pose_jacobian = (
++        pose_jacobian = None if not use_pose else (
+             self.kinematics.pose_error_jacobian(
+                 state, self.target.rotation, self.tolerance_rotation,
+             )
+@@ -819,15 +837,16 @@
+                 continue
+             if self.rotation_release_step is not None and index >= 3:
+                 if self._uses_dynamic_tolerance_penalty(index, task):
+-                    _, release_derivative, _ = self._incremental_release_loss(
+-                        float(incremental_release[index - 3]), task,
+-                    )
+-                    gradient += (
+-                        self.settings.rotation_weight
+-                        * self.settings.release_loss_weight
+-                        * release_derivative
+-                        * incremental_release_jacobian[index - 3]
+-                    )
++                    if self.settings.rotation_weight != 0.0 and self.settings.release_loss_weight != 0.0:
++                        _, release_derivative, _ = self._incremental_release_loss(
++                            float(incremental_release[index - 3]), task,
++                        )
++                        gradient += (
++                            self.settings.rotation_weight
++                            * self.settings.release_loss_weight
++                            * release_derivative
++                            * incremental_release_jacobian[index - 3]
++                        )
+                     _, ema_derivative = self._ema_release_loss(
+                         float(incremental_release[index - 3]),
+                         task,
+@@ -910,17 +929,19 @@
+             ))
+             gradient[:] += weight * derivative * vector / norm
+ 
+-        add_radial(
+-            self.settings.velocity_weight,
+-            q - self.motion.xopt,
+-        )
+-        add_radial(
+-            self.settings.jerk_weight,
+-            q
+-            - 3.0 * self.motion.xopt
+-            + 3.0 * self.motion.previous_state
+-            - self.motion.previous_state2,
+-        )
++        if self.settings.velocity_weight != 0.0:
++            add_radial(
++                self.settings.velocity_weight,
++                q - self.motion.xopt,
++            )
++        if self.settings.jerk_weight != 0.0:
++            add_radial(
++                self.settings.jerk_weight,
++                q
++                - 3.0 * self.motion.xopt
++                + 3.0 * self.motion.previous_state
++                - self.motion.previous_state2,
++            )
+         if self.settings.squared_delta_q_weight != 0.0:
+             gradient += (
+                 2.0

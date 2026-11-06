@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import environment_manifest, unpack
 import benchmark_paper_cbo_clearance_only as experiment
 from diagnose_paper_cbo_clearance_only import candidate_summary

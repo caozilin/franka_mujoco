@@ -160,11 +160,23 @@ def test_displayed_ui_1x_and_5x_execute_identical_physics(monkeypatch, tmp_path,
     histories = []
     budgets = []
     streams = []
+    phase_streams = []
     original_solve = app.solve_stage_relative_target
+    original_phase = PresetSimulationBackend.observe_manipulation_phase
+
+    def observe_phase(backend, closed, **kwargs):
+        observation = original_phase(backend, closed, **kwargs)
+        phase_streams[-1].append((float(backend.data.time), closed, observation.phase.key))
+        return observation
 
     def solve(ik, *args, **kwargs):
         budgets[-1].append(ik.settings.max_cpu_time_s)
         result = original_solve(ik, *args, **kwargs)
+        # Phase protection must apply to this solve, including the very first
+        # closing command, rather than taking effect one interval later.
+        phase = phase_streams[-1][-1][2]
+        if phase in ("grasp", "release"):
+            np.testing.assert_array_equal(result[3], (False, False, False))
         streams[-1].append(result[0].copy())
         return result
 
@@ -178,11 +190,13 @@ def test_displayed_ui_1x_and_5x_execute_identical_physics(monkeypatch, tmp_path,
         return result
 
     monkeypatch.setattr(app, "solve_stage_relative_target", solve)
+    monkeypatch.setattr(PresetSimulationBackend, "observe_manipulation_phase", observe_phase)
     monkeypatch.setattr(PresetSimulationBackend, "step_physics", physics)
     for scale in (1.0, 5.0):
         histories.append([])
         budgets.append([])
         streams.append([])
+        phase_streams.append([])
         output = tmp_path / f"ui_{scale:g}.json"
         monkeypatch.setattr(sys, "argv", [
             "main.py", "--scene", "Whiteboard", "--scene-choice", "whiteboard",
@@ -196,11 +210,17 @@ def test_displayed_ui_1x_and_5x_execute_identical_physics(monkeypatch, tmp_path,
         assert report["preset_status"] == "success"
         assert report["speed_scale_semantics"] == "wall_clock_playback_only"
         assert all(budget == args.ipopt_max_time for budget in budgets[-1])
+        phases = phase_streams[-1]
+        first_close = next(index for index, (_, closed, _) in enumerate(phases) if closed)
+        assert phases[first_close][2] == "grasp"
+        assert any(phase == "postgrasp" for _, _, phase in phases[first_close:])
     # Display refresh can leave a few extra idle steps after task completion.
     samples = min(map(len, histories))
     np.testing.assert_allclose(histories[0][:samples], histories[1][:samples], atol=1e-10, rtol=0)
     commands = min(map(len, streams))
     np.testing.assert_allclose(streams[0][:commands], streams[1][:commands], atol=1e-10, rtol=0)
+    phase_count = min(map(len, phase_streams))
+    assert phase_streams[0][:phase_count] == phase_streams[1][:phase_count]
 
 
 def test_ui_frames_the_table_after_domain_changes(monkeypatch):

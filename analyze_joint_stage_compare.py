@@ -2,7 +2,7 @@
 from pathlib import Path
 import statistics
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_joint_stage_compare import ARMS, OUTPUT
 from benchmark_stage_joint_search import read, sha
 

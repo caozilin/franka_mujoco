@@ -25,6 +25,29 @@ SCENE = "Geometry Region - Lying Cylinder"
 TASK = "Place the object on the paper region"
 
 
+def test_only_whiteboard_cache_identity_versions_contact_height_policy():
+    args = dict(task="Wipe the whiteboard", robot_uid="panda", episode_seed=1,
+        candidates=[dict(candidate_id="grasp0_place0")], domain_randomization_enabled=True)
+    whiteboard = table.selection_identity(scene="Whiteboard", **args)
+    policy = whiteboard["whiteboard_contact_policy"]
+    assert policy["nominal_compression_m"] == .002
+    assert policy["compression_jitter_m"] == 0.
+    legacy = {k: v for k, v in whiteboard.items() if k != "whiteboard_contact_policy"}
+    assert table.digest(legacy) != table.digest(whiteboard)
+    assert "whiteboard_contact_policy" not in table.selection_identity(scene=SCENE, **args)
+
+
+def test_only_round_pot_task_cache_identity_versions_new_geometry():
+    from tasktol.tasks.catalog import ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK
+    args = dict(scene="Round Handle Pot with Pear", robot_uid="panda", episode_seed=1,
+        candidates=[dict(candidate_id="grasp0_place0")], domain_randomization_enabled=True)
+    identity = table.selection_identity(task=ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, **args)
+    assert len(identity["round_pot_model_sha256"]) == 64
+    old = {k: v for k, v in identity.items() if k != "round_pot_model_sha256"}
+    assert table.digest(old) != table.digest(identity)
+    assert "round_pot_model_sha256" not in table.selection_identity(task=TASK, **args)
+
+
 @pytest.fixture
 def case(tmp_path, monkeypatch):
     monkeypatch.setenv("TASKTOL_NOMINAL_PLAN_TABLE_ROOT", str(tmp_path))

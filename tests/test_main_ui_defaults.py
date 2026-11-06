@@ -92,8 +92,26 @@ def test_maintained_start_exposes_only_motion_and_ema_weights(monkeypatch) -> No
             args,
             ObjectiveSettings.reference_defaults(),
         ),
-        (1.0, 1.0),
+        (1.0, 10.0),
     )
+
+
+def test_ema_default_is_shared_and_explicit_override_is_preserved(monkeypatch) -> None:
+    from tasktol.counterfactual.runner import CounterfactualTrialSpec
+
+    assert ObjectiveSettings.delta_q_squared_only().ema_release_loss_weight == 10
+    assert ObjectiveSettings.delta_q_squared_conditioning_safeguard().ema_release_loss_weight == 10
+    assert ObjectiveSettings.delta_q_squared_sigma_min().ema_release_loss_weight == 10
+    assert ObjectiveSettings.delta_q_squared_sigma_min_penalty(
+        kind="squared_hinge",warning_threshold=1,sigma_min_weight=0,
+    ).ema_release_loss_weight == 10
+    assert CounterfactualTrialSpec().sqp_loss_weights == (1,0,10)
+    monkeypatch.setattr(sys,"argv",["main.py","--sqp-ema-release-loss-weight","0.4"])
+    args = parse_args()
+    np.testing.assert_array_equal(_initial_profile_loss_weights(args,ObjectiveSettings.reference_defaults()),(1,0.4))
+    assert ObjectiveSettings.delta_q_squared_sigma_min_penalty(
+        kind="squared_hinge",warning_threshold=1,sigma_min_weight=0,ema_release_loss_weight=0,
+    ).ema_release_loss_weight == 0
 
 
 def test_motion_and_ema_release_weights_are_editable() -> None:

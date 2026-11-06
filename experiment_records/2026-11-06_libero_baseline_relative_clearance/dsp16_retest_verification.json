@@ -1,0 +1,42 @@
+{
+  "complete": true,
+  "scope": "Single-demo offline annotation retest, not a physical benchmark rollout",
+  "suite": "libero_spatial",
+  "task_id": 0,
+  "demo": "demo_4",
+  "frames": 104,
+  "initial_queries": 12,
+  "adaptive_queries": 16,
+  "total_queries": 28,
+  "qualified_queries": 8,
+  "complete_kinematics_queries": 28,
+  "zero_velocity_rad_s": 0.7422926672840079,
+  "best_velocity_rad_s": 0.6063278405188708,
+  "reduction_percent": 18.31687591130625,
+  "best_g_m": 1.0268503511712268e-05,
+  "best_absolute_clearance_m": -0.003765715592964236,
+  "best_query_index": 20,
+  "bottleneck_frame": 87,
+  "APP_signed_caps_deg": [
+    0.0,
+    0.0,
+    30.0,
+    30.0,
+    0.0,
+    0.0
+  ],
+  "EXEC_signed_caps_deg": [
+    0.0,
+    12.27484351834732,
+    15.0,
+    15.0,
+    15.0,
+    3.8458570360055626
+  ],
+  "clearance_epsilon_m": 1e-06,
+  "prefix13_matches_prior_pilot": true,
+  "independent_audit_sha256": "8f236e5d650a8f4092c010b8800dbc20d834a9bd2b58e243ae14ed565cb68d96",
+  "source_data_unchanged": true,
+  "physics_steps": 0,
+  "finished_at": "2026-11-06T19:27:36.295220+08:00"
+}

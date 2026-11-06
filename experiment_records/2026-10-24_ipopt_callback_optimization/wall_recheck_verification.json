@@ -1,0 +1,82 @@
+[
+  {
+    "repeat": 1,
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 1,
+    "exact": true,
+    "physics_steps_per_variant": 16100,
+    "frames_per_variant": 161,
+    "episode_wall_s": [
+      3.448147784001776,
+      3.5251495739976235
+    ],
+    "controller_total_s": [
+      0.5221887329999999,
+      0.476091909
+    ],
+    "controller_p50_ms": [
+      3.062628,
+      2.761119
+    ]
+  },
+  {
+    "repeat": 1,
+    "task_id": "round_handle_pot_pear_sequence",
+    "seed": 2,
+    "exact": true,
+    "physics_steps_per_variant": 45700,
+    "frames_per_variant": 457,
+    "episode_wall_s": [
+      15.148934365999594,
+      15.380865570001333
+    ],
+    "controller_total_s": [
+      1.5006773519999999,
+      1.420331685
+    ],
+    "controller_p50_ms": [
+      3.077738,
+      2.894243
+    ]
+  },
+  {
+    "repeat": 2,
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 1,
+    "exact": true,
+    "physics_steps_per_variant": 16100,
+    "frames_per_variant": 161,
+    "episode_wall_s": [
+      4.930425046000892,
+      5.27948174300036
+    ],
+    "controller_total_s": [
+      0.516668527,
+      0.484616969
+    ],
+    "controller_p50_ms": [
+      3.022609,
+      2.831529
+    ]
+  },
+  {
+    "repeat": 2,
+    "task_id": "round_handle_pot_pear_sequence",
+    "seed": 2,
+    "exact": true,
+    "physics_steps_per_variant": 45700,
+    "frames_per_variant": 457,
+    "episode_wall_s": [
+      15.12401434000276,
+      18.772461535998445
+    ],
+    "controller_total_s": [
+      1.4928520220000001,
+      1.396364413
+    ],
+    "controller_p50_ms": [
+      3.088059,
+      2.886819
+    ]
+  }
+]

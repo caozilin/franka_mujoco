@@ -9,7 +9,7 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_botorch_joint import audit_state
 from benchmark_exact_t1_replay import verify as verify_exact_manifest
 from benchmark_joint_pre_post_t1_60 import best_row

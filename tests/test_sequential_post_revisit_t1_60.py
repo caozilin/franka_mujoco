@@ -3,7 +3,7 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_sequential_post_revisit_t1_60 import audit_revisit, locked_pair, revisit_design
 from benchmark_stage_joint_search import sha
 from continuous_t1_search import ContinuousT1Search

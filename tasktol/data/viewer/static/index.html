@@ -18,6 +18,13 @@
       <div id="folderList" class="folder-list">
         <select id="folderSelect" aria-label="Choose a dataset or benchmark run folder"></select>
         <span id="folderSummary" class="folder-summary">&mdash;</span>
+        <label class="episode-filter" for="toleranceFilter">执行类型
+          <select id="toleranceFilter">
+            <option value="all">全部</option>
+            <option value="nominal">仅无容差</option>
+            <option value="tolerance">仅容差</option>
+          </select>
+        </label>
       </div>
       <div class="sidebar-heading dataset-heading">
         <span>数据与 Rollout</span><button id="refreshButton" class="icon-button" title="刷新">↻</button>

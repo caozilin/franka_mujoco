@@ -1,0 +1,39 @@
+{
+  "status": "second-round production patch withdrawn",
+  "ema_weight": 10,
+  "tests": [
+    {
+      "file": "tests.xml",
+      "cases": 288,
+      "failed": 2,
+      "errors": 0
+    },
+    {
+      "file": "before_recheck.xml",
+      "cases": 2,
+      "failed": 0,
+      "errors": 0
+    },
+    {
+      "file": "restored_targeted.xml",
+      "cases": 2,
+      "failed": 0,
+      "errors": 0
+    },
+    {
+      "file": "boundary_latest.xml",
+      "cases": 30,
+      "failed": 0,
+      "errors": 0
+    }
+  ],
+  "test_note": "Expanded run saw two SO3 assertions with an earlier concurrently edited test fixture. Current test uses a 5-degree initial release; current restored and pre-withdrawal snapshots both pass those two cases, and latest whole boundary-governor file passes. This task did not edit that fixture.",
+  "restored_rollout_pairs": 4,
+  "exact_rollout_pairs": 4,
+  "control_frames": 974,
+  "physics_steps": 94975,
+  "compileall": "passed",
+  "whitespace": "passed",
+  "candidate_patch_absent": "git apply --check production_changes.patch passed; forward patch remains applicable",
+  "preserved_later_user_changes": true
+}

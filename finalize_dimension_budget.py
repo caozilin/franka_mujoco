@@ -5,7 +5,7 @@ documented segmented-plan/FK schema error is accepted by this recovery step.
 """
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_dimension_budget import OUTPUT, analyze, extra_reference, parallel
 from benchmark_stage_joint_search import read, sha
 

@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_pre_truth_grid import OUTPUT
 from benchmark_stage_joint_search import read, sha
 from visualize_pre_bo_replay import vendor_d3_source

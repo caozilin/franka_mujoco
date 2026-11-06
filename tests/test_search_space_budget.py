@@ -58,7 +58,7 @@ def test_near_denominator_excludes_initial_near_cases_and_budget_choice_uses_onl
 
 
 def test_actual_search_resume_matches_uninterrupted_and_does_not_stop_at_oracle(tmp_path, monkeypatch):
-    from annotate_custom_layouts import write_json
+    from tasktol.data.annotation_io import write_json
     from benchmark_paper_cbo import unpack, pack
     from benchmark_search_space_budget import search_one
     from benchmark_stage_joint_search import read

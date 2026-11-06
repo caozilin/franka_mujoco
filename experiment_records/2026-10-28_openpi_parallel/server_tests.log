@@ -1,0 +1,3 @@
+warning: The `tool.uv.dev-dependencies` field (used in `packages/openpi-client/pyproject.toml`) is deprecated and will be removed in a future release; use `dependency-groups.dev` instead
+..............................                                           [100%]
+30 passed in 21.33s

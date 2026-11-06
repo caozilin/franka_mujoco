@@ -85,7 +85,7 @@ def test_only_existing_public_evaluator_is_used():
 
 
 def test_final_audit_rejects_future_model_data_and_wrong_budget(tmp_path):
-    from annotate_custom_layouts import write_json
+    from tasktol.data.annotation_io import write_json
     from benchmark_reduced_joint_scbo_sobol_60 import audit_state
     from benchmark_stage_joint_search import sha
     from tests.test_scbo_warm_joint_benchmark import feedback

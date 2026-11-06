@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from analyze_paper_cbo import score_run
 from benchmark_paper_cbo import stable_seed, unpack
 from benchmark_paper_cbo_ablation import DEFAULT_OUTPUT, VARIANTS, read_json, sha

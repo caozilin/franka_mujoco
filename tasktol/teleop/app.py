@@ -28,16 +28,12 @@ from ..control.ipopt import (
 )
 from ..control.pose import TargetPose
 from ..control.joint_tracker import JointReferenceTracker
-from ..control.task_space.objective import ObjectiveSettings
+from ..control.task_space.objective import DEFAULT_EMA_RELEASE_LOSS_WEIGHT, ObjectiveSettings
 from ..control.task_space.conditioning import velocity_normalized_sigma_min
 from ..tasks import create_task_evaluator
 from ..tasks.catalog import WIPE_WHITEBOARD_TASK
 from ..tasks.evaluation.types import TaskEvaluator
-from ..tasks.phases import (
-    ManipulationPhase,
-    PhaseClassifier,
-    scripted_manipulation_phase,
-)
+from ..tasks.phases import ManipulationPhase
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.randomization.light import LightRandomizer
@@ -276,6 +272,8 @@ def _apply_target_action(
     action: np.ndarray,
     active_dofs: np.ndarray,
     rotational_tolerance: RotationalToleranceState,
+    *,
+    tolerance_frame_mode: str = TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
 ) -> None:
     """Apply one already-normalized base-frame command."""
     base_action = np.asarray(action, dtype=float)
@@ -292,6 +290,7 @@ def _apply_target_action(
         rotation_only,
         tolerance=rotational_tolerance,
         dt=TELEOP_DT,
+        tolerance_frame_mode=tolerance_frame_mode,
     )
 
 
@@ -418,7 +417,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         if has_workspace else None
     )
     preset_task = PresetTaskExecutor(model, handles)
-    gripper_phase_classifier = PhaseClassifier(model, handles)
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
@@ -592,7 +590,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     reset_scene_evaluator()
     evaluation_commanded = False
     task_gripper_closed = False
-    scripted_phase = ManipulationPhase.PREGRASP
+    active_phase = ManipulationPhase.PREGRASP
     active_subtask_index = 0
     previous_front_camera_config: tuple[object, ...] | None = None
     previous_domain_config: tuple[object, ...] | None = None
@@ -954,7 +952,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         evaluation_recorder.toggle()
 
     def cancel_preset(reason: str) -> None:
-        nonlocal active_subtask_index, scripted_phase
+        nonlocal active_subtask_index, active_phase
         nonlocal live_release_loss_multipliers, live_nominal_action_ema
         nonlocal prepared_subtask
         if subtask_preparer is not None:
@@ -962,8 +960,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         prepared_subtask = None
         preset_task.cancel(reason)
         ipopt_ik.discard_block_plan()
+        simulation_backend.reset_manipulation_phase()
         active_subtask_index = 0
-        scripted_phase = ManipulationPhase.PREGRASP
+        active_phase = ManipulationPhase.PREGRASP
         # A cancelled preset is a new manual-control context. Do not carry
         # its stage-local release state into the next command stream.
         release_state.reset()
@@ -976,7 +975,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal interpolation_start, interpolation_goal, interpolation_elapsed
         nonlocal teleop_accumulator, gripper_phase_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal active_scene_name, active_scene_choice, task_gripper_closed
-        nonlocal scripted_phase
+        nonlocal active_phase
         nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
         nonlocal previous_tolerance_context_key
         nonlocal prepared_nominal, nominal_busy, nominal_prepare_error, pending_nominal_execute
@@ -997,7 +996,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal live_release_mask
         nonlocal creation_baseline, creation_layout, creation_mode_previous
         nonlocal retained_custom_layout
-        scripted_phase_override: ManipulationPhase | None = None
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -1258,7 +1256,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # episode's released pose. Restore the UI phase before using
                 # its limits so Post/Release cannot configure the new PRE.
                 _restore_robot_home_for_scene_reset(model, data, handles)
-                scripted_phase = ManipulationPhase.PREGRASP
+                active_phase = ManipulationPhase.PREGRASP
                 active_subtask_index = 0
                 pregrasp_limits = panel.reset_episode_tolerance()
                 snapshot = replace(
@@ -1415,7 +1413,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     preset_evaluator_frame = 0
                     preset_result_status = None
-                    gripper_phase_classifier.reset()
+                    simulation_backend.reset_manipulation_phase()
                     gripper_phase_accumulator = TELEOP_DT
                     panel.reset_tolerance_subtask()
                     snapshot = panel.tolerance_snapshot(snapshot)
@@ -1430,7 +1428,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         current_position, current_rotation,
                     )
                     task_gripper_closed = False
-                    scripted_phase = ManipulationPhase.PREGRASP
+                    active_phase = ManipulationPhase.PREGRASP
                     active_subtask_index = 0
                     home_hold = False
                     trajectory_recorder.playing = False
@@ -1448,7 +1446,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     panel.set_tolerance_frame_mode_locked(True)
                 except (RuntimeError, ValueError) as error:
                     cancel_preset(str(error))
-            if preset_task.active and any(key in pressed for key in "wasdikqejuol"):
+            if preset_task.frames and (
+                any(key in pressed for key in "wasdikqejuol")
+                or (not preset_task.active and gripper_closed != task_gripper_closed)
+            ):
                 cancel_preset("cancelled by manual motion")
             if preset_task.active:
                 gripper_closed = task_gripper_closed
@@ -1509,7 +1510,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             ipopt_ik.reset()
             release_state.reset()
             joint_tracker.reset()
-            gripper_phase_classifier.reset()
+            simulation_backend.reset_manipulation_phase()
             if contact_markers is not None:
                 contact_markers.clear()
             teleop_accumulator = TELEOP_DT
@@ -1619,7 +1620,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         accepted_rotation = release_state.rotation_for_joint(
                             joint_command,
                         )
-                        scripted_phase = ManipulationPhase.PREGRASP
                         active_subtask_index = next_subtask_index
                         boundary_key = (
                             active_scene_choice,
@@ -1710,6 +1710,29 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         # Keep measuring through the complete 1 kHz execution
                         # of the last 10 Hz waypoint before freezing results.
                         preset_evaluation_remaining_s = TELEOP_DT
+                replay_step = None if task_action is not None else trajectory_recorder.next_step()
+                if task_action is not None:
+                    gripper_closed = task_action.gripper_closed
+                elif replay_step is not None:
+                    gripper_closed = replay_step.gripper_closed
+                phase_observation = simulation_backend.observe_manipulation_phase(
+                    gripper_closed,
+                    preset_subtask_index=(preset_task.subtask_index
+                        if preset_task.frames and replay_step is None else None),
+                )
+                active_phase = phase_observation.phase
+                active_subtask_index = phase_observation.subtask_index
+                if panel is not None:
+                    panel.set_gripper_phase(phase_observation)
+                    snapshot = panel.tolerance_snapshot(snapshot)
+                    active_dofs = snapshot.active_dofs.copy()
+                    _configure_ui_tolerance(
+                        rotational_tolerance, snapshot,
+                        (active_scene_choice, snapshot.preset_task_name, active_subtask_index),
+                    )
+                    cached_snapshot = None
+                else:
+                    rotational_tolerance.active_stage = int(active_phase)
                 release_key = (
                     active_scene_choice,
                     # Task selection is part of the semantic stage context.
@@ -1748,7 +1771,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             optimized_rotation=accepted_rotation,
                             nominal_rotation=target.rotation,
                         )
-                replay_step = None if task_action is not None else trajectory_recorder.next_step()
+                if active_tolerance_frame_mode == TOLERANCE_FRAME_MODE_STAGE_ENDPOINT:
+                    rotational_tolerance.update_tolerance_frame(
+                        rotational_tolerance.raw_tolerance_frame,
+                        stage_key=release_key,
+                    )
                 if task_action is not None:
                     # Preset plans are compiled offline into base-frame
                     # increments. They advance the previous nominal
@@ -1759,22 +1786,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         task_action.value,
                         tolerance=rotational_tolerance,
                         dt=TELEOP_DT,
+                        tolerance_frame_mode=active_tolerance_frame_mode,
                     )
                     rotation_action = np.asarray(task_action.value[3:6], dtype=float)
                     task_gripper_closed = task_action.gripper_closed
                     gripper_closed = task_gripper_closed
-                    scripted_phase = scripted_manipulation_phase(
-                        task_action.phase,
-                        task_action.gripper_closed,
-                        scripted_phase,
-                        has_future_grasp=any(
-                            future.gripper_closed
-                            for future in preset_task.actions[
-                                preset_task.index:
-                            ]
-                        ),
-                    )
-                    scripted_phase_override = scripted_phase
                     # Keep the persistent UI command aligned with the last
                     # scripted state. Otherwise the first cycle after a preset
                     # finishes falls back to the stale pre-task UI value and
@@ -1790,6 +1806,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     _apply_target_action(
                         target, replay_step.action, active_dofs,
                         rotational_tolerance,
+                        tolerance_frame_mode=active_tolerance_frame_mode,
                     )
                     rotation_action = np.asarray(replay_step.action[3:6], dtype=float)
                     gripper_closed = replay_step.gripper_closed
@@ -1802,6 +1819,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     _apply_target_action(
                         target, raw_action, active_dofs,
                         rotational_tolerance,
+                        tolerance_frame_mode=active_tolerance_frame_mode,
                     )
                     rotation_action = raw_action[3:6].copy()
                     evaluation_commanded = bool(np.any(raw_action))
@@ -1818,14 +1836,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 # and the tolerance-release condition.
                 cycle_position_target = target.position.copy()
                 cycle_rotation_target = target.rotation.copy()
-                if (
-                    active_tolerance_frame_mode
-                    == TOLERANCE_FRAME_MODE_STAGE_ENDPOINT
-                ):
-                    rotational_tolerance.update_tolerance_frame(
-                        rotational_tolerance.raw_tolerance_frame,
-                        stage_key=release_key,
-                    )
                 rotational_tolerance.update_tolerance_limits(
                     rotational_tolerance.raw_negative_limits,
                     rotational_tolerance.raw_positive_limits,
@@ -1847,7 +1857,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     tolerance_frame_mode=active_tolerance_frame_mode,
                     future_actions=(
                         preset_stage_lookahead(
-                            preset_task, 1.0, scripted_phase, args.preset_horizon,
+                            preset_task, 1.0, active_phase, args.preset_horizon,
                         ) if task_action is not None else ()
                     ),
                 )
@@ -1857,8 +1867,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         "loss_profile": ipopt_ik.loss_profile,
                         "optimizer_backend": "ipopt",
                         "loss_weights": active_profile_loss_weights(),
-                        "phase": int(scripted_phase),
-                        "phase_name": scripted_phase.key,
+                        "phase": int(active_phase),
+                        "phase_name": active_phase.key,
                         "preset_active": bool(preset_task.active),
                         "tolerance_frame_mode": active_tolerance_frame_mode,
                         "status": str(diagnostics.status),
@@ -2015,19 +2025,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     active_evaluator, gripper_closed, preset_evaluator_frame,
                 )
                 preset_evaluator_frame += 1
-            phase_observation = gripper_phase_classifier.update_from_data(
-                data,
-                gripper_closed,
-                phase_override=scripted_phase_override,
-            )
-            active_subtask_index = phase_observation.subtask_index
-            if panel is not None:
-                previous_panel_stage = panel.active_stage
-                panel.set_gripper_phase(phase_observation)
-                if panel.active_stage != previous_panel_stage:
-                    # Programmatic phase changes take effect at the same
-                    # simulation step, regardless of the display batch size.
-                    cached_snapshot = None
 
         if preset_evaluation_remaining_s is not None:
             preset_evaluation_remaining_s -= physics_dt
@@ -2372,7 +2369,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0, choices=(1.0,), help="Deprecated compatibility option; sigma_min uses fixed velocity-capability normalization")
     parser.add_argument(
-        "--sqp-ema-release-loss-weight", type=float, default=1.0,
+        "--sqp-ema-release-loss-weight", type=float, default=DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
         help=(
             "Weight of the per-axis current-cycle extra-release cost scaled "
             "by nominal-action EMA; zero disables it."

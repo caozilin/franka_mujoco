@@ -1,0 +1,432 @@
+INFO:websockets.server:connection open
+[task 1/25] adjust_cylindrical_bottle: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/25] adjust_rectangular_bottle: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/25] apple_then_banana_to_tray: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/25] box_to_narrow_box: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/25] close_cylindrical_pot_lid: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/25] close_handle_pot_lid: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/25] cylinder_to_narrow_box: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/25] geometry_plate_ball: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/25] geometry_plate_box_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/25] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/25] geometry_plate_box_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/25] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/25] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/25] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/25] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/25] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/25] geometry_region_box_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/25] geometry_region_box_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/25] geometry_region_cylinder_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/25] geometry_region_cylinder_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/25] press_button: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/25] rotate_knob: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 23/25] round_handle_pot_pear_sequence: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 24/25] stack_yellow_red_purple: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 25/25] wipe_whiteboard: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:connection open
+[task 1/22] adjust_cylindrical_bottle: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/22] adjust_rectangular_bottle: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/22] box_to_narrow_box: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/22] close_cylindrical_pot_lid: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/22] close_handle_pot_lid: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/22] cylinder_to_narrow_box: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/22] geometry_plate_ball: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/22] geometry_plate_box_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/22] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/22] geometry_plate_box_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/22] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/22] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/22] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/22] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/22] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/22] geometry_region_box_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/22] geometry_region_box_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/22] geometry_region_cylinder_lying: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/22] geometry_region_cylinder_upright: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/22] press_button: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/22] rotate_knob: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/22] wipe_whiteboard: 1 rollout(s), tolerance=policy-predicted
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:connection open
+[task 1/25] adjust_cylindrical_bottle: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/25] adjust_rectangular_bottle: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/25] apple_then_banana_to_tray: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/25] box_to_narrow_box: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/25] close_cylindrical_pot_lid: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/25] close_handle_pot_lid: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/25] cylinder_to_narrow_box: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/25] geometry_plate_ball: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/25] geometry_plate_box_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/25] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/25] geometry_plate_box_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/25] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/25] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/25] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/25] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/25] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/25] geometry_region_box_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/25] geometry_region_box_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/25] geometry_region_cylinder_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/25] geometry_region_cylinder_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/25] press_button: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/25] rotate_knob: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 23/25] round_handle_pot_pear_sequence: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 24/25] stack_yellow_red_purple: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 25/25] wipe_whiteboard: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:connection open
+[task 1/22] adjust_cylindrical_bottle: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/22] adjust_rectangular_bottle: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/22] box_to_narrow_box: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/22] close_cylindrical_pot_lid: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/22] close_handle_pot_lid: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/22] cylinder_to_narrow_box: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/22] geometry_plate_ball: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/22] geometry_plate_box_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/22] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/22] geometry_plate_box_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/22] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/22] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/22] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/22] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/22] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/22] geometry_region_box_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/22] geometry_region_box_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/22] geometry_region_cylinder_lying: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/22] geometry_region_cylinder_upright: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/22] press_button: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/22] rotate_knob: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/22] wipe_whiteboard: 1 rollout(s), tolerance=off
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:connection open
+[task 1/25] adjust_cylindrical_bottle: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/25] adjust_rectangular_bottle: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/25] apple_then_banana_to_tray: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/25] box_to_narrow_box: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/25] close_cylindrical_pot_lid: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/25] close_handle_pot_lid: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/25] cylinder_to_narrow_box: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/25] geometry_plate_ball: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/25] geometry_plate_box_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/25] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/25] geometry_plate_box_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/25] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/25] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/25] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/25] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/25] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/25] geometry_region_box_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/25] geometry_region_box_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/25] geometry_region_cylinder_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/25] geometry_region_cylinder_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/25] press_button: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/25] rotate_knob: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 23/25] round_handle_pot_pear_sequence: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 24/25] stack_yellow_red_purple: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 25/25] wipe_whiteboard: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:connection open
+[task 1/22] adjust_cylindrical_bottle: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 2/22] adjust_rectangular_bottle: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 3/22] box_to_narrow_box: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 4/22] close_cylindrical_pot_lid: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 5/22] close_handle_pot_lid: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 6/22] cylinder_to_narrow_box: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 7/22] geometry_plate_ball: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 8/22] geometry_plate_box_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 9/22] geometry_plate_box_lying_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 10/22] geometry_plate_box_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 11/22] geometry_plate_box_upright_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 12/22] geometry_plate_cylinder_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 13/22] geometry_plate_cylinder_lying_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 14/22] geometry_plate_cylinder_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 15/22] geometry_plate_cylinder_upright_stable: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 16/22] geometry_region_box_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 17/22] geometry_region_box_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 18/22] geometry_region_cylinder_lying: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 19/22] geometry_region_cylinder_upright: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 20/22] press_button: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 21/22] rotate_knob: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+[task 22/22] wipe_whiteboard: 1 rollout(s), tolerance=full-30deg
+INFO:websockets.server:connection open
+[1/1] seed=19 success=False reason=timeout frames=2
+INFO:websockets.server:server closing
+INFO:websockets.server:server closed
+{"tasks": [25, 22, 25, 22, 25, 22], "frames": 282, "calls": 141}

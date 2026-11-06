@@ -17,7 +17,7 @@ const DEFAULT_SPATIAL_PITCH_RAD = 12 * Math.PI / 180;
 
 const state = {
   datasets: [], folder: null, dataset: null, episode: null, payload: null, frames: [], annotations: [],
-  frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false,
+  frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false, toleranceFilter: "all", episodeRequest: 0,
   view: {...FALLBACK_MAIN_CAMERA, zoom: 1.0, mode: "FRONT_VIEW"}, chartCache: null,
 };
 
@@ -210,6 +210,9 @@ async function loadDatasets() {
       return;
     }
     const query = new URLSearchParams(location.search);
+    const filter = query.get("execution");
+    state.toleranceFilter = ["nominal", "tolerance"].includes(filter) ? filter : "all";
+    $("#toleranceFilter").value = state.toleranceFilter;
     const requested = query.get("dataset");
     const requestedSource = query.get("source") || "dataset";
     const index = Math.max(0, state.datasets.findIndex(item => (
@@ -225,13 +228,84 @@ function folderForDataset(dataset) {
   const parts = String(dataset.relative_path || "").split("/").filter(Boolean);
   if (dataset.source_type === "benchmark") {
     const tasksIndex = parts.indexOf("tasks");
-    const runParts = tasksIndex > 0 ? parts.slice(0, tasksIndex) : parts;
+    const jobsIndex = parts.indexOf("jobs");
+    const runParts = tasksIndex > 0 ? parts.slice(0, tasksIndex)
+      : jobsIndex > 0 ? parts.slice(0, jobsIndex + 2) : parts;
     return `benchmark:${runParts.join("/")}`;
   }
   const robot = String(dataset.robot || "other");
   const robotIndex = parts.indexOf(robot);
   const directory = robotIndex >= 0 ? parts.slice(0, robotIndex + 1) : [robot];
   return `dataset:${directory.join("/")}`;
+}
+
+function episodeExecutionType(episode, dataset) {
+  const variant = episode.execution_variant || episode.trajectory_type;
+  if (variant === "nominal") return "nominal";
+  if (["tolerance", "boundary_tolerance"].includes(variant)) return "tolerance";
+  if (typeof episode.trajectory_is_tolerance === "boolean") {
+    return episode.trajectory_is_tolerance ? "tolerance" : "nominal";
+  }
+  if (dataset.source_type === "benchmark") {
+    return (episode.tolerance_mode || dataset.tolerance_mode || "off") === "off" ? "nominal" : "tolerance";
+  }
+  // Legacy nominal manifests predate execution flags; labels do not imply release.
+  return "nominal";
+}
+
+function filteredEpisodes(dataset) {
+  return (dataset?.episodes || []).filter(episode => (
+    state.toleranceFilter === "all" || episodeExecutionType(episode, dataset) === state.toleranceFilter
+  ));
+}
+
+function clearEpisode() {
+  state.episodeRequest += 1;
+  pauseVideos();
+  state.episode = null;
+  state.payload = null;
+  state.frames = [];
+  state.annotations = [];
+  state.chartCache = null;
+  mainVideo.removeAttribute("src");
+  wristVideo.removeAttribute("src");
+  mainVideo.load(); wristVideo.load();
+  $("#content").classList.add("hidden");
+  $("#emptyState").classList.remove("hidden");
+  $("#emptyState h2").textContent = "没有符合筛选条件的 episode";
+  $("#emptyState p").textContent = "切换执行类型或选择其他数据集。";
+  $("#sceneName").textContent = state.dataset?.scene || "NO DATASET";
+  $("#taskName").textContent = state.dataset?.display_name || "选择一个数据集";
+  $("#instructionText").textContent = "没有符合筛选条件的 episode";
+  ["#seedValue", "#frameCountValue", "#resultValue"].forEach(selector => {
+    $(selector).textContent = "—";
+    $(selector).classList.remove("success");
+  });
+  const url = new URL(location.href);
+  url.searchParams.delete("episode");
+  if (state.dataset) {
+    url.searchParams.set("dataset", state.dataset.relative_path);
+    url.searchParams.set("source", state.dataset.source_type || "dataset");
+  }
+  history.replaceState(null, "", url);
+}
+
+async function selectToleranceFilter(filter) {
+  state.toleranceFilter = filter;
+  const url = new URL(location.href);
+  if (filter === "all") url.searchParams.delete("execution");
+  else url.searchParams.set("execution", filter);
+  history.replaceState(null, "", url);
+  renderFolderList();
+  renderDatasetList();
+  renderEpisodeList();
+  if (state.episode && filteredEpisodes(state.dataset).includes(state.episode)) return;
+  const current = state.datasets.indexOf(state.dataset);
+  const index = filteredEpisodes(state.dataset).length ? current : state.datasets.findIndex(dataset => (
+    folderForDataset(dataset) === state.folder && filteredEpisodes(dataset).length
+  ));
+  if (index >= 0) await selectDataset(index);
+  else { clearEpisode(); renderEpisodeList(); }
 }
 
 function folderDetails(key) {
@@ -255,19 +329,37 @@ function folderDetails(key) {
 
 function datasetFolders() {
   const folders = new Map();
+  const directoryTimes = new Map();
   state.datasets.forEach(dataset => {
     const name = folderForDataset(dataset);
     const entry = folders.get(name) || {
       name, ...folderDetails(name), datasets: 0, episodes: 0,
     };
+    const parts = entry.path.split("/").filter(Boolean);
+    let sourceTime = 0;
+    parts.forEach((_, index) => {
+      const prefix = parts.slice(0, index + 1).join("/");
+      const value = Number(dataset.directory_times?.[prefix]) || 0;
+      const key = `${entry.source}:${prefix}`;
+      directoryTimes.set(key, Math.max(directoryTimes.get(key) || 0, value));
+      sourceTime = Math.max(sourceTime, value);
+    });
+    directoryTimes.set(entry.source, Math.max(directoryTimes.get(entry.source) || 0, sourceTime));
     entry.datasets += 1;
-    entry.episodes += Number(dataset.episode_count || 0);
+    entry.episodes += filteredEpisodes(dataset).length;
     folders.set(name, entry);
   });
-  return [...folders.values()].sort((a, b) => (
-    a.source.localeCompare(b.source)
-    || b.path.localeCompare(a.path, undefined, {numeric: true})
-  ));
+  return [...folders.values()].sort((a, b) => {
+    const left = [a.source, ...a.path.split("/").filter(Boolean)];
+    const right = [b.source, ...b.path.split("/").filter(Boolean)];
+    for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+      if (left[index] === right[index]) continue;
+      const key = (parts) => index === 0 ? parts[0] : `${parts[0]}:${parts.slice(1, index + 1).join("/")}`;
+      return (directoryTimes.get(key(right)) || 0) - (directoryTimes.get(key(left)) || 0)
+        || right[index].localeCompare(left[index], undefined, {numeric: true});
+    }
+    return left.length - right.length;
+  });
 }
 
 function renderFolderList() {
@@ -325,7 +417,7 @@ function renderDatasetList() {
     const robotNames = {panda: "Franka", ur5e: "UR5e", xarm7: "xArm7"};
     const robot = robotNames[dataset.robot] || dataset.robot;
     const source = dataset.source_type === "benchmark" ? "rollout" : "dataset";
-    const count = `${dataset.episode_count} episode${dataset.episode_count === 1 ? "" : "s"}`;
+    const count = `${filteredEpisodes(dataset).length} / ${dataset.episode_count} episodes`;
     button.querySelector("strong").textContent = title;
     button.querySelector("strong").title = title;
     button.querySelector("span").textContent = `${robot} ${source} · ${count}`
@@ -339,26 +431,29 @@ function renderDatasetList() {
 
 async function selectDataset(index, requestedEpisode = null) {
   state.dataset = state.datasets[index];
+  clearEpisode();
   state.folder = folderForDataset(state.dataset);
   renderFolderList();
   renderDatasetList();
   renderEpisodeList();
-  const episodes = state.dataset.episodes || [];
+  const episodes = filteredEpisodes(state.dataset);
   if (!episodes.length) return;
-  const episodeIndex = Math.max(0, episodes.findIndex(item => item.path === requestedEpisode));
-  await selectEpisode(episodeIndex);
+  const episode = episodes.find(item => item.path === requestedEpisode) || episodes[0];
+  await selectEpisode(state.dataset.episodes.indexOf(episode));
 }
 
 function renderEpisodeList() {
   const container = $("#episodeList");
   container.innerHTML = "";
-  const episodes = state.dataset?.episodes || [];
+  const episodes = filteredEpisodes(state.dataset);
   $("#episodeCount").textContent = episodes.length;
-  episodes.forEach((episode, index) => {
+  episodes.forEach(episode => {
+    const index = state.dataset.episodes.indexOf(episode);
     const button = document.createElement("button");
     button.className = `episode-item${state.episode === episode ? " active" : ""}`;
     const status = episode.success ? "success" : "";
-    button.innerHTML = `<span class="episode-number">${String(index).padStart(2,"0")}</span><span class="episode-copy"><strong>seed ${episode.seed}</strong><span>${episode.frames} frames</span></span><i class="episode-result ${status}"></i>`;
+    const execution = episodeExecutionType(episode, state.dataset) === "tolerance" ? "容差" : "无容差";
+    button.innerHTML = `<span class="episode-number">${String(index).padStart(2,"0")}</span><span class="episode-copy"><strong>seed ${episode.seed}</strong><span>${episode.frames} frames · ${execution}</span></span><i class="episode-result ${status}"></i>`;
     button.addEventListener("click", () => selectEpisode(index));
     container.appendChild(button);
   });
@@ -366,6 +461,7 @@ function renderEpisodeList() {
 
 async function selectEpisode(index) {
   pauseVideos();
+  const request = ++state.episodeRequest;
   state.episode = state.dataset.episodes[index];
   renderEpisodeList();
   try {
@@ -374,7 +470,9 @@ async function selectEpisode(index) {
       dataset: state.dataset.relative_path,
       episode: state.episode.path,
     });
-    state.payload = await fetchJSON(`/api/episode?${query}`);
+    const payload = await fetchJSON(`/api/episode?${query}`);
+    if (request !== state.episodeRequest) return;
+    state.payload = payload;
     state.frames = state.payload.trajectory || [];
     state.annotations = state.payload.stage_annotations || [];
     state.frameIndex = 0;
@@ -392,7 +490,7 @@ async function selectEpisode(index) {
     url.searchParams.set("episode", state.episode.path);
     url.searchParams.set("source", state.dataset.source_type || "dataset");
     history.replaceState(null, "", url);
-  } catch (error) { showError(error.message); }
+  } catch (error) { if (request === state.episodeRequest) showError(error.message); }
 }
 
 function configureVideos() {
@@ -775,6 +873,7 @@ function drawCharts() {
 
 $("#playButton").addEventListener("click",togglePlayback);
 $("#folderSelect").addEventListener("change", event => selectFolder(event.target.value));
+$("#toleranceFilter").addEventListener("change", event => selectToleranceFilter(event.target.value));
 mainVideo.addEventListener("ended",pauseVideos);
 $("#timeline").addEventListener("input", event => {
   const time=Number(event.target.value);mainVideo.currentTime=time;wristVideo.currentTime=time;updateFrame(videoFrameIndex(time),true);

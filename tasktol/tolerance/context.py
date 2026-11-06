@@ -77,7 +77,7 @@ _LONG_TASK_SUBTASK_STAGE_ROTATION_MASKS = {
 
 _LONG_TASK_SUBTASK_INDEX_STAGE_ROTATION_MASKS = {
     (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, 0): (
-        (0, 1, 1), (1, 1, 1),
+        (0, 1, 1), (0, 0, 1),
     ),
     (ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK, 1): (
         (1, 1, 1), (1, 1, 1),

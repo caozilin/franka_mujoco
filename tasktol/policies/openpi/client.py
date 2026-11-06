@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,9 @@ class OpenPIClientConfig:
     port: int = 8000
     api_key: str | None = None
     action_key: str = "actions"
+    connect_timeout: float | None = None
+    request_timeout: float | None = None
+    sampling_seed: int | None = None
 
 
 class OpenPIWebsocketPolicy:
@@ -31,13 +35,25 @@ class OpenPIWebsocketPolicy:
             host=config.host,
             port=config.port,
             api_key=config.api_key,
+            connect_timeout=config.connect_timeout,
+            request_timeout=config.request_timeout,
         )
+        self._inference_index = 0
+        if config.sampling_seed is not None and self.server_metadata.get("tasktol_sampling", {}).get("version") != 1:
+            self.close()
+            raise RuntimeError("OpenPI server lacks deterministic TaskTol sampling protocol v1; update OpenPI")
 
     @property
     def server_metadata(self) -> dict[str, Any]:
         return dict(self._client.get_server_metadata())
 
     def infer(self, observation: dict[str, Any]) -> dict[str, Any]:
+        if self.config.sampling_seed is not None:
+            digest = hashlib.blake2s(
+                f"{self.config.sampling_seed}:{self._inference_index}".encode(), digest_size=4,
+            ).digest()
+            observation = dict(observation, _tasktol_sampling_seed=int.from_bytes(digest, "little"))
+            self._inference_index += 1
         response = self._client.infer(observation)
         if self.config.action_key not in response:
             raise KeyError(
@@ -72,6 +88,7 @@ class OpenPIWebsocketPolicy:
         return result
 
     def reset(self) -> None:
+        self._inference_index = 0
         self._client.reset()
 
     def close(self) -> None:

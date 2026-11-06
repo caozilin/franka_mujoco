@@ -19,7 +19,6 @@ from ..simulation.robots import get_robot_spec
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import TOLERANCE_MODE_DATASET_ORACLE
 from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
-from ..tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from .catalog import benchmark_seed_plan, resolve_dataset_task
 from .environment import BenchmarkEnvironmentConfig, MuJoCoVLABenchmarkEnvironment
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
@@ -114,22 +113,8 @@ def _preset_actions(
     executor.start(task_id, scene, environment.data, position, rotation,
                    episode_seed=environment.case.seed)
     result: list[PolicyStep] = []
-    previous = ManipulationPhase.PREGRASP
-    for index, action in enumerate(executor.actions):
-        phase = scripted_manipulation_phase(
-            action.phase,
-            action.gripper_closed,
-            previous,
-            has_future_grasp=any(
-                future.gripper_closed
-                for future in executor.actions[index + 1:]
-            ),
-        )
-        result.append(PolicyStep(
-            np.asarray(action.value, dtype=float),
-            phase_override=phase.key,
-        ))
-        previous = phase
+    for action in executor.actions:
+        result.append(PolicyStep(np.asarray(action.value, dtype=float)))
     return tuple(result)
 
 

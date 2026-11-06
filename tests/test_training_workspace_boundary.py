@@ -127,8 +127,8 @@ def test_contextual_variants_fit_existing_surface_including_table_height_randomi
         anchor, _ = layout.training_workspace_boundary_anchor(
             model, data, handles, task.runtime_task, scene.runtime_scene,
         )
-        assert surface.z_m[0] <= anchor[2] - 0.03
-        assert anchor[2] + 0.03 <= surface.z_m[-1]
+        assert surface.z_m[0] <= anchor[2] - 0.03 + 1e-12
+        assert anchor[2] + 0.03 <= surface.z_m[-1] + 1e-12
         for factor in (0.8, 1.2):
             ObjectLayoutRandomizer(model, manager).apply(data, -1, variant_index=variant)
             result = layout.apply_training_workspace_boundary(

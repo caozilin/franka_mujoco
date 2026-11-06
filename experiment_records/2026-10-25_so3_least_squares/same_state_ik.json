@@ -1,0 +1,795 @@
+{
+  "physics_steps": 0,
+  "minimum_nominal_closing_angle_deg": 45.05593009762533,
+  "initial_q": [
+    1.4034110250946517,
+    -1.5967734988613735,
+    -0.944009790809102,
+    -2.240062029593181,
+    -0.243582701627223,
+    1.3683671973343807,
+    -1.1973073774222796
+  ],
+  "examples": [
+    {
+      "latest_upper_y_deg": 30.0,
+      "modes": {
+        "legacy": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.073230805260615,
+          "latest_violation_deg": 3.2054157959173107e-10,
+          "effective_upper_deg": [
+            0.0,
+            29.999999999999996,
+            0.0
+          ],
+          "q": [
+            1.3667027397300244,
+            -1.615141233694219,
+            -0.9507809626077266,
+            -2.272827913865842,
+            -0.23606200576487957,
+            1.4197221758408467,
+            -1.1641142278948733
+          ],
+          "command_coordinates_deg": [
+            -3.2054157959173107e-10,
+            27.99981920902741,
+            -4.475618199759194e-11
+          ],
+          "preprocessing": null
+        },
+        "direct_latest": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.073230805260615,
+          "latest_violation_deg": 3.2054157959173107e-10,
+          "effective_upper_deg": [
+            0.0,
+            29.999999999999996,
+            0.0
+          ],
+          "q": [
+            1.3667027397300244,
+            -1.615141233694219,
+            -0.9507809626077266,
+            -2.272827913865842,
+            -0.23606200576487957,
+            1.4197221758408467,
+            -1.1641142278948733
+          ],
+          "command_coordinates_deg": [
+            -3.2054157959173107e-10,
+            27.99981920902741,
+            -4.475618199759194e-11
+          ],
+          "preprocessing": null
+        },
+        "coordinate": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.073230622096961,
+          "latest_violation_deg": 2.3579973983054472e-09,
+          "effective_upper_deg": [
+            0.0,
+            29.999999999999996,
+            0.0
+          ],
+          "q": [
+            1.3667027415011501,
+            -1.6151412390224935,
+            -0.9507809586814194,
+            -2.2728279157873903,
+            -0.2360620134647667,
+            1.419722176729097,
+            -1.1641142297984521
+          ],
+          "command_coordinates_deg": [
+            -2.3579973983054472e-09,
+            27.999818622153814,
+            -3.1668059281180577e-10
+          ],
+          "preprocessing": null
+        },
+        "so3": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.073230805260615,
+          "latest_violation_deg": 3.2054157959173107e-10,
+          "effective_upper_deg": [
+            0.0,
+            29.999999999999996,
+            0.0
+          ],
+          "q": [
+            1.3667027397300244,
+            -1.615141233694219,
+            -0.9507809626077266,
+            -2.272827913865842,
+            -0.23606200576487957,
+            1.4197221758408467,
+            -1.1641142278948733
+          ],
+          "command_coordinates_deg": [
+            -3.2054157959173107e-10,
+            27.99981920902741,
+            -4.475618199759194e-11
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.5235987755982988,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.5235987755982988,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.5200552185649748,
+              0.0
+            ],
+            "witness_angle_rad": 0.08613834140897937,
+            "expansion_rad": 0.0,
+            "status": "latest_compatible",
+            "latest_compatible": true,
+            "incompatibility_proven": false,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.6364510001048984,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.0,
+            "expansion_objective": "l1",
+            "objective_value": 0.0,
+            "optimization_starts": 0
+          }
+        },
+        "so3_l2": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.073230805260615,
+          "latest_violation_deg": 3.2054157959173107e-10,
+          "effective_upper_deg": [
+            0.0,
+            29.999999999999996,
+            0.0
+          ],
+          "q": [
+            1.3667027397300244,
+            -1.615141233694219,
+            -0.9507809626077266,
+            -2.272827913865842,
+            -0.23606200576487957,
+            1.4197221758408467,
+            -1.1641142278948733
+          ],
+          "command_coordinates_deg": [
+            -3.2054157959173107e-10,
+            27.99981920902741,
+            -4.475618199759194e-11
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.5235987755982988,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.5235987755982988,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.5200552185649748,
+              0.0
+            ],
+            "witness_angle_rad": 0.08613834140897937,
+            "expansion_rad": 0.0,
+            "status": "latest_compatible",
+            "latest_compatible": true,
+            "incompatibility_proven": false,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.4269829998975183,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.0,
+            "expansion_objective": "squared_l2",
+            "objective_value": 0.0,
+            "optimization_starts": 0
+          }
+        }
+      }
+    },
+    {
+      "latest_upper_y_deg": 25.0,
+      "modes": {
+        "legacy": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.0732307084920505,
+          "latest_violation_deg": 2.999818898792213,
+          "effective_upper_deg": [
+            0.0,
+            29.796969137526634,
+            0.0
+          ],
+          "q": [
+            1.3667027389841433,
+            -1.615141234208595,
+            -0.9507809610543388,
+            -2.2728279150147728,
+            -0.2360620082670382,
+            1.4197221769222774,
+            -1.1641142310228965
+          ],
+          "command_coordinates_deg": [
+            -1.334152555145829e-09,
+            27.999818898792213,
+            -1.9949857745206261e-10
+          ],
+          "preprocessing": null
+        },
+        "direct_latest": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.2440226203065095,
+          "latest_violation_deg": 5.577132346482891e-08,
+          "effective_upper_deg": [
+            0.0,
+            25.0,
+            0.0
+          ],
+          "q": [
+            1.3627945221645446,
+            -1.6255786350197914,
+            -0.934881885946179,
+            -2.284452854603056,
+            -0.2636370279775845,
+            1.4294502416660348,
+            -1.1896945416939058
+          ],
+          "command_coordinates_deg": [
+            -5.577132346482891e-08,
+            24.9999877370417,
+            -2.120258712943814e-08
+          ],
+          "preprocessing": null
+        },
+        "coordinate": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.1314294360844475,
+          "latest_violation_deg": 0.2969692960152103,
+          "effective_upper_deg": [
+            0.0,
+            25.296969137526634,
+            0.0
+          ],
+          "q": [
+            1.3631938842098037,
+            -1.6245116042765202,
+            -0.9364410969809027,
+            -2.2832588408121843,
+            -0.26090532129401106,
+            1.428457393355993,
+            -1.187175247329835
+          ],
+          "command_coordinates_deg": [
+            1.549646327458185e-07,
+            25.29696929601521,
+            -2.294639346380734e-07
+          ],
+          "preprocessing": null
+        },
+        "so3": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.2440226203065095,
+          "latest_violation_deg": 5.577132346482891e-08,
+          "effective_upper_deg": [
+            0.0,
+            25.0,
+            0.0
+          ],
+          "q": [
+            1.3627945221645446,
+            -1.6255786350197914,
+            -0.934881885946179,
+            -2.284452854603056,
+            -0.2636370279775845,
+            1.4294502416660348,
+            -1.1896945416939058
+          ],
+          "command_coordinates_deg": [
+            -5.577132346482891e-08,
+            24.9999877370417,
+            -2.120258712943814e-08
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.4363323129985824,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.4363323129985824,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.4363323129985824,
+              0.0
+            ],
+            "witness_angle_rad": 0.07407208105948511,
+            "expansion_rad": 0.0,
+            "status": "latest_compatible",
+            "latest_compatible": true,
+            "incompatibility_proven": false,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.40971999999328546,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.0,
+            "expansion_objective": "l1",
+            "objective_value": 0.0,
+            "optimization_starts": 0
+          }
+        },
+        "so3_l2": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.2440226203065095,
+          "latest_violation_deg": 5.577132346482891e-08,
+          "effective_upper_deg": [
+            0.0,
+            25.0,
+            0.0
+          ],
+          "q": [
+            1.3627945221645446,
+            -1.6255786350197914,
+            -0.934881885946179,
+            -2.284452854603056,
+            -0.2636370279775845,
+            1.4294502416660348,
+            -1.1896945416939058
+          ],
+          "command_coordinates_deg": [
+            -5.577132346482891e-08,
+            24.9999877370417,
+            -2.120258712943814e-08
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.4363323129985824,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.4363323129985824,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.4363323129985824,
+              0.0
+            ],
+            "witness_angle_rad": 0.07407208105948511,
+            "expansion_rad": 0.0,
+            "status": "latest_compatible",
+            "latest_compatible": true,
+            "incompatibility_proven": false,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.34733100005723827,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.0,
+            "expansion_objective": "squared_l2",
+            "objective_value": 0.0,
+            "optimization_starts": 0
+          }
+        }
+      }
+    },
+    {
+      "latest_upper_y_deg": 10.0,
+      "modes": {
+        "legacy": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.07323071023671,
+          "latest_violation_deg": 17.999818904352214,
+          "effective_upper_deg": [
+            0.0,
+            29.796969137526634,
+            0.0
+          ],
+          "q": [
+            1.366702739515865,
+            -1.6151412349095704,
+            -0.9507809609212653,
+            -2.272827914953531,
+            -0.2360620087057016,
+            1.419722176714756,
+            -1.1641142303125733
+          ],
+          "command_coordinates_deg": [
+            -1.3073160249255223e-09,
+            27.999818904352214,
+            -2.013220295463344e-10
+          ],
+          "preprocessing": null
+        },
+        "direct_latest": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 17.17582140159394,
+          "latest_violation_deg": 3.4610518902235196e-10,
+          "effective_upper_deg": [
+            0.0,
+            10.0,
+            0.0
+          ],
+          "q": [
+            1.3397944379419588,
+            -1.6892411388585982,
+            -0.8613557454058403,
+            -2.356092037948545,
+            -0.40228036353575153,
+            1.487198196811426,
+            -1.3134315974278217
+          ],
+          "command_coordinates_deg": [
+            1.9137680368520458e-10,
+            9.99999999842637,
+            -3.4610518902235196e-10
+          ],
+          "preprocessing": null
+        },
+        "coordinate": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.131429441410331,
+          "latest_violation_deg": 15.296969299094709,
+          "effective_upper_deg": [
+            0.0,
+            25.296969137526634,
+            0.0
+          ],
+          "q": [
+            1.3631938835796644,
+            -1.624511603543269,
+            -0.936441097247583,
+            -2.2832588408765537,
+            -0.2609053208051424,
+            1.4284573936529124,
+            -1.1871752480303988
+          ],
+          "command_coordinates_deg": [
+            1.5811291510098657e-07,
+            25.296969299094705,
+            -2.34324340357352e-07
+          ],
+          "preprocessing": null
+        },
+        "so3": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 7.794228636304218,
+          "latest_violation_deg": 9.971338371726931,
+          "effective_upper_deg": [
+            0.0,
+            19.971338374313305,
+            0.0
+          ],
+          "q": [
+            1.3556562652838684,
+            -1.6447790742853843,
+            -0.9090259476368189,
+            -2.3060595731096822,
+            -0.3099572359006414,
+            1.4472081788036328,
+            -1.2319243991936975
+          ],
+          "command_coordinates_deg": [
+            1.2033568927900322e-13,
+            19.97133837172693,
+            -1.7928783564646172e-13
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.17453292519943295,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness_angle_rad": 0.13603495231756663,
+            "expansion_rad": 0.17403268546222597,
+            "status": "expanded_analytic",
+            "latest_compatible": false,
+            "incompatibility_proven": true,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.6996519999802331,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.03028737560919408,
+            "expansion_objective": "l1",
+            "objective_value": 0.17403268546222597,
+            "optimization_starts": 0
+          }
+        },
+        "so3_l2": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 7.794228636304218,
+          "latest_violation_deg": 9.971338371726931,
+          "effective_upper_deg": [
+            0.0,
+            19.971338374313305,
+            0.0
+          ],
+          "q": [
+            1.3556562652838684,
+            -1.6447790742853843,
+            -0.9090259476368189,
+            -2.3060595731096822,
+            -0.3099572359006414,
+            1.4472081788036328,
+            -1.2319243991936975
+          ],
+          "command_coordinates_deg": [
+            1.2033568927900322e-13,
+            19.97133837172693,
+            -1.7928783564646172e-13
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.17453292519943295,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness_angle_rad": 0.13603495231756663,
+            "expansion_rad": 0.17403268546222597,
+            "status": "expanded_analytic",
+            "latest_compatible": false,
+            "incompatibility_proven": true,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.5159419999927195,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.03028737560919408,
+            "expansion_objective": "squared_l2",
+            "objective_value": 0.01514368780459704,
+            "optimization_starts": 0
+          }
+        }
+      }
+    },
+    {
+      "latest_upper_y_deg": 0.0,
+      "modes": {
+        "legacy": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 27.010695909756297,
+          "latest_violation_deg": 1.028027509288647e-10,
+          "effective_upper_deg": [
+            0.0,
+            29.796969137526634,
+            0.0
+          ],
+          "q": [
+            1.3222370732484483,
+            -1.742349848644446,
+            -0.8196165533004991,
+            -2.414578749834416,
+            -0.4957917345515488,
+            1.5326417135757329,
+            -1.3928212016984
+          ],
+          "command_coordinates_deg": [
+            5.874078693905065e-11,
+            7.082207459322035e-11,
+            -1.028027509288647e-10
+          ],
+          "preprocessing": null
+        },
+        "direct_latest": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 27.010695909756297,
+          "latest_violation_deg": 1.028027509288647e-10,
+          "effective_upper_deg": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "q": [
+            1.3222370732484483,
+            -1.742349848644446,
+            -0.8196165533004991,
+            -2.414578749834416,
+            -0.4957917345515488,
+            1.5326417135757329,
+            -1.3928212016984
+          ],
+          "command_coordinates_deg": [
+            5.874078693905065e-11,
+            7.082207459322035e-11,
+            -1.028027509288647e-10
+          ],
+          "preprocessing": null
+        },
+        "coordinate": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 4.131429425651644,
+          "latest_violation_deg": 25.296969289526835,
+          "effective_upper_deg": [
+            0.0,
+            25.296969137526634,
+            0.0
+          ],
+          "q": [
+            1.363193885660449,
+            -1.6245116060059062,
+            -0.9364410963855625,
+            -2.283258840666935,
+            -0.2609053224551535,
+            1.4284573926810462,
+            -1.1871752456912605
+          ],
+          "command_coordinates_deg": [
+            1.485851085413305e-07,
+            25.296969289526835,
+            -2.1993274410973038e-07
+          ],
+          "preprocessing": null
+        },
+        "so3": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 7.794228636304135,
+          "latest_violation_deg": 19.971338371727423,
+          "effective_upper_deg": [
+            0.0,
+            19.971338374313305,
+            0.0
+          ],
+          "q": [
+            1.355656265257272,
+            -1.6447790742522417,
+            -0.9090259476446777,
+            -2.306059573112181,
+            -0.30995723587692153,
+            1.4472081788155082,
+            -1.2319243992246072
+          ],
+          "command_coordinates_deg": [
+            4.769610955199745e-13,
+            19.971338371727423,
+            -6.73625068833804e-13
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.0,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness_angle_rad": 0.13603495231756663,
+            "expansion_rad": 0.3485656106616589,
+            "status": "expanded_analytic",
+            "latest_compatible": false,
+            "incompatibility_proven": true,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.4934690000482078,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.1214979849359352,
+            "expansion_objective": "l1",
+            "objective_value": 0.3485656106616589,
+            "optimization_starts": 0
+          }
+        },
+        "so3_l2": {
+          "feasible": true,
+          "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+          "actual_fk_step_deg": 7.794228636304135,
+          "latest_violation_deg": 19.971338371727423,
+          "effective_upper_deg": [
+            0.0,
+            19.971338374313305,
+            0.0
+          ],
+          "q": [
+            1.355656265257272,
+            -1.6447790742522417,
+            -0.9090259476446777,
+            -2.306059573112181,
+            -0.30995723587692153,
+            1.4472081788155082,
+            -1.2319243992246072
+          ],
+          "command_coordinates_deg": [
+            4.769610955199745e-13,
+            19.971338371727423,
+            -6.73625068833804e-13
+          ],
+          "preprocessing": {
+            "lower": [
+              0.0,
+              -0.0,
+              0.0
+            ],
+            "upper": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness": [
+              0.0,
+              0.3485656106616589,
+              0.0
+            ],
+            "witness_angle_rad": 0.13603495231756663,
+            "expansion_rad": 0.3485656106616589,
+            "status": "expanded_analytic",
+            "latest_compatible": false,
+            "incompatibility_proven": true,
+            "global_minimum_proven": true,
+            "elapsed_ms": 0.4841410000153701,
+            "dimension": 1,
+            "certificate_nodes": 0,
+            "secondary_rule": "among verified candidates: minimum carry-coordinate squared distance, then lexicographic",
+            "expansion_squared_rad2": 0.1214979849359352,
+            "expansion_objective": "squared_l2",
+            "objective_value": 0.0607489924679676,
+            "optimization_starts": 0
+          }
+        }
+      }
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import json
 import math
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_full_tolerance_success import TASK_IDS, selected_task_ids
 
 

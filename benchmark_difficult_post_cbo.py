@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from tasktol.tolerance.labeling import SEARCH_SOLUTION_LABEL_POLICY, label_from_observation
 from benchmark_difficult_seed_screen import OUTPUT as SOURCE
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV

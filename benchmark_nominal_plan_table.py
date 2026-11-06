@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from tasktol.counterfactual.runner import CounterfactualTrialSpec, run_counterfactual_trial, _setup_trial
 from tasktol.geometry import rotation_vector

@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_sequential_continuous_t1_60 import (
     audit_stage, pair_coordinates, peak_annotation, stage_design,
 )

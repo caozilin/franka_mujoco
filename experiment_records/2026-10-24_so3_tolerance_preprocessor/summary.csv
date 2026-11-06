@@ -1,0 +1,9 @@
+kind,mode,episodes,finished,task_success,frames,stable_frames,rejected_frames,independent_accepted_frames,independent_published_over_budget,candidate_over_budget,zero_boundary_expansion_frames,latest_zero_expansion_frames,latest_satisfied_accepted_frames,unresolved_or_empty_frames,mask_changes,action_component_assumption_violations,nominal_reference_over_budget_frames,acceptance_rate,maximum_accepted_fk_step_deg,wall_over_100ms_frames,core_ms,preprocessing_ms,maximum_effective_expansion_sum_deg,recovered_events,censored_recovery_events
+empty,baseline,12,12,,377,377,0,377,8,0,327,0,327,0,0,0,0,1.0,30.101202323548023,0,,,29.9612389808421,30,10
+empty,coordinate,12,12,,377,377,0,377,0,0,324,0,324,0,0,0,0,1.0,7.521316720320724,0,,,33.329404445391454,36,10
+empty,so3_monitor,12,12,,377,377,0,377,2,2,349,349,349,0,0,0,0,1.0,8.210207190849513,0,,,31.820968037906102,38,4
+empty,so3_reject,12,11,,338,338,3,335,0,3,310,310,310,0,0,0,0,0.9911242603550295,7.794242872601331,0,,,31.820968037906102,33,4
+tasks,baseline,24,24,23,5979,4923,0,4923,13,0,4853,0,4854,0,0,0,0,1.0,10.126844397261264,122,,,6.091615235822662,403,69
+tasks,coordinate,24,24,23,5979,4923,0,4923,0,0,4855,0,4856,0,0,0,0,1.0,6.607923971355363,32,,,5.624958439714847,429,41
+tasks,so3_monitor,24,24,23,5979,4923,0,4923,1,1,4913,4913,4914,0,0,0,0,1.0,7.795311419320568,34,,,2.3924255617414723,461,3
+tasks,so3_reject,24,23,23,5769,4777,3,4774,0,3,4766,4766,4767,0,0,0,0,0.9993719907891983,7.794270698899992,27,,,2.3924255617414723,458,4

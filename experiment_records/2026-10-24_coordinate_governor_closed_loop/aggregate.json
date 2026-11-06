@@ -1,0 +1,122 @@
+{
+  "configuration": {
+    "version": 3,
+    "budget_deg": 4.5,
+    "seeds": 3,
+    "modes": [
+      "raw",
+      "ema",
+      "governed"
+    ],
+    "protocol": "carry-relative fixed-XYZ per-axis; stage eligibility fixed; 20 iterations / 95 ms",
+    "tolerance_frame_mode": "realtime_nominal",
+    "control_hz": 10,
+    "patterns": [
+      "collapse",
+      "square",
+      "noise"
+    ],
+    "task_ids": [
+      "adjust_cylindrical_bottle",
+      "adjust_rectangular_bottle",
+      "geometry_region_box_lying",
+      "round_handle_pot_pear_sequence"
+    ],
+    "maximum_iterations": 20,
+    "maximum_cpu_time_s": 0.095,
+    "objective": {
+      "delta_q_squared_weight": 1.0,
+      "ema_release_loss_weight": 10.0,
+      "conditioning_weight": 0.0
+    },
+    "initialization_frames_per_stable_stage": 3
+  },
+  "aggregates": [
+    {
+      "group": "empty",
+      "mode": "raw",
+      "episodes": 10,
+      "finished": 10,
+      "task_success": 0,
+      "accepted_frames": 337,
+      "rejected_frames": 0,
+      "all_rejected_frames": 0,
+      "accepted_max_extra_deg": 30.000000001950657,
+      "accepted_violation_frames": 7,
+      "corrected_boundary_frames": 0
+    },
+    {
+      "group": "empty",
+      "mode": "ema",
+      "episodes": 10,
+      "finished": 10,
+      "task_success": 0,
+      "accepted_frames": 337,
+      "rejected_frames": 0,
+      "all_rejected_frames": 0,
+      "accepted_max_extra_deg": 30.000000001950657,
+      "accepted_violation_frames": 7,
+      "corrected_boundary_frames": 0
+    },
+    {
+      "group": "empty",
+      "mode": "governed",
+      "episodes": 10,
+      "finished": 10,
+      "task_success": 0,
+      "accepted_frames": 337,
+      "rejected_frames": 0,
+      "all_rejected_frames": 0,
+      "accepted_max_extra_deg": 4.500000042830569,
+      "accepted_violation_frames": 0,
+      "corrected_boundary_frames": 47
+    },
+    {
+      "group": "task",
+      "mode": "raw",
+      "episodes": 36,
+      "finished": 36,
+      "task_success": 35,
+      "accepted_frames": 7303,
+      "rejected_frames": 0,
+      "all_rejected_frames": 0,
+      "accepted_max_extra_deg": 10.125210289062101,
+      "accepted_violation_frames": 96,
+      "corrected_boundary_frames": 0
+    },
+    {
+      "group": "task",
+      "mode": "ema",
+      "episodes": 36,
+      "finished": 36,
+      "task_success": 35,
+      "accepted_frames": 7302,
+      "rejected_frames": 1,
+      "all_rejected_frames": 1,
+      "accepted_max_extra_deg": 10.125210289062101,
+      "accepted_violation_frames": 104,
+      "corrected_boundary_frames": 0
+    },
+    {
+      "group": "task",
+      "mode": "governed",
+      "episodes": 36,
+      "finished": 36,
+      "task_success": 35,
+      "accepted_frames": 7305,
+      "rejected_frames": 0,
+      "all_rejected_frames": 0,
+      "accepted_max_extra_deg": 4.50000024189584,
+      "accepted_violation_frames": 0,
+      "corrected_boundary_frames": 95
+    }
+  ],
+  "audit_maxima": {
+    "frame_error_deg": 9.957443626060401e-14,
+    "carry_error_deg": 1.4590619316565534e-13,
+    "boundary_error_deg": 0.0,
+    "accepted_box_violation_deg": 1.2054953635536406e-06
+  },
+  "governed_audited_frames": 7642,
+  "governed_all_publishable_frames": 9226
+}

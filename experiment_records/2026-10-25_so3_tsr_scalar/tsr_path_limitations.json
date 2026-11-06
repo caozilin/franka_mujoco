@@ -1,0 +1,97 @@
+{
+  "cases": [
+    {
+      "mask": [
+        false,
+        true,
+        true
+      ],
+      "b_deg": [
+        -7.65871351984348,
+        -30.4691111991602,
+        -18.331223329368473
+      ],
+      "lower_deg": [
+        -0.0,
+        -6.229644004834527,
+        -1.8790781823166092
+      ],
+      "upper_deg": [
+        0.0,
+        17.118956136024664,
+        8.184217685007937
+      ],
+      "path_dense_minimum_deg": 7.837902816798489,
+      "dense_samples": 10001,
+      "joint_witness_deg": [
+        0.0,
+        -27.429052141214516,
+        -19.46710142285827
+      ],
+      "joint_witness_angle_deg": 7.794228634059691,
+      "note": "Dense path scan is numerical evidence, not a continuous minimum certificate."
+    },
+    {
+      "mask": [
+        false,
+        true,
+        true
+      ],
+      "b_deg": [
+        7.916199112926247,
+        26.130568229413953,
+        -4.465963194601185
+      ],
+      "lower_deg": [
+        -0.0,
+        -16.98609512893024,
+        -10.757830867984378
+      ],
+      "upper_deg": [
+        0.0,
+        16.432824477872323,
+        7.970126988507887
+      ],
+      "path_dense_minimum_deg": 7.916199112926247,
+      "dense_samples": 10001,
+      "joint_witness_deg": [
+        0.0,
+        23.130232518404725,
+        -7.770618540589471
+      ],
+      "joint_witness_angle_deg": 7.794228634072553,
+      "note": "Dense path scan is numerical evidence, not a continuous minimum certificate."
+    },
+    {
+      "mask": [
+        false,
+        true,
+        true
+      ],
+      "b_deg": [
+        -8.336029280588114,
+        30.038734669458133,
+        21.409611224706556
+      ],
+      "lower_deg": [
+        -0.0,
+        -4.284875460123683,
+        -17.33537572861713
+      ],
+      "upper_deg": [
+        0.0,
+        16.337570278876818,
+        15.344566226706933
+      ],
+      "path_dense_minimum_deg": 8.344710493268082,
+      "dense_samples": 10001,
+      "joint_witness_deg": [
+        0.0,
+        27.86689098251056,
+        23.75810792826436
+      ],
+      "joint_witness_angle_deg": 7.794228634060042,
+      "note": "Dense path scan is numerical evidence, not a continuous minimum certificate."
+    }
+  ]
+}

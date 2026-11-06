@@ -33,6 +33,42 @@ def test_release_to_pregrasp_advances_subtask() -> None:
     assert observation.subtask_index == 1
 
 
+def test_preset_release_waits_for_live_successor_without_phantom_tail_subtask():
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    opened = np.array((.040, .040))
+    held = np.array((.030, .030))
+    classifier.update(opened, False, semantic_subtask_index=0)
+    classifier.update(opened, True, semantic_subtask_index=0)
+    for _ in range(3):
+        classifier.update(held, True, semantic_subtask_index=0)
+    for _ in range(8):
+        observation = classifier.update(opened, False, semantic_subtask_index=0)
+        assert observation.phase is ManipulationPhase.RELEASE
+        assert observation.subtask_index == 0
+        assert not observation.subtask_changed
+    observation = classifier.update(opened, False, semantic_subtask_index=1)
+    assert observation.phase is ManipulationPhase.PREGRASP
+    assert observation.subtask_index == 1
+    assert observation.subtask_changed
+    assert not classifier.update(opened, False, semantic_subtask_index=1).subtask_changed
+
+
+def test_live_boundary_during_opening_preserves_release_protection():
+    classifier = PhaseClassifier(load_scene_model("Blocks"))
+    classifier.update(np.array((.040, .040)), False, semantic_subtask_index=0)
+    classifier.update(np.array((.040, .040)), True, semantic_subtask_index=0)
+    for _ in range(3):
+        classifier.update(np.array((.020, .020)), True, semantic_subtask_index=0)
+    classifier.update(np.array((.020, .020)), False, semantic_subtask_index=0)
+    observation = classifier.update(np.array((.030, .030)), False, semantic_subtask_index=1)
+    assert observation.phase is ManipulationPhase.RELEASE
+    assert observation.subtask_changed
+    for _ in range(3):
+        observation = classifier.update(np.array((.040, .040)), False, semantic_subtask_index=1)
+    assert observation.phase is ManipulationPhase.PREGRASP
+    assert not observation.subtask_changed
+
+
 def test_terminal_release_override_does_not_start_a_false_subtask() -> None:
     classifier = PhaseClassifier(load_scene_model("Blocks"))
     classifier.update(np.array((0.040, 0.040)), False)

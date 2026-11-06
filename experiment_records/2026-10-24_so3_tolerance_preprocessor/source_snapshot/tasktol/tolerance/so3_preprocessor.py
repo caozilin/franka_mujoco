@@ -1,0 +1,316 @@
+"""Small, independently verified SO(3) tolerance-box preprocessor.
+
+No joint variables or robot objective are used here. Zero/one dimensional
+problems are analytic; multi-axis minimum expansion is a local approximation.
+An interval upper bound certifies incompatibility before any box is expanded.
+Unresolved searches fail closed and are distinguished from proven emptiness.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import heapq
+import itertools
+import time
+
+import numpy as np
+from scipy.optimize import minimize
+from scipy.spatial.transform import Rotation
+
+from ..geometry import fixed_xyz_rotation_angles
+
+
+@dataclass(frozen=True)
+class SO3PreprocessorSettings:
+    maximum_step_rad: float = float(np.sqrt(3.) * np.radians(4.5))
+    semantic_lower: tuple[float, float, float] = tuple(-np.radians((30., 30., 30.)))
+    semantic_upper: tuple[float, float, float] = tuple(np.radians((30., 30., 30.)))
+    acceptance_mode: str = 'monitor'
+    max_iterations: int = 30
+    certificate_nodes: int = 256
+    verification_tolerance_rad: float = 1.e-8
+    publication_tolerance_rad: float = 1.e-6
+
+    def __post_init__(self):
+        lo, hi = np.array(self.semantic_lower), np.array(self.semantic_upper)
+        if (lo.shape != (3,) or hi.shape != (3,) or not np.all(np.isfinite([lo, hi]))
+                or np.any(lo > 0.) or np.any(hi < 0.) or np.any(lo >= hi)
+                or np.any(abs(lo[[0, 2]]) >= np.pi) or np.any(abs(hi[[0, 2]]) >= np.pi)
+                or abs(lo[1]) >= np.pi/2 or abs(hi[1]) >= np.pi/2):
+            raise ValueError('Semantic bounds must contain zero on a nonsingular local XYZ branch')
+        if not np.isfinite(self.maximum_step_rad) or not 0. < self.maximum_step_rad < np.pi:
+            raise ValueError('SO(3) step budget must be in (0, pi)')
+        if self.acceptance_mode not in ('monitor', 'reject'):
+            raise ValueError('SO(3) acceptance mode must be monitor or reject')
+        if self.max_iterations < 1 or self.certificate_nodes < 1:
+            raise ValueError('Search limits must be positive')
+        if not 0. < self.verification_tolerance_rad < 1.e-3:
+            raise ValueError('Invalid SO(3) verification tolerance')
+        if not 0. < self.publication_tolerance_rad < 1.e-3:
+            raise ValueError('Invalid FK publication tolerance')
+
+
+@dataclass(frozen=True)
+class SO3BoxResult:
+    lower: np.ndarray
+    upper: np.ndarray
+    witness: np.ndarray | None
+    witness_angle_rad: float | None
+    expansion_rad: float | None
+    status: str
+    latest_compatible: bool | None
+    incompatibility_proven: bool
+    global_minimum_proven: bool
+    elapsed_ms: float
+    dimension: int
+    certificate_nodes: int = 0
+    secondary_rule: str = 'among verified candidates: minimum carry-coordinate squared distance, then lexicographic'
+
+    @property
+    def usable(self):
+        return self.witness is not None
+
+    def as_dict(self):
+        return {name: value.tolist() if isinstance(value, np.ndarray) else value
+                for name, value in self.__dict__.items()}
+
+
+def rotation_distance(a, b):
+    """Principal SO(3) angle, stable at zero/pi and quaternion-sign invariant."""
+    q = Rotation.from_matrix(np.asarray(a) @ np.asarray(b).T).as_quat()
+    return float(2.*np.arctan2(np.linalg.norm(q[:3]), abs(q[3])))
+
+
+def _quat_and_jac(e):
+    """Scalar-first quaternion of Rz Ry Rx and its exact 4x3 derivative."""
+    x, y, z = e / 2.
+    a, b, c = np.cos((x, y, z))
+    d, f, g = np.sin((x, y, z))
+    q = np.array((a*b*c+d*f*g, d*b*c-a*f*g, a*f*c+d*b*g, a*b*g-d*f*c))
+    jac = .5*np.array((
+        (-d*b*c+a*f*g, -a*f*c+d*b*g, -a*b*g+d*f*c),
+        (a*b*c+d*f*g, -d*f*c-a*b*g, -d*b*g-a*f*c),
+        (-d*f*c+a*b*g, a*b*c-d*f*g, -a*f*g+d*b*c),
+        (-d*b*g-a*f*c, -a*f*g-d*b*c, a*b*c+d*f*g),
+    ))
+    return q, jac
+
+
+def _intervals(a, b, lower, upper, threshold):
+    radius = float(np.hypot(a, b))
+    if radius < threshold - 2.e-15:
+        return []
+    halfwidth = 2.*np.arccos(np.clip(threshold / max(radius, 1.e-300), -1., 1.))
+    center = 2.*np.arctan2(b, a)
+    result = []
+    for k in range(-3, 4):
+        left, right = max(lower, center+2*k*np.pi-halfwidth), min(upper, center+2*k*np.pi+halfwidth)
+        if left <= right + 2.e-14:
+            result.append((left, max(left, right)))
+    return result
+
+
+def preprocess_so3_box(previous_rotation, reference_rotation, frame, carried_coordinates,
+                       lower, upper, eligible, settings=SO3PreprocessorSettings()):
+    started = time.perf_counter()
+    previous, reference, frame = (np.asarray(v, dtype=float) for v in
+                                   (previous_rotation, reference_rotation, frame))
+    for r in (previous, reference, frame):
+        if (r.shape != (3, 3) or not np.all(np.isfinite(r))
+                or not np.allclose(r.T@r, np.eye(3), atol=1.e-6) or np.linalg.det(r) < 0.):
+            raise ValueError('Expected proper finite rotation matrices')
+    lower, upper, carry = (np.asarray(v, dtype=float).copy() for v in (lower, upper, carried_coordinates))
+    eligible = np.asarray(eligible, dtype=bool)
+    if any(v.shape != (3,) for v in (lower, upper, carry, eligible)):
+        raise ValueError('Bounds, carry and mask must have three components')
+    if (not np.all(np.isfinite([lower, upper, carry])) or np.any(lower > 0.)
+            or np.any(upper < 0.)):
+        raise ValueError('Finite carry and signed bounds containing zero required')
+    sem_lo = np.where(eligible, settings.semantic_lower, 0.)
+    sem_hi = np.where(eligible, settings.semantic_upper, 0.)
+    lower, upper = np.where(eligible, lower, 0.), np.where(eligible, upper, 0.)
+    if np.any(lower < sem_lo-1.e-12) or np.any(upper > sem_hi+1.e-12):
+        raise ValueError('Latest prediction exceeds configured stage semantic bounds')
+    axes = np.flatnonzero(eligible)
+    dimension = len(axes)
+    target = frame.T @ previous @ reference.T @ frame
+    xyzw = Rotation.from_matrix(target).as_quat()
+    target_q = np.r_[xyzw[3], xyzw[:3]]
+    target_coordinates = fixed_xyz_rotation_angles(target)
+    threshold = np.cos(settings.maximum_step_rad/2.)
+    nodes_used = 0
+
+    def dot_grad(e):
+        q, jac = _quat_and_jac(e)
+        return float(target_q@q), target_q@jac
+
+    def theta(e):
+        # Independent quaternion composition, rather than the search dot test.
+        candidate = Rotation.from_euler('xyz', e).as_matrix()
+        return rotation_distance(candidate, target)
+
+    def valid(e, lo, hi):
+        return (e is not None and np.all(e >= lo-1.e-10) and np.all(e <= hi+1.e-10)
+                and theta(e) <= settings.maximum_step_rad+settings.verification_tolerance_rad)
+
+    def distance(e):
+        return float(np.sum(np.maximum.reduce((lower-e, np.zeros(3), e-upper))))
+
+    def finish(e, status, compatible, proven, global_minimum):
+        if e is None:
+            effective_lo, effective_hi, angle, expansion = lower, upper, None, None
+        else:
+            assert valid(e, sem_lo, sem_hi)
+            effective_lo, effective_hi = np.minimum(lower, e), np.maximum(upper, e)
+            effective_lo[~eligible] = effective_hi[~eligible] = 0.
+            angle, expansion = theta(e), distance(e)
+            if compatible:
+                effective_lo, effective_hi = lower.copy(), upper.copy()
+        return SO3BoxResult(effective_lo, effective_hi, e, angle, expansion, status,
+                            compatible, proven, global_minimum,
+                            (time.perf_counter()-started)*1000., dimension, nodes_used)
+
+    def analytic_box(lo, hi):
+        free = np.flatnonzero(hi-lo > 1.e-13)
+        e = (lo+hi)/2.
+        if not len(free):
+            return e if valid(e, lo, hi) else None
+        if len(free) != 1:
+            raise ValueError('Analytic solve requires at most one free coordinate')
+        axis = free[0]
+        e[axis] = 0.
+        a = dot_grad(e)[0]
+        e[axis] = np.pi
+        b = dot_grad(e)[0]
+        choices = []
+        for left, right in _intervals(a, b, lo[axis], hi[axis], threshold):
+            candidate = ((lo+hi)/2.).copy()
+            candidate[axis] = np.clip(carry[axis], left, right)
+            if valid(candidate, lo, hi):
+                choices.append(candidate)
+        return min(choices, key=lambda v: (distance(v), np.sum((v-carry)**2), tuple(v))) if choices else None
+
+    def certificate_empty(lo, hi):
+        """Taylor interval upper bound on |q(e) dot q_target|, not a grid claim.
+
+        Every quaternion second partial derivative has norm <=1/4. Taylor
+        remainder <= (sum half-widths)^2/8, including mixed partials.
+        A bounded search may return unknown; it never labels unknown empty.
+        """
+        nonlocal nodes_used
+        # XYZ pitch is the elevation of the body's X direction. Its change
+        # cannot exceed the angle between those unit directions, hence cannot
+        # exceed the full SO(3) distance. This exact lower bound resolves very
+        # thin incompatible boxes without subdividing them.
+        pitch_gap = max(lo[1]-target_coordinates[1], 0., target_coordinates[1]-hi[1])
+        if pitch_gap > settings.maximum_step_rad+2.e-12:
+            return True
+        queue, serial = [], itertools.count()
+
+        def insert(a, b):
+            middle, radius = (a+b)/2., (b-a)/2.
+            value, grad = dot_grad(middle)
+            bound = abs(value)+float(abs(grad)@radius)+float(np.sum(radius)**2)/8.+2.e-14
+            if bound >= threshold:
+                heapq.heappush(queue, (-bound, next(serial), a, b))
+        insert(lo, hi)
+        for _ in range(settings.certificate_nodes):
+            if not queue:
+                return True
+            _, _, a, b = heapq.heappop(queue)
+            nodes_used += 1
+            axis = int(np.argmax(b-a))
+            if b[axis]-a[axis] < 1.e-10:
+                return False
+            mid = (a[axis]+b[axis])/2.
+            left, right = b.copy(), a.copy()
+            left[axis], right[axis] = mid, mid
+            insert(a, left); insert(right, b)
+        return not queue
+
+    def find_in_box(lo, hi):
+        free = np.flatnonzero(hi-lo > 1.e-13)
+        if len(free) <= 1:
+            return analytic_box(lo, hi), True
+        base = (lo+hi)/2.
+        qcoords = target_coordinates
+        seeds = [np.clip(qcoords, lo, hi), np.clip(carry, lo, hi), base]
+        for seed in seeds:
+            if valid(seed, lo, hi):
+                return seed, True
+        def evaluate(v):
+            e = base.copy(); e[free] = v
+            value, grad = dot_grad(e)
+            return -value*value, -2.*value*grad[free]
+        for seed in seeds[:2]:
+            result = minimize(evaluate, seed[free], jac=True, method='L-BFGS-B',
+                              bounds=list(zip(lo[free], hi[free])),
+                              options={'maxiter': settings.max_iterations, 'ftol': 1.e-14, 'gtol': 1.e-10})
+            e = base.copy(); e[free] = result.x
+            if valid(e, lo, hi):
+                return e, True
+        return None, certificate_empty(lo, hi)
+
+    exact, classified = find_in_box(lower, upper)
+    if exact is not None:
+        return finish(exact, 'latest_compatible', True, False, True)
+    if not classified:
+        return finish(None, 'latest_compatibility_unresolved', None, False, False)
+    witness, semantic_classified = find_in_box(sem_lo, sem_hi)
+    if witness is None:
+        return finish(None, 'semantic_set_empty' if semantic_classified else 'semantic_search_unresolved',
+                      False, semantic_classified, False)
+    if dimension <= 1:
+        # Find the entire reachable interval, then globally minimize the exact
+        # scalar interval distance and apply the deterministic secondary rule.
+        if dimension == 1:
+            axis = axes[0]; zero = np.zeros(3)
+            a = dot_grad(zero)[0]; zero[axis] = np.pi; b = dot_grad(zero)[0]
+            choices = []
+            for left, right in _intervals(a, b, sem_lo[axis], sem_hi[axis], threshold):
+                overlap_lo, overlap_hi = max(left, lower[axis]), min(right, upper[axis])
+                value = (np.clip(carry[axis], overlap_lo, overlap_hi) if overlap_lo <= overlap_hi
+                         else right if right < lower[axis] else left)
+                e = np.zeros(3); e[axis] = value
+                if valid(e, sem_lo, sem_hi):
+                    choices.append(e)
+            witness = min(choices, key=lambda v: (distance(v), np.sum((v-carry)**2), tuple(v)))
+        return finish(witness, 'expanded_analytic', False, True, True)
+
+    # A feasible start is retained even if the nonsmooth local minimizer fails.
+    # All candidate outputs are independently verified in SO(3).
+    candidates = [witness]
+    # Deterministic feasible fallback toward the newest box. Every retained
+    # point is checked; no monotonicity or globally shortest path is assumed.
+    toward = np.clip(witness, lower, upper)
+    left, right = 0., 1.
+    radial = witness.copy()
+    for _ in range(22):
+        middle = (left+right)/2.
+        trial = witness+middle*(toward-witness)
+        value, _ = dot_grad(trial)
+        if abs(value) >= threshold:
+            left, radial = middle, trial
+        else:
+            right = middle
+    if valid(radial, sem_lo, sem_hi):
+        candidates.append(radial)
+    def objective(v):
+        e = np.zeros(3); e[axes] = v
+        gradient = np.where(e < lower, -1., np.where(e > upper, 1., 0.))
+        return distance(e), gradient[axes]
+    def constraint(v):
+        e = np.zeros(3); e[axes] = v
+        value, grad = dot_grad(e)
+        return (value*value-threshold*threshold)*100., 200.*value*grad[axes]
+    result = minimize(objective, radial[axes], jac=True, method='SLSQP',
+                      bounds=list(zip(sem_lo[axes], sem_hi[axes])),
+                      constraints=[dict(type='ineq', fun=lambda v: constraint(v)[0],
+                                        jac=lambda v: constraint(v)[1])],
+                      options={'maxiter': settings.max_iterations, 'ftol': 1.e-11})
+    e = np.zeros(3); e[axes] = result.x
+    if valid(e, sem_lo, sem_hi):
+        candidates.append(e)
+    best_cost = min(distance(e) for e in candidates)
+    tied = [e for e in candidates if distance(e) <= best_cost+1.e-9]
+    best = min(tied, key=lambda v: (float(np.sum((v-carry)**2)), tuple(v)))
+    return finish(best, 'expanded_verified_local', False, True, False)

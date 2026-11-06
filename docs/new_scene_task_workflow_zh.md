@@ -343,7 +343,7 @@ target.rotation = target.rotation @ rotation_matrix(action[3:6])
 - Pre-grasp 与 Post-grasp 可按任务分别配置；
 - 目标位姿的名义积分与优化器最终选择的执行姿态相互独立。
 
-任务级容差入口在 [tasktol/tolerance/annotations.py](../tasktol/tolerance/annotations.py)。如需反事实搜索，还要在 `tasktol/counterfactual/search.py` 中声明需要搜索的阶段和轴。
+任务级容差入口在 [tasktol/tolerance/annotations.py](../tasktol/tolerance/annotations.py)。正式标注由 `label_franka_nominal_dsp.py` 调用最新连续联合 PRE/POST DSP 贝叶斯搜索；任务声明的阶段和轴通过共享 tolerance context 提供。
 
 ## 九、把规划器接入任务执行器
 

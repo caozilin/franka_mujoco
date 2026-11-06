@@ -31,6 +31,40 @@ def _state(accepted: np.ndarray, nominal: np.ndarray) -> RotationReleaseState:
     return state
 
 
+def test_default_runtime_enforces_rx_in_current_nominal_frame():
+    """An old segment's Ry axis must not permit current-frame Rx release."""
+    endpoint = rotation_matrix(np.array((np.pi, 0., 0.)))
+    nominal = rotation_matrix(np.array((0., 0., np.radians(55.)))) @ endpoint
+    frame = box_tolerance_frame(nominal)
+    candidate = rotation_from_tolerance_coordinates(
+        nominal, frame, np.radians((0., -18., 0.)),
+    )
+    captured = {}
+
+    def solve(data, target, active_dofs, tolerance_rotation, **kwargs):
+        captured['step'] = kwargs['rotation_release_step']
+        return candidate, SimpleNamespace(feasible=True)
+
+    controller = SimpleNamespace(set_axis_task=lambda *args: None, solve=solve)
+    tolerance = RotationalToleranceState(
+        target=endpoint, frame=box_tolerance_frame(endpoint),
+        ranged=np.array((False, True, False)),
+        negative_limits=np.radians((0., 25., 0.)), positive_limits=np.zeros(3),
+    )
+    release = _state(nominal, nominal)
+    solve_stage_relative_target(
+        controller, None, TargetPose(np.zeros(3), nominal), tolerance,
+        release, np.ones(6, dtype=bool),
+    )
+    step = captured['step']
+    np.testing.assert_allclose(step.tolerance_frame, frame, atol=1e-12)
+    np.testing.assert_allclose(
+        step.stage_relative_coordinates(candidate), np.radians((0., -18., 0.)), atol=1e-12,
+    )
+    old_coords = rotation_tolerance_coordinates(candidate, nominal, box_tolerance_frame(endpoint))
+    assert abs(old_coords[0]) > np.radians(10.)
+
+
 def test_stage_handoff_snapshot_zeroes_the_capture_error() -> None:
     nominal = rotation_matrix(np.array((0.0, 0.0, 0.2)))
     accepted = rotation_matrix(np.array((0.1, -0.05, 0.3)))

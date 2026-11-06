@@ -29,6 +29,7 @@ from .scenes import (
     UNSEEN_SPORTS_BALL_PLATE_SCENE,
 )
 from .robots import RobotSpec, get_robot_spec
+from .contact_materials import add_contact_material_pairs
 
 
 _PANDA_INCLUDE = "assets/mujoco_menagerie/franka_emika_panda/panda.xml"
@@ -502,6 +503,10 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
         if isinstance(configured_includes, tuple)
         else ({configured_includes} if configured_includes is not None else set())
     )
+    if "teleop_pot" in active_names:
+        wanted_includes.add("assets/objects/round_handle_pot/model.xml")
+    if {"teleop_pot_lid", "teleop_pot_lift_lid"} & active_names:
+        wanted_includes.add("assets/objects/pot_lids/model.xml")
     temporary_paths: list[Path] = []
     robot_include = _build_robot_include(spec)
     if robot_include is not None:
@@ -539,7 +544,9 @@ def load_scene_model(scene_name: str, robot_uid: str = "panda") -> mujoco.MjMode
     """Compile one scene and delete its transient XML immediately afterward."""
     model_path, temporary_paths = build_scene_xml(scene_name, robot_uid)
     try:
-        return mujoco.MjModel.from_xml_path(str(model_path))
+        spec = mujoco.MjSpec.from_file(str(model_path))
+        add_contact_material_pairs(spec)
+        return spec.compile()
     finally:
         for path in temporary_paths:
             path.unlink(missing_ok=True)

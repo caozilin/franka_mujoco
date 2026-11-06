@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_difficult_seed_screen import (
     OUTPUT as SOURCE, TASKS, digest, immutable, read, run_pair,
 )

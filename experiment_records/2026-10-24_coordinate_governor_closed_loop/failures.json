@@ -1,0 +1,140 @@
+[
+  {
+    "name": "round_handle_pot_pear_sequence",
+    "pattern": "noise",
+    "mode": "ema",
+    "seed": 1,
+    "evaluation": {
+      "success": false,
+      "termination_reason": "subtask_order_violation",
+      "subgoals": {
+        "completed_subtasks": [
+          true,
+          false,
+          false
+        ],
+        "active_subtask": 1,
+        "order_violation": true
+      },
+      "final_conditions": {
+        "lid_placed_beside_pot": {
+          "lid_pot_separation_m": 0.0012601059612291979,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        },
+        "pear_in_pot": {
+          "radial_error_m": 0.07563107568551111,
+          "radial_limit_m": 0.071,
+          "valid_height": true,
+          "base_top_z_m": 0.683,
+          "rim_top_z_m": 0.7430000000000001,
+          "fruit_center_z_m": 0.7215966508042677,
+          "support_contact": true,
+          "inside_tray": null
+        },
+        "lid_closed": {
+          "lid_pot_separation_m": 0.0012601059612291979,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        }
+      },
+      "collision": null,
+      "knocked_over": null
+    },
+    "optimizer_rejected_frames": 0
+  },
+  {
+    "name": "round_handle_pot_pear_sequence",
+    "pattern": "noise",
+    "mode": "governed",
+    "seed": 1,
+    "evaluation": {
+      "success": false,
+      "termination_reason": "subtask_order_violation",
+      "subgoals": {
+        "completed_subtasks": [
+          true,
+          false,
+          false
+        ],
+        "active_subtask": 1,
+        "order_violation": true
+      },
+      "final_conditions": {
+        "lid_placed_beside_pot": {
+          "lid_pot_separation_m": 0.0011713265623808174,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        },
+        "pear_in_pot": {
+          "radial_error_m": 0.07559910060799922,
+          "radial_limit_m": 0.071,
+          "valid_height": true,
+          "base_top_z_m": 0.683,
+          "rim_top_z_m": 0.7430000000000001,
+          "fruit_center_z_m": 0.7222029076498854,
+          "support_contact": true,
+          "inside_tray": null
+        },
+        "lid_closed": {
+          "lid_pot_separation_m": 0.0011713265623808174,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        }
+      },
+      "collision": null,
+      "knocked_over": null
+    },
+    "optimizer_rejected_frames": 0
+  },
+  {
+    "name": "round_handle_pot_pear_sequence",
+    "pattern": "noise",
+    "mode": "raw",
+    "seed": 1,
+    "evaluation": {
+      "success": false,
+      "termination_reason": "subtask_failed",
+      "subgoals": {
+        "completed_subtasks": [
+          true,
+          true,
+          true
+        ],
+        "active_subtask": 2,
+        "order_violation": false
+      },
+      "final_conditions": {
+        "lid_placed_beside_pot": {
+          "lid_pot_separation_m": 0.0012480948405176541,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        },
+        "pear_in_pot": {
+          "radial_error_m": 0.07546078287083526,
+          "radial_limit_m": 0.071,
+          "valid_height": true,
+          "base_top_z_m": 0.683,
+          "rim_top_z_m": 0.7430000000000001,
+          "fruit_center_z_m": 0.7230625200358973,
+          "support_contact": true,
+          "inside_tray": null
+        },
+        "lid_closed": {
+          "lid_pot_separation_m": 0.0012480948405176541,
+          "upright": true,
+          "table_contact": false,
+          "pot_contact": true
+        }
+      },
+      "collision": null,
+      "knocked_over": null
+    },
+    "optimizer_rejected_frames": 0
+  }
+]

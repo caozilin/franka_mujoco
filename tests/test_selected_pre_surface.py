@@ -18,7 +18,7 @@ def test_release_statistics_are_signed_not_axis_sums():
 
 
 def test_mesh_never_bridges_failed_points_and_ignores_their_speed(tmp_path):
-    from annotate_custom_layouts import write_json
+    from tasktol.data.annotation_io import write_json
     path=tmp_path/'nominal.json'
     metrics=dict(mean_joint_velocity_rad_s=.3,mean_joint_acceleration_rad_s2=1.,
         mean_manipulability=.1,minimum_sigma_min_velocity_normalized=2.)

@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 
 from benchmark_difficult_post_cbo import query_counts, validate_cohort, summarize
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_stage_joint_search import read
 from benchmark_post_then_pre_clearance import search_stage
 from benchmark_stage_tolerance_corners import initial_design

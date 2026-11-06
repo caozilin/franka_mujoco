@@ -14,7 +14,7 @@ from pathlib import Path
 import time
 from unittest.mock import patch
 
-from annotate_custom_layouts import discover, write_json
+from tasktol.data.annotation_io import discover, write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest
 from benchmark_post_then_pre_clearance import immutable_json

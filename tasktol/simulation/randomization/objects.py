@@ -1577,83 +1577,6 @@ class ObjectLayoutRandomizer:
             ),
         )
 
-    def _apply_round_handle_pot_pear_layout(
-        self,
-        data: mujoco.MjData,
-        seed: int,
-        table_bounds: np.ndarray,
-        outer_reach: float,
-        preferred_center: np.ndarray,
-        position_std: np.ndarray,
-    ) -> RandomizedObjectLayout:
-        """Keep the large pot and pickup pear in separate reliable zones."""
-        groups = self._groups(data)
-        pot_group = next(
-            group for group in groups
-            if {member.body_name for member in group.members}
-            == {"teleop_pot", "teleop_pot_lid"}
-        )
-        pear_group = next(
-            group for group in groups
-            if tuple(member.body_name for member in group.members)
-            == ("fruit_task_pear",)
-        )
-        rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((
-            int(seed),
-            self._RNG_STREAM_ID,
-            zlib.crc32(b"Round Handle Pot with Pear layout"),
-        ))))
-        slots = (
-            (
-                pot_group,
-                self.scene_manager.workspace_xy(np.array((0.53, -0.05))),
-                np.array((0.012, 0.018)),
-                np.deg2rad(20.0),
-            ),
-            (
-                pear_group,
-                self.scene_manager.workspace_xy(np.array((0.28, 0.18))),
-                np.array((0.015, 0.018)),
-                np.pi,
-            ),
-        )
-        for _ in range(self.limits.maximum_layout_attempts):
-            accepted: list[np.ndarray] = []
-            sampled: list[
-                tuple[_GroupTemplate, np.ndarray, float, np.ndarray]
-            ] = []
-            for group, center, jitter, yaw_limit in slots:
-                anchor = center + rng.uniform(-jitter, jitter)
-                yaw = float(rng.uniform(-yaw_limit, yaw_limit))
-                footprint = self._rotate(group.footprint_local, yaw) + anchor
-                if not self._valid_footprint(
-                    footprint, table_bounds, outer_reach, accepted,
-                ):
-                    break
-                accepted.append(footprint)
-                sampled.append((group, anchor, yaw, footprint))
-            else:
-                for group, anchor, yaw, _ in sampled:
-                    self._apply_group(data, group, anchor, yaw)
-                mujoco.mj_forward(self.model, data)
-                return RandomizedObjectLayout(
-                    seed,
-                    table_bounds,
-                    (self.workspace.minimum_planar_reach_m, outer_reach),
-                    preferred_center,
-                    position_std,
-                    tuple(LayoutPlacement(
-                        tuple(member.body_name for member in group.members),
-                        anchor.copy(),
-                        yaw,
-                        footprint.copy(),
-                    ) for group, anchor, yaw, footprint in sampled),
-                    polygon_distance(accepted[0], accepted[1]),
-                )
-        raise RuntimeError(
-            "Unable to sample the round-handle pot and pear safe layout",
-        )
-
     def apply(
         self,
         data: mujoco.MjData,
@@ -1743,14 +1666,6 @@ class ObjectLayoutRandomizer:
                     sampling_center, sampling_half_span,
                 ),
             )
-        if self.scene_manager.current_name == ROUND_HANDLE_POT_PEAR_SCENE:
-            return self._validate_initial_clearance(
-                data,
-                self._apply_round_handle_pot_pear_layout(
-                    data, seed, table_bounds, outer_reach,
-                    sampling_center, sampling_half_span,
-                ),
-            )
         if self.scene_manager.current_name == WHITEBOARD_SCENE:
             return self._validate_initial_clearance(
                 data, self._apply_whiteboard_layout(
@@ -1767,6 +1682,10 @@ class ObjectLayoutRandomizer:
                 ),
             )
 
+        # Pot-lid single tasks and the pear sequence all use this same
+        # footprint/reach-validated XY sampler with full [-pi, pi) yaw.
+        # For opening/long tasks the pot and seated lid remain one rigid layout
+        # group; closing tasks sample the loose lid and pot independently.
         scene_stream = zlib.crc32(self.scene_manager.current_name.encode("utf-8"))
         rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((int(seed), self._RNG_STREAM_ID, scene_stream))))
         groups = self._groups(data)

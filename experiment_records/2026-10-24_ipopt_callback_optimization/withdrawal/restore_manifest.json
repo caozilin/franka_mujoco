@@ -1,0 +1,16 @@
+{
+  "ema_weight": 10,
+  "method": "Reverse only production_changes.patch; preserve intervening user edits.",
+  "files": {
+    "tasktol/control/ipopt/controller.py": {
+      "sha256": "5b600438acd164c9fc7c399429d01b621108c6c81dd25f33d7e52804c3c86a25",
+      "matches_prior_validated_source": false,
+      "later_changes_preserved": true
+    },
+    "tasktol/control/task_space/objective.py": {
+      "sha256": "375232d679ef02d5a96103878a60df21f417e2350840088184d3614e3dda8859",
+      "matches_prior_validated_source": true,
+      "later_changes_preserved": true
+    }
+  }
+}

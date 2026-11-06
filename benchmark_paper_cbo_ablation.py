@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.stats import norm
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import (
     DEFAULT_OUTPUT as BASELINE, SpearmintGridSearch, environment_manifest,
     load_author, normalization_kwargs, pack, stable_seed, unpack,

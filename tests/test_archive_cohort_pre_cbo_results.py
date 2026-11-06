@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from archive_cohort_pre_cbo_results import ARMS, analyze
 
 

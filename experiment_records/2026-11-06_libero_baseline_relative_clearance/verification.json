@@ -1,0 +1,13 @@
+{
+  "complete": true,
+  "tests_passed": 44,
+  "pilot_episodes": 1,
+  "source_frames": 104,
+  "queries": 13,
+  "adaptive_queries": 1,
+  "zero_velocity_rad_s": 0.7422926672840079,
+  "best_velocity_rad_s": 0.6170699974417654,
+  "best_g_m": 0.00011941673412518838,
+  "absolute_minimum_clearance_m": -0.0035964443652944933,
+  "full200_started": false
+}

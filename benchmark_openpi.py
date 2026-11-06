@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
+import math
+import sys
 from pathlib import Path
 
 from tasktol.benchmark.openpi_runner import (
@@ -13,16 +16,17 @@ from tasktol.benchmark.openpi_runner import (
     run_openpi_workspace_boundary_suite,
 )
 from tasktol.tolerance.oracle import (
-    TOLERANCE_MODE_DATASET_ORACLE,
+    TOLERANCE_MODE_FULL_30,
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
+from tasktol.tolerance.so3_preprocessor import SO3PreprocessorSettings
 
 
 TOLERANCE_CLI_MODES = {
     "off": TOLERANCE_MODE_OFF,
-    "dataset": TOLERANCE_MODE_DATASET_ORACLE,
+    "full30": TOLERANCE_MODE_FULL_30,
     "policy": TOLERANCE_MODE_POLICY_PREDICTED,
 }
 
@@ -139,12 +143,78 @@ def parse_args() -> argparse.Namespace:
         choices=tuple(TOLERANCE_CLI_MODES),
         default="off",
         help=(
-            "TaskTol source: off (Specific), dataset (oracle target pose plus "
-            "hard-coded v1_tolerance_summary_v2 tolerance), or policy "
+            "TaskTol source: off (Specific), full30 (all rotational axes "
+            "enabled with symmetric 30deg bounds in Pre/Post), or policy "
             "(7D actions plus 6D directional tolerance prediction)"
         ),
     )
+    parser.add_argument(
+        "--tolerance-ema-alpha", type=float, default=0.25,
+        help="stage-local tolerance EMA coefficient in (0,1]; 1 disables averaging",
+    )
+    parser.add_argument(
+        "--tolerance-correction", choices=("ema", "ema-tsr"), default="ema",
+        help="EMA alone (default), or EMA followed by the shared TSR scalar correction",
+    )
+    parser.add_argument(
+        "--tsr-max-step-deg", type=float, default=math.sqrt(3.0) * 4.5,
+        help="maximum accepted SO(3) command step for TSR correction, in degrees",
+    )
+    parser.add_argument(
+        "--tsr-acceptance", choices=("reject", "monitor"), default="reject",
+        help="reject over-budget FK commands (default), or only record violations",
+    )
+    gpu = parser.add_mutually_exclusive_group()
+    gpu.add_argument("--gpu-count", type=int, choices=range(1, 8), help="manage 1 to 7 GPU replicas, ids 0..N-1")
+    gpu.add_argument("--gpu-ids", type=int, nargs='+', help="explicit GPU ids on the model host (1 to 7 cards)")
+    parser.add_argument("--server-host", help="SSH destination for remote OpenPI; omit to launch locally")
+    parser.add_argument("--server-openpi-root", default="../openpi", help="OpenPI checkout path on the model host")
+    parser.add_argument("--server-uv", default="uv", help="uv executable on the model host")
+    parser.add_argument("--policy-config", help="OpenPI training configuration for every replica")
+    parser.add_argument("--checkpoint", help="checkpoint path on the model host")
+    parser.add_argument("--asset-id", help="training dataset normalization asset id")
+    parser.add_argument("--clients-per-gpu", type=int, default=1, help="local concurrent episode processes per GPU")
+    parser.add_argument("--local-port-base", type=int, default=18000, help="first local SSH forwarding port")
+    parser.add_argument("--server-startup-timeout", type=float, default=900.)
+    parser.add_argument("--request-timeout", type=float, default=180.)
+    parser.add_argument("--episode-timeout", type=float, default=1800.)
+    parser.add_argument("--gpu-memory-fraction", type=float, default=.75)
+    parser.add_argument("--retries", type=int, default=1, help="infrastructure retries per episode")
+    parser.add_argument("--resume", type=Path, help="resume an immutable parallel experiment directory")
+    parser.add_argument("--dry-run", action="store_true", help="write parallel plan without starting GPU services")
+    parser.add_argument("--seed-plan", type=Path,
+                        help="managed mode JSON mapping each task-directory name to its explicit episode seeds")
+    parser.add_argument("--tolerances", choices=tuple(TOLERANCE_CLI_MODES), nargs='+',
+                        help="managed comparison conditions; default: policy off full30")
     args = parser.parse_args()
+    args.managed = args.gpu_count is not None or args.gpu_ids is not None
+    if args.managed:
+        args.gpu_ids = tuple(range(args.gpu_count)) if args.gpu_count else tuple(args.gpu_ids)
+        if not 1 <= len(args.gpu_ids) <= 7 or len(set(args.gpu_ids)) != len(args.gpu_ids) or min(args.gpu_ids) < 0:
+            parser.error("--gpu-ids requires 1 to 7 distinct nonnegative ids")
+        if not args.policy_config or not args.checkpoint:
+            parser.error("managed GPU mode requires --policy-config and --checkpoint")
+        if args.api_key or args.host != '127.0.0.1':
+            parser.error("managed replicas use local/SSH loopback connections; omit --host and --api-key")
+        if args.tolerances and len(set(args.tolerances)) != len(args.tolerances):
+            parser.error("--tolerances must be distinct")
+        # A single source may still be selected with the existing --tolerance option.
+        explicit_tolerance = any(v == '--tolerance' or v.startswith('--tolerance=') for v in sys.argv[1:])
+        if args.tolerances and explicit_tolerance:
+            parser.error("use --tolerance or --tolerances, not both")
+        args.tolerances = args.tolerances or ([args.tolerance] if explicit_tolerance else ['policy', 'off', 'full30'])
+    elif (args.tolerances or args.server_host or args.policy_config or args.checkpoint or args.asset_id
+          or args.resume or args.dry_run or args.seed_plan or args.clients_per_gpu != 1):
+        parser.error("service management and parallel options require --gpu-count or --gpu-ids")
+    if not 0.0 < args.tolerance_ema_alpha <= 1.0:
+        parser.error("--tolerance-ema-alpha must be in (0,1]")
+    if not 0.0 < args.tsr_max_step_deg < 180.0:
+        parser.error("--tsr-max-step-deg must be in (0,180)")
+    if args.tolerance_correction != "ema" and (
+        (not args.managed and args.tolerance == "off")
+        or (args.managed and set(args.tolerances) == {'off'})
+    ):
+        parser.error("--tolerance-correction ema-tsr requires --tolerance policy or full30")
     suite_modes = sum((
         int(args.all_training_tasks),
         int(args.all_unseen_object_tasks),
@@ -171,6 +241,8 @@ def parse_args() -> argparse.Namespace:
         args.count = args.episodes_per_task or 3
     else:
         args.count = args.episodes_per_task or args.count or 2
+    if args.count <= 0 or (args.episodes_per_task is not None and args.episodes_per_task <= 0):
+        parser.error("episode count must be positive")
     if not 0.0 <= args.environment_randomization_probability <= 1.0:
         parser.error("--environment-randomization-ratio must be in [0, 1]")
     if args.variant_index is not None and args.variant_index < 0:
@@ -201,7 +273,19 @@ def main() -> None:
         api_key=args.api_key,
         maximum_steps=args.max_steps,
         replan_steps=args.replan_steps,
-        tolerance_mode=TOLERANCE_CLI_MODES[args.tolerance],
+        tolerance_mode=TOLERANCE_CLI_MODES[
+            next((v for v in args.tolerances if v != 'off'), 'off') if args.managed else args.tolerance
+        ],
+        tolerance_prediction_ema_alpha=args.tolerance_ema_alpha,
+        so3_preprocessor=(
+            SO3PreprocessorSettings(
+                recovery_strategy="tsr_scalar",
+                limits_source="ema",
+                eligibility_mode="prediction" if args.tolerance == "policy" else "stage",
+                maximum_step_rad=math.radians(args.tsr_max_step_deg),
+                acceptance_mode=args.tsr_acceptance,
+            ) if args.tolerance_correction == "ema-tsr" else None
+        ),
         environment_randomization_probability=(
             args.environment_randomization_probability
         ),
@@ -216,7 +300,28 @@ def main() -> None:
         run_name=args.run_name,
         model_name=args.model_name,
     )
-    if args.all_training_tasks:
+    if args.managed:
+        from tasktol.benchmark.openpi_parallel import ParallelBenchmarkConfig, run_parallel_benchmark
+        from tasktol.benchmark.openpi_services import OpenPIServiceConfig
+        services = OpenPIServiceConfig(
+            gpu_ids=args.gpu_ids, openpi_root=args.server_openpi_root, server_host=args.server_host,
+            policy_config=args.policy_config, checkpoint=args.checkpoint, asset_id=args.asset_id,
+            uv=args.server_uv, port_base=args.port, local_port_base=args.local_port_base,
+            startup_timeout=args.server_startup_timeout, request_timeout=args.request_timeout,
+            memory_fraction=args.gpu_memory_fraction,
+        )
+        series = ('training_tasks' if args.all_training_tasks else 'workspace_boundary'
+                  if args.all_workspace_boundary_tasks else 'unseen_objects' if args.all_unseen_object_tasks else 'single')
+        parallel = ParallelBenchmarkConfig(
+            services=services, series=series,
+            tolerance_modes=tuple(TOLERANCE_CLI_MODES[v] for v in args.tolerances),
+            clients_per_gpu=args.clients_per_gpu, episode_timeout=args.episode_timeout,
+            retries=args.retries, resume_dir=args.resume, dry_run=args.dry_run,
+            task_seeds=(json.loads(args.seed_plan.read_text(encoding="utf-8"))
+                        if args.seed_plan is not None else None),
+        )
+        result = run_parallel_benchmark(config, parallel)
+    elif args.all_training_tasks:
         result = run_openpi_training_suite(config)
     elif args.all_unseen_object_tasks:
         result = run_openpi_unseen_object_suite(config)

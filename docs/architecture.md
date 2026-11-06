@@ -24,11 +24,15 @@ At each 10 Hz action step:
    orientations `R_opt,s` and `R_nom,s` without overwriting the nominal planner
    state;
 2. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
-3. the tolerance frame and both directional limits are filtered once with the
-   same stage-local EMA coefficient;
+3. the nominal increment first advances the independent nominal pose. In the
+   maintained real-time mode, that advanced pose determines the frozen
+   tolerance frame. The nominal action is then expressed in these axes to
+   update the stage-local intent/activity EMA. Constraints, incremental
+   release loss, and that action sample all use these same cycle axes. The
+   directional limits are filtered separately by their stage-local EMA;
 4. constrained IPOPT transports the physical handoff by the nominal base-frame
    motion, `R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`, and evaluates fixed-XYZ
-   coordinates about that reference in the filtered tolerance frame;
+   coordinates about that reference in the frozen cycle tolerance frame;
 5. Specific axes are hard zero equalities and tolerant axes are hard box
    inequalities. If the accepted pose is outside a contracted predicted box,
    only that violated side is enlarged to the current coordinate;

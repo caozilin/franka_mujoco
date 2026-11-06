@@ -22,7 +22,7 @@ for _key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUME
 import mujoco
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_seed_pre_grid_prior import code_fingerprint
 from benchmark_stage_joint_search import digest, read, sha
 from tasktol.counterfactual.runner import (

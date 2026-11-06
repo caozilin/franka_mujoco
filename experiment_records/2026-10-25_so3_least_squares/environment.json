@@ -1,0 +1,22 @@
+{
+  "python": "3.12.3",
+  "platform": "Linux-6.17.0-35-generic-x86_64-with-glibc2.39",
+  "cpu": "AMD Ryzen 5 9600X 6-Core Processor",
+  "cpu_count": 12,
+  "versions": {
+    "numpy": "2.5.1",
+    "scipy": "1.18.1",
+    "mujoco": "3.10.0",
+    "cyipopt": "1.7.0",
+    "pytest": "9.1.1"
+  },
+  "git_head": "5297b3f3ba97579b8256bd524c86af9e9242c2ec",
+  "environment": {
+    "MUJOCO_GL": "egl",
+    "OPENBLAS_NUM_THREADS": "1",
+    "UV_CACHE_DIR": "/tmp/franka_uv_cache"
+  },
+  "closed_loop_workers": 4,
+  "uv": "/home/czl/anaconda3/bin/uv",
+  "dependency_sync": false
+}

@@ -1,0 +1,43 @@
+[project]
+name = "franka-mujoco"
+version = "0.2.0"
+description = "TaskTol-VLA simulation, tolerance-aware control, data collection, and benchmarking"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dm-tree>=0.1.8",
+    "imageio-ffmpeg>=0.6.0",
+    "msgpack>=1.0.5",
+    "mujoco>=3.10.0",
+    "numpy>=2.0",
+    "pillow>=12.3.0",
+    "trimesh>=4.11.0",
+    "typing-extensions>=4.12.0",
+    "websockets>=11.0",
+]
+
+[project.optional-dependencies]
+ipopt = [
+    "cyipopt>=1.7.0",
+]
+research = [
+    "fissix>=24.4.24",
+    "scipy>=1.14,<2",
+]
+bayes = [
+    "botorch==0.18.1",
+    "torch>=2.4",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

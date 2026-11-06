@@ -198,21 +198,23 @@
       <geom name="wipe_mark_2_60" type="sphere" pos="0.028377 0.105000 0.00235" size="0.0018" rgba="0.025 0.025 0.03 1" contype="0" conaffinity="0" group="1"/>
     </body>
     <!-- 4 x 10 cm eraser. The cloth faces the table initially. The central
-         8 mm pile is slightly taller than the 7.5 mm edge strips. -->
-    <body name="board_eraser" pos="0.45 0.45 0.283">
+         7 mm pile leaves >=2 mm beneath the plastic at the maximum requested
+         5 mm compression. Edge strips are 6.5 mm; soft contacts use an 8 mm
+         impedance transition rather than becoming stiff within 5 mm. -->
+    <body name="board_eraser" pos="0.45 0.45 0.282">
       <freejoint/>
       <geom name="board_eraser_plastic" type="box" pos="0 0 0.0075"
             size="0.020 0.050 0.0075" mass="0.080"
             rgba="0.14 0.16 0.19 1" condim="6" friction="2.5 0.01 0.001" priority="2" contype="1" conaffinity="1"/>
-      <geom name="board_eraser_cloth_center" type="box" pos="0 0 -0.004"
-            size="0.012 0.050 0.004" mass="0.012"
-            rgba="0.24 0.25 0.27 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
-      <geom name="board_eraser_cloth_left" type="box" pos="-0.016 0 -0.00375"
-            size="0.004 0.050 0.00375" mass="0.004"
-            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
-      <geom name="board_eraser_cloth_right" type="box" pos="0.016 0 -0.00375"
-            size="0.004 0.050 0.00375" mass="0.004"
-            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.005"/>
+      <geom name="board_eraser_cloth_center" type="box" pos="0 0 -0.0035"
+            size="0.012 0.050 0.0035" mass="0.012"
+            rgba="0.24 0.25 0.27 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.008"/>
+      <geom name="board_eraser_cloth_left" type="box" pos="-0.016 0 -0.00325"
+            size="0.004 0.050 0.00325" mass="0.004"
+            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.008"/>
+      <geom name="board_eraser_cloth_right" type="box" pos="0.016 0 -0.00325"
+            size="0.004 0.050 0.00325" mass="0.004"
+            rgba="0.25 0.26 0.28 1" condim="6" friction="0.10 0.001 0.0001" priority="2" contype="3" conaffinity="3" solref="0.02 3" solimp="0.5 0.9 0.008"/>
     </body>
   </worldbody>
 </mujoco>

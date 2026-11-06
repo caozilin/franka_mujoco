@@ -33,9 +33,9 @@ class RoundHandlePotPearSequenceEvaluator:
             fruit_body_name="fruit_task_pear",
             receptacle_body_name="teleop_pot",
             distractor_body_names=("teleop_pot_lid",),
-            # The pear may settle against the pot wall after the lid is
-            # replaced; its body centre must remain inside the 75.2 mm cavity.
-            bowl_radius_limit_m=0.071,
+            # Preserve the old 4.2 mm body-origin margin against the actual
+            # mouth radius after resizing the original cylindrical model.
+            bowl_radius_limit_m=float(model.site("teleop_pot_interior_site").size[0]) - 0.0042,
         )
         self.close_lid = PotLidEvaluator(
             model,

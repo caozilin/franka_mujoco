@@ -9,8 +9,14 @@ import numpy as np
 
 from ..pose import TargetPose
 from ..task_space.kinematics import RobotKinematics
+from ..task_space.conditioning import (
+    conditioning_activation,
+    conditioning_penalty,
+    conditioning_region,
+)
 from ..task_space.singularity import SIGMA_MIN_PENALTY_PROFILES
 from ..task_space.objective import (
+    DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
     MotionState,
     ObjectiveSettings,
     TaskObjective,
@@ -123,6 +129,10 @@ class IpoptDiagnostics:
     stage_relative_rotation_error_rad: np.ndarray | None = None
     incremental_release_rad: np.ndarray | None = None
     predicted_tolerance_violation_rad: np.ndarray | None = None
+    prepublication_rejection_reason: str | None = None
+    candidate_rotation_step_rad: float | None = None
+    so3_budget_exceeded: bool | None = None
+    control_wall_ms: float | None = None
 
     @property
     def sigma_min(self) -> float:
@@ -344,7 +354,7 @@ class IpoptIK:
             updated = self._reference_objective_settings
         else:
             if weights is None:
-                weights = np.array((1.0, 1.0), dtype=float)
+                weights = np.array((1.0, DEFAULT_EMA_RELEASE_LOSS_WEIGHT), dtype=float)
             values = np.asarray(weights, dtype=float)
             if values.shape == (3,):
                 if (
@@ -604,6 +614,18 @@ class IpoptIK:
                     inequality_values.append(task.upper - value)
                     inequality_rows.append(-row)
 
+        if (rotation_release_step is not None
+                and rotation_release_step.maximum_release_coordinate_step_rad is not None):
+            budget = rotation_release_step.maximum_release_coordinate_step_rad
+            delta = error[3:] - rotation_release_step.effective_box_baseline_error
+            # Same frozen chart for candidate and transported carry. The
+            # nominal action is already in the reference, outside this budget.
+            for axis in range(3):
+                inequality_values.extend((1. + delta[axis] / budget,
+                                          1. - delta[axis] / budget))
+                inequality_rows.extend((pose_jacobian[axis + 3] / budget,
+                                        -pose_jacobian[axis + 3] / budget))
+
         equality = np.asarray(equality_values, dtype=float)
         inequality = np.asarray(inequality_values, dtype=float)
         values = ConstraintValues(
@@ -709,6 +731,7 @@ class IpoptIK:
         horizon_targets: tuple[TargetPose, ...] | None = None,
         horizon_tasks: tuple[tuple[AxisTask, ...], ...] | None = None,
         horizon_release_steps: tuple[RotationReleaseStep, ...] | None = None,
+        candidate_acceptance: Callable[[np.ndarray], str | None] | None = None,
     ) -> tuple[np.ndarray, IpoptDiagnostics]:
         """Solve one constrained command with IPOPT and publish if feasible."""
         problem = self._prepare_single_step_nlp(
@@ -868,6 +891,12 @@ class IpoptIK:
                 ipopt_result.status_code in ACCEPTABLE_IPOPT_STATUS_CODES
                 and ipopt_result.validation.feasible
             )
+        prepublication_rejection_reason = None
+        if publishable and candidate_acceptance is not None:
+            prepublication_rejection_reason = candidate_acceptance(result.q)
+            if prepublication_rejection_reason is not None:
+                publishable = False
+                result = replace(result, status=f'{result.status}; {prepublication_rejection_reason}')
         # Commit only a nonlinear-feasible result with an explicitly accepted
         # termination. Algorithmic, numerical, and unknown failures may leave
         # a feasible intermediate iterate, but never publish it.
@@ -923,11 +952,15 @@ class IpoptIK:
                 ),
             )
         condition = objective.conditioning_metrics(command_state)
-        condition_penalty = objective.conditioning_penalty(command_state)
-        condition_activation = objective.conditioning_activation(
-            command_state,
+        condition_penalty = conditioning_penalty(
+            condition, objective.settings.conditioning,
         )
-        condition_region = objective.conditioning_region(command_state)
+        condition_activation = conditioning_activation(
+            condition, objective.settings.conditioning,
+        )
+        condition_region = conditioning_region(
+            condition, objective.settings.conditioning,
+        )
         component_gradients = {
             "delta_q_squared": (
                 2.0 * objective.settings.squared_delta_q_weight
@@ -1067,5 +1100,6 @@ class IpoptIK:
             incremental_release_rad=None if release_candidate is None else release_candidate.incremental_release_rad,
             predicted_tolerance_violation_rad=None if release_candidate is None else release_candidate.predicted_tolerance_violation_rad,
             controller_mode=controller_mode,
+            prepublication_rejection_reason=prepublication_rejection_reason,
         )
         return command, diagnostics

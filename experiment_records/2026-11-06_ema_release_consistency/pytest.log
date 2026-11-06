@@ -1,0 +1,72 @@
+............................................F........................... [ 61%]
+............................................F.                           [100%]
+=================================== FAILURES ===================================
+_ test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss[realtime_nominal] _
+
+mode = 'realtime_nominal'
+
+    @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))
+    def test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss(mode):
+        nominal = rotation_matrix(np.radians((80., 0., 0.)))
+        action = np.radians((0., 4.5, 0.))
+        tolerance, captured = _capture_runtime(nominal, action, mode)
+        expected_sample = captured['step'].tolerance_frame.T @ action
+>       np.testing.assert_allclose(
+            tolerance._instant_action[tolerance.active_stage], expected_sample, atol=1e-12,
+            err_msg='Nominal action was sampled in different axes from the release loss',
+        )
+E       AssertionError: 
+E       Not equal to tolerance rtol=1e-07, atol=1e-12
+E       Nominal action was sampled in different axes from the release loss
+E       Mismatched elements: 2 / 3 (66.7%)
+E       Mismatch at indices:
+E        [0]: 0.0 (ACTUAL), -0.03192914823105818 (DESIRED)
+E        [1]: 0.07853981633974483 (ACTUAL), 0.07175675747913896 (DESIRED)
+E       Max absolute difference among violations: 0.03192915
+E       Max relative difference among violations: 1.
+E        ACTUAL: array([0.     , 0.07854, 0.     ])
+E        DESIRED: array([-0.031929,  0.071757,  0.      ])
+
+tests/test_ema_release_consistency.py:168: AssertionError
+_______ test_execution_paths_do_not_reanchor_to_absolute_planner_frames ________
+
+    def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
+        execution_paths = (
+            "benchmark_optimized_trajectories.py",
+            "benchmark_preset_controllers.py",
+            "tasktol/benchmark/environment.py",
+            "tasktol/counterfactual/runner.py",
+            "tasktol/data/collector.py",
+            "tasktol/teleop/app.py",
+        )
+        for relative_path in execution_paths:
+>           source = (PROJECT_ROOT / relative_path).read_text(encoding="utf-8")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reference_runtime.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/pathlib.py:1029: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/media/czl/sata/franka_my_code/franka_mujoco/benchmark_optimized_trajectories.py')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/media/czl/sata/franka_my_code/franka_mujoco/benchmark_optimized_trajectories.py'
+
+/usr/lib/python3.12/pathlib.py:1015: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_ema_release_consistency.py::test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss[realtime_nominal]
+FAILED tests/test_reference_runtime.py::test_execution_paths_do_not_reanchor_to_absolute_planner_frames
+2 failed, 116 passed in 3.04s

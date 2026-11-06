@@ -56,8 +56,15 @@ def test_round_objects_enable_torsional_and_rolling_constraints(
     assert cylinder_condims
     assert set(finger_condims) == {3}
     assert set(cylinder_condims) == {6}
-    assert model.npair == 12
-    assert set(map(int, model.pair_dim)) == {6}
+    # Twelve pad/cylinder pairs plus three independent tabletop pairs. Table
+    # traction must no longer inherit the high round-grasp coefficients.
+    assert model.npair == 15
+    grasp = [i for i in range(model.npair) if "__grasp__" in model.pair(i).name]
+    support = [i for i in range(model.npair) if "__support__" in model.pair(i).name]
+    assert len(grasp) == 12
+    assert len(support) == 3
+    assert set(int(model.pair_dim[i]) for i in grasp) == {6}
+    assert all(model.pair_friction[i, 0] == pytest.approx(.4) for i in support)
 
 
 def test_xarm7_lying_cylinder_does_not_roll_in_grasp() -> None:

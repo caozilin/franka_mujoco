@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from analyze_paper_cbo import score_run
 from benchmark_paper_cbo import unpack
 from benchmark_paper_cbo_ablation import (

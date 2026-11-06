@@ -12,6 +12,7 @@ from ..config import TELEOP_DT
 from ..control.joint_tracker import JointReferenceTracker, JointTrackingDiagnostics
 from ..control.ipopt import MAX_CONSECUTIVE_SOLVER_FAILURES
 from ..tasks.evaluation.types import TaskEvaluator
+from ..tasks.phases import PhaseClassifier, PhaseObservation
 from .robot import RobotHandles
 
 
@@ -57,6 +58,27 @@ class PresetSimulationBackend:
         self.model = model
         self.data = data
         self.handles = handles
+        self.phase_classifier = PhaseClassifier(model, handles)
+
+    def reset_manipulation_phase(self) -> None:
+        """Start a new command stream without carrying phase history."""
+        self.phase_classifier.reset()
+
+    def observe_manipulation_phase(
+        self, gripper_closed: bool, *, preset_subtask_index: int | None = None,
+    ) -> PhaseObservation:
+        """Classify once before each 10 Hz solve from current state and command.
+
+        Presets and model rollouts use the same causal inputs. Planned action
+        labels, stored phase labels, and future commands never override this
+        observation. Presets may supply their live segment index to keep an
+        opening/retraction in Release until the successor is actually planned.
+        Physics stepping does not sample again.
+        """
+        return self.phase_classifier.update_from_data(
+            self.data, gripper_closed,
+            semantic_subtask_index=preset_subtask_index,
+        )
 
     @staticmethod
     def optimizer_should_abort(diagnostics) -> bool:
@@ -73,6 +95,32 @@ class PresetSimulationBackend:
         steps = max(1, int(round(duration_s / float(self.model.opt.timestep))))
         for _ in range(steps):
             mujoco.mj_step(self.model, self.data)
+
+    @staticmethod
+    def track_joint_reference(
+        *,
+        tracker: JointReferenceTracker,
+        interpolation_start: np.ndarray,
+        joint_target: np.ndarray,
+        interpolation_elapsed: float,
+        interpolation_duration_s: float,
+        physics_dt: float,
+        actual_q: np.ndarray,
+        actual_velocity_q: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, JointTrackingDiagnostics, float, float]:
+        """Shared interpolation and tracking calculation; never steps physics.
+
+        The canonical simulator and native LIBERO actuator adapter call this
+        same calculation at their own physical timestep. The outer command
+        interval is explicit, so 20Hz LIBERO does not acquire a 100ms ramp.
+        """
+        if not np.isfinite(interpolation_duration_s) or interpolation_duration_s <= 0:
+            raise ValueError("Interpolation duration must be finite and positive")
+        elapsed = min(interpolation_duration_s, interpolation_elapsed + physics_dt)
+        alpha = elapsed / interpolation_duration_s
+        reference = (1.0 - alpha) * interpolation_start + alpha * joint_target
+        command, tracking = tracker.update(reference, actual_q, physics_dt, actual_velocity_q)
+        return reference, command, tracking, elapsed, alpha
 
     def step_physics(
         self,
@@ -92,18 +140,15 @@ class PresetSimulationBackend:
     ) -> PresetPhysicsStep:
         """Apply one canonical interpolation, control, physics, and evaluation step."""
         physics_dt = float(self.model.opt.timestep)
-        interpolation_elapsed = min(
-            TELEOP_DT, interpolation_elapsed + physics_dt,
-        )
-        alpha = interpolation_elapsed / TELEOP_DT
-        joint_command = (
-            (1.0 - alpha) * interpolation_start + alpha * joint_target
-        )
-        actuator_command, tracking = tracker.update(
-            joint_command,
-            self.data.qpos[self.handles.qpos_ids],
-            physics_dt,
-            self.data.qvel[self.handles.dof_ids],
+        joint_command, actuator_command, tracking, interpolation_elapsed, alpha = self.track_joint_reference(
+            tracker=tracker,
+            interpolation_start=interpolation_start,
+            joint_target=joint_target,
+            interpolation_elapsed=interpolation_elapsed,
+            interpolation_duration_s=TELEOP_DT,
+            physics_dt=physics_dt,
+            actual_q=self.data.qpos[self.handles.qpos_ids],
+            actual_velocity_q=self.data.qvel[self.handles.dof_ids],
         )
         if tracking_observer is not None:
             tracking_observer(tracking)

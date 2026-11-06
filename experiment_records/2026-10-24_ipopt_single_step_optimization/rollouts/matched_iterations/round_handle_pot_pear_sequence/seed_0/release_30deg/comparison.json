@@ -1,0 +1,73 @@
+{
+  "task_id": "round_handle_pot_pear_sequence",
+  "seed": 0,
+  "condition": "release_30deg",
+  "budget": "matched_iterations",
+  "folder": "experiment_records/2026-10-24_ipopt_single_step_optimization/rollouts/matched_iterations/round_handle_pot_pear_sequence/seed_0/release_30deg",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": null,
+  "physics_steps": [
+    0,
+    0
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    464,
+    464
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    4.677778999999999,
+    4.0687075
+  ],
+  "controller_p95_ms": [
+    7.332616999999997,
+    6.68982195
+  ],
+  "speedup_p50": 1.1496965559701695,
+  "ema_positive_cost_frames": [
+    45,
+    45
+  ],
+  "ema_scalar_fraction": [
+    0.012302816853016922,
+    0.013864269596207596
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import unpack
 from benchmark_reduced_joint_init_t1_60 import gain_summary, speed_gain
 from benchmark_reduced_joint_scbo_32 import OUTPUT, validate_prefix, verify_context

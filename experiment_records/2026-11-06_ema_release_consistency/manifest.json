@@ -1,0 +1,28 @@
+{
+  "tasks": [
+    "adjust_rectangular_bottle",
+    "adjust_cylindrical_bottle"
+  ],
+  "seeds": [
+    0
+  ],
+  "ema_weights": [
+    0.0,
+    10.0
+  ],
+  "environment_randomization": false,
+  "frame_mode": "realtime_nominal",
+  "control_hz": 10,
+  "physics_backend": "PresetSimulationBackend",
+  "record_media": false,
+  "source_sha256": {
+    "tasktol/tolerance/runtime.py": "5bf791a31329604aae7072a6da97b3192ad345a08823f1a5ba690e55cd198e44",
+    "tasktol/tolerance/state.py": "9a36682b2af31404db4dcdd59df5d34009ac9cb894dd314886b01f28be4d2e2c",
+    "tasktol/tolerance/release_state.py": "c216b861b950b193604cd4527c05860e57a548120aea8fbe12f00e1cf4fe9e86",
+    "tasktol/tolerance/projection.py": "ad1e001a1c68af33db3ecd8b1b1dbd798bd9cebc73c11f13157051f95a5be84f",
+    "tasktol/control/task_space/objective.py": "375232d679ef02d5a96103878a60df21f417e2350840088184d3614e3dda8859",
+    "tasktol/benchmark/environment.py": "7f554944e50584fbaf27b6d2d21a076b0fcfe1f945b3d10c7d8335aa328ad1c5",
+    "tasktol/simulation/preset_runtime.py": "a43d36313a9b133df6121dda9d108b1a67be3f995ca3d862a91e1a0cc50f9cf8",
+    "uv.lock": "220482ed8a9c18acbac50f2277d598fcc72e89dc64ab5d301d28e4c399b2d67d"
+  }
+}

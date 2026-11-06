@@ -1,0 +1,16 @@
+MUJOCO_GL=egl UV_CACHE_DIR=/tmp/franka_uv_cache OPENBLAS_NUM_THREADS=1 uv run --no-sync pytest -q tests/test_so3_preprocessor.py tests/test_so3_benchmark.py tests/test_boundary_governor.py tests/test_coordinate_governor_benchmark.py tests/test_coordinate_vs_actual_rotation.py tests/test_rotation_release_state.py tests/test_tolerance_frame.py tests/test_sqp_zero_tolerance.py tests/test_realtime_block_runtime.py tests/test_policy_tolerance_runtime.py tests/test_preset_runtime_backend.py tests/test_ipopt_adapter.py tests/test_acceleration_one_step.py tests/test_nominal_rotation_calibration.py tests/test_main_ui_defaults.py tests/test_reference_runtime.py tests/test_geometry_metric_diagnostics.py tests/test_passive_frame_drift.py tests/test_benchmark_rollout_termination.py tests/test_ipopt_callback_optimization.py tests/test_ipopt_single_step_speed.py -k 'not hard_coded_ground_truth_matches_v2_csv_exactly and not execution_paths_do_not_reanchor_to_absolute_planner_frames'
+
+........................................................................ [ 32%]
+........................................................................ [ 64%]
+........................................................................ [ 96%]
+........                                                                 [100%]
+224 passed, 2 deselected in 23.16s
+
+Syntax: UV_CACHE_DIR=/tmp/franka_uv_cache uv run --no-sync python -m compileall -q tasktol tests benchmark_so3_tolerance_preprocessor.py
+Result: exit 0
+Whitespace: git diff --check
+Result: exit 0
+
+Excluded existing resource mismatches: local v2 CSV vs hard-coded truth; missing benchmark_optimized_trajectories.py. No tests xfailed or relaxed for the new algorithm.
+
+Experiments: 144 physical episodes, 0 orchestration errors; 3600 geometry inputs; 16 common-state IK probes; 512 conditional common-coefficient probes. Independent all-episode FK and final-code boundary replay completed without assertion failure.

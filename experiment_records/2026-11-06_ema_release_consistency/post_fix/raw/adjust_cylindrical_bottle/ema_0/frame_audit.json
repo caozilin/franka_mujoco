@@ -1,0 +1,3619 @@
+{
+  "samples": 190,
+  "max_ema_difference_from_current_frame": 0.0,
+  "max_tolerant_axis_ema_difference": 0.0,
+  "max_published_strict_rotation_residual_rad": 1.5577575010730677e-11,
+  "max_published_constraint_violation": 0.0,
+  "ema_frame_comparison": [
+    {
+      "index": 0,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.4540773902990121
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.4540773902990121
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 1,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.002661747417063026,
+        0.0,
+        0.9940152542920522
+      ],
+      "current_frame_ema": [
+        0.002661747417063026,
+        0.0,
+        0.9940152542920522
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 2,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.018503045821597987,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.018503045821597987,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 3,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0329858786927321,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0329858786927321,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 4,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.03943219215708641,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.03943219215708641,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 5,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0375266191073889,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0375266191073889,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 6,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.029500317290937314,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.029500317290937314,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 7,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.018519294597481247,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.018519294597481247,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 8,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.007973549624658328,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.007973549624658328,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 9,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0011217647914364762,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0011217647914364762,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 10,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 11,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 12,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 13,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 14,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 15,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 16,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 17,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 18,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0003885295208137563,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0003885295208137563,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 19,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0028058290691961364,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0028058290691961364,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 20,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.006734026772597237,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.006734026772597237,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 21,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.011166119046118627,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.011166119046118627,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 22,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.015079293704311136,
+        0.0016132014553505063,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.015079293704311136,
+        0.0016132014553505063,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 23,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0176025047567189,
+        0.012862623685815928,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0176025047567189,
+        0.012862623685815928,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 24,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.01814084253371009,
+        0.03608567079787213,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.01814084253371009,
+        0.03608567079787213,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 25,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.016469106797155617,
+        0.07165669923240729,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.016469106797155617,
+        0.07165669923240729,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 26,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0007341249133460036,
+        0.018902676785910677,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0007341249133460036,
+        0.018902676785910677,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 27,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0011749553677728665,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0011749553677728665,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 28,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 29,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.8102841533782651
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.8102841533782651
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 30,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.5009394401693946
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.5009394401693946
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 31,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.2612020483946442
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.2612020483946442
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 32,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.1139430460829177
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.1139430460829177
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 33,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.037563275743414205
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.037563275743414205
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 34,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.006189566387460866
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.006189566387460866
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 35,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 36,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 37,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 38,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 39,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 40,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 41,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 42,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 43,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 44,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 45,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 46,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 47,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 48,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 49,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 50,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 51,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 52,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 53,
+      "phase": "grasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 54,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 55,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 56,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 57,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 58,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 59,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 60,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 61,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 62,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 63,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 64,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 65,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 66,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 67,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 68,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 69,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 70,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 71,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 72,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.015062613665823565,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.015062613665823565,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 73,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.15906156539936703,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.15906156539936703,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 74,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.33433309650261855,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.33433309650261855,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 75,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.4839003256514984,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.4839003256514984,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 76,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.5978863101462193,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.5978863101462193,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 77,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.6808394270370254,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.6808394270370254,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 78,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.7401232268865076,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.7401232268865076,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 79,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.7823046793903361,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.7823046793903361,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 80,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8123951222669816,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8123951222669816,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 81,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8339882476260658,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8339882476260658,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 82,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8495958986010561,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8495958986010561,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 83,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8609602017983528,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8609602017983528,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 84,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8692916318560454,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8692916318560454,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 85,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8754370434030292,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8754370434030292,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 86,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8799943503387193,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8799943503387193,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 87,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8833898404850744,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8833898404850744,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 88,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8859302849731353,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8859302849731353,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 89,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8878382950679014,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8878382950679014,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 90,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8892765662848041,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8892765662848041,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 91,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8903647076260687,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8903647076260687,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 92,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8911910708728773,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8911910708728773,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 93,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8918211642345123,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8918211642345123,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 94,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8923037001441633,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8923037001441633,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 95,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.892674982064752,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.892674982064752,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 96,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8929621106029736,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8929621106029736,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 97,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8931853411405862,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8931853411405862,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 98,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.89335982604871,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.89335982604871,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 99,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8934969071064837,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8934969071064837,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 100,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8936050771362276,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8936050771362276,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 101,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8936906971802019,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8936906971802019,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 102,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8937585323181304,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8937585323181304,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 103,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938121525338262,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938121525338262,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 104,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.893854232931324,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.893854232931324,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 105,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938867787491594,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938867787491594,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 106,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939112941103157,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939112941103157,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 107,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939289086323726,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939289086323726,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 108,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939404724511067,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939404724511067,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 109,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939466275530445,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939466275530445,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 110,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939478613300019,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939478613300019,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 111,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.893944546787425,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.893944546787425,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 112,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939369727301858,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939369727301858,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 113,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939253664193508,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939253664193508,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 114,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8939099105714751,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8939099105714751,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 115,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938907561054616,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938907561054616,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 116,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938680316919176,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938680316919176,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 117,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938418508973851,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938418508973851,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 118,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8938123175186026,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8938123175186026,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 119,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8937795295537614,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8937795295537614,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 120,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8937435821467916,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8937435821467916,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 121,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8937045697570063,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8937045697570063,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 122,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8936625877437925,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8936625877437925,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 123,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8936177335090167,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8936177335090167,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 124,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8935701073042605,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8935701073042605,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 125,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8935198127836528,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8935198127836528,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 126,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8934669573629191,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8934669573629191,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 127,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8934116524303223,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8934116524303223,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 128,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8933540134441015,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8933540134441015,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 129,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8932941599421735,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8932941599421735,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 130,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8932322154839972,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8932322154839972,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 131,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.893168307539285,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.893168307539285,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 132,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8931025673350044,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8931025673350044,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 133,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8930348076676261,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8930348076676261,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 134,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8917072282912157,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8917072282912157,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 135,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.88408180302036,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.88408180302036,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 136,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8654174693602588,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8654174693602588,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 137,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.8318330546381877,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.8318330546381877,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 138,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.7806602471147931,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.7806602471147931,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 139,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.7117705168892937,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.7117705168892937,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 140,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.6288884531381893,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.6288884531381893,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 141,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.5396373363104066,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.5396373363104066,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 142,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.4538464946860698,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.4538464946860698,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 143,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.3808880671816466,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.3808880671816466,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 144,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.1842416793146528,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.1842416793146528,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 145,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.07234565208687356,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.07234565208687356,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 146,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0191865320851397,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0191865320851397,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 147,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0012309635885729203,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0012309635885729203,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 148,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 149,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 150,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 151,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 152,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 153,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 154,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 155,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 156,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 157,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 158,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 159,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 160,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 161,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 162,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 163,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 164,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 165,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 166,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 167,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 168,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 169,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 170,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 171,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 172,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 173,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 174,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 175,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 176,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 177,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 178,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 179,
+      "phase": "postgrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "index": 180,
+      "phase": "release",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 181,
+      "phase": "release",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 182,
+      "phase": "release",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "index": 183,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 184,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 185,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 186,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 187,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 188,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "index": 189,
+      "phase": "pregrasp",
+      "used_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "current_frame_ema": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ranged_axes": [
+        true,
+        true,
+        false
+      ]
+    }
+  ]
+}

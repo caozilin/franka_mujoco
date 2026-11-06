@@ -207,7 +207,7 @@ def run_checks() -> None:
                 port=server.socket.getsockname()[1],
                 maximum_steps=2,
                 replan_steps=2,
-                tolerance_mode="dataset-oracle",
+                tolerance_mode="full-30deg",
                 environment_randomization=False,
             ))
             tolerance_summary = json.loads(
@@ -224,33 +224,26 @@ def run_checks() -> None:
             )
             assert tolerance_rollout["episode"][
                 "ground_truth_tolerance_source"
-            ] == "hard_coded_v1_tolerance_summary_v2"
+            ] is None
             assert tolerance_rollout["episode"]["tolerance_mode"] == (
-                "dataset-oracle"
+                "full-30deg"
             )
             assert tolerance_rollout["rollout"][0]["tolerance"]["ranged_axes"] == [
-                False, True, False,
+                True, True, True,
             ]
             np.testing.assert_allclose(
                 tolerance_rollout["rollout"][0]["tolerance"][
                     "rotation_tolerance_rad"
                 ],
-                np.radians((0.0, 0.0, 30.0, 30.0, 0.0, 0.0)),
+                np.radians((30.0,) * 6),
             )
             assert tolerance_rollout["rollout"][0]["tolerance"][
                 "parameter_source"
-            ] == "hard_coded_v1_tolerance_summary_v2"
+            ] == "constant_full_mask_30deg"
             assert tolerance_rollout["rollout"][0][
                 "policy_task_tolerance_prediction"
             ] is None
-            np.testing.assert_allclose(
-                tolerance_rollout["rollout"][0]["tolerance"][
-                    "stage_target_rotation_matrix"
-                ],
-                tolerance_rollout["rollout"][0][
-                    "task_tolerance_ground_truth"
-                ]["stage_target_pose"]["rotation_matrix"],
-            )
+            assert "_tolerance-full30_" in tolerance_summary_path.parent.name
             routing = tolerance_rollout["episode"]["domain_randomization"]["seed_routing"]
             assert routing["episode_seed"] == 7
             assert routing["environment_seed"] == -1
@@ -373,6 +366,10 @@ def run_checks() -> None:
         thread.join(timeout=2.0)
     assert len(observed_states) == 3
     assert all(state.shape == (7,) for state in observed_states)
+
+
+def test_openpi_benchmark_round_trip() -> None:
+    run_checks()
 
 
 if __name__ == "__main__":

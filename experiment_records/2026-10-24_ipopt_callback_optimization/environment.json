@@ -1,0 +1,20 @@
+{
+  "python": "3.12.3 (main, Mar 23 2026, 19:04:32) [GCC 13.3.0]",
+  "mujoco": "3.10.0",
+  "numpy": "2.5.1",
+  "cyipopt": "1.7.0",
+  "ipopt": [
+    3,
+    11,
+    9
+  ],
+  "platform": "Linux-6.17.0-35-generic-x86_64-with-glibc2.39",
+  "cpu": "AMD Ryzen 5 9600X 6-Core Processor",
+  "uv": "/snap/astral-uv/current/bin/uv",
+  "thread_limits": {
+    "OMP_NUM_THREADS": 1,
+    "OPENBLAS_NUM_THREADS": 1,
+    "MKL_NUM_THREADS": 1,
+    "NUMEXPR_NUM_THREADS": 1
+  }
+}

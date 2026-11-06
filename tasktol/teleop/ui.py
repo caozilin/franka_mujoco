@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from ..config import DOF_LABELS
+from ..control.task_space.objective import DEFAULT_EMA_RELEASE_LOSS_WEIGHT
 from ..tasks.phases import PhaseObservation
 from ..geometry import (
     canonical_rotation_vector,
@@ -192,7 +193,7 @@ class KeyboardPanel:
             raise ValueError(f"Unknown SQP loss profile: {initial_loss_profile}")
         self._initial_loss_profile = initial_loss_profile
         new_weights = (
-            np.array((1.0, 1.0), dtype=float)
+            np.array((1.0, DEFAULT_EMA_RELEASE_LOSS_WEIGHT), dtype=float)
             if initial_sqp_loss_weights is None
             else np.asarray(initial_sqp_loss_weights, dtype=float)
         )

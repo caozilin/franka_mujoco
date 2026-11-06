@@ -1,0 +1,106 @@
+         1736212 function calls (1716275 primitive calls) in 1.876 seconds
+
+   Ordered by: internal time
+   List reduced from 1459 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      262    0.980    0.004    1.758    0.007 adapter.py:187(solve)
+     5140    0.078    0.000    0.140    0.000 kinematics.py:39(evaluate)
+     2415    0.033    0.000    0.238    0.000 controller.py:529(_constraint_values_and_jacobian)
+      262    0.029    0.000    1.882    0.007 controller.py:719(solve)
+     2689    0.029    0.000    0.181    0.000 objective.py:764(gradient)
+     2606    0.026    0.000    0.059    0.000 kinematics.py:84(pose_error_jacobian)
+    13345    0.022    0.000    0.041    0.000 shape_base.py:218(vstack)
+     6577    0.020    0.000    0.065    0.000 geometry.py:153(rotation_tolerance_coordinates)
+     6577    0.017    0.000    0.038    0.000 geometry.py:126(fixed_xyz_rotation_angles)
+     2498    0.016    0.000    0.034    0.000 _linalg.py:374(solve)
+   113172    0.016    0.000    0.016    0.000 {built-in method numpy.asarray}
+     2727    0.016    0.000    0.104    0.000 objective.py:489(evaluate)
+     5140    0.014    0.000    0.014    0.000 {built-in method mujoco._functions.mj_kinematics}
+    10842    0.013    0.000    0.026    0.000 _linalg.py:2598(norm)
+    13345    0.012    0.000    0.017    0.000 shape_base.py:78(atleast_2d)
+      315    0.011    0.000    0.022    0.000 <frozen importlib._bootstrap_external>:751(_compile_bytecode)
+    16578    0.011    0.000    0.011    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+      315    0.010    0.000    0.010    0.000 {built-in method marshal.loads}
+     2498    0.010    0.000    0.072    0.000 geometry.py:267(rotation_tolerance_coordinate_jacobian)
+     4084    0.010    0.000    0.024    0.000 kinematics.py:67(pose_error)
+    12205    0.009    0.000    0.009    0.000 {built-in method numpy.array}
+      524    0.008    0.000    0.013    0.000 _linalg.py:2417(lstsq)
+    10245    0.008    0.000    0.015    0.000 fromnumeric.py:86(_wrapreduction_any_all)
+    10580    0.007    0.000    0.007    0.000 {method 'dot' of 'numpy.ndarray' objects}
+      524    0.007    0.000    0.009    0.000 _linalg.py:1666(svd)
+     6690    0.007    0.000    0.020    0.000 geometry.py:18(rotation_vector)
+       53    0.007    0.000    0.007    0.000 {built-in method _imp.create_dynamic}
+    23350    0.007    0.000    0.007    0.000 {method 'reshape' of 'numpy.ndarray' objects}
+     5140    0.006    0.000    0.006    0.000 {built-in method mujoco._functions.mj_jacSite}
+     6028    0.006    0.000    0.245    0.000 controller.py:696(constraint_evaluation)
+      262    0.006    0.000    0.006    0.000 {method 'disable' of '_lsprof.Profiler' objects}
+     5256    0.006    0.000    0.006    0.000 _methods.py:96(_clip)
+    78850    0.006    0.000    0.006    0.000 {method 'append' of 'list' objects}
+113697/112571    0.006    0.000    0.006    0.000 {built-in method builtins.len}
+     3476    0.006    0.000    0.012    0.000 _docscrape.py:168(_is_at_section)
+     2332    0.006    0.000    0.009    0.000 geometry.py:193(stage_reference_rotation)
+     2951    0.005    0.000    0.007    0.000 numeric.py:97(zeros_like)
+    53/40    0.005    0.000    0.070    0.002 {built-in method _imp.exec_dynamic}
+     2294    0.005    0.000    0.036    0.000 objective.py:331(_incremental_release_loss)
+    48681    0.005    0.000    0.005    0.000 {method 'get' of 'dict' objects}
+     2294    0.005    0.000    0.006    0.000 losses.py:44(groove_derivative)
+     2606    0.005    0.000    0.006    0.000 _twodim_base_impl.py:178(eye)
+      236    0.005    0.000    0.009    0.000 inspect.py:875(cleandoc)
+     4514    0.005    0.000    0.013    0.000 _docscrape.py:67(read_to_condition)
+     3768    0.005    0.000    0.005    0.000 {method 'sub' of 're.Pattern' objects}
+
+
+         1736212 function calls (1716275 primitive calls) in 1.876 seconds
+
+   Ordered by: cumulative time
+   List reduced from 1459 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      262    0.029    0.000    1.882    0.007 controller.py:719(solve)
+      262    0.980    0.004    1.758    0.007 adapter.py:187(solve)
+       41    0.001    0.000    0.697    0.017 __init__.py:1(<module>)
+     6028    0.006    0.000    0.245    0.000 controller.py:696(constraint_evaluation)
+     2927    0.001    0.000    0.244    0.000 controller.py:862(<lambda>)
+     2415    0.033    0.000    0.238    0.000 controller.py:529(_constraint_values_and_jacobian)
+     5030    0.005    0.000    0.228    0.000 adapter.py:111(_constraint_values)
+     2453    0.003    0.000    0.227    0.000 adapter.py:134(constraints)
+      262    0.000    0.000    0.200    0.001 adapter.py:176(_load_cyipopt)
+    392/1    0.001    0.000    0.200    0.200 <frozen importlib._bootstrap>:1349(_find_and_load)
+    382/1    0.001    0.000    0.199    0.199 <frozen importlib._bootstrap>:1304(_find_and_load_unlocked)
+    371/1    0.001    0.000    0.199    0.199 <frozen importlib._bootstrap>:911(_load_unlocked)
+    315/1    0.000    0.000    0.199    0.199 <frozen importlib._bootstrap_external>:989(exec_module)
+    922/2    0.000    0.000    0.199    0.100 <frozen importlib._bootstrap>:480(_call_with_frames_removed)
+    350/1    0.002    0.000    0.199    0.199 {built-in method builtins.exec}
+        1    0.000    0.000    0.198    0.198 scipy_interface.py:1(<module>)
+16329/13417    0.003    0.000    0.195    0.000 {built-in method builtins.hasattr}
+    288/7    0.000    0.000    0.193    0.028 <frozen importlib._bootstrap>:1390(_handle_fromlist)
+      9/1    0.000    0.000    0.193    0.193 __init__.py:135(__getattr__)
+     12/1    0.000    0.000    0.193    0.193 __init__.py:73(import_module)
+     12/1    0.000    0.000    0.193    0.193 <frozen importlib._bootstrap>:1375(_gcd_import)
+     2689    0.003    0.000    0.183    0.000 controller.py:748(<lambda>)
+     2689    0.029    0.000    0.181    0.000 objective.py:764(gradient)
+     2427    0.002    0.000    0.167    0.000 adapter.py:126(gradient)
+     5140    0.078    0.000    0.140    0.000 kinematics.py:39(evaluate)
+     2727    0.016    0.000    0.104    0.000 objective.py:489(evaluate)
+     2453    0.001    0.000    0.099    0.000 adapter.py:123(objective)
+     2453    0.002    0.000    0.097    0.000 controller.py:860(<lambda>)
+        1    0.000    0.000    0.096    0.096 _optimize.py:1(<module>)
+      239    0.000    0.000    0.080    0.000 _docscrape.py:579(__init__)
+     2498    0.002    0.000    0.075    0.000 geometry.py:299(nominal_rotation_coordinate_jacobian)
+     2498    0.010    0.000    0.072    0.000 geometry.py:267(rotation_tolerance_coordinate_jacobian)
+    53/40    0.000    0.000    0.070    0.002 <frozen importlib._bootstrap_external>:1295(exec_module)
+    53/40    0.005    0.000    0.070    0.002 {built-in method _imp.exec_dynamic}
+      239    0.000    0.000    0.070    0.000 _docscrape.py:140(__init__)
+        1    0.000    0.000    0.066    0.066 _linprog.py:1(<module>)
+     6577    0.020    0.000    0.065    0.000 geometry.py:153(rotation_tolerance_coordinates)
+      169    0.001    0.000    0.064    0.000 _array_api.py:930(decorator)
+   132/74    0.000    0.000    0.063    0.001 {built-in method builtins.__import__}
+        1    0.000    0.000    0.062    0.062 _linprog_ip.py:1(<module>)
+        1    0.000    0.000    0.062    0.062 _linprog_util.py:1(<module>)
+        1    0.000    0.000    0.062    0.062 _remove_redundancy.py:1(<module>)
+        1    0.000    0.000    0.061    0.061 interpolative.py:1(<module>)
+     1083    0.002    0.000    0.060    0.000 controller.py:139(rotation_release_error_and_jacobian)
+     2606    0.026    0.000    0.059    0.000 kinematics.py:84(pose_error_jacobian)
+
+

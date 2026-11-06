@@ -31,10 +31,12 @@ from .specification import StageTolerance, TaskTolerance, rotation_tolerance_bou
 TOLERANCE_MODE_OFF = "off"
 TOLERANCE_MODE_DATASET_ORACLE = "dataset-oracle"
 TOLERANCE_MODE_POLICY_PREDICTED = "policy-predicted"
+TOLERANCE_MODE_FULL_30 = "full-30deg"
 TOLERANCE_MODES = (
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_DATASET_ORACLE,
     TOLERANCE_MODE_POLICY_PREDICTED,
+    TOLERANCE_MODE_FULL_30,
 )
 def _vector3(value: object, name: str) -> np.ndarray:
     result = np.asarray(value, dtype=float)

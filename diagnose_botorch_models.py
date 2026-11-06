@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from threadpoolctl import threadpool_limits
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import stable_seed
 from benchmark_stage_joint_search import read, sha
 from botorch_joint_search import BoTorchJointSearch

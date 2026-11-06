@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_layout_pre_grid import run_trial
 from benchmark_seed_pre_grid_prior import TASK_IDS, finish_case, select_seeds
 

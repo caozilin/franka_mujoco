@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _run_condition
 from benchmark_lying_cylinder_layout_pre_grid import _dominant_directions, _velocity
 from benchmark_upright_cylinder_pre_tolerance_greedy_velocity import DIRECTION_ORDER

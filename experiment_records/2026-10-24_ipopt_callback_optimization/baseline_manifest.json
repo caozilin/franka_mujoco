@@ -1,0 +1,6 @@
+{
+  "tasktol/control/task_space/kinematics.py": "e831fe05f99a221457d6979239843666eab48a6803e8d15d6910a885ae3b570d",
+  "tasktol/control/ipopt/controller.py": "745674943e362af7dddbdd0cdf6d5b23655db1c2dbf9ff1ee917ae6fd89c8177",
+  "tasktol/control/task_space/objective.py": "375232d679ef02d5a96103878a60df21f417e2350840088184d3614e3dda8859",
+  "tasktol/control/ipopt/adapter.py": "ad863a00f077f69a127b85e339b10d111e8edacf53256e4d858743643bb5fc68"
+}

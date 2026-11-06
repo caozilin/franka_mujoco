@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import pack
 from benchmark_stage_joint_search import digest, read, sha
 from continue_all_cbo_misses import (

@@ -1,0 +1,3616 @@
+{
+  "seed": 20261026,
+  "counterexample": {
+    "previous_coordinates_deg": [
+      -5.0,
+      18.0,
+      -10.0
+    ],
+    "latest_upper_deg": [
+      28.0,
+      23.0,
+      2.0
+    ],
+    "clamped_coordinates_deg": [
+      -5.0,
+      18.0,
+      -2.0
+    ],
+    "clamped_angle_deg": 8.0,
+    "compatible_coordinates_deg": [
+      -2.5,
+      18.0,
+      -2.0
+    ],
+    "compatible_angle_deg": 7.607899434152058,
+    "fixed_ray_extra_z_deg": 0.20577136594005285
+  },
+  "rows": [
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5843021847799333,
+      "actual_angle_deg": 7.491045787516403,
+      "endpoint_angle_deg": 12.816129256410866,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.696239399122801,
+      "endpoint_angle_deg": 2.696239399122801,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4231093534576325,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 18.42131016571916,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3116551931085071,
+      "actual_angle_deg": 7.463658633139168,
+      "endpoint_angle_deg": 23.94061842486597,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.28192998350503373,
+      "endpoint_angle_deg": 0.28192998350503373,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.884643479657811,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 8.810587330700535,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3212737437323716,
+      "actual_angle_deg": 7.790320723196181,
+      "endpoint_angle_deg": 24.24785794755885,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.37367560445964165,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 20.858275308956525,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6058850391267911,
+      "actual_angle_deg": 7.793803194606937,
+      "endpoint_angle_deg": 12.86228992156242,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.704565723528165,
+      "endpoint_angle_deg": 4.704565723528165,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.24486377645734336,
+      "actual_angle_deg": 7.1150137301489975,
+      "endpoint_angle_deg": 29.438782826956995,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6817735600236302,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 11.432283519164047,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3042797562051696,
+      "actual_angle_deg": 6.486152689277842,
+      "endpoint_angle_deg": 21.316348633903242,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.268539716450695,
+      "actual_angle_deg": 7.794041567870349,
+      "endpoint_angle_deg": 29.01479130506304,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.6370992040069592,
+      "endpoint_angle_deg": 1.6370992040069592,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.8997136544788067,
+      "actual_angle_deg": 7.548149466944135,
+      "endpoint_angle_deg": 8.389501959172433,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.35852066742828476,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 21.739970222550795,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.554128611911768,
+      "endpoint_angle_deg": 6.554128611911768,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2099615088377871,
+      "actual_angle_deg": 7.052352022367649,
+      "endpoint_angle_deg": 33.48389705151121,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6638021538709612,
+      "actual_angle_deg": 7.794070144567231,
+      "endpoint_angle_deg": 11.741252656841098,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2409724450224046,
+      "actual_angle_deg": 7.2235205958415545,
+      "endpoint_angle_deg": 29.939394258516867,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.5350633086193607,
+      "actual_angle_deg": 7.186443281507318,
+      "endpoint_angle_deg": 13.425746383014285,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2641210824827442,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 29.51005864732198,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3597796779464546,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 21.663893521023017,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6418467774049563,
+      "actual_angle_deg": 7.744736573255718,
+      "endpoint_angle_deg": 12.065646515694063,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3087588970993875,
+      "actual_angle_deg": 7.794228634059951,
+      "endpoint_angle_deg": 25.243737774950777,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.550267982923994,
+      "actual_angle_deg": 7.79337111231962,
+      "endpoint_angle_deg": 14.159272358130849,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.31861779539053936,
+      "actual_angle_deg": 7.712838005087356,
+      "endpoint_angle_deg": 24.20717899837797,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.16723606653503117,
+      "actual_angle_deg": 7.698649768256414,
+      "endpoint_angle_deg": 43.78001087226407,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6244184043124859,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 12.482381333141134,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.489715778943645,
+      "endpoint_angle_deg": 2.489715778943645,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6016818138193342,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 12.954070498797403,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.40313446417355897,
+      "actual_angle_deg": 7.793663690302477,
+      "endpoint_angle_deg": 19.32542845047535,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.30575277758221353,
+      "actual_angle_deg": 7.3844082913960944,
+      "endpoint_angle_deg": 24.151565685811324,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.6203662987096821,
+      "actual_angle_deg": 7.661535959388888,
+      "endpoint_angle_deg": 12.350019617964971,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.608215043623255,
+      "endpoint_angle_deg": 1.608215043623255,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3448304181377568,
+      "actual_angle_deg": 7.703452776688436,
+      "endpoint_angle_deg": 22.332324765293237,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.9107173243895484,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 8.55834014059675,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3047980003818667,
+      "actual_angle_deg": 7.539504898403887,
+      "endpoint_angle_deg": 24.710275741412673,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.6575619400361726,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 11.853223490445906,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5654997181006352,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 13.782904543681667,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.1106677018516122,
+      "endpoint_angle_deg": 1.1106677018516122,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.49872170993802456,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 15.628412557032107,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.23733919427868402,
+      "actual_angle_deg": 7.7928102742584935,
+      "endpoint_angle_deg": 32.733236946028605,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7524521473207089,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 10.358437625320382,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.16541632739026366,
+      "actual_angle_deg": 7.697689413703344,
+      "endpoint_angle_deg": 44.219888872559565,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.530655065584213,
+      "endpoint_angle_deg": 3.530655065584213,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2855718040568109,
+      "actual_angle_deg": 7.1363779012748925,
+      "endpoint_angle_deg": 24.94456840066512,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7225663706996871,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 10.786868791738135,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2880488260895448,
+      "actual_angle_deg": 7.793653300015957,
+      "endpoint_angle_deg": 27.03454171592028,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.7448473004681053,
+      "endpoint_angle_deg": 0.7448473004681053,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.38835081029507174,
+      "actual_angle_deg": 7.79311508083282,
+      "endpoint_angle_deg": 20.067142194912126,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8824208170691031,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 8.83277964809116,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.4739080979768649,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 16.446709113716064,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4981118812240276,
+      "actual_angle_deg": 7.761461406384977,
+      "endpoint_angle_deg": 15.581728226433372,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.894525087203208,
+      "endpoint_angle_deg": 4.894525087203208,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.30827148481050565,
+      "actual_angle_deg": 7.794133722081932,
+      "endpoint_angle_deg": 25.280401428516697,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.28225971885732126,
+      "actual_angle_deg": 7.398074540942015,
+      "endpoint_angle_deg": 26.166462782549623,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.534608530869892,
+      "actual_angle_deg": 7.245930622254164,
+      "endpoint_angle_deg": 13.5481722780147,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.39901177354156736,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 19.53383120723373,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5975033768398326,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 13.044660392185998,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8707185422924694,
+      "actual_angle_deg": 7.51359317504686,
+      "endpoint_angle_deg": 8.628816885556851,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3512608975671209,
+      "actual_angle_deg": 7.794228634059955,
+      "endpoint_angle_deg": 22.189286334014966,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.9412523041430266,
+      "endpoint_angle_deg": 0.9412523041430266,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.387714608948886,
+      "endpoint_angle_deg": 4.387714608948886,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.2968695107019697,
+      "actual_angle_deg": 7.651690368176274,
+      "endpoint_angle_deg": 25.816079747471104,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.6233403449129318,
+      "endpoint_angle_deg": 0.6233403449129318,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3027033875372404,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 25.748732769305576,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.6104049608285087,
+      "endpoint_angle_deg": 1.6104049608285087,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7151924942886323,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 10.898085055845693,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4178855633558854,
+      "actual_angle_deg": 7.792725751451175,
+      "endpoint_angle_deg": 18.63095224729382,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4116164029180159,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 18.93566091828554,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.50736164830472,
+      "endpoint_angle_deg": 2.50736164830472,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8737013222545501,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 8.920930340298973,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3306593659973022,
+      "actual_angle_deg": 7.31064551401978,
+      "endpoint_angle_deg": 22.090086965044552,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3212533176517974,
+      "actual_angle_deg": 7.794228634059951,
+      "endpoint_angle_deg": 24.26193973974151,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.195434540473245,
+      "endpoint_angle_deg": 7.195434540473245,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.25926612389483744,
+      "actual_angle_deg": 7.405527059197194,
+      "endpoint_angle_deg": 28.54972237779698,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3144826707210562,
+      "actual_angle_deg": 7.726561891395628,
+      "endpoint_angle_deg": 24.327561614355673,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.41519224892335593,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 18.77257741268372,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5016913904920656,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 15.535902711854922,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5162695180614987,
+      "actual_angle_deg": 7.436164655759074,
+      "endpoint_angle_deg": 14.396817668854878,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3452041303827583,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 22.578607693418377,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.43183069538527186,
+      "actual_angle_deg": 7.793598423347393,
+      "endpoint_angle_deg": 18.041431553680376,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5323920825836387,
+      "actual_angle_deg": 6.790829994717641,
+      "endpoint_angle_deg": 12.752976857563,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3019129084509218,
+      "actual_angle_deg": 7.389909265244261,
+      "endpoint_angle_deg": 24.26788093692024,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5342089261136531,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 14.5902253838449,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.896679409029318,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 8.692324765768216,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5599489147767388,
+      "actual_angle_deg": 7.793340860660263,
+      "endpoint_angle_deg": 13.91447458022861,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5922522720121067,
+      "actual_angle_deg": 7.7018432015802025,
+      "endpoint_angle_deg": 13.003326265690026,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.4274049146789376,
+      "endpoint_angle_deg": 2.4274049146789376,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6435166823086421,
+      "actual_angle_deg": 7.623199200502242,
+      "endpoint_angle_deg": 11.843811724924866,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6356667161131503,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 12.261501879032718,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2091918630490998,
+      "actual_angle_deg": 7.132243618629086,
+      "endpoint_angle_deg": 33.973912560225266,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.6425492963973487,
+      "actual_angle_deg": 7.350364213083954,
+      "endpoint_angle_deg": 11.437007612627216,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.45584960327012064,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 17.09824595249534,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.421902919267076,
+      "actual_angle_deg": 7.794228634059953,
+      "endpoint_angle_deg": 18.473986024083395,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.398275166190032,
+      "endpoint_angle_deg": 3.398275166190032,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.4237236013587251,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 18.394605844627804,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.46287576052837803,
+      "actual_angle_deg": 7.793397087982534,
+      "endpoint_angle_deg": 16.830309599173148,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.44043905090145186,
+      "actual_angle_deg": 6.881209688443462,
+      "endpoint_angle_deg": 15.620067549451177,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.492847528115942,
+      "endpoint_angle_deg": 7.492847528115942,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2718725253309206,
+      "actual_angle_deg": 7.794228634059951,
+      "endpoint_angle_deg": 28.66868810878513,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.6723221284039308,
+      "endpoint_angle_deg": 0.6723221284039308,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2823411386429735,
+      "actual_angle_deg": 7.793159521160664,
+      "endpoint_angle_deg": 27.55800554180649,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4577460793350325,
+      "actual_angle_deg": 6.584852691730181,
+      "endpoint_angle_deg": 14.381004089757985,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.6818672392034467,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 11.430712880655653,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.24957350378015,
+      "endpoint_angle_deg": 7.24957350378015,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.045997418655024,
+      "endpoint_angle_deg": 2.045997418655024,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.24215108220897508,
+      "actual_angle_deg": 7.154948620468556,
+      "endpoint_angle_deg": 29.470615620191403,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4303150034559419,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 18.112844245408613,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3505642404911023,
+      "actual_angle_deg": 7.73000419989323,
+      "endpoint_angle_deg": 22.049953487916394,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.29812352005029885,
+      "actual_angle_deg": 6.776939155329261,
+      "endpoint_angle_deg": 22.708431323157097,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5215564729895685,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 14.944170071139803,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8177743680691724,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 9.531025840859643,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.497445544605653,
+      "endpoint_angle_deg": 5.497445544605653,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.33132871149518456,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 23.524157018831815,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3447590289686012,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 22.607757822550898,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3191230066278249,
+      "actual_angle_deg": 7.427462989477608,
+      "endpoint_angle_deg": 23.244627373349257,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.6300012237287893,
+      "actual_angle_deg": 7.7808465256442005,
+      "endpoint_angle_deg": 12.350961440735341,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.5150252378784496,
+      "endpoint_angle_deg": 0.5150252378784496,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.35489632884779126,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 21.96198720726343,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8398064250542498,
+      "actual_angle_deg": 7.7271960645877815,
+      "endpoint_angle_deg": 9.200940143139261,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.1615482152862313,
+      "endpoint_angle_deg": 3.1615482152862313,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.35915278200643797,
+      "actual_angle_deg": 7.792727961325702,
+      "endpoint_angle_deg": 21.669226122114942,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.4151890903520158,
+      "actual_angle_deg": 7.459286214331829,
+      "endpoint_angle_deg": 17.95664917304275,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.775880400950167,
+      "endpoint_angle_deg": 4.775880400950167,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5267737066560197,
+      "actual_angle_deg": 7.727944339414516,
+      "endpoint_angle_deg": 14.670198657255392,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8449335706060968,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 9.22466440582886,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.9928612151222276,
+      "actual_angle_deg": 7.794228634059951,
+      "endpoint_angle_deg": 7.850270022986471,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.34917550573765216,
+      "actual_angle_deg": 7.740537786775616,
+      "endpoint_angle_deg": 22.163657391360537,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3445241858804442,
+      "actual_angle_deg": 6.627105409458349,
+      "endpoint_angle_deg": 19.23371839229195,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.7319114408066945,
+      "endpoint_angle_deg": 0.7319114408066945,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.6722265674296894,
+      "endpoint_angle_deg": 1.6722265674296894,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5095892763076815,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 15.295119023175683,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5392928746557116,
+      "actual_angle_deg": 7.793262817409146,
+      "endpoint_angle_deg": 14.446519097660149,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.2061716278603579,
+      "actual_angle_deg": 6.396206825451025,
+      "endpoint_angle_deg": 32.28137836618135,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.49268783905268415,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 15.81981128059971,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.302621412994485,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 25.75570762470133,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.271682252861891,
+      "endpoint_angle_deg": 7.271682252861889,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3114118878566615,
+      "actual_angle_deg": 7.794085120658682,
+      "endpoint_angle_deg": 25.02391423479242,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.833977367790154,
+      "endpoint_angle_deg": 6.833977367790154,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3415598275078761,
+      "actual_angle_deg": 7.672994894025629,
+      "endpoint_angle_deg": 22.50536771613847,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.33353417371808447,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 23.368605822826176,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3666574048974777,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 21.25752413547823,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2933909912133983,
+      "actual_angle_deg": 7.3372099256665475,
+      "endpoint_angle_deg": 24.965338211431547,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.29663770612817514,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 26.27524577301078,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6792033110941903,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 11.47554569706604,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3160921915616463,
+      "actual_angle_deg": 7.761964655058413,
+      "endpoint_angle_deg": 24.552661277730433,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.563399029869167,
+      "endpoint_angle_deg": 7.563399029869165,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6742802267568633,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 11.55933145414695,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.095716128875519,
+      "endpoint_angle_deg": 7.095716128875519,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.9244940877528705,
+      "actual_angle_deg": 7.163964084208636,
+      "endpoint_angle_deg": 7.7490642494229345,
+      "delayed_despite_endpoint_compatible": true
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7711637473740407,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 10.10709938142292,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.44960360053241927,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 17.335778950235376,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.853597390693093,
+      "actual_angle_deg": 7.312031391339875,
+      "endpoint_angle_deg": 8.566136062579508,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.31087900002925484,
+      "actual_angle_deg": 7.778793914916402,
+      "endpoint_angle_deg": 24.94574162019721,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.6149954460375903,
+      "endpoint_angle_deg": 0.6149954460375903,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6405254686713913,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 12.16849136417184,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.457758814742547,
+      "endpoint_angle_deg": 4.457758814742547,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2448113507308753,
+      "actual_angle_deg": 7.793360162319611,
+      "endpoint_angle_deg": 31.77816174654243,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3911318995300986,
+      "actual_angle_deg": 7.734212152566718,
+      "endpoint_angle_deg": 19.770210715488595,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8974908061732199,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 8.684466270237897,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2689515897199086,
+      "actual_angle_deg": 7.5809950060351685,
+      "endpoint_angle_deg": 28.15757155570454,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.564860388956686,
+      "endpoint_angle_deg": 3.564860388956686,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2047008636145597,
+      "actual_angle_deg": 7.044942109399936,
+      "endpoint_angle_deg": 34.31837167044447,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.2992386014008914,
+      "actual_angle_deg": 6.363842270473703,
+      "endpoint_angle_deg": 21.517389921451336,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.41648242370367955,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 18.7144239239383,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5788839977119253,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 13.46423232438125,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.4534900511337545,
+      "endpoint_angle_deg": 3.4534900511337545,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.42676558462658115,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 18.263489172586116,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.856739842364343,
+      "endpoint_angle_deg": 2.856739842364343,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.44338583370947093,
+      "actual_angle_deg": 7.72918892124042,
+      "endpoint_angle_deg": 17.429601903945493,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.29747588650648815,
+      "actual_angle_deg": 7.564791034986247,
+      "endpoint_angle_deg": 24.950138708488456,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.820757656476481,
+      "endpoint_angle_deg": 6.820757656476481,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.40034164215788937,
+      "actual_angle_deg": 7.088428122875429,
+      "endpoint_angle_deg": 17.705947561857304,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.49985541973346714,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 15.592966138520584,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.24804588596289703,
+      "actual_angle_deg": 7.792900427536532,
+      "endpoint_angle_deg": 31.334973063288267,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8961646300427699,
+      "actual_angle_deg": 7.50854410378475,
+      "endpoint_angle_deg": 8.378480173105979,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3853685476292692,
+      "actual_angle_deg": 7.788659522754652,
+      "endpoint_angle_deg": 20.191718733791486,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.23395503477420543,
+      "actual_angle_deg": 7.116211294756473,
+      "endpoint_angle_deg": 30.336844645410164,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3287208451197689,
+      "actual_angle_deg": 7.275464379655071,
+      "endpoint_angle_deg": 22.104749335431222,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.4907673062605785,
+      "actual_angle_deg": 7.242152967242281,
+      "endpoint_angle_deg": 14.749471448480374,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.30394816515803436,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 25.643282399837574,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.477871832442309,
+      "endpoint_angle_deg": 0.477871832442309,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.36786084783883266,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 21.187980944019237,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.26437255332717086,
+      "actual_angle_deg": 7.669616015333691,
+      "endpoint_angle_deg": 28.203852840389594,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6101571941545829,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 12.774132155992056,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.638732418547075,
+      "endpoint_angle_deg": 3.638732418547075,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.29841951570686914,
+      "actual_angle_deg": 7.793866472295252,
+      "endpoint_angle_deg": 26.104686909898657,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.5652120225646078,
+      "actual_angle_deg": 7.794228634059941,
+      "endpoint_angle_deg": 13.789920105899741,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.8743734440577535,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 8.91407291361553,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.19861403316904896,
+      "actual_angle_deg": 7.025306129750032,
+      "endpoint_angle_deg": 35.24369488606018,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.22784653223933343,
+      "actual_angle_deg": 7.155805950740405,
+      "endpoint_angle_deg": 31.31244943674688,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.45126043313839526,
+      "actual_angle_deg": 7.739320539090866,
+      "endpoint_angle_deg": 17.148783936359905,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.156232644199605,
+      "endpoint_angle_deg": 1.156232644199605,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.2071032710934695,
+      "endpoint_angle_deg": 3.2071032710934695,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5125050195588293,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 15.20810204116501,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3765339636740806,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 20.699935161244728,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7011440274294349,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 11.116444452412285,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.633862484345246,
+      "endpoint_angle_deg": 1.633862484345246,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.23106526108714087,
+      "actual_angle_deg": 7.635633593022833,
+      "endpoint_angle_deg": 32.60214286056936,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.065475570760588,
+      "endpoint_angle_deg": 4.065475570760588,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.38677145709074523,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 20.152026451712143,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.173869610694935,
+      "endpoint_angle_deg": 7.173869610694935,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2190150792647069,
+      "actual_angle_deg": 7.792777306490933,
+      "endpoint_angle_deg": 35.448381976775906,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8134484381611519,
+      "actual_angle_deg": 6.572205612781521,
+      "endpoint_angle_deg": 8.07943725067366,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.23077428744690404,
+      "actual_angle_deg": 7.054000518995902,
+      "endpoint_angle_deg": 30.328520348478808,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.784314144242894,
+      "endpoint_angle_deg": 5.784314144242894,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.1962952269414619,
+      "actual_angle_deg": 7.043757220773354,
+      "endpoint_angle_deg": 35.742524332960585,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7890309011157521,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 9.878229893199734,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.442536147213429,
+      "actual_angle_deg": 7.692194167344022,
+      "endpoint_angle_deg": 17.38165056636636,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.0005145354391205,
+      "endpoint_angle_deg": 4.0005145354391205,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2731142587790641,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 28.538343874477427,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.31855766405189323,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 24.46724569398607,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.4415113937558448,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 17.65351640816351,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.48443535857223996,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 16.089305819937703,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.29577173267100043,
+      "actual_angle_deg": 7.486468834908239,
+      "endpoint_angle_deg": 25.311644109127077,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.636240949105709,
+      "actual_angle_deg": 7.612664029494232,
+      "endpoint_angle_deg": 11.916344198570847,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3906606888077502,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 19.95140247626912,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3716882640527664,
+      "actual_angle_deg": 6.8331313533681,
+      "endpoint_angle_deg": 18.374982949707093,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.34500249286406626,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 22.59180381380877,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7402942702068515,
+      "actual_angle_deg": 7.792738220280543,
+      "endpoint_angle_deg": 10.524879747067818,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5170565879581941,
+      "actual_angle_deg": 7.502638080290311,
+      "endpoint_angle_deg": 14.50503262498542,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.7925952288964283,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 9.833807156412307,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.546497909325747,
+      "endpoint_angle_deg": 7.546497909325747,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.21883452558091182,
+      "actual_angle_deg": 7.119952072457588,
+      "endpoint_angle_deg": 32.47159922323092,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6371997677800206,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 12.23200168640164,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5238335411314281,
+      "actual_angle_deg": 7.793223468770132,
+      "endpoint_angle_deg": 14.872208993692535,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4773882534643397,
+      "actual_angle_deg": 7.751947428454685,
+      "endpoint_angle_deg": 16.23664322290509,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3489081742242619,
+      "actual_angle_deg": 7.49091732542231,
+      "endpoint_angle_deg": 21.45287532253654,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5958831346776955,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 13.080129610105061,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.5084431756440826,
+      "endpoint_angle_deg": 2.5084431756440826,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.43205295637360136,
+      "actual_angle_deg": 6.4641743112427585,
+      "endpoint_angle_deg": 14.961532413756034,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.35943694180406954,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 21.684550828135553,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3332316954369341,
+      "actual_angle_deg": 7.7936053826035145,
+      "endpoint_angle_deg": 23.372927480688865,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.229266312529844,
+      "endpoint_angle_deg": 6.229266312529844,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3441733738381996,
+      "actual_angle_deg": 7.788027734641885,
+      "endpoint_angle_deg": 22.628158146028646,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.41419420414683156,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 18.817811924999553,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.061756218064645,
+      "endpoint_angle_deg": 2.061756218064645,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.023821586627787425,
+      "endpoint_angle_deg": 0.023821586627787425,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.40241951257283887,
+      "actual_angle_deg": 7.794042203389119,
+      "endpoint_angle_deg": 19.365550760983485,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.41217849838076004,
+      "actual_angle_deg": 6.752028080156079,
+      "endpoint_angle_deg": 16.374446482400714,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3847889752281002,
+      "actual_angle_deg": 7.0541981897226504,
+      "endpoint_angle_deg": 18.331449967851896,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2140758390372307,
+      "actual_angle_deg": 7.113443311511914,
+      "endpoint_angle_deg": 33.11662548532558,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.414475414002178,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 18.805044571398845,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.37823940976885956,
+      "actual_angle_deg": 7.5947589000583395,
+      "endpoint_angle_deg": 20.077152249318473,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.721271134640567,
+      "endpoint_angle_deg": 5.721271134640567,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0029967331303915046,
+      "endpoint_angle_deg": 0.0029967331303915046,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7623495185415949,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 10.223956918042813,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7602787742286337,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 10.25180354662386,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.038174423664445,
+      "endpoint_angle_deg": 1.038174423664445,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.8617452826430432,
+      "actual_angle_deg": 7.497296946352259,
+      "endpoint_angle_deg": 8.714689730151195,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.4111460112287526,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 18.957325186655915,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5862290272865719,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 13.295535142871422,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8538590319210604,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 9.12823820171352,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.46503662551281894,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 16.760461878599056,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2523107064632854,
+      "actual_angle_deg": 7.793551360321261,
+      "endpoint_angle_deg": 30.849006064870718,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.40503550581179576,
+      "actual_angle_deg": 7.085637246023036,
+      "endpoint_angle_deg": 17.502331708183963,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.5110044509720119,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 15.252760752345862,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.24365674660058834,
+      "actual_angle_deg": 7.3058875228516795,
+      "endpoint_angle_deg": 29.912464488869002,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.729441189153645,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 10.685204989731146,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2315614824635761,
+      "actual_angle_deg": 7.105696880944584,
+      "endpoint_angle_deg": 30.607815419893583,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.4665483487204325,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 16.706154154090566,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.6435823901560696,
+      "endpoint_angle_deg": 2.6435823901560696,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3444542617857781,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 22.627760776283584,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7388356392545219,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 10.549340367397882,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6302265129402717,
+      "actual_angle_deg": 7.792746833156919,
+      "endpoint_angle_deg": 12.361421545907675,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.204709042129672,
+      "actual_angle_deg": 7.4178207699626775,
+      "endpoint_angle_deg": 35.41642523368192,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7803269552954875,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 9.98841393491078,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2651275141082809,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 29.398037620783114,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.22692390595380835,
+      "actual_angle_deg": 7.792892502823218,
+      "endpoint_angle_deg": 34.23214681292786,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.805422883965126,
+      "endpoint_angle_deg": 4.805422883965126,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.9459422357432404,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 8.239645445089899,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.911525297912421,
+      "endpoint_angle_deg": 6.911525297912421,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.10777543748741,
+      "endpoint_angle_deg": 7.10777543748741,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7961971410282316,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 9.789320047035408,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2782585535498257,
+      "actual_angle_deg": 7.642844222877455,
+      "endpoint_angle_deg": 27.446666766601822,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.485284722343542,
+      "actual_angle_deg": 6.5728205889122,
+      "endpoint_angle_deg": 13.541529421670512,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.203907399488145,
+      "endpoint_angle_deg": 3.203907399488145,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7872874525455921,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 9.900105239653344,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.9636069308670778,
+      "actual_angle_deg": 7.342025160586921,
+      "endpoint_angle_deg": 7.619216299722656,
+      "delayed_despite_endpoint_compatible": true
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.49925747671923054,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 15.611641282326191,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.37065843392187825,
+      "actual_angle_deg": 7.793168005715983,
+      "endpoint_angle_deg": 21.00718526309379,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.35051426712287,
+      "actual_angle_deg": 7.737175671308741,
+      "endpoint_angle_deg": 21.748587559828877,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6591839273909016,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 11.824057459820173,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.33371106002103385,
+      "actual_angle_deg": 7.794228634059953,
+      "endpoint_angle_deg": 23.3562191003459,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4609643491402649,
+      "actual_angle_deg": 7.794228634059951,
+      "endpoint_angle_deg": 16.908528064256604,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3317896384974225,
+      "actual_angle_deg": 7.793733084916993,
+      "endpoint_angle_deg": 23.477872040414532,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.37942371444327294,
+      "actual_angle_deg": 7.794228634059947,
+      "endpoint_angle_deg": 20.542281194775583,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.3090768315207402,
+      "actual_angle_deg": 7.383636551196764,
+      "endpoint_angle_deg": 23.8893239420998,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.28653925132318014,
+      "actual_angle_deg": 7.214198723912325,
+      "endpoint_angle_deg": 25.13410773888459,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.36105706164845036,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 21.58724883671971,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.081558800790234,
+      "endpoint_angle_deg": 5.081558800790234,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.21088476393252506,
+      "actual_angle_deg": 7.069034534411876,
+      "endpoint_angle_deg": 33.40901934899663,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.24493310414670116,
+      "actual_angle_deg": 7.646205659447377,
+      "endpoint_angle_deg": 30.41964909832741,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.502517740485304,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 15.510355169814925,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.4571609813812698,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 17.04919919130107,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6987397302963922,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 11.15469508332349,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2958331208810172,
+      "actual_angle_deg": 7.794228634059941,
+      "endpoint_angle_deg": 26.34670726133721,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.25352177300242046,
+      "actual_angle_deg": 7.481452017428399,
+      "endpoint_angle_deg": 29.386960582492705,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3463386740487138,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 22.504644205468257,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.5211523227124593,
+      "endpoint_angle_deg": 3.5211523227124593,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.34092030518031635,
+      "actual_angle_deg": 7.793616933718399,
+      "endpoint_angle_deg": 22.84684007062631,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.3065214087125349,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 25.428007351256863,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.113186236937343,
+      "endpoint_angle_deg": 7.113186236937343,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.618457858021218,
+      "actual_angle_deg": 7.794228634059943,
+      "endpoint_angle_deg": 12.602683485982226,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.329220214348342,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 23.6748179314804,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.26129817184836046,
+      "actual_angle_deg": 7.38134414557044,
+      "endpoint_angle_deg": 28.194355990735392,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4037755166902705,
+      "actual_angle_deg": 7.673861350110332,
+      "endpoint_angle_deg": 18.99858229362348,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6258314607774599,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 12.454197531676193,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.40014006299873,
+      "endpoint_angle_deg": 5.40014006299873,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6781039864136754,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 11.49414955555961,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.681087548878803,
+      "endpoint_angle_deg": 3.681087548878803,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.589475689081297,
+      "endpoint_angle_deg": 4.589475689081297,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.34034601737040093,
+      "actual_angle_deg": 6.949870757447396,
+      "endpoint_angle_deg": 20.814380656985428,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 6.481777065036003,
+      "endpoint_angle_deg": 6.481777065036003,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.2887379982981039,
+      "actual_angle_deg": 7.794228634059952,
+      "endpoint_angle_deg": 26.994121591204262,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4494056982848701,
+      "actual_angle_deg": 7.5379310705298765,
+      "endpoint_angle_deg": 16.76440543407322,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.25804418297184184,
+      "actual_angle_deg": 7.793026310726944,
+      "endpoint_angle_deg": 30.13466208864914,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.8361900842992687,
+      "endpoint_angle_deg": 2.8361900842992687,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.47955706050601143,
+      "actual_angle_deg": 7.2075124035944205,
+      "endpoint_angle_deg": 15.029519940733046,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.0436796383822038,
+      "endpoint_angle_deg": 1.0436796383822038,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.8721892856617978,
+      "actual_angle_deg": 7.792818022269417,
+      "endpoint_angle_deg": 8.934269434164449,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2606949550644887,
+      "actual_angle_deg": 7.189942751585957,
+      "endpoint_angle_deg": 27.5181647650795,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.5265804914433194,
+      "actual_angle_deg": 6.547703935201597,
+      "endpoint_angle_deg": 12.433191676000137,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.30146133113954726,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 25.854820598705505,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 7.162688372705515,
+      "endpoint_angle_deg": 7.162688372705515,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 4.841703899278281,
+      "endpoint_angle_deg": 4.841703899278281,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.32918443660285557,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 23.677391053159937,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5163163489905538,
+      "actual_angle_deg": 7.60057459142577,
+      "endpoint_angle_deg": 14.717189077008355,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.29126516924057777,
+      "actual_angle_deg": 7.428023428230993,
+      "endpoint_angle_deg": 25.666197181425883,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6073589768372093,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 12.832984991261663,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.3758533403281236,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 20.737420152380473,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.29783882929372674,
+      "actual_angle_deg": 7.779356079230083,
+      "endpoint_angle_deg": 26.117648069506316,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5174206651492549,
+      "actual_angle_deg": 7.794190444527751,
+      "endpoint_angle_deg": 15.063344764612182,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.6768484152558827,
+      "actual_angle_deg": 7.78508788584115,
+      "endpoint_angle_deg": 11.501846430418151,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.23289860790897035,
+      "actual_angle_deg": 7.714964072168032,
+      "endpoint_angle_deg": 31.95732451811267,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6987260294927939,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 11.154913807515921,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.5571668907928045,
+      "endpoint_angle_deg": 2.5571668907928045,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.32416755028028443,
+      "actual_angle_deg": 7.511098470638172,
+      "endpoint_angle_deg": 23.14617554692986,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.7866726267831623,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 9.907842689190632,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.2388236168824158,
+      "actual_angle_deg": 7.25604207544138,
+      "endpoint_angle_deg": 30.302982413055553,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.317719749134881,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 24.531772592930885,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.6725349056142459,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 11.589329518802074,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.9730082981558613,
+      "actual_angle_deg": 7.794228634059945,
+      "endpoint_angle_deg": 8.01044415431227,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.35967374474381325,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 21.670274096908525,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 5.9455903244858,
+      "endpoint_angle_deg": 5.9455903244858,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.19551886243114436,
+      "actual_angle_deg": 6.5728646274959495,
+      "endpoint_angle_deg": 34.6480866062593,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.241716624633246,
+      "endpoint_angle_deg": 1.241716624633246,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.9005176330305512,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 8.655275974807614,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7821107512181417,
+      "actual_angle_deg": 7.794228634059941,
+      "endpoint_angle_deg": 9.965632900353809,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 3.5042797048763843,
+      "endpoint_angle_deg": 3.5042797048763843,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.44711293865420104,
+      "actual_angle_deg": 7.794228634059944,
+      "endpoint_angle_deg": 17.43234865338584,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 0.2650304499539614,
+      "actual_angle_deg": 7.213215974877986,
+      "endpoint_angle_deg": 27.163055460385365,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 0,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 2.5912428487995767,
+      "endpoint_angle_deg": 2.5912428487995767,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 0.7232731269649417,
+      "actual_angle_deg": 7.794228634059949,
+      "endpoint_angle_deg": 10.776328254813965,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.5689799415732004,
+      "actual_angle_deg": 7.643385767420661,
+      "endpoint_angle_deg": 13.432868806293675,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 1,
+      "gamma": 1.0,
+      "actual_angle_deg": 0.0,
+      "endpoint_angle_deg": 0.0,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.0764214722259349,
+      "endpoint_angle_deg": 1.0764214722259349,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 2,
+      "gamma": 0.4666141519314045,
+      "actual_angle_deg": 7.784842584537613,
+      "endpoint_angle_deg": 16.683298521476033,
+      "delayed_despite_endpoint_compatible": false
+    },
+    {
+      "dimension": 3,
+      "gamma": 1.0,
+      "actual_angle_deg": 1.5223564986130929,
+      "endpoint_angle_deg": 1.5223564986130929,
+      "delayed_despite_endpoint_compatible": false
+    }
+  ],
+  "budget_violations": 0,
+  "unnecessary_delays": 2
+}

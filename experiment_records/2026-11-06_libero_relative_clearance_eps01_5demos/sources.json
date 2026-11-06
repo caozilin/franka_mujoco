@@ -1,0 +1,10 @@
+{
+  "run": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106",
+  "request": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106/annotation_request.json",
+  "selection": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106/selection.json",
+  "audit": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106/annotation_independent_final_audit.json",
+  "summary": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106/final_summary.json",
+  "two_case_boundary_diagnosis_summary": "/media/czl/sata/franka_my_code/openpi/experiment_records/2026-11-06_libero_relative_clearance_eps01_5demos/two_case_boundary_diagnosis/summary.json",
+  "zero_reference_continuation_run": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_zero_nominal_continuation_20261106",
+  "zero_reference_completion": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_zero_nominal_continuation_20261106/task_completion.json"
+}

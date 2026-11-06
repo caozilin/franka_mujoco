@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import mean
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_full30_pre_joint60 import comparison, improvement_counts
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_t1_small import add_joint_score, observe

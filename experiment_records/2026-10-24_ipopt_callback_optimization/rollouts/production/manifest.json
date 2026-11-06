@@ -1,0 +1,50 @@
+{
+  "tasks": [
+    "geometry_plate_ball",
+    "geometry_plate_cylinder_upright",
+    "geometry_plate_cylinder_upright_stable",
+    "geometry_region_cylinder_upright",
+    "geometry_plate_cylinder_lying",
+    "geometry_plate_cylinder_lying_stable",
+    "geometry_region_cylinder_lying",
+    "cylinder_to_narrow_box",
+    "geometry_plate_box_upright",
+    "geometry_plate_box_upright_stable",
+    "geometry_region_box_upright",
+    "geometry_plate_box_lying",
+    "geometry_plate_box_lying_stable",
+    "geometry_region_box_lying",
+    "box_to_narrow_box",
+    "adjust_cylindrical_bottle",
+    "adjust_rectangular_bottle",
+    "press_button",
+    "wipe_whiteboard",
+    "rotate_knob",
+    "close_cylindrical_pot_lid",
+    "close_handle_pot_lid",
+    "apple_then_banana_to_tray",
+    "stack_yellow_red_purple",
+    "round_handle_pot_pear_sequence"
+  ],
+  "seeds": [
+    0
+  ],
+  "objective": "delta_q_squared_ema_release",
+  "ema_weight": 10.0,
+  "horizon": 1,
+  "tolerance_conditions": [
+    "strict",
+    "release_30deg"
+  ],
+  "randomization": false,
+  "tolerance_frame_mode": "stage_endpoint",
+  "physics_digest": true,
+  "backend": "PresetSimulationBackend via maintained _run_condition",
+  "baseline_record": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-24_ipopt_callback_optimization",
+  "source_sha256": {
+    "tasktol/control/task_space/kinematics.py": "e831fe05f99a221457d6979239843666eab48a6803e8d15d6910a885ae3b570d",
+    "tasktol/control/ipopt/controller.py": "90436015cbecdf95661354c619bea6aa50e65f4bf5871ec7f11ceda89c125e8c",
+    "tasktol/control/task_space/objective.py": "77134b9d85fb8b4b86daeb5adfc527531241887907c43b6d62e6413580810fb0",
+    "benchmark_geometry_metric_diagnostics.py": "ebe9f2c101ae1b439f75309127c3a725614a8938f774660bee1dc95ac9db15be"
+  }
+}

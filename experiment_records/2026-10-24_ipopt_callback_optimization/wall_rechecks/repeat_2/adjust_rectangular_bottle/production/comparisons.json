@@ -1,0 +1,75 @@
+[
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 1,
+    "condition": "strict",
+    "budget": "production",
+    "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/wall_rechecks/repeat_2/adjust_rectangular_bottle/production/adjust_rectangular_bottle/seed_1/strict",
+    "errors": [
+      null,
+      null
+    ],
+    "same_initial_state": true,
+    "same_success": true,
+    "same_multirate_metrics": true,
+    "same_task_evaluation": true,
+    "same_physics_digest": true,
+    "physics_steps": [
+      16100,
+      16100
+    ],
+    "success": [
+      true,
+      true
+    ],
+    "frames": [
+      161,
+      161
+    ],
+    "same_statuses": true,
+    "same_phases": true,
+    "executor_finished": [
+      true,
+      true
+    ],
+    "rejected": [
+      0,
+      0
+    ],
+    "controller_p50_ms": [
+      3.022609,
+      2.831529
+    ],
+    "controller_p95_ms": [
+      3.975984,
+      3.676428
+    ],
+    "speedup_p50": 1.067482974746153,
+    "ema_positive_cost_frames": [
+      0,
+      0
+    ],
+    "ema_scalar_fraction": [
+      0.0,
+      0.0
+    ],
+    "max_absolute_difference": {
+      "q_command": 0.0,
+      "q_measured": 0.0,
+      "dq_measured": 0.0,
+      "ee_position": 0.0,
+      "ee_rotation_vector": 0.0,
+      "nominal_position": 0.0,
+      "nominal_rotation_vector": 0.0,
+      "actions": 0.0,
+      "cost": 0.0,
+      "iterations": 0.0,
+      "publishable": 0.0,
+      "position_residual": 0.0,
+      "rotation_residual": 0.0,
+      "constraint_violation": 0.0,
+      "ema": 0.0,
+      "release": 0.0
+    }
+  }
+]

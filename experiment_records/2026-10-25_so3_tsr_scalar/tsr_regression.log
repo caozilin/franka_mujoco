@@ -1,0 +1,72 @@
+........................................................................ [ 45%]
+...............................................F..................F..... [ 90%]
+................                                                         [100%]
+=================================== FAILURES ===================================
+_____________ test_hard_coded_ground_truth_matches_v2_csv_exactly ______________
+
+    def test_hard_coded_ground_truth_matches_v2_csv_exactly() -> None:
+        csv_path = Path("datasets/v1_tolerance_summary_v2.csv")
+>       with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_tolerance_runtime.py:149: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('datasets/v1_tolerance_summary_v2.csv'), mode = 'r'
+buffering = -1, encoding = 'utf-8-sig', errors = None, newline = ''
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'datasets/v1_tolerance_summary_v2.csv'
+
+/usr/lib/python3.12/pathlib.py:1015: FileNotFoundError
+_______ test_execution_paths_do_not_reanchor_to_absolute_planner_frames ________
+
+    def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
+        execution_paths = (
+            "benchmark_optimized_trajectories.py",
+            "benchmark_preset_controllers.py",
+            "tasktol/benchmark/environment.py",
+            "tasktol/counterfactual/runner.py",
+            "tasktol/data/collector.py",
+            "tasktol/teleop/app.py",
+        )
+        for relative_path in execution_paths:
+>           source = (PROJECT_ROOT / relative_path).read_text(encoding="utf-8")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reference_runtime.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/pathlib.py:1029: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/media/czl/sata/franka_my_code/franka_mujoco/benchmark_optimized_trajectories.py')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/media/czl/sata/franka_my_code/franka_mujoco/benchmark_optimized_trajectories.py'
+
+/usr/lib/python3.12/pathlib.py:1015: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_policy_tolerance_runtime.py::test_hard_coded_ground_truth_matches_v2_csv_exactly
+FAILED tests/test_reference_runtime.py::test_execution_paths_do_not_reanchor_to_absolute_planner_frames
+2 failed, 158 passed in 7.37s

@@ -1,0 +1,4 @@
+{
+  "pytest_exit_code": 0,
+  "implementation": "exact before-withdrawal snapshots; includes later user acceptance logic"
+}

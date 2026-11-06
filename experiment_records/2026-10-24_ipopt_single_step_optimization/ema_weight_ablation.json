@@ -1,0 +1,206 @@
+[
+  {
+    "task_id": "adjust_cylindrical_bottle",
+    "seed": 0,
+    "weights": [
+      0,
+      10
+    ],
+    "frames": [
+      190,
+      190
+    ],
+    "success": [
+      true,
+      true
+    ],
+    "termination": [
+      "success",
+      "success"
+    ],
+    "max_common_prefix_q_difference_rad": 0.0016563530755822065,
+    "max_common_prefix_release_difference_deg": 0.06360819334903087,
+    "max_actual_ee_so3_difference_deg": 0.08177314577462035,
+    "max_actual_ee_position_difference_m": 5.193270782775874e-06,
+    "ema_cost_sums": [
+      0.0,
+      1.6225107652349276e-05
+    ],
+    "standard_metrics": [
+      {
+        "velocity_rad_s": 0.20224286721547044,
+        "acceleration_rad_s2": 0.13999944354429147,
+        "mY": 0.0756799170539243,
+        "sigma_min": 1.5017320107865817
+      },
+      {
+        "velocity_rad_s": 0.2022220800030919,
+        "acceleration_rad_s2": 0.13964691839760238,
+        "mY": 0.07571537046050678,
+        "sigma_min": 1.5016744310820969
+      }
+    ],
+    "before_first_collision": {
+      "compared_frames": 190,
+      "first_collision_frames": [
+        190,
+        190
+      ],
+      "max_actual_ee_so3_difference_deg": 0.08177314577462035,
+      "max_command_difference_rad": 0.0016563530755822065
+    }
+  },
+  {
+    "task_id": "adjust_cylindrical_bottle",
+    "seed": 1,
+    "weights": [
+      0,
+      10
+    ],
+    "frames": [
+      191,
+      191
+    ],
+    "success": [
+      true,
+      true
+    ],
+    "termination": [
+      "success",
+      "success"
+    ],
+    "max_common_prefix_q_difference_rad": 0.0014735298225166948,
+    "max_common_prefix_release_difference_deg": 0.05849719487597037,
+    "max_actual_ee_so3_difference_deg": 0.06729867889845187,
+    "max_actual_ee_position_difference_m": 3.4550969386043947e-06,
+    "ema_cost_sums": [
+      0.0,
+      1.0308145617860035e-05
+    ],
+    "standard_metrics": [
+      {
+        "velocity_rad_s": 0.20751435621765488,
+        "acceleration_rad_s2": 0.14413464182582864,
+        "mY": 0.07549864408589965,
+        "sigma_min": 1.49797356161201
+      },
+      {
+        "velocity_rad_s": 0.20750079484577996,
+        "acceleration_rad_s2": 0.14376797294710436,
+        "mY": 0.0755168794889604,
+        "sigma_min": 1.4979723760739567
+      }
+    ],
+    "before_first_collision": {
+      "compared_frames": 191,
+      "first_collision_frames": [
+        191,
+        191
+      ],
+      "max_actual_ee_so3_difference_deg": 0.06729867889845187,
+      "max_command_difference_rad": 0.0014735298225166948
+    }
+  },
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 0,
+    "weights": [
+      0,
+      10
+    ],
+    "frames": [
+      166,
+      166
+    ],
+    "success": [
+      false,
+      false
+    ],
+    "termination": [
+      "robot_table_collision",
+      "robot_table_collision"
+    ],
+    "max_common_prefix_q_difference_rad": 0.22036137776576759,
+    "max_common_prefix_release_difference_deg": 17.908112788173412,
+    "max_actual_ee_so3_difference_deg": 17.897299716451077,
+    "max_actual_ee_position_difference_m": 5.935979321328229e-05,
+    "ema_cost_sums": [
+      0.0,
+      0.00033115034830897725
+    ],
+    "standard_metrics": [
+      {
+        "velocity_rad_s": 0.25377257392832764,
+        "acceleration_rad_s2": 0.21129014578642938,
+        "mY": 0.07659124547112321,
+        "sigma_min": 1.7167989130632793
+      },
+      {
+        "velocity_rad_s": 0.25347778068663535,
+        "acceleration_rad_s2": 0.21023262326621753,
+        "mY": 0.07469942600819504,
+        "sigma_min": 1.689444258760319
+      }
+    ],
+    "before_first_collision": {
+      "compared_frames": 141,
+      "first_collision_frames": [
+        141,
+        141
+      ],
+      "max_actual_ee_so3_difference_deg": 17.85797092072076,
+      "max_command_difference_rad": 0.22030761435468582
+    }
+  },
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 1,
+    "weights": [
+      0,
+      10
+    ],
+    "frames": [
+      161,
+      161
+    ],
+    "success": [
+      false,
+      false
+    ],
+    "termination": [
+      "robot_table_collision",
+      "robot_table_collision"
+    ],
+    "max_common_prefix_q_difference_rad": 0.03549106812177305,
+    "max_common_prefix_release_difference_deg": 2.8416978491748828,
+    "max_actual_ee_so3_difference_deg": 2.8327074708125797,
+    "max_actual_ee_position_difference_m": 9.611140950541542e-06,
+    "ema_cost_sums": [
+      0.0,
+      7.087334383955809e-05
+    ],
+    "standard_metrics": [
+      {
+        "velocity_rad_s": 0.2839340691074647,
+        "acceleration_rad_s2": 0.24482575252358907,
+        "mY": 0.07764929765425162,
+        "sigma_min": 1.6471155889178288
+      },
+      {
+        "velocity_rad_s": 0.28327987888738204,
+        "acceleration_rad_s2": 0.24746110740740512,
+        "mY": 0.07821685976115564,
+        "sigma_min": 1.6835264320723584
+      }
+    ],
+    "before_first_collision": {
+      "compared_frames": 134,
+      "first_collision_frames": [
+        134,
+        134
+      ],
+      "max_actual_ee_so3_difference_deg": 2.8168292635079992,
+      "max_command_difference_rad": 0.034933235503072035
+    }
+  }
+]

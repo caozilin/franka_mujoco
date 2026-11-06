@@ -1,0 +1,44 @@
+{
+  "expanded_suite": {
+    "passed": 263,
+    "failed": 11,
+    "seconds": 87.32,
+    "preexisting_failure_file": "tests/test_preset_tasks.py",
+    "reason": "XML keyframe home qpos length 9 vs required 647, before controller execution",
+    "files": [
+      "tests/test_kinematics_minimal_pipeline.py",
+      "tests/test_ipopt_adapter.py",
+      "tests/test_single_sqp_delta_q.py",
+      "tests/test_conditioning_safeguard.py",
+      "tests/test_velocity_normalized_sigma.py",
+      "tests/test_rotation_release_state.py",
+      "tests/test_preset_runtime_backend.py",
+      "tests/test_sigma_min_soft_losses.py",
+      "tests/test_acceleration_objective.py",
+      "tests/test_boundary_governor.py",
+      "tests/test_episode_reset_tolerance.py",
+      "tests/test_ui_tolerance_edits.py",
+      "tests/test_main_ui_defaults.py",
+      "tests/test_realtime_block_runtime.py",
+      "tests/test_block_sqp.py",
+      "tests/test_geometry_metric_diagnostics.py",
+      "tests/test_nominal_plan_table.py",
+      "tests/test_nominal_parallel.py",
+      "tests/test_preset_tasks.py",
+      "tests/test_ui_simulation_playback.py"
+    ]
+  },
+  "baseline_legacy_recheck": {
+    "passed": 2,
+    "failed": 11,
+    "seconds": 0.53
+  },
+  "minimal_pipeline_and_ema_test_count": 13,
+  "compileall": "passed tasktol tests benchmark_ipopt_single_step_speed.py",
+  "benchmark_regression_tests": {
+    "file": "tests/test_ipopt_single_step_speed.py",
+    "passed": 3,
+    "seconds": 0.21,
+    "coverage": "relative and external output paths; task failure and trajectory truncation retained"
+  }
+}

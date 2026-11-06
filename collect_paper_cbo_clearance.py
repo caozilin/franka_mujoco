@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_layout_pre_grid import run_trial
 from benchmark_paper_cbo_ablation import DEFAULT_OUTPUT, outcome_from_trial, read_json, sha
 from benchmark_seed_pre_grid_prior import code_fingerprint

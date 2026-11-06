@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -22,6 +24,76 @@ from tasktol.data.collector import (
     _openpi_video_frame,
     _task_metadata,
 )
+
+
+@pytest.mark.parametrize("request_timeout", [None, 1.0])
+def test_websocket_heartbeat_uses_explicit_request_deadline(monkeypatch, request_timeout):
+    observed = {}
+
+    class Connection:
+        def recv(self, **kwargs):
+            return msgpack_numpy.packb({"model": "test"})
+
+    def connect(*args, **kwargs):
+        observed.update(kwargs)
+        return Connection()
+
+    monkeypatch.setattr("websockets.sync.client.connect", connect)
+    WebsocketClientPolicy("127.0.0.1", request_timeout=request_timeout)
+    if request_timeout is None:
+        assert "ping_timeout" not in observed
+    else:
+        assert observed["ping_timeout"] is None
+    assert "ping_interval" not in observed  # keepalive remains enabled
+
+
+@pytest.mark.parametrize("request_timeout", [0.05, 1.0])
+def test_blocking_server_warmup_respects_request_not_heartbeat_timeout(monkeypatch, request_timeout):
+    from websockets.asyncio.server import serve as async_serve
+    from websockets.sync.client import connect as real_connect
+
+    ready = threading.Event()
+    stop = threading.Event()
+    ports = []
+
+    async def handler(connection):
+        await connection.send(msgpack_numpy.packb({"model": "blocking-warmup"}))
+        await connection.recv()
+        time.sleep(0.2)  # reproduce synchronous JIT blocking async ping replies
+        await connection.send(msgpack_numpy.packb({"actions": np.zeros((16, 7))}))
+        await connection.wait_closed()
+
+    async def run_server():
+        async with async_serve(handler, "127.0.0.1", 0, ping_interval=None) as server:
+            ports.append(server.sockets[0].getsockname()[1])
+            ready.set()
+            await asyncio.to_thread(stop.wait)
+
+    def fast_heartbeat(*args, **kwargs):
+        kwargs["ping_interval"] = 0.02
+        kwargs.setdefault("ping_timeout", 0.02)
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr("websockets.sync.client.connect", fast_heartbeat)
+    thread = threading.Thread(target=lambda: asyncio.run(run_server()))
+    thread.start()
+    policy = None
+    try:
+        assert ready.wait(3)
+        policy = WebsocketClientPolicy(
+            "127.0.0.1", ports[0], connect_timeout=1.0, request_timeout=request_timeout,
+        )
+        if request_timeout < 0.2:
+            with pytest.raises(TimeoutError):
+                policy.infer({"prompt": "test"})
+        else:
+            assert policy.infer({"prompt": "test"})["actions"].shape == (16, 7)
+    finally:
+        if policy is not None:
+            policy.close()
+        stop.set()
+        thread.join(timeout=3)
+        assert not thread.is_alive()
 
 
 class _ChunkPolicy(BasePolicy):

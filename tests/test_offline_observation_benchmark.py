@@ -10,6 +10,7 @@ from tasktol.benchmark.offline_observation_runner import (
     OfflineObservationBenchmarkConfig,
     _compare_inferences,
     _offline_infer_episode,
+    compare_recorded_actions,
 )
 
 
@@ -103,3 +104,30 @@ def test_offline_benchmark_defaults_to_no_domain_randomization() -> None:
     )
     assert config.replan_steps == 10
     assert config.initial_seed == -1
+
+
+def test_recorded_truth_alignment_truncation_and_source_integrity(tmp_path):
+    source, output = tmp_path / "source", tmp_path / "result"
+    source.mkdir()
+    frames = [{
+        "index": i, "video_frame_index": i, "time_s": i / 10,
+        "ee_state": {"position_m": [i, 0, .5], "rotation_vector_base_rad": [0, 0, 0]},
+        "gripper_state": {"finger_positions_m": [.03, .03]},
+        "action": [i] * 7, "phase": "pregrasp",
+    } for i in range(5)]
+    trajectory = source / "trajectory.json"
+    trajectory.write_text(json.dumps({"episode": {"instruction": "move"}, "trajectory": frames}))
+    original = trajectory.read_bytes()
+    _write_video(source / "main_rgb.mp4", range(5))
+    _write_video(source / "wrist_rgb.mp4", range(5))
+    result = compare_recorded_actions(_Policy(), source, output, replan_steps=2)
+    assert result["source_unchanged"]
+    assert trajectory.read_bytes() == original
+    assert not (source / "inferences.json").exists()
+    assert result["executed_prefix"]["compared_rows"] == 5
+    assert result["full_chunks"]["compared_rows"] == 8
+    chunks = json.loads((output / "inferences.json").read_text())["inferences"]
+    assert [c["source_frame_index"] for c in chunks] == [0, 2, 4]
+    assert [c["valid_truth_length"] for c in chunks] == [4, 3, 1]
+    assert chunks[1]["truth"][0] == [2] * 7
+    assert chunks[-1]["truth"] == [[4] * 7]

@@ -17,6 +17,7 @@ import importlib.metadata
 import json
 import math
 import multiprocessing
+from multiprocessing.util import Finalize
 import os
 from pathlib import Path
 import tempfile
@@ -37,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ROOT = REPO_ROOT / "analysis_results/nominal_plan_table/v8"
 _SCREENING_POOLS = {}
 _SCREENING_POOL_LOCK = threading.Lock()
+_SCREENING_POOL_FINALIZER = None
 
 
 class NominalChoiceNotCached(LookupError):
@@ -133,6 +135,52 @@ def selection_identity(*, scene, task, robot_uid, episode_seed, candidates,
                 screening_policy=dict(SCREENING_POLICY),
                 rotation_score_policy=dict(ROTATION_SCORE_POLICY),
                 candidate_definitions=json.loads(json.dumps(candidates, allow_nan=False)))
+    from .contact_materials import CONTACT_MATERIAL_REVISION
+    identity["contact_material_revision"] = CONTACT_MATERIAL_REVISION
+    if scene == "Whiteboard":
+        from ..tasks.planning.wipe_whiteboard import (
+            WIPE_COMPRESSION_DEPTH_M, WIPE_COMPRESSION_JITTER_M,
+        )
+        # Only the affected task's old candidate rankings are invalidated.
+        identity["whiteboard_contact_policy"] = dict(revision=3,
+            nominal_compression_m=WIPE_COMPRESSION_DEPTH_M,
+            compression_jitter_m=WIPE_COMPRESSION_JITTER_M,
+            compensate_grasp_height=True, hold_contact_height_during_wipe=True)
+    from ..tasks.catalog import (
+        OPEN_CYLINDRICAL_POT_LID_TASK, CLOSE_CYLINDRICAL_POT_LID_TASK,
+        ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
+        POT_LID_TASKS,
+    )
+    if task in (OPEN_CYLINDRICAL_POT_LID_TASK, CLOSE_CYLINDRICAL_POT_LID_TASK,
+                ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK):
+        identity["round_pot_model_sha256"] = hashlib.sha256(
+            (REPO_ROOT / "assets/objects/round_handle_pot/model.xml").read_bytes(),
+        ).hexdigest()
+    if task in (*POT_LID_TASKS, ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK):
+        from ..tasks.planning.pot_lid import (
+            LID_TABLE_EDGE_CLEARANCE_M, LID_OBSTACLE_CLEARANCE_M,
+            LID_PLACEMENT_RESERVE_M,
+        )
+        identity["pot_lid_destination_policy"] = dict(revision=2,
+            table_edge_clearance_m=LID_TABLE_EDGE_CLEARANCE_M,
+            obstacle_clearance_m=LID_OBSTACLE_CLEARANCE_M,
+            uncertainty_reserve_m=LID_PLACEMENT_RESERVE_M,
+            obstacles="full_pot_and_active_pear_footprints")
+        identity["pot_lid_layout_policy"] = dict(
+            revision=2, initializer="shared_tabletop_uniform_xy_full_yaw",
+        )
+        identity["pot_lid_model_sha256"] = hashlib.sha256(
+            (REPO_ROOT / "assets/objects/pot_lids/model.xml").read_bytes(),
+        ).hexdigest()
+    if task == ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK:
+        from ..tasks.planning.pot_fruit_sequence import (
+            PEAR_POT_TRANSIT_CLEARANCE_M, PEAR_POT_TRANSIT_POLICY_REVISION,
+        )
+        identity["pear_pot_departure_policy"] = dict(
+            revision=PEAR_POT_TRANSIT_POLICY_REVISION,
+            clearance_m=PEAR_POT_TRANSIT_CLEARANCE_M,
+            obstacle="full_pot_and_handles", gripper="complete_open_collision_envelope",
+            path="vertical_raise_then_overhead_transfer_when_obstructed")
     return identity
 
 
@@ -204,11 +252,20 @@ def _initialize_screening_worker():
 def _screening_pool(workers):
     # Reuse imports/solver runtimes across cold seeds.
     # Warm cache reads never request a pool. UI owns the whole process group.
+    global _SCREENING_POOL_FINALIZER
     with _SCREENING_POOL_LOCK:
         if workers not in _SCREENING_POOLS:
             _SCREENING_POOLS[workers] = ProcessPoolExecutor(max_workers=workers,
                 mp_context=multiprocessing.get_context("spawn"),
                 initializer=_initialize_screening_worker)
+        if _SCREENING_POOL_FINALIZER is None or not _SCREENING_POOL_FINALIZER.still_active():
+            # Spawned collection workers run multiprocessing finalizers BEFORE
+            # threading shutdown. Waiting for children there would deadlock:
+            # the executor's threading exit hook has not sent its sentinels yet.
+            # Close our pools explicitly before multiprocessing joins children.
+            _SCREENING_POOL_FINALIZER = Finalize(
+                None, close_screening_workers, exitpriority=20,
+            )
         return _SCREENING_POOLS[workers]
 
 

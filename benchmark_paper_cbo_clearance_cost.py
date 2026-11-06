@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_layout_pre_grid import run_trial
 from benchmark_paper_cbo_ablation import DEFAULT_OUTPUT, read_json
 

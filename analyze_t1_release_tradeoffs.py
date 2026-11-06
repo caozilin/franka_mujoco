@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 
 DEFAULT_SOURCES = {
     'continuous60': Path('analysis_results/continuous_t1_60_extra16_20261013'),

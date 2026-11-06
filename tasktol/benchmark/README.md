@@ -1,5 +1,10 @@
 # OpenPI benchmark
 
+Managed 1–7 GPU replicas, local episode scheduling, SSH model services,
+paired `policy/off/full30` comparisons and resume are available through
+`benchmark_openpi.py --gpu-count N`. See the
+[multi-GPU simulation commands](../../docs/openpi_parallel_zh.md).
+
 The first benchmark evaluates the conventional, tolerance-disabled output of
 the local OpenPI `pi05_franka_mujoco` policy. When a collected dataset exists,
 tasks and language instructions are discovered recursively from
@@ -30,6 +35,63 @@ repository. Existing joint15 outputs include two obsolete frame dimensions
 and are rejected by this client; update that training/output transform and
 use a matching checkpoint before running policy tolerance mode.
 
+The `pi05_tasktol_mix20_4xloss_7gpu_9k` config takes its dataset ID at training
+launch. When serving it, also pass `--policy.asset-id` with that same ID so
+the server loads the checkpoint's matching normalization assets:
+
+```bash
+uv run --no-sync scripts/serve_policy.py --port 8000 policy:checkpoint \
+  --policy.config pi05_tasktol_mix20_4xloss_7gpu_9k \
+  --policy.dir "$CKPT_DIR" \
+  --policy.asset-id caozilin/franka_nominal80_tolerance20
+```
+
+Policy tolerance values use a stage-local EMA by default, with
+`--tolerance-ema-alpha 0.25`. Each executed action row updates the filter once;
+replanning does not reset it. Episode, phase and semantic subtask boundaries
+start fresh histories. A zero prediction decays the filtered bounds within
+Pre/Post rather than bypassing the EMA. Grasp/Release remain strict. The
+gravity-aligned tolerance frame is constructed from the current integrated
+nominal orientation without frame smoothing.
+
+To follow EMA with the existing motion generator's TSR scalar correction,
+add `--tolerance-correction ema-tsr`. Both modes use the shared
+`solve_stage_relative_target` and `PresetSimulationBackend`. TSR uses the
+filtered box, a common face-expansion coefficient and the existing ±30 degree
+semantic cap. By default it rejects proposed FK commands whose SO(3) rotation
+step exceeds `sqrt(3) * 4.5` degrees, or whose recovery search is unresolved.
+The step budget applies during Pre/Post. `--tsr-max-step-deg` changes it;
+`--tsr-acceptance monitor` records budget violations without rejecting them.
+The geometric witness does not ensure the optimizer's command satisfies the
+budget, so rejection uses the command's FK as well. Each solve remains
+single-step even when `--replan-steps` executes several action-chunk rows.
+
+The 7+6 protocol has no authored stage eligibility mask. TSR therefore
+retains axes observed as tolerant so far within the stage, including through
+later contractions to zero; an initially zero axis can become tolerant after
+a positive prediction. Histories and eligibility reset at handoff. Historical
+raw-box experiments retain `SO3PreprocessorSettings(limits_source="raw",
+eligibility_mode="stage")`; the CLI selects `limits_source="ema"` and
+`eligibility_mode="prediction"` for policy inference.
+
+For the current collected training set:
+
+```bash
+uv run python benchmark_openpi.py --all-training-tasks \
+  --dataset-root datasets/franka_nominal80_tolerance20 \
+  --episodes-per-task 3 --seed 19 --tolerance policy \
+  --tolerance-correction ema-tsr
+
+uv run python benchmark_openpi.py --all-workspace-boundary-tasks \
+  --dataset-root datasets/franka_nominal80_tolerance20 \
+  --episodes-per-task 3 --seed 19 --tolerance policy \
+  --tolerance-correction ema-tsr
+```
+
+Omit `--tolerance-correction ema-tsr` for the default EMA comparison. Episode,
+task and suite JSON files record the filter and correction settings so runs
+can be compared on the same seed plan.
+
 The 0.70 allocation cap leaves CUDA driver and cuBLAS workspace headroom on a
 16 GB display GPU. Reserving nearly the entire card can load the checkpoint
 successfully but then fail on the first inference with `Failed to initialize
@@ -45,7 +107,7 @@ The OpenPI server advertises its policy config and checkpoint path during the
 websocket handshake. The benchmark automatically embeds the config, a version
 token such as `v2` or `v3` when present in the checkpoint path, and the final
 checkpoint-directory component in every suite and per-task result directory.
-It also appends exactly one of `tolerance-off`, `tolerance-dataset`, or
+It also appends exactly one of `tolerance-off`, `tolerance-full30`, or
 `tolerance-policy`, so the three tolerance choices remain distinguishable
 without changing the benchmark command. The command does not need to repeat
 model information.
@@ -175,19 +237,22 @@ transform omits the TaskTol fields. If `rotation_tolerance` is
 missing, the client stops with a configuration-specific error instead of
 silently running a different experiment.
 
-Enable the privileged ground-truth tolerance comparison with:
+The formal benchmark has exactly three tolerance sources: `policy` (model
+predictions), `off` (strict), and `full30` (all three rotational axes enabled
+with symmetric ±30° bounds during Pre/Post). Enable the constant comparison:
 
 ```powershell
-uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance dataset
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --tolerance full30
 ```
 
-This mode works with the conventional seven-action `pi05_franka_mujoco`
-policy. The policy supplies only physical actions; the benchmark replaces both
-the stage target orientation and rotational tolerance with privileged truth.
-The target is the seeded preset-demonstration stage endpoint, and the
-task/robot directional tolerance values are extracted from
-`datasets/v1_tolerance_summary_v2.csv` and hard-coded in the runtime. The CSV
-is not read during evaluation. Grasp and Release remain fully Specific.
+This mode also works with a seven-action policy. It ignores model tolerance
+predictions and requires no dataset tolerance labels or oracle table. It uses
+the same action-integrated nominal orientation and real-time tolerance frame
+as policy mode. Grasp and Release remain fully Specific. Add
+`--tolerance-correction ema-tsr` to both tolerant groups for a comparison with
+the same correction settings; the off group omits that flag. The historical
+dataset oracle remains available to internal diagnostic environments and is
+not a formal OpenPI CLI comparison condition.
 
 The two positional arguments are the dataset task name and rollout count.
 Useful options are:
@@ -204,7 +269,7 @@ interference with:
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --no-environment-randomization
 ```
 
-This can be combined with `--tolerance dataset` or `--tolerance policy`. The episode seed still controls the
+This can be combined with `--tolerance full30` or `--tolerance policy`. The episode seed still controls the
 object layout and oracle/scripted grasp-plan parameters; every environmental
 randomizer is collectively fixed to seed `-1`.
 
@@ -302,7 +367,7 @@ and Release record this field as `null`.
 Each run creates:
 
 ```text
-benchmark_results/<task>/<model>_tolerance-<off|dataset|policy>_<timestamp>/
+benchmark_results/<task>/<model>_tolerance-<off|full30|policy>_<timestamp>/
   benchmark.json
   episode_0000_seed_-1/
     main_rgb.mp4
@@ -456,6 +521,8 @@ mY 保留原始 Jacobian 定义；σmin 统一使用速度能力归一化：
 `r_i` 是候选姿态相对本周期冻结释放参考的旋转坐标，单位 rad；`e_i`
 继续使用原有名义动作 EMA 信号。该项不经过 Groove，不乘以 60 或 1/2，
 单步和 Block 共用同一实现。原有 EMA 信号映射、参考姿态和容差约束不变。
+维护中的 UI/CLI、控制器和 counterfactual 默认 EMA 系数统一为 10；
+显式设置的实验系数仍按其配置执行。
 此变更对应 counterfactual 缓存版本 74；历史 Groove 结果保留为历史实验。
 
 原始值继续写入 `minimum_sigma_min_full`，归一化值独立写入
@@ -665,3 +732,150 @@ uv run python analyze_acceleration_one_step.py experiment_records/2026-10-16_acc
 五个候选的关节值、指标、代价、求解状态与碰撞信息。系数 0 的影子求解
 须逐帧复现载体命令，载体的全轨迹指标须复现旧记录；审核后生成
 `completion.json` 和源码快照。结论适用于系数 0 轨迹形成的状态集合。
+
+### 实时容差扰动与 carry 后的单维限幅
+
+`benchmark_tolerance_boundary_governor.py` 在正式 BenchmarkEnvironment /
+PresetSimulationBackend 执行链中进行 MuJoCo 闭环验证，覆盖真正的空场景、
+两类扶瓶、躺盒放置和锅盖/梨组合任务。三组采用相同任务、seed 和扰动生成
+规则，分别直接使用预测、使用数值 EMA、使用边界修正与优化器硬限幅。
+
+```bash
+uv run python benchmark_tolerance_boundary_governor.py --workers 4 --seeds 3
+uv run python benchmark_tolerance_boundary_governor.py --audit-only
+```
+
+可用 `--group empty`、`--scenario zero_z`、`--task-id adjust_cylindrical_bottle`、
+`--pattern noise` 和 `--mode governed` 缩小范围。新实验使用新的
+`--output-dir`；已有完整 episode 会复用。审核生成 `audit.json` 与
+`episodes.csv`，从保存的完整轨迹重新验证坐标系、carry、边界和优化后的 FK。
+
+正式配置通过 `maximum_release_coordinate_step_rad` 显式开启，默认关闭。
+4.5° 约束作用于当前名义动作已推进、旧释放已 carry 后，在同一当前实时系中
+计算的候选 XYZ 坐标与 carry 坐标之差，每维分别限制。阶段内保留首次确定的
+可释放轴资格；数值预测归零不会取消资格。严格轴保持零，串扰超过预算时
+求解拒绝。Grasp/Release 沿用原有严格语义；当前仅支持单步求解。
+
+### SO(3) 联合容差边界预处理
+
+`benchmark_so3_tolerance_preprocessor.py` 通过同一个正式执行链比较原有恢复
+包络、旧 carry-Euler 限幅、SO(3) 仅监测和 SO(3) 发布前硬验收。原有包络
+基线保留其 contraction recovery，不能解释为完全不含恢复。新方法保留
+空间 carry、原始关节目标函数、增量释放损失 EMA 和 IPOPT 约束结构；仅
+以最新预测区间替代幅值 EMA，并在输入边界外增加几何计算和发布前检查。
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group geometry
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group ik
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group all --workers 4 --seeds 2
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group audit
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group fast
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group summary
+```
+
+默认输出 `analysis_results/so3_preprocessor_final_20261024`；重新实验请用新的
+`--output-dir`，已有 `summary.json` 的 episode 会复用。支持 `--group empty`、
+`--group tasks`、`--scenario zero_z`、`--mode so3_reject`、`--pattern collapse`
+和 `--task-id adjust_cylindrical_bottle`。`summary` 汇总上述完整实验产物；
+`audit` 从保存的关节命令重新做 MuJoCo FK，并用当前预处理代码重算输入边界。
+
+正式配置为 `BenchmarkEnvironmentConfig(so3_preprocessor=SO3PreprocessorSettings(...))`，
+默认关闭；与旧 `maximum_release_coordinate_step_rad` 互斥，且只支持 horizon=1。
+实时系需显式设置 `tolerance_frame_mode='realtime_nominal'`。设置的
+`acceptance_mode='monitor'` 记录最终 FK 超预算；`'reject'` 在状态提交前
+拒绝超预算候选，沿用原有连续失败与保持命令协议。几何搜索无结论或可行集
+为空时，两种模式均拒绝提交。Grasp/Release 继续使用原有严格阶段流程。
+
+`maximum_step_rad` 默认 √3×4.5°，表示连续已接受命令 FK 的总转角预算，
+不是每维 Euler 差，也不是物理执行器速度保证。4.5° 来自 10 Hz 手动命令
+惯例；当前 VLA 接口没有统一的逐分量强制限幅，使用其他输入源时需另行验证
+该预算的名义动作假设。最终验收有独立数值容差 1e-6 rad。
+
+阶段 mask 按语义固定；数值归零不会取消资格。如果首帧数值已经为零且上游
+知道释放资格，应在 `begin_stage`/`rebase_subtask` 后调用
+`RotationReleaseState.set_stage_tolerant_mask(mask)`。未提供时以阶段首次请求
+确定资格，无法从零预测反推隐藏的语义。语义上下界默认 ±30°，可在 settings
+设置，但必须包含零且处于非奇异的局部 XYZ 分支。
+
+0～1 维使用解析几何；2～3 维仅对找到的候选作独立 SO(3) 复核，不声称
+非零扩张全局最小。几何候选只说明输入盒包含预算内姿态，不能保证原 IPOPT
+最终选择它或机器人位置/关节约束可行。严格单步发布保证依赖最终 FK 硬验收，
+硬验收可能触发原有连续拒绝终止。实测结果、证明范围、耗时和失败轨迹见
+`experiment_records/2026-10-24_so3_tolerance_preprocessor/REPORT_zh.md`。
+
+`--group proportional` 另验证共同系数的椭球保守恢复，并保存一个固定比例
+路径错过最新盒内可行姿态的数值反例；这是几何对照，不改变正式预处理策略。
+
+### 平方距离扩张目标（2026-10-25）
+
+`SO3PreprocessorSettings` 的默认目标现在为 `expansion_objective='squared_l2'`：
+最小化 `0.5 * sum((e - clip(e, lower, upper))**2)`，梯度就是带符号区间残差。
+它等价于上下界扩张量的平方和，不是SO(3)上的内禀平方距离；SO(3)测地角
+用作候选姿态约束。合法范围内的轴仍可自由调整，不产生扩张代价。
+
+0～1维继续解析求解；多轴采用最多3个确定性初值的低维SLSQP，保留已验证
+候选并独立复核SO(3)距离。`max_starts` 可设1～3；旧目标可显式指定
+`expansion_objective='l1', max_starts=1`。最新盒可行候选的快速检查、未知/
+空集拒绝、固定阶段mask、carry和最终FK验收均保留。非零多轴结果仍不声称
+全局最优。日志新增 `expansion_squared_rad2`、`objective_value`、
+`expansion_objective` 与 `optimization_starts`，原 `expansion_rad` 仍表示L1
+面扩张总量，不能将其当作新目标值。
+
+实验入口的 `so3_monitor` / `so3_reject` 显式保留旧L1单初值配置；新增
+`so3_l2_monitor` / `so3_l2_reject` 为平方距离多初值配置。默认输出目录改为
+`analysis_results/so3_least_squares_20261025`，避免复用旧算法的回合缓存。
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group all --workers 4 --seeds 2
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_least_squares_comparison.py
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py --group audit
+```
+
+同状态比较脚本不执行物理步进；它冻结上一姿态、当前名义目标、实时系、carry
+和最新区间，比较L1、平方距离、固定姿态路径及旧Euler边界。不同方法的几何
+可行性、样本交集和未决结果分别记录；离线密网格与高精度多初值只是数值参考。
+正式物理闭环仍由同一后端执行。平方扩张改善不能推出IPOPT选中预算内姿态、
+任务成功率提高或异步执行时序有保证。
+
+2026-10-25记录：216次正式闭环、3600个几何输入、20次同初态IK；同状态脚本
+另抽取99个闭环状态，并加入同初值预算的L1对照。L2硬验收发布4815个适用阶段
+命令，零超限（含1e-6 rad数值容差），但9帧拒绝、3条轨迹连续拒绝终止；
+仅监测有5次发布超限。完整结果与限制见
+`experiment_records/2026-10-25_so3_least_squares/REPORT_zh.md`。
+
+### TSR式公共系数恢复（2026-10-25）
+
+显式启用 `SO3PreprocessorSettings(recovery_strategy='tsr_scalar',
+acceptance_mode='reject')`，通过既有 `BenchmarkEnvironmentConfig.so3_preprocessor`
+接入同一正式执行链。默认 `recovery_strategy='joint'` 保留前述平方扩张方案；
+本次没有改动原IPOPT的目标、关节变量、约束或执行后端。
+
+新策略先在当前实时系与当前名义参考下表示上一接受命令FK，联合检查最新盒。
+兼容则保持边界，未知则拒绝。需要恢复时，仅向该当前Euler坐标的越界侧扩张，
+所有越界释放轴共用一个系数，盒内轴不扩张、严格轴始终为零。以
+`B/sqrt(3)` 欧氏球充分条件构造保守起点；起点不可用时检查真实转角端点，
+并有限扫描。扩张系数受语义盒上限约束。随后16格扫描与24次二分压缩系数，
+每次检查真实SO(3)转角，最后独立验算返回点。恢复路径不调用SLSQP；最新盒
+和失败诊断仍复用有界L-BFGS-B可达性搜索及不兼容性检查，不能称为全解析方法。
+
+日志增加 `recovery_strategy`、`scalar_coefficient`、`scalar_safe_coefficient`、
+`scalar_semantic_cap`、`scalar_safe_source`、`scalar_angle_evaluations`、
+`tsr_projection_distance_rad` 和 `tsr_strict_residual_rad`。系数是相对原始越界量的
+绝对比例；最终系数与安全系数之比才是方案中的lambda。
+`expanded_tsr_scalar`不宣称全局最小扩张；`scalar_path_unresolved`表示固定路径
+没有找到可行点，不能解释为语义可行集为空。有限扫描可能漏掉更早的可行区间。
+最终发布保证仍来自FK硬验收，monitor只记录超限。
+
+```bash
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py \
+  --mode so3_tsr_monitor --mode so3_tsr_reject --mode so3_l2_monitor --mode so3_l2_reject \
+  --workers 4 --seeds 2 --output-dir analysis_results/so3_tsr_scalar_20261025
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tolerance_preprocessor.py \
+  --group audit --output-dir analysis_results/so3_tsr_scalar_20261025
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tsr_scalar.py --group geometry
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tsr_scalar.py --group replay
+MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 uv run python benchmark_so3_tsr_scalar.py --group summary
+```
+
+同状态回放、3600个几何输入、144次正式闭环及失败例见
+`experiment_records/2026-10-25_so3_tsr_scalar/REPORT_zh.md`。

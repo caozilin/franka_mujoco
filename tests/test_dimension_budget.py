@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_dimension_budget import extend_one, query_budget, select_extra, validate_prefix
 from benchmark_paper_cbo import pack, unpack
 from benchmark_post_then_pre_clearance import search_stage

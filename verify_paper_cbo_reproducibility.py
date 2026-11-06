@@ -8,7 +8,7 @@ import json
 import multiprocessing
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import replay_one, unpack
 
 

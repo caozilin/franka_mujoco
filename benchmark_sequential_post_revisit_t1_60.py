@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_pre_post_t1_60 import best_row, evaluate
 from benchmark_paper_cbo import pack, stable_seed, unpack

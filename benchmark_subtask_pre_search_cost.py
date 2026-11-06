@@ -13,7 +13,7 @@ import json
 import math
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_layout_pre_grid import effective_caps, grid_levels, point_requests, slice_requests, point_key
 from benchmark_full_tolerance_success import run_seed, task_config
 from tasktol.data.task_sets import training_tasks

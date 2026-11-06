@@ -1,0 +1,10 @@
+{
+  "complete": true,
+  "tests_passed": 45,
+  "object147frame_two_probe_preflight_complete": true,
+  "all200_inputs_prepared": true,
+  "epsilon_m": 0.0001,
+  "preparation_verification": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_relative_clearance_eps01_dsp16_first5pertask_20261106/preparation_verification.json",
+  "floor_preflight": "/media/czl/sata/franka_my_code/franka_mujoco/analysis_results/libero_floor_support_eps01_preflight_20261106",
+  "full_batch_audit_complete": false
+}

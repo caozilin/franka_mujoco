@@ -1,0 +1,8 @@
+{
+  "pair_count": 124,
+  "exact_pair_count": 124,
+  "physics_digest_pair_count": 74,
+  "control_frames_per_variant": 25392,
+  "physics_steps_per_variant": 1547422,
+  "success_regressions": 0
+}

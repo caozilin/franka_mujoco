@@ -436,7 +436,7 @@ class SceneManager:
     _VARIANT_STREAM_ID = 0x424F54544C455641  # "BOTTLEVA"
     _OBJECTS = (
         _ObjectState("wipe_board", WHITEBOARD_SCENE),
-        _ObjectState("board_eraser", WHITEBOARD_SCENE, (0.45, 0.45, 0.283, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("board_eraser", WHITEBOARD_SCENE, (0.45, 0.45, 0.282, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_cube", "Blocks", (0.47, 0.0, 0.290, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_tall_block", "Blocks", (0.59, 0.12, 0.320, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_plate", "Blocks"),
@@ -450,13 +450,13 @@ class SceneManager:
         _ObjectState("teleop_pen", _RETIRED_SCENE, (0.45, -0.13, 0.293, 0.70710678, 0.0, 0.70710678, 0.0)),
         _ObjectState("teleop_pen_holder", _RETIRED_SCENE),
         _ObjectState("teleop_pot", "Pot + lid"),
-        _ObjectState("teleop_pot_lid", "Pot + lid", (0.53, -0.05, 0.347, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lid", "Pot + lid", (0.53, -0.05, 0.364, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Pot + lid"),
         _ObjectState("teleop_pot_lift_lid", "Pot + lid", (0.53, 0.18, 0.347, 1.0, 0.0, 0.0, 0.0)),
         # Task scenes contain exactly one seeded pot/lid pair.  Open starts
         # with the lid seated; Close starts with it resting beside the pot.
         _ObjectState("teleop_pot", "Open Pot Lid"),
-        _ObjectState("teleop_pot_lid", "Open Pot Lid", (0.53, -0.05, 0.347, 1.0, 0.0, 0.0, 0.0)),
+        _ObjectState("teleop_pot_lid", "Open Pot Lid", (0.53, -0.05, 0.364, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot_lift", "Open Pot Lid"),
         _ObjectState("teleop_pot_lift_lid", "Open Pot Lid", (0.53, 0.18, 0.347, 1.0, 0.0, 0.0, 0.0)),
         _ObjectState("teleop_pot", "Close Pot Lid"),

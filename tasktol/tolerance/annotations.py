@@ -52,7 +52,9 @@ from ..simulation.scenes import (
 POT_LID_STAGE_ROTATION_MASKS = {
     # XYZ axes in the stage tolerance frame, ordered (pregrasp, postgrasp).
     "cylindrical": ((0, 1, 1), (0, 0, 1)),
-    "handle": ((1, 1, 0), (0, 0, 1)),
+    # Rectangular bridge bar: keep the pinch normal and yaw aligned; only Ry
+    # (the jaw-closing axis) is a candidate for rotational release.
+    "handle": ((0, 1, 0), (0, 0, 1)),
 }
 
 LYING_CYLINDER_STAGE_ROTATION_MASKS = {

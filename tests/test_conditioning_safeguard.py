@@ -146,7 +146,7 @@ def test_maintained_profile_temporarily_disables_conditioning() -> None:
 
     assert nonzero == {
         "squared_delta_q_weight": 1.0,
-        "ema_release_loss_weight": 1.0,
+        "ema_release_loss_weight": 10.0,
     }
     assert settings.sigma_min_weight == 0.0
     assert not settings.conditioning.enabled

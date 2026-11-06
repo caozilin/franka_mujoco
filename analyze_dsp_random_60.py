@@ -11,7 +11,7 @@ from statistics import mean
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_dsp_random_60 import (METRICS, OUTPUT, aggregate, audit, selected,
     summarize_pair, time_prefix)
 from benchmark_scbo_warm_joint_60 import equivalent_feedback

@@ -1,0 +1,13 @@
+{
+  "tasktol/control/ipopt/controller.py": "90436015cbecdf95661354c619bea6aa50e65f4bf5871ec7f11ceda89c125e8c",
+  "tasktol/control/ipopt/adapter.py": "ad863a00f077f69a127b85e339b10d111e8edacf53256e4d858743643bb5fc68",
+  "tasktol/control/task_space/kinematics.py": "e831fe05f99a221457d6979239843666eab48a6803e8d15d6910a885ae3b570d",
+  "tasktol/control/task_space/objective.py": "77134b9d85fb8b4b86daeb5adfc527531241887907c43b6d62e6413580810fb0",
+  "benchmark_ipopt_single_step_speed.py": "54c38eaab701867ccc109308bdd95592a60b364772d65bb96c38b2930d5e2a6d",
+  "benchmark_geometry_metric_diagnostics.py": "ebe9f2c101ae1b439f75309127c3a725614a8938f774660bee1dc95ac9db15be",
+  "experiment_records/2026-10-24_ipopt_callback_optimization/run_experiments.py": "9911a9fa0b919f89918dd132249de87d17db5afcfb34bf861bdbe2474d4fa694",
+  "experiment_records/2026-10-24_ipopt_callback_optimization/run_wall_rechecks.py": "634c6b78725cbe938504f62c97a902c09796859b7e8fdb11dcdf59e5c203ae6a",
+  "experiment_records/2026-10-24_ipopt_callback_optimization/diagnose_wall_phases.py": "211079359ded3a1d830f1e98a5c7bc23f2a495b055b04719ed74852fdc62c17d",
+  "experiment_records/2026-10-24_ipopt_callback_optimization/verify_results.py": "503baa8899947ef3afdead94a361c3310e04c8c78e2dd4d5ffc9ada5fd382e14",
+  "experiment_records/2026-10-24_ipopt_callback_optimization/analyze_timings.py": "0af74b19a7bc4330b680626b4ef64221732830e7517e875433fccec4595cf444"
+}

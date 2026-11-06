@@ -1,0 +1,693 @@
+{
+  "geometry": {
+    "minimum_closing_vertical_angle_deg": 45.05593009762533,
+    "nominal_step_deg": 4.499999999999999,
+    "frame_step_deg": 6.354506425315942,
+    "previous_xyz_deg": [
+      0.0,
+      30.0,
+      0.0
+    ],
+    "previous_closing_vertical_angle_deg": 52.316242754423406,
+    "examples": [
+      {
+        "latest_y_deg": 30.0,
+        "carry_xyz_deg": [
+          -3.6562881816153725,
+          29.79696913752631,
+          -0.9730663674050216
+        ],
+        "modes": {
+          "direct_latest": {
+            "actual_so3_step_deg": 4.935363416991886,
+            "closing_vertical_angle_deg": 52.225920997064556,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4117392932516473,
+              3.059043855354731,
+              -3.606529483684783
+            ],
+            "actual_max_rotation_vector_component_deg": 3.606529483684783,
+            "carry_coordinate_change_deg": [
+              3.6562881816153703,
+              -6.3611093629270335e-15,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 3.6562881816153703,
+            "command_xyz_deg": [
+              -2.24497258168001e-15,
+              29.796969137526304,
+              1.199148638295475e-15
+            ],
+            "latest_box_violation_deg": 2.24497258168001e-15
+          },
+          "coordinate_governor": {
+            "actual_so3_step_deg": 4.935363416991886,
+            "closing_vertical_angle_deg": 52.225920997064556,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4117392932516473,
+              3.059043855354731,
+              -3.606529483684783
+            ],
+            "actual_max_rotation_vector_component_deg": 3.606529483684783,
+            "carry_coordinate_change_deg": [
+              3.6562881816153703,
+              -6.3611093629270335e-15,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 3.6562881816153703,
+            "command_xyz_deg": [
+              -2.24497258168001e-15,
+              29.796969137526304,
+              1.199148638295475e-15
+            ],
+            "latest_box_violation_deg": 2.24497258168001e-15
+          }
+        }
+      },
+      {
+        "latest_y_deg": 28.0,
+        "carry_xyz_deg": [
+          -3.6562881816153725,
+          29.79696913752631,
+          -0.9730663674050216
+        ],
+        "modes": {
+          "direct_latest": {
+            "actual_so3_step_deg": 4.073286848809126,
+            "closing_vertical_angle_deg": 51.44631846307935,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4679745193179843,
+              1.2627589482852104,
+              -3.583595457336129
+            ],
+            "actual_max_rotation_vector_component_deg": 3.583595457336129,
+            "carry_coordinate_change_deg": [
+              3.6562881816153716,
+              -1.7969691375263088,
+              0.973066367405022
+            ],
+            "max_carry_coordinate_change_deg": 3.6562881816153716,
+            "command_xyz_deg": [
+              -5.6835907075859675e-16,
+              28.0,
+              4.843514121452306e-16
+            ],
+            "latest_box_violation_deg": 5.6835907075859675e-16
+          },
+          "coordinate_governor": {
+            "actual_so3_step_deg": 4.073286848809126,
+            "closing_vertical_angle_deg": 51.44631846307935,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4679745193179843,
+              1.2627589482852104,
+              -3.583595457336129
+            ],
+            "actual_max_rotation_vector_component_deg": 3.583595457336129,
+            "carry_coordinate_change_deg": [
+              3.6562881816153716,
+              -1.7969691375263088,
+              0.973066367405022
+            ],
+            "max_carry_coordinate_change_deg": 3.6562881816153716,
+            "command_xyz_deg": [
+              -5.6835907075859675e-16,
+              28.0,
+              4.843514121452306e-16
+            ],
+            "latest_box_violation_deg": 5.6835907075859675e-16
+          }
+        }
+      },
+      {
+        "latest_y_deg": 25.0,
+        "carry_xyz_deg": [
+          -3.6562881816153725,
+          29.79696913752631,
+          -0.9730663674050216
+        ],
+        "modes": {
+          "direct_latest": {
+            "actual_so3_step_deg": 4.2440176244597465,
+            "closing_vertical_angle_deg": 50.22779632155558,
+            "actual_rotation_vector_current_frame_deg": [
+              1.5613072165165252,
+              -1.7360988880645043,
+              -3.5440042357818307
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5440042357818307,
+            "carry_coordinate_change_deg": [
+              3.6562881816153716,
+              -4.796969137526307,
+              0.973066367405022
+            ],
+            "max_carry_coordinate_change_deg": 4.796969137526307,
+            "command_xyz_deg": [
+              -1.1829694264289626e-15,
+              25.000000000000004,
+              4.71867195193987e-16
+            ],
+            "latest_box_violation_deg": 3.1805546814635168e-15
+          },
+          "coordinate_governor": {
+            "actual_so3_step_deg": 4.131429184735967,
+            "closing_vertical_angle_deg": 50.34360162169635,
+            "actual_rotation_vector_current_frame_deg": [
+              1.552098960463162,
+              -1.439242818925307,
+              -3.5479960588463455
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479960588463455,
+            "carry_coordinate_change_deg": [
+              3.6562881816153743,
+              -4.5,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 4.5,
+            "command_xyz_deg": [
+              1.3254870588724045e-15,
+              25.29696913752631,
+              1.251738725447934e-15
+            ],
+            "latest_box_violation_deg": 0.29696913752630993
+          }
+        }
+      },
+      {
+        "latest_y_deg": 20.0,
+        "carry_xyz_deg": [
+          -3.6562881816153725,
+          29.79696913752631,
+          -0.9730663674050216
+        ],
+        "modes": {
+          "direct_latest": {
+            "actual_so3_step_deg": 7.7693727494165055,
+            "closing_vertical_angle_deg": 48.44778560107322,
+            "actual_rotation_vector_current_frame_deg": [
+              1.7153304884462046,
+              -6.734194166811017,
+              -3.4743953658832747
+            ],
+            "actual_max_rotation_vector_component_deg": 6.734194166811017,
+            "carry_coordinate_change_deg": [
+              3.6562881816153685,
+              -9.796969137526315,
+              0.9730663674050212
+            ],
+            "max_carry_coordinate_change_deg": 9.796969137526315,
+            "command_xyz_deg": [
+              -4.10614480107253e-15,
+              19.999999999999996,
+              -3.9106591749872817e-16
+            ],
+            "latest_box_violation_deg": 4.10614480107253e-15
+          },
+          "coordinate_governor": {
+            "actual_so3_step_deg": 4.131429184735967,
+            "closing_vertical_angle_deg": 50.34360162169635,
+            "actual_rotation_vector_current_frame_deg": [
+              1.552098960463162,
+              -1.439242818925307,
+              -3.5479960588463455
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479960588463455,
+            "carry_coordinate_change_deg": [
+              3.6562881816153743,
+              -4.5,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 4.5,
+            "command_xyz_deg": [
+              1.3254870588724045e-15,
+              25.29696913752631,
+              1.251738725447934e-15
+            ],
+            "latest_box_violation_deg": 5.296969137526311
+          }
+        }
+      },
+      {
+        "latest_y_deg": 0.0,
+        "carry_xyz_deg": [
+          -3.6562881816153725,
+          29.79696913752631,
+          -0.9730663674050216
+        ],
+        "modes": {
+          "direct_latest": {
+            "actual_so3_step_deg": 27.010695909809108,
+            "closing_vertical_angle_deg": 45.1,
+            "actual_rotation_vector_current_frame_deg": [
+              2.3121887807943797,
+              -26.72650666982884,
+              -3.150447238368169
+            ],
+            "actual_max_rotation_vector_component_deg": 26.72650666982884,
+            "carry_coordinate_change_deg": [
+              3.6562881816153725,
+              -29.79696913752631,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 29.79696913752631,
+            "command_xyz_deg": [
+              -6.630517010365519e-18,
+              -9.31783519160661e-16,
+              1.1317034343885003e-15
+            ],
+            "latest_box_violation_deg": 1.1317034343885003e-15
+          },
+          "coordinate_governor": {
+            "actual_so3_step_deg": 4.131429184735967,
+            "closing_vertical_angle_deg": 50.34360162169635,
+            "actual_rotation_vector_current_frame_deg": [
+              1.552098960463162,
+              -1.439242818925307,
+              -3.5479960588463455
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479960588463455,
+            "carry_coordinate_change_deg": [
+              3.6562881816153743,
+              -4.5,
+              0.9730663674050227
+            ],
+            "max_carry_coordinate_change_deg": 4.5,
+            "command_xyz_deg": [
+              1.3254870588724045e-15,
+              25.29696913752631,
+              1.251738725447934e-15
+            ],
+            "latest_box_violation_deg": 25.29696913752631
+          }
+        }
+      }
+    ]
+  },
+  "shared_solver": {
+    "initial_q": [
+      1.4034110250946517,
+      -1.5967734988613735,
+      -0.944009790809102,
+      -2.240062029593181,
+      -0.243582701627223,
+      1.3683671973343807,
+      -1.1973073774222796
+    ],
+    "initial_pose_error_deg": 6.003033495940857e-13,
+    "physics_steps": 0,
+    "examples": [
+      {
+        "latest_y_deg": 30.0,
+        "modes": {
+          "direct_latest": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3667027397300244,
+              -1.615141233694219,
+              -0.9507809626077266,
+              -2.272827913865842,
+              -0.23606200576487957,
+              1.4197221758408467,
+              -1.1641142278948733
+            ],
+            "actual_so3_step_deg": 4.073230805260616,
+            "closing_vertical_angle_deg": 51.446241852487844,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4679801643589319,
+              1.2625782261373817,
+              -3.5835931204388354
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5835931204388354,
+            "carry_coordinate_change_deg": [
+              3.656288181294586,
+              -1.7971499284992247,
+              0.9730663673605969
+            ],
+            "max_carry_coordinate_change_deg": 3.656288181294586,
+            "command_xyz_deg": [
+              -3.2054157959173107e-10,
+              27.99981920902741,
+              -4.475618199759194e-11
+            ],
+            "latest_box_violation_deg": 3.2054157959173107e-10
+          },
+          "coordinate_governor": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3667027415011501,
+              -1.6151412390224935,
+              -0.9507809586814194,
+              -2.2728279157873903,
+              -0.2360620134647667,
+              1.419722176729097,
+              -1.1641142297984521
+            ],
+            "actual_so3_step_deg": 4.07323062209696,
+            "closing_vertical_angle_deg": 51.446241605428035,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4679801808785207,
+              1.2625776394395811,
+              -3.583593112188301
+            ],
+            "actual_max_rotation_vector_component_deg": 3.583593112188301,
+            "carry_coordinate_change_deg": [
+              3.6562881792571305,
+              -1.797150515372821,
+              0.9730663670886724
+            ],
+            "max_carry_coordinate_change_deg": 3.6562881792571305,
+            "command_xyz_deg": [
+              -2.3579973983054472e-09,
+              27.999818622153814,
+              -3.1668059281180577e-10
+            ],
+            "latest_box_violation_deg": 2.3579973983054472e-09
+          }
+        }
+      },
+      {
+        "latest_y_deg": 28.0,
+        "modes": {
+          "direct_latest": {
+            "feasible": true,
+            "status": "ipopt: Algorithm stopped at a point that was converged, not to \"desired\" tolerances, but to \"acceptable\" tolerances (see the acceptable-... options).",
+            "q": [
+              1.3666688520164512,
+              -1.6152318343145282,
+              -0.950636348639209,
+              -2.272928188671636,
+              -0.2363101469908194,
+              1.4198067200694282,
+              -1.1643459043821485
+            ],
+            "actual_so3_step_deg": 4.064937565068028,
+            "closing_vertical_angle_deg": 51.434799793059945,
+            "actual_rotation_vector_current_frame_deg": [
+              1.468822457039614,
+              1.2355743204786949,
+              -3.583243516169521
+            ],
+            "actual_max_rotation_vector_component_deg": 3.583243516169521,
+            "carry_coordinate_change_deg": [
+              3.6562868094794863,
+              -1.824164086171633,
+              0.9730661059984012
+            ],
+            "max_carry_coordinate_change_deg": 3.6562868094794863,
+            "command_xyz_deg": [
+              -1.3721356415779862e-06,
+              27.972805051355003,
+              -2.614069519641977e-07
+            ],
+            "latest_box_violation_deg": 1.3721356415779862e-06
+          },
+          "coordinate_governor": {
+            "feasible": true,
+            "status": "ipopt: Algorithm stopped at a point that was converged, not to \"desired\" tolerances, but to \"acceptable\" tolerances (see the acceptable-... options).",
+            "q": [
+              1.3666778300574252,
+              -1.6152078302100352,
+              -0.9506746628593418,
+              -2.2729016217715436,
+              -0.23624440403641295,
+              1.4197843209114274,
+              -1.164284524059585
+            ],
+            "actual_so3_step_deg": 4.067119155972443,
+            "closing_vertical_angle_deg": 51.43783029604459,
+            "actual_rotation_vector_current_frame_deg": [
+              1.4685995353709687,
+              1.2427289002218975,
+              -3.583336226777979
+            ],
+            "actual_max_rotation_vector_component_deg": 3.583336226777979,
+            "carry_coordinate_change_deg": [
+              3.65628743801343,
+              -1.8170067965931167,
+              0.9730662255105982
+            ],
+            "max_carry_coordinate_change_deg": 3.65628743801343,
+            "command_xyz_deg": [
+              -7.436016979628835e-07,
+              27.97996234093352,
+              -1.4189475500748234e-07
+            ],
+            "latest_box_violation_deg": 7.436016979628835e-07
+          }
+        }
+      },
+      {
+        "latest_y_deg": 25.0,
+        "modes": {
+          "direct_latest": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3627945221645446,
+              -1.6255786350197914,
+              -0.934881885946179,
+              -2.284452854603056,
+              -0.2636370279775845,
+              1.4294502416660348,
+              -1.1896945416939058
+            ],
+            "actual_so3_step_deg": 4.244022620306509,
+            "closing_vertical_angle_deg": 50.22779160852056,
+            "actual_rotation_vector_current_frame_deg": [
+              1.5613075461295138,
+              -1.7361111478811957,
+              -3.5440040674743867
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5440040674743867,
+            "carry_coordinate_change_deg": [
+              3.656288125843804,
+              -4.796981400484934,
+              0.973066346202766
+            ],
+            "max_carry_coordinate_change_deg": 4.796981400484934,
+            "command_xyz_deg": [
+              -5.577132346482891e-08,
+              24.9999877370417,
+              -2.120258712943814e-08
+            ],
+            "latest_box_violation_deg": 5.577132346482891e-08
+          },
+          "coordinate_governor": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3631938842098037,
+              -1.6245116042765202,
+              -0.9364410969809027,
+              -2.2832588408121843,
+              -0.26090532129401106,
+              1.428457393355993,
+              -1.187175247329835
+            ],
+            "actual_so3_step_deg": 4.131429436084449,
+            "closing_vertical_angle_deg": 50.34360155488503,
+            "actual_rotation_vector_current_frame_deg": [
+              1.5520990919266158,
+              -1.4392426602103217,
+              -3.5479963583995344
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479963583995344,
+            "carry_coordinate_change_deg": [
+              3.6562883365797605,
+              -4.499999841511424,
+              0.9730661379414185
+            ],
+            "max_carry_coordinate_change_deg": 4.499999841511424,
+            "command_xyz_deg": [
+              1.549646327458185e-07,
+              25.29696929601521,
+              -2.294639346380734e-07
+            ],
+            "latest_box_violation_deg": 0.2969692960152103
+          }
+        }
+      },
+      {
+        "latest_y_deg": 20.0,
+        "modes": {
+          "direct_latest": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.355698832870096,
+              -1.6446635601107025,
+              -0.909170214554718,
+              -2.3059291729193645,
+              -0.3096928542860244,
+              1.4471020652481223,
+              -1.2316859439714058
+            ],
+            "actual_so3_step_deg": 7.769372751591647,
+            "closing_vertical_angle_deg": 48.44778560024405,
+            "actual_rotation_vector_current_frame_deg": [
+              1.715330488551653,
+              -6.734194169283057,
+              -3.4743953659038267
+            ],
+            "actual_max_rotation_vector_component_deg": 6.734194169283057,
+            "carry_coordinate_change_deg": [
+              3.6562881816505155,
+              -9.79696913999944,
+              0.9730663673628152
+            ],
+            "max_carry_coordinate_change_deg": 9.79696913999944,
+            "command_xyz_deg": [
+              3.538803821495323e-11,
+              19.999999997527194,
+              -4.253784320636735e-11
+            ],
+            "latest_box_violation_deg": 4.253784320636735e-11
+          },
+          "coordinate_governor": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3631938845568177,
+              -1.6245116046919663,
+              -0.9364410968392644,
+              -2.2832588407775694,
+              -0.2609053215733137,
+              1.4284573931948985,
+              -1.1871752469368202
+            ],
+            "actual_so3_step_deg": 4.131429433666292,
+            "closing_vertical_angle_deg": 50.34360155552471,
+            "actual_rotation_vector_current_frame_deg": [
+              1.5520990906631313,
+              -1.4392426617425795,
+              -3.5479963555148983
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479963555148983,
+            "carry_coordinate_change_deg": [
+              3.6562883350901,
+              -4.499999843041576,
+              0.9730661401521954
+            ],
+            "max_carry_coordinate_change_deg": 4.499999843041576,
+            "command_xyz_deg": [
+              1.5347497229815414e-07,
+              25.29696929448506,
+              -2.272531578236043e-07
+            ],
+            "latest_box_violation_deg": 5.296969294485059
+          }
+        }
+      },
+      {
+        "latest_y_deg": 0.0,
+        "modes": {
+          "direct_latest": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.3222370732484483,
+              -1.742349848644446,
+              -0.8196165533004991,
+              -2.414578749834416,
+              -0.4957917345515488,
+              1.5326417135757329,
+              -1.3928212016984
+            ],
+            "actual_so3_step_deg": 27.010695909756294,
+            "closing_vertical_angle_deg": 45.09999999994129,
+            "actual_rotation_vector_current_frame_deg": [
+              2.312188780825692,
+              -26.726506669759136,
+              -3.150447238483685
+            ],
+            "actual_max_rotation_vector_component_deg": 26.726506669759136,
+            "carry_coordinate_change_deg": [
+              3.6562881816738684,
+              -29.79696913745581,
+              0.9730663673025505
+            ],
+            "max_carry_coordinate_change_deg": 29.79696913745581,
+            "command_xyz_deg": [
+              5.874078693905065e-11,
+              7.082207459322035e-11,
+              -1.028027509288647e-10
+            ],
+            "latest_box_violation_deg": 1.028027509288647e-10
+          },
+          "coordinate_governor": {
+            "feasible": true,
+            "status": "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+            "q": [
+              1.363193885660449,
+              -1.6245116060059062,
+              -0.9364410963855625,
+              -2.283258840666935,
+              -0.2609053224551535,
+              1.4284573926810462,
+              -1.1871752456912605
+            ],
+            "actual_so3_step_deg": 4.131429425651645,
+            "closing_vertical_angle_deg": 50.3436015576497,
+            "actual_rotation_vector_current_frame_deg": [
+              1.5520990865144983,
+              -1.439242666706873,
+              -3.5479963459834107
+            ],
+            "actual_max_rotation_vector_component_deg": 3.5479963459834107,
+            "carry_coordinate_change_deg": [
+              3.6562883302002365,
+              -4.4999998479998,
+              0.9730661474726089
+            ],
+            "max_carry_coordinate_change_deg": 4.4999998479998,
+            "command_xyz_deg": [
+              1.485851085413305e-07,
+              25.296969289526835,
+              -2.1993274410973038e-07
+            ],
+            "latest_box_violation_deg": 25.296969289526835
+          }
+        }
+      }
+    ]
+  },
+  "saved_trajectories": {
+    "groups": [
+      {
+        "mode": "raw",
+        "accepted_same_stage_steps": 7522,
+        "coordinate_over_budget": 100,
+        "coordinate_over_but_actual_so3_within": 0,
+        "coordinate_over_but_actual_components_within": 1,
+        "coordinate_within_but_actual_so3_over": 58,
+        "coordinate_within_but_actual_components_over": 3,
+        "max_actual_so3_step_deg": 30.10120232354803,
+        "max_actual_component_deg": 29.961238982764918
+      },
+      {
+        "mode": "ema",
+        "accepted_same_stage_steps": 7521,
+        "coordinate_over_budget": 108,
+        "coordinate_over_but_actual_so3_within": 0,
+        "coordinate_over_but_actual_components_within": 1,
+        "coordinate_within_but_actual_so3_over": 53,
+        "coordinate_within_but_actual_components_over": 4,
+        "max_actual_so3_step_deg": 30.10120232354803,
+        "max_actual_component_deg": 29.961238982764918
+      },
+      {
+        "mode": "governed",
+        "accepted_same_stage_steps": 7524,
+        "coordinate_over_budget": 0,
+        "coordinate_over_but_actual_so3_within": 0,
+        "coordinate_over_but_actual_components_within": 0,
+        "coordinate_within_but_actual_so3_over": 176,
+        "coordinate_within_but_actual_components_over": 70,
+        "max_actual_so3_step_deg": 7.521316720320716,
+        "max_actual_component_deg": 5.225979452138398
+      }
+    ],
+    "coordinate_over_actual_small_examples": []
+  }
+}

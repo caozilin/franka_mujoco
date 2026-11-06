@@ -1,0 +1,992 @@
+{
+  "groups": [
+    {
+      "budget": "production",
+      "condition": "release_30deg",
+      "pairs": 4,
+      "errors": 0,
+      "numeric_exact_pairs": 4,
+      "successes": [
+        3,
+        3
+      ],
+      "success_regressions": 0,
+      "success_improvements": 0,
+      "baseline_failure_pairs": [
+        "adjust_rectangular_bottle:0"
+      ],
+      "same_task_evaluation": 4,
+      "same_multirate_metrics": 4,
+      "same_physics_digest": 4,
+      "controller_wall_ms": [
+        {
+          "count": 985,
+          "mean": 5.145205312690355,
+          "p50": 4.72898,
+          "p95": 7.365563799999999,
+          "p99": 8.284884799999999,
+          "max": 13.11992
+        },
+        {
+          "count": 985,
+          "mean": 4.139367648730964,
+          "p50": 3.78816,
+          "p95": 6.0344014,
+          "p99": 6.73189428,
+          "max": 7.038412
+        }
+      ],
+      "pooled_p50_speedup": 1.2483580418989695,
+      "median_paired_speedup": 1.2605494795793937,
+      "ema_scalar_fraction": [
+        0.009837906291297943,
+        0.01805543150013408
+      ],
+      "positive_ema_cost_frames": [
+        156,
+        156
+      ],
+      "frames": [
+        985,
+        985
+      ]
+    },
+    {
+      "budget": "production",
+      "condition": "strict",
+      "pairs": 4,
+      "errors": 0,
+      "numeric_exact_pairs": 4,
+      "successes": [
+        4,
+        4
+      ],
+      "success_regressions": 0,
+      "success_improvements": 0,
+      "baseline_failure_pairs": [],
+      "same_task_evaluation": 4,
+      "same_multirate_metrics": 4,
+      "same_physics_digest": 4,
+      "controller_wall_ms": [
+        {
+          "count": 985,
+          "mean": 3.868067330964467,
+          "p50": 3.647832,
+          "p95": 4.638448599999999,
+          "p99": 5.080268679999999,
+          "max": 37.443174
+        },
+        {
+          "count": 985,
+          "mean": 3.0905008842639594,
+          "p50": 2.937981,
+          "p95": 3.7873045999999997,
+          "p99": 4.45843,
+          "max": 5.707957
+        }
+      ],
+      "pooled_p50_speedup": 1.2416118416014263,
+      "median_paired_speedup": 1.2624838692590858,
+      "ema_scalar_fraction": [
+        0.0,
+        0.0
+      ],
+      "positive_ema_cost_frames": [
+        0,
+        0
+      ],
+      "frames": [
+        985,
+        985
+      ]
+    }
+  ],
+  "pairs": [
+    {
+      "task_id": "adjust_cylindrical_bottle",
+      "seed": 0,
+      "condition": "release_30deg",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/adjust_cylindrical_bottle/seed_0/release_30deg",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        19000,
+        19000
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        190,
+        190
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        4.615159,
+        3.696458
+      ],
+      "controller_p95_ms": [
+        6.2487901999999975,
+        4.952272949999999
+      ],
+      "speedup_p50": 1.248535489920351,
+      "ema_positive_cost_frames": [
+        19,
+        19
+      ],
+      "ema_scalar_fraction": [
+        0.008141752942306983,
+        0.016312645705885028
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "adjust_cylindrical_bottle",
+      "seed": 0,
+      "condition": "strict",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/adjust_cylindrical_bottle/seed_0/strict",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        19000,
+        19000
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        190,
+        190
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        3.664099,
+        3.158569
+      ],
+      "controller_p95_ms": [
+        4.6067556,
+        4.112585449999999
+      ],
+      "speedup_p50": 1.1600503265877682,
+      "ema_positive_cost_frames": [
+        0,
+        0
+      ],
+      "ema_scalar_fraction": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "adjust_rectangular_bottle",
+      "seed": 0,
+      "condition": "release_30deg",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/adjust_rectangular_bottle/seed_0/release_30deg",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        14175,
+        14175
+      ],
+      "success": [
+        false,
+        false
+      ],
+      "frames": [
+        166,
+        166
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        4.794892,
+        3.7289380000000003
+      ],
+      "controller_p95_ms": [
+        7.23332425,
+        6.169264
+      ],
+      "speedup_p50": 1.2858599418923027,
+      "ema_positive_cost_frames": [
+        59,
+        59
+      ],
+      "ema_scalar_fraction": [
+        0.007092264646013637,
+        0.014633978863520003
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "adjust_rectangular_bottle",
+      "seed": 0,
+      "condition": "strict",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/adjust_rectangular_bottle/seed_0/strict",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        16600,
+        16600
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        166,
+        166
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        3.6668145,
+        2.9112825
+      ],
+      "controller_p95_ms": [
+        4.88489025,
+        3.6613715
+      ],
+      "speedup_p50": 1.2595186142189911,
+      "ema_positive_cost_frames": [
+        0,
+        0
+      ],
+      "ema_scalar_fraction": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "round_handle_pot_pear_sequence",
+      "seed": 0,
+      "condition": "release_30deg",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/round_handle_pot_pear_sequence/seed_0/release_30deg",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        46400,
+        46400
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        464,
+        464
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        4.6929134999999995,
+        3.7251304999999997
+      ],
+      "controller_p95_ms": [
+        7.040960649999994,
+        5.706494899999998
+      ],
+      "speedup_p50": 1.2597984151159267,
+      "ema_positive_cost_frames": [
+        45,
+        45
+      ],
+      "ema_scalar_fraction": [
+        0.01230600257631456,
+        0.02079948696868578
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "round_handle_pot_pear_sequence",
+      "seed": 0,
+      "condition": "strict",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/round_handle_pot_pear_sequence/seed_0/strict",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        46400,
+        46400
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        464,
+        464
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        3.5812090000000003,
+        2.8299905
+      ],
+      "controller_p95_ms": [
+        4.615778349999999,
+        3.69819605
+      ],
+      "speedup_p50": 1.2654491242991805,
+      "ema_positive_cost_frames": [
+        0,
+        0
+      ],
+      "ema_scalar_fraction": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "wipe_whiteboard",
+      "seed": 0,
+      "condition": "release_30deg",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/wipe_whiteboard/seed_0/release_30deg",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        16500,
+        16500
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        165,
+        165
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        5.329966,
+        4.22577
+      ],
+      "controller_p95_ms": [
+        8.1946662,
+        6.517716399999999
+      ],
+      "speedup_p50": 1.2613005440428608,
+      "ema_positive_cost_frames": [
+        33,
+        33
+      ],
+      "ema_scalar_fraction": [
+        0.007802531967094869,
+        0.016044365329510375
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    },
+    {
+      "task_id": "wipe_whiteboard",
+      "seed": 0,
+      "condition": "strict",
+      "budget": "production",
+      "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/cumulative/production/wipe_whiteboard/seed_0/strict",
+      "errors": [
+        null,
+        null
+      ],
+      "same_initial_state": true,
+      "same_success": true,
+      "same_multirate_metrics": true,
+      "same_task_evaluation": true,
+      "same_physics_digest": true,
+      "physics_steps": [
+        16500,
+        16500
+      ],
+      "success": [
+        true,
+        true
+      ],
+      "frames": [
+        165,
+        165
+      ],
+      "same_statuses": true,
+      "same_phases": true,
+      "executor_finished": [
+        true,
+        true
+      ],
+      "rejected": [
+        0,
+        0
+      ],
+      "controller_p50_ms": [
+        3.769664,
+        2.976718
+      ],
+      "controller_p95_ms": [
+        4.611044799999999,
+        3.6310839999999995
+      ],
+      "speedup_p50": 1.2663826402097882,
+      "ema_positive_cost_frames": [
+        0,
+        0
+      ],
+      "ema_scalar_fraction": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_difference": {
+        "q_command": 0.0,
+        "q_measured": 0.0,
+        "dq_measured": 0.0,
+        "ee_position": 0.0,
+        "ee_rotation_vector": 0.0,
+        "nominal_position": 0.0,
+        "nominal_rotation_vector": 0.0,
+        "actions": 0.0,
+        "cost": 0.0,
+        "iterations": 0.0,
+        "publishable": 0.0,
+        "position_residual": 0.0,
+        "rotation_residual": 0.0,
+        "constraint_violation": 0.0,
+        "ema": 0.0,
+        "release": 0.0
+      }
+    }
+  ],
+  "tolerance_effect": [
+    {
+      "task_id": "adjust_cylindrical_bottle",
+      "seed": 0,
+      "budget": "production",
+      "baseline": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.2798688747721829,
+        "frames": [
+          190,
+          190
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          3.664099,
+          4.615159
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.2114249402505642,
+            "acceleration_rad_s2": 0.1496965941699015,
+            "mY": 0.07858928317140519,
+            "sigma_min": 1.5515452846434907
+          },
+          {
+            "velocity_rad_s": 0.2022220800030919,
+            "acceleration_rad_s2": 0.13964691839760238,
+            "mY": 0.07571537046050678,
+            "sigma_min": 1.5016744310820969
+          }
+        ]
+      },
+      "optimized": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.2798688747721829,
+        "frames": [
+          190,
+          190
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          3.158569,
+          3.696458
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.2114249402505642,
+            "acceleration_rad_s2": 0.1496965941699015,
+            "mY": 0.07858928317140519,
+            "sigma_min": 1.5515452846434907
+          },
+          {
+            "velocity_rad_s": 0.2022220800030919,
+            "acceleration_rad_s2": 0.13964691839760238,
+            "mY": 0.07571537046050678,
+            "sigma_min": 1.5016744310820969
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "adjust_rectangular_bottle",
+      "seed": 0,
+      "budget": "production",
+      "baseline": {
+        "success_strict": true,
+        "success_release": false,
+        "max_command_difference_rad": 0.37934989554411414,
+        "frames": [
+          166,
+          166
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "robot_table_collision"
+        ],
+        "controller_p50_ms": [
+          3.6668145,
+          4.794892
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.22643217852829448,
+            "acceleration_rad_s2": 0.18785331450853793,
+            "mY": 0.06599352164326751,
+            "sigma_min": 1.5307280255662974
+          },
+          {
+            "velocity_rad_s": 0.25347778068663535,
+            "acceleration_rad_s2": 0.21023262326621753,
+            "mY": 0.07469942600819504,
+            "sigma_min": 1.689444258760319
+          }
+        ]
+      },
+      "optimized": {
+        "success_strict": true,
+        "success_release": false,
+        "max_command_difference_rad": 0.37934989554411414,
+        "frames": [
+          166,
+          166
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "robot_table_collision"
+        ],
+        "controller_p50_ms": [
+          2.9112825,
+          3.7289380000000003
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.22643217852829448,
+            "acceleration_rad_s2": 0.18785331450853793,
+            "mY": 0.06599352164326751,
+            "sigma_min": 1.5307280255662974
+          },
+          {
+            "velocity_rad_s": 0.25347778068663535,
+            "acceleration_rad_s2": 0.21023262326621753,
+            "mY": 0.07469942600819504,
+            "sigma_min": 1.689444258760319
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "round_handle_pot_pear_sequence",
+      "seed": 0,
+      "budget": "production",
+      "baseline": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.6822902517723779,
+        "frames": [
+          464,
+          464
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          3.5812090000000003,
+          4.6929134999999995
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.19877621749124463,
+            "acceleration_rad_s2": 0.26729312355621193,
+            "mY": 0.0749438161964361,
+            "sigma_min": 1.4026643579261031
+          },
+          {
+            "velocity_rad_s": 0.15546385079261074,
+            "acceleration_rad_s2": 0.22390809350456722,
+            "mY": 0.07469874944349368,
+            "sigma_min": 1.4062417507750318
+          }
+        ]
+      },
+      "optimized": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.6822902517723779,
+        "frames": [
+          464,
+          464
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          2.8299905,
+          3.7251304999999997
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.19877621749124463,
+            "acceleration_rad_s2": 0.26729312355621193,
+            "mY": 0.0749438161964361,
+            "sigma_min": 1.4026643579261031
+          },
+          {
+            "velocity_rad_s": 0.15546385079261074,
+            "acceleration_rad_s2": 0.22390809350456722,
+            "mY": 0.07469874944349368,
+            "sigma_min": 1.4062417507750318
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "wipe_whiteboard",
+      "seed": 0,
+      "budget": "production",
+      "baseline": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.7307943524290654,
+        "frames": [
+          165,
+          165
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          3.769664,
+          5.329966
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.335131515459316,
+            "acceleration_rad_s2": 0.41138804765407255,
+            "mY": 0.047261999986765287,
+            "sigma_min": 1.1036824954274798
+          },
+          {
+            "velocity_rad_s": 0.2665355914219323,
+            "acceleration_rad_s2": 0.32034784620043,
+            "mY": 0.07856207855624113,
+            "sigma_min": 1.2819011737311112
+          }
+        ]
+      },
+      "optimized": {
+        "success_strict": true,
+        "success_release": true,
+        "max_command_difference_rad": 0.7307943524290654,
+        "frames": [
+          165,
+          165
+        ],
+        "rejection_counts": [
+          0,
+          0
+        ],
+        "termination": [
+          "success",
+          "success"
+        ],
+        "controller_p50_ms": [
+          2.976718,
+          4.22577
+        ],
+        "standard_metrics": [
+          {
+            "velocity_rad_s": 0.335131515459316,
+            "acceleration_rad_s2": 0.41138804765407255,
+            "mY": 0.047261999986765287,
+            "sigma_min": 1.1036824954274798
+          },
+          {
+            "velocity_rad_s": 0.2665355914219323,
+            "acceleration_rad_s2": 0.32034784620043,
+            "mY": 0.07856207855624113,
+            "sigma_min": 1.2819011737311112
+          }
+        ]
+      }
+    }
+  ]
+}

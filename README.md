@@ -25,15 +25,19 @@ tolerance frame, and six non-negative directional tolerance magnitudes ordered
 `[Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]`.
 These are joint bounds on one ordered XYZ/RPY chart, not independent components
 of an SO(3) logarithm. Grasp and Release are always zero-tolerance Specific
-phases. At every semantic stage transition the controller captures the physical
-handoff offset `Q_s = R_opt,s @ R_nom,s.T`; it never rebases the nominal plan.
+phases. At every semantic stage transition the controller captures the paired
+physical and nominal handoff orientations `R_opt,s` and `R_nom,s` without
+overwriting the nominal plan.
 For example, mask `011` locks roll and releases pitch/yaw in that order. When
 the stage tolerance frame has world-vertical Z and its Y axis matches the
 nominal tool Y direction (the top-grasp construction), the released pitch/yaw
 motion cannot tilt tool Y out of the horizontal plane.
 Every mixed-mask constraint is evaluated in one chart about
-`R_ref,k = Q_s @ R_nom,k`, expressed in the current EMA-filtered tolerance
-frame. A Specific coordinate equals zero. A tolerant coordinate stays inside
+`R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`. Each action first advances the
+nominal pose; that pose determines the current frozen tolerance frame. The
+action is then sampled for its per-axis EMA in these same axes used by the
+constraints and incremental-release loss. A Specific coordinate equals zero.
+A tolerant coordinate stays inside
 the EMA-filtered directional box. Rotation of the tolerance frame never
 widens that box, even when a large release on one axis projects onto another.
 After an explicit contraction, an existing out-of-box command may recover
@@ -54,7 +58,7 @@ The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
 secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
-`EMA release` (default `1`), which scales the ordinary squared L2 loss
+`EMA release` (default `10`), which scales the ordinary squared L2 loss
 `sum_i e_i * r_i²` on that frame's extra tolerance release, with `r_i` in
 radians and `e_i` the existing nominal-action EMA signal. There is no Groove
 transform, factor of 60, or factor of 1/2 in this term. Acceleration and jerk
@@ -75,6 +79,18 @@ zero makes that axis Specific. Invalid fields must be corrected before EXECUTE.
 The launcher also recognizes a user-local native runtime under
 `.runtime/ipopt/usr/lib`, which is useful on machines where system-wide IPOPT
 installation is unavailable.
+
+Optimizer FK scratch queries use MuJoCo's minimal `mj_kinematics` +
+`mj_comPos` pipeline, with private reusable Jacobian buffers. Published
+conditioning diagnostics reuse one metric evaluation. These changes preserve
+the objective (including EMA release), constraints, and solver settings;
+physics and contact evaluation continue through the shared execution backend.
+The [single-step optimization validation](experiment_records/2026-10-24_ipopt_single_step_optimization/results_zh.md)
+records numerical checks and paired training-task closed-loop rollouts with
+strict orientation and enabled rotational tolerance.
+The subsequent [callback experiment](experiment_records/2026-10-24_ipopt_callback_optimization/results_zh.md)
+was withdrawn because end-to-end timing regressions remain unresolved; its
+candidate changes are archived and are not enabled in the maintained code.
 
 The UI's **Simulation speed ×** changes playback relative to wall time.
 At 5×, it executes more complete simulation steps between display updates;
@@ -208,8 +224,14 @@ Launch the read-only local viewer after collection:
 uv run python view_dataset.py
 ```
 
-The same browser also lists OpenPI benchmark rollouts from
-`benchmark_results`; no separate viewer command is required.
+The same browser automatically unifies OpenPI rollouts in `benchmark_results/`
+and `analysis_results/`, including local/remote and legacy/parallel experiments.
+Use the single normal command above and `http://127.0.0.1:8765/`; select the
+experiment and tolerance condition in the folder dropdown. New runs appear on
+refresh without changing commands or ports. Original videos stay in place.
+Folder dropdowns preserve hierarchy and sort sibling directories newest first
+at every level, using each directory's filesystem modification time.
+`--benchmark-root` remains an optional single-directory diagnostic override.
 
 It browses every task and episode under `datasets/`, synchronizes the main and
 wrist MP4 streams at 0.5x/1x/2x, and links their active frame to a draggable 3D
@@ -241,6 +263,15 @@ MuJoCo step, and evaluator hooks are implemented once in
 `tasktol.simulation.preset_runtime.PresetSimulationBackend`; UI playback speed
 only changes wall-clock scheduling of these complete backend steps, and task
 modules do not own rollout loops.
+
+Preset trajectories and model rollouts also share the backend's causal
+`observe_manipulation_phase` hook before each 10 Hz solve. It uses the current
+gripper command and measured total finger opening, with a 0.2 mm motion
+threshold and three stable samples. Action names and future commands never
+override the phase. Grasp/Release force zero rotational tolerance; stable
+Pre-grasp/Post-grasp use the configured or predicted bounds. A terminal open
+gripper returns to Pre-grasp after settling, just as in a model rollout.
+
 At every physics step, this backend applies MuJoCo's current `qfrc_bias`
 as arm-only torque feedforward to compensate gravity and velocity-dependent
 bias forces. Joint position servos and the reference tracker handle residual

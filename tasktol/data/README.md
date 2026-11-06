@@ -1,5 +1,129 @@
 # Offline dataset collection
 
+## Franka 80 nominal + 20 tolerance mixture
+
+```bash
+uv run python build_franka_mixed20.py --workers 10
+```
+
+This resumable pipeline uses the existing 100 successful episodes per task in
+`datasets/franka_100_nominal`. It selects each semantic subtask's minimum-speed
+qualified point from the original structured initialization **plus the first
+16 additional DSP queries**. Existing +32 histories are truncated causally;
+queries after that prefix cannot win the new label. Only the source tolerance
+labels are updated; source trajectories and both RGB streams remain unchanged.
+
+The separate dataset is
+`datasets/franka_100_nominal80_tolerance20_dr_dsp16`. For each task, rank its
+100 seeds by the sum, over semantic subtasks, of the actual PRE peak SO(3)
+rotation angle plus the actual POST peak angle in the selected annotation
+rollout. This is not a sum of six directional cap bounds. Ties use seed order.
+The highest-ranked 20 physically successful tolerance executions replace their
+nominal copies, retaining the same seed set and 80 nominal / 20 tolerance mix.
+Failed attempts are recorded outside the dataset and replaced by the next
+ranked seed; their nominal copies remain in the mix.
+
+Tolerance executions use `tasktol.data.collector._collect_episode`, the
+standard physical backend, observed gripper phases, and the existing canonical
+stage-relative tolerance solve. State and RGB are actual pre-action physical
+observations; action remains the preset nominal Cartesian increment, not the
+optimizer's realized rotation. Long tasks retain live boundary-time successor
+planning from the accepted released orientation. Their independently annotated
+subtask caps are retained rather than rerunning a search during collection.
+Normal empty-frame filtering can retain a different number of dwell frames
+because the observed state has changed; JSON and both videos remain aligned.
+
+`--prepare-only` computes and saves rankings without changing labels or
+collecting. `--smoke` tests one single-task placement, one white-region task,
+and the pear-pot long task before production. Frozen code/configuration,
+per-episode receipts, independent source/copy hashes, and both dataset locks
+guard resume. Progress and audit records live in
+`analysis_results/franka_nominal80_tolerance20_dsp16_20261026`.
+
+## Sequential Franka nominal dataset
+
+Whiteboard contact planning compensates the sampled grasp-height change and
+uses a fixed 2 mm requested cloth penetration (compression jitter is zero).
+Other domain randomization, including grasp and lift height, remains enabled.
+The cloth is 7 mm thick centrally and 6.5 mm at the
+edges, with an 8 mm soft-contact impedance transition. The press endpoint and
+the entire wiping stroke share that height; lift-height randomization cannot
+create a sloping wipe. This is a
+geometric target, not a force-control guarantee of the physical deformation.
+The value is recorded as `subtask/0/contact/compression_delta` in the episode's
+semantic perturbations. Old whiteboard candidate-cache entries are bypassed
+using a contact-policy revision; existing dataset episodes are not rewritten.
+
+```bash
+uv run python collect_franka_nominal.py --workers 6
+```
+
+This resumable entry point collects **50 successful nominal episodes per
+training task** (25 tasks, 1,250 episodes) into `datasets/franka_100_nominal`.
+The `100` is part of the planned dataset name, not the current collection quota.
+It uses Panda, full domain randomization, tolerance disabled, and the shared
+standard simulation/data collector. No tolerance search or annotation is run.
+Trajectory JSON and the standard main/wrist RGB videos are retained.
+
+Each task tries seeds 0, 1, 2, ...; failures are recorded under
+`failed_episodes/` and replaced with subsequent seeds until 50 successes are
+saved. Thus the final seed may exceed 49. A total progress bar and root
+`progress.json` report successes, failures, and completed tasks. The safety
+limit is 10,000 attempts per task per invocation, configurable with
+`--max-attempts-per-task`; exhausting it preserves progress and continues to
+the next task.
+
+Stop with Ctrl+C and rerun **the same command** to resume. Finished episodes
+are not regenerated; partial recordings move to `interrupted_episodes/` and
+their seeds are retried, rather than counted as task failures. The collector
+also recovers completed episodes/failure receipts not yet indexed in a manifest.
+A dataset lock prevents duplicate collectors, and the saved source hashes and
+configuration prevent silently mixing changed code or settings on resume.
+Keep the collection source/configuration unchanged while filling this dataset.
+
+After reviewing a code-only bug fix, resume with
+`uv run python collect_franka_nominal.py --workers 6 --accept-source-update`.
+This preserves existing episodes and records the previous source fingerprints
+in `source_update_history.json`; dataset-setting changes are still rejected.
+Batch workers evaluate nominal candidates serially, keeping parallelism at the
+episode level. Persistent candidate pools also have an explicit multiprocessing
+exit finalizer, so nested executors cannot block a finished task's shutdown.
+
+Preview all tasks without starting collection:
+
+```bash
+uv run python collect_franka_nominal.py --dry-run
+```
+
+### Append the next 50 and annotate with DSP +16
+
+```bash
+uv run python extend_franka_nominal_dsp16.py --collect-workers 6 --workers 8
+```
+
+This resumable pipeline extends the existing `datasets/franka_100_nominal`
+from 50 to **100 successful episodes per task**, without replacing the first
+50 episodes or their existing +32 search labels. It continues each task's
+sequential seeds, archives failed attempts, and uses the same fully randomized,
+tolerance-off nominal collector. Only the appended 50 episodes receive new
+continuous joint PRE+POST DSP labels, with **16 adaptive evaluations beyond
+the unchanged structured initialization**, EMA weight 10, and the existing
+whiteboard contact-only clearance exception (other tasks retain 5 mm).
+
+The original collection plan remains the provenance of the first batch. The
+fixed extension plan is stored under
+`collection_batches/20261026_next50_nominal_dsp16/plan.json` inside the dataset;
+rerunning the same command fills to 100 rather than adding another 50.
+Search histories, progress, and completion audit are saved separately in
+`analysis_results/franka_next50_nominal_dsp_joint16_20261026`. Labels are written
+beside their new trajectories in the original dataset. Hash guards verify that
+the original trajectories, both videos, and labels remain unchanged. Dataset
+and search locks prevent concurrent writers. No shutdown is performed.
+
+Use `--dry-run` to check all current task metadata and continuation seeds
+without collecting, labeling, or writing a batch plan. Ctrl+C followed by the
+same command resumes completed episodes and per-query search checkpoints.
+
 ## Curated scene sets
 
 `tasktol.data.task_sets` is the shared registry for the UI and dataset
@@ -136,23 +260,9 @@ task-height randomization.
 The block task also requires the released target block to remain within 15
 degrees of its initial upright axis for the same five stable frames.
 
-Tolerance annotation is seed-local. Direct tests write one directory per
-requested integer seed:
+当前正式标注统一使用 `label_franka_nominal_dsp.py` / `extend_franka_nominal_dsp16.py` 的连续联合 PRE6+POST6 DSP 贝叶斯流程，结构化初始化之外默认追加16次自适应查询。只以完整子任务速度选优，5mm净空验收，保留完整但净空不足的速度/距离观测。标签采用所选连续搜索上限，实际释放峰值仅作诊断。旧逐轴离散收紧入口与实现已经移除。
 
-```powershell
-uv run python annotate_tolerance.py --list-training-tasks
-uv run python annotate_tolerance.py --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying --robot panda --seed 4
-uv run python annotate_tolerance.py --scene adjust_cylindrical_bottle --task adjust_cylindrical_bottle --robot panda --seed 6
-```
-
-For a collected dataset, pass one task directory. With no `--seed`, every
-manifest episode is annotated. Repeating `--seed` selects exact episode seeds.
-Each result and its resumable trial log are written inside that episode's
-directory; the task directory receives only `tolerance_annotation_index.json`.
-
-```powershell
-uv run python annotate_tolerance.py --scene geometry_plate_cylinder_lying --task geometry_plate_cylinder_lying --robot panda --dataset-dir datasets/v4/panda/geometry_plate_cylinder_lying/geometry_plate_cylinder_lying
-```
+LIBERO 适配入口为 `annotate_libero_tolerance.py`，只读取原始名义轨迹，使用同一个共享运动学后端与当前 DSP 搜索。运行域仅包括原机器人碰撞几何和从记录提取的桌面高度/水平范围，不加载任务物体、不运行物理步进。
 
 ## Build the mixed-observation v3 dataset
 
@@ -214,24 +324,7 @@ The parent process atomically updates `datasets/v4/v4_generation.json` after
 each completed episode. Resume validates both the generation configuration
 and the marker inside every previously completed trajectory before skipping it.
 
-Annotation reads the task's authored Pre/Post mask and starts every enabled
-axis at symmetric `+/-30` degree limits; masked-out axes remain zero throughout
-the search. Subtasks are processed from last to first. For each subtask,
-Post-grasp is searched with Pre-grasp blocked; the finalized Post bounds are
-then held while Pre-grasp is searched. A failing stage runs axis-isolation
-trials only for enabled axes, with both signs of one axis set to zero. Exactly
-one enabled axis must recover success; zero or multiple recovered axes are an
-annotation error.
-
-The selected axis is tightened using its running per-frame release extrema.
-The larger signed peak is rounded down to the nearest 5-degree multiple and
-tested directly. After every failed trial, both signed peaks are measured again
-before choosing the next side. The pure-kinematic backend runs IPOPT at 10 Hz
-over the nominal trajectory and rejects infeasible solves, robot
-self-collision, and any actual robot/table geometry contact. Joint bounds are
-owned exclusively by the optimizer's hard constraints.
-Penetration depth is diagnostic only and is not used as a failure threshold.
-Failure files retain the exact category and geometry details.
+Annotation uses the authored enabled directions in a continuous signed PRE6+POST6 domain [0,30] degrees. The current DSP three-model search selects the minimum-speed qualified complete observation, requiring at least 5mm robot/table clearance. Full kinematic trajectories below the clearance threshold remain speed/distance observations; solver failure remains an incomplete observation. No discrete axis tightening or peak clipping is performed.
 
 The task root contains all fields shared by episodes:
 
@@ -282,9 +375,16 @@ base-frame translation deltas, base-frame rotation-vector deltas, and a gripper
 command (`-1` open, `+1` close). Dataset phases are stored as the unhyphenated
 tokens `pregrasp`, `grasp`, `postgrasp`, and `release`; UI labels use
 Pre-grasp, Grasp, Post-grasp, and Release.
-Every frame also stores a zero-based `subtask_index`. It advances after a
-completed Release-to-Pre-grasp transition, so repeated pick-place cycles in a
-long task keep independent later tolerance labels.
+New collection uses the same causal phase observer as model rollouts, sampled
+before applying each 10 Hz command. Planned action labels and future actions
+do not assign phases. Grasp ends when measured total finger opening settles.
+For presets, Release also waits for the next segment's actual live-planning
+boundary: settling during the old release/retraction does not activate the
+next segment, and terminal opening stays in Release. Without a preset segment
+index, model rollouts retain the causal Release-to-Pre-grasp detector.
+Every frame also stores a zero-based `subtask_index`. Presets use the live
+segment index; model rollouts infer it from the observed Release-to-Pre-grasp
+transition. Existing stored episodes are not rewritten.
 
 This MP4 layout is schema version `8.0`; the collector only supports this
 two-video representation.
@@ -298,6 +398,13 @@ zero. `load_rotation_tolerance` returns row-aligned `[N,6]` targets in radians,
 ordered `[Rx-, Rx+, Ry-, Ry+, Rz-, Rz+]`. The reference is constructed from the
 current action-integrated nominal pose, with fixed-axis XYZ/RPY coordinates
 composed as `Rz(yaw) @ Ry(pitch) @ Rx(roll)`.
+The canonical tolerance solve defaults to this real-time nominal frame for
+both collection and search, matching the UI default. Legacy stage-endpoint
+experiments must request `tolerance_frame_mode="stage_endpoint"` explicitly.
+At each live successor boundary, nominal rotation and physical release state
+are rebased together before another solve, including when the fingers are
+still in Release. Updating only the nominal rotation would transport the old
+released offset a second time and produce an unintended orientation command.
 
 `write_bayesian_tolerance_labels` connects selected search observations to this
 file through the existing verified complete-rollout peak-label interface.
@@ -355,6 +462,12 @@ read-only and discovers every schema-compatible task directory recursively. It
 also discovers completed episodes under `benchmark_results` and adapts their
 `rollout.json` records to the same video, trajectory, action, phase and
 tolerance views; fields unavailable in a rollout remain empty.
+The sidebar's 执行类型 selector offers 全部 / 仅无容差 / 仅容差 and updates
+episode lists and counts together. It uses manifest `execution_variant`, legacy
+`trajectory_type` / `trajectory_is_tolerance`, or benchmark `tolerance_mode`;
+boundary-tolerance trajectories count as tolerance. Older dataset entries without
+execution flags count as nominal. Optional tolerance labels do not change this
+classification. The selection is retained in the URL's `execution` parameter.
 It streams both MP4 files with byte-range requests and aligns trajectory,
 stage/tolerance annotations, coordinate frames, actions, joints, phases,
 gripper state, and optimizer diagnostics to the active video frame.

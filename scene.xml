@@ -18,6 +18,8 @@
   <include file="assets/objects/cylinder_narrow_box/model.xml"/>
   <include file="assets/objects/box_narrow_box/model.xml"/>
   <include file="assets/objects/trays/model.xml"/>
+  <include file="assets/objects/round_handle_pot/model.xml"/>
+  <include file="assets/objects/pot_lids/model.xml"/>
 
   <compiler meshdir="assets/mujoco_menagerie/franka_emika_panda/assets"/>
   <size memory="64M"/>
@@ -244,53 +246,7 @@
     </body>
     <!-- Pot-and-lid scene.  The pot is fixed to the table; the lid and its
          knob are one free, graspable rigid body. -->
-    <body name="teleop_pot" pos="0.53 -0.05 0.275">
-      <geom name="teleop_pot_exterior" type="mesh" mesh="teleop_pot_exterior_mesh"
-            contype="0" conaffinity="0" mass="0" rgba="0.27 0.30 0.34 1"/>
-      <geom name="teleop_pot_interior" type="mesh" mesh="teleop_pot_interior_mesh"
-            material="teleop_pot_silver" contype="0" conaffinity="0" mass="0"/>
-      <geom name="teleop_pot_bottom" type="cylinder" size="0.0752 0.004" pos="0 0 0.004"
-            mass="0.3584" rgba="0.72 0.75 0.78 1" friction="1.4 0.01 0.001"/>
-      <!-- Invisible convex segments provide a genuinely hollow round collision wall. -->
-      <geom name="teleop_pot_wall_collision_00" type="box" size="0.0104 0.0024 0.032" pos="0.077600 0 0.036" quat="0.707107 0 0 0.707107" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_01" type="box" size="0.0104 0.0024 0.032" pos="0.074956 0.020084 0.036" quat="0.608761 0 0 0.793353" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_02" type="box" size="0.0104 0.0024 0.032" pos="0.0672032 0.038800 0.036" quat="0.500000 0 0 0.866025" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_03" type="box" size="0.0104 0.0024 0.032" pos="0.0548712 0.0548712 0.036" quat="0.382683 0 0 0.923880" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_04" type="box" size="0.0104 0.0024 0.032" pos="0.038800 0.0672032 0.036" quat="0.258819 0 0 0.965926" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_05" type="box" size="0.0104 0.0024 0.032" pos="0.020084 0.074956 0.036" quat="0.130526 0 0 0.991445" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_06" type="box" size="0.0104 0.0024 0.032" pos="0 0.077600 0.036" quat="0 0 0 1.000000" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_07" type="box" size="0.0104 0.0024 0.032" pos="-0.020084 0.074956 0.036" quat="-0.130526 0 0 0.991445" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_08" type="box" size="0.0104 0.0024 0.032" pos="-0.038800 0.0672032 0.036" quat="-0.258819 0 0 0.965926" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_09" type="box" size="0.0104 0.0024 0.032" pos="-0.0548712 0.0548712 0.036" quat="-0.382683 0 0 0.923880" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_10" type="box" size="0.0104 0.0024 0.032" pos="-0.0672032 0.038800 0.036" quat="-0.500000 0 0 0.866025" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_11" type="box" size="0.0104 0.0024 0.032" pos="-0.074956 0.020084 0.036" quat="-0.608761 0 0 0.793353" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_12" type="box" size="0.0104 0.0024 0.032" pos="-0.077600 0 0.036" quat="-0.707107 0 0 0.707107" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_13" type="box" size="0.0104 0.0024 0.032" pos="-0.074956 -0.020084 0.036" quat="-0.793353 0 0 0.608761" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_14" type="box" size="0.0104 0.0024 0.032" pos="-0.0672032 -0.038800 0.036" quat="-0.866025 0 0 0.500000" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_15" type="box" size="0.0104 0.0024 0.032" pos="-0.0548712 -0.0548712 0.036" quat="-0.923880 0 0 0.382683" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_16" type="box" size="0.0104 0.0024 0.032" pos="-0.038800 -0.0672032 0.036" quat="-0.965926 0 0 0.258819" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_17" type="box" size="0.0104 0.0024 0.032" pos="-0.020084 -0.074956 0.036" quat="-0.991445 0 0 0.130526" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_18" type="box" size="0.0104 0.0024 0.032" pos="0 -0.077600 0.036" quat="-1.000000 0 0 0" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_19" type="box" size="0.0104 0.0024 0.032" pos="0.020084 -0.074956 0.036" quat="-0.991445 0 0 -0.130526" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_20" type="box" size="0.0104 0.0024 0.032" pos="0.038800 -0.0672032 0.036" quat="-0.965926 0 0 -0.258819" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_21" type="box" size="0.0104 0.0024 0.032" pos="0.0548712 -0.0548712 0.036" quat="-0.923880 0 0 -0.382683" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_22" type="box" size="0.0104 0.0024 0.032" pos="0.0672032 -0.038800 0.036" quat="-0.866025 0 0 -0.500000" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_wall_collision_23" type="box" size="0.0104 0.0024 0.032" pos="0.074956 -0.020084 0.036" quat="-0.793353 0 0 -0.608761" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
-      <geom name="teleop_pot_handle" type="capsule" size="0.0104 0.040" pos="0.124 0 0.0384" quat="0.707107 0 0.707107 0"
-            mass="0.03072" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
-    </body>
-    <body name="teleop_pot_lid" pos="0.53 -0.05 0.347">
-      <freejoint name="teleop_pot_lid_freejoint"/>
-      <geom name="teleop_pot_lid_rim" type="cylinder" size="0.0824 0.0032" mass="0.0512"
-            rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
-      <geom name="teleop_pot_lid_glass" type="cylinder" size="0.0744 0.0016" pos="0 0 0.004" mass="0.01536"
-            rgba="0.65 0.76 0.82 0.72" friction="1.5 0.01 0.001"/>
-      <geom name="teleop_pot_lid_neck" type="cylinder" size="0.008 0.0096" pos="0 0 0.012" mass="0.00512"
-            rgba="0.12 0.14 0.16 1" friction="1.8 0.01 0.001"/>
-      <geom name="teleop_pot_lid_knob" type="cylinder" size="0.0144 0.0096" pos="0 0 0.028" mass="0.01536"
-            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
-    </body>
-    <!-- Identical second pot with a U-shaped lift handle on its lid. -->
+    <!-- Legacy second pot with a U-shaped lift handle on its lid. -->
     <body name="teleop_pot_lift" pos="0.53 0.18 0.275">
       <geom name="teleop_pot_lift_exterior" type="mesh" mesh="teleop_pot_exterior_mesh"
             contype="0" conaffinity="0" mass="0" rgba="0.27 0.30 0.34 1"/>
@@ -324,20 +280,6 @@
       <geom name="teleop_pot_lift_wall_collision_23" type="box" size="0.0104 0.0024 0.032" pos="0.074956 -0.020084 0.036" quat="-0.793353 0 0 -0.608761" mass="0.013653" rgba="0 0 0 0" friction="1.4 0.01 0.001"/>
       <geom name="teleop_pot_lift_handle" type="capsule" size="0.0104 0.040" pos="0.124 0 0.0384" quat="0.707107 0 0.707107 0"
             mass="0.03072" rgba="0.06 0.07 0.08 1" friction="1.5 0.01 0.001"/>
-    </body>
-    <body name="teleop_pot_lift_lid" pos="0.53 0.18 0.347">
-      <freejoint name="teleop_pot_lift_lid_freejoint"/>
-      <geom name="teleop_pot_lift_lid_rim" type="cylinder" size="0.0824 0.0032" mass="0.0512"
-            rgba="0.34 0.39 0.44 1" friction="1.5 0.01 0.001"/>
-      <geom name="teleop_pot_lift_lid_glass" type="cylinder" size="0.0744 0.0016" pos="0 0 0.004" mass="0.01536"
-            rgba="0.65 0.76 0.82 0.72" friction="1.5 0.01 0.001"/>
-      <!-- Rounded U loop: the lid closes its bottom, like a cup handle. -->
-      <geom name="teleop_pot_lift_lid_handle_left" type="capsule" size="0.0064 0.016" pos="-0.0304 0 0.0248" mass="0.00768"
-            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
-      <geom name="teleop_pot_lift_lid_handle_right" type="capsule" size="0.0064 0.016" pos="0.0304 0 0.0248" mass="0.00768"
-            rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
-      <geom name="teleop_pot_lift_lid_handle_bar" type="capsule" size="0.0064 0.024" pos="0 0 0.0472" quat="0.707107 0 0.707107 0"
-            mass="0.01792" rgba="0.05 0.06 0.07 1" friction="1.8 0.01 0.001"/>
     </body>
   </worldbody>
 </mujoco>

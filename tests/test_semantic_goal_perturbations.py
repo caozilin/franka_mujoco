@@ -102,6 +102,79 @@ def test_whiteboard_contact_height_is_independent_of_lift_height_noise():
     np.testing.assert_allclose(contacts[0], contacts[1])
 
 
+def _wipe_plan():
+    from dataclasses import replace
+    frames = [replace(f, phase="Press cloth onto whiteboard") if f.phase.startswith("Lower ") else f
+              for f in _plan(grasp_yaw=0.4, place_yaw=0.3)[:-10]]
+    start = frames[-1]
+    frames.extend(TaskFrame(start.position + np.array((0., fraction * 0.2, 0.)),
+        start.rotation.copy(), True, "Wipe whiteboard") for fraction in np.linspace(.1, 1., 10))
+    return frames
+
+
+@pytest.mark.parametrize("grasp_z", (-0.0008, 0.0015))
+@pytest.mark.parametrize("compression_delta", (-0.001, 0., 0.001))
+def test_wipe_height_compensates_grasp_and_holds_randomized_compression(grasp_z, compression_delta, monkeypatch):
+    monkeypatch.setattr("tasktol.tasks.planning.perturbations.WIPE_COMPRESSION_JITTER_M", .001)
+    frames = _wipe_plan()
+    contact_heights = []
+    for lift_z in (-0.009, 0.009):
+        noise = EpisodePerturbations(19, {"subtask/0/lift/z": lift_z,
+            "subtask/0/grasp/z": grasp_z, "subtask/0/contact/compression_delta": compression_delta})
+        result = _perturb(frames, noise)
+        contact_indices = [i for i, f in enumerate(frames) if f.phase == "Wipe whiteboard"]
+        contact_indices.insert(0, contact_indices[0] - 1)  # Last press frame.
+        for i in contact_indices:
+            assert result[i].position[2] - frames[i].position[2] == pytest.approx(
+                grasp_z - compression_delta)
+        z = [result[i].position[2] for i in contact_indices]
+        assert np.ptp(z) < 1e-12
+        contact_heights.append(z)
+        repeat = _perturb(frames, noise)
+        np.testing.assert_array_equal([f.position for f in result], [f.position for f in repeat])
+    np.testing.assert_array_equal(*contact_heights)
+
+
+def test_wipe_compression_is_random_bounded_and_not_clipped(monkeypatch):
+    from tasktol.tasks.planning.wipe_whiteboard import WIPE_COMPRESSION_DEPTH_M
+    monkeypatch.setattr("tasktol.tasks.planning.perturbations.WIPE_COMPRESSION_JITTER_M", .001)
+    frames = _wipe_plan()
+    depths = []
+    for seed in range(100):
+        noise = EpisodePerturbations(seed)
+        result = _perturb(frames, noise)
+        compensated_delta = (result[-1].position[2] - frames[-1].position[2]
+                             - noise.samples["subtask/0/grasp/z"])
+        depths.append(WIPE_COMPRESSION_DEPTH_M - compensated_delta)
+        assert "subtask/0/placement/z" not in noise.samples
+    assert all(WIPE_COMPRESSION_DEPTH_M - .001 < depth < WIPE_COMPRESSION_DEPTH_M + .001 for depth in depths)
+    assert len(set(depths)) == 100
+
+
+def test_wipe_default_compression_stays_two_mm_with_grasp_and_lift_randomization():
+    from tasktol.tasks.planning.wipe_whiteboard import WIPE_COMPRESSION_DEPTH_M, WIPE_COMPRESSION_JITTER_M
+    assert WIPE_COMPRESSION_DEPTH_M == .002
+    assert WIPE_COMPRESSION_JITTER_M == 0.
+    frames = _wipe_plan()
+    grasp_offsets = []
+    for seed in range(100):
+        noise = EpisodePerturbations(seed)
+        result = _perturb(frames, noise)
+        grasp_z = noise.samples["subtask/0/grasp/z"]
+        grasp_offsets.append(grasp_z)
+        assert noise.samples["subtask/0/contact/compression_delta"] == 0.
+        for index, frame in enumerate(frames):
+            if frame.phase == "Wipe whiteboard":
+                assert result[index].position[2] - frame.position[2] == pytest.approx(grasp_z)
+    assert len(set(grasp_offsets)) == 100
+
+
+def test_wipe_rejects_out_of_range_preloaded_compression():
+    noise = EpisodePerturbations(19, {"subtask/0/contact/compression_delta": .0011})
+    with pytest.raises(ValueError, match="compression perturbation is out of range"):
+        _perturb(_wipe_plan(), noise)
+
+
 def test_descent_and_lift_inherit_xy_and_grasp_yaw_without_tick_noise():
     frames = _plan(grasp_yaw=0.4)
     noise = EpisodePerturbations(12)

@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest, pack, stable_seed, unpack
 from benchmark_peak_label_robustness import with_caps
@@ -50,8 +50,9 @@ BUDGETS = (0, 8, 16, 32, 48, 64)
 def joint_initial_design(pre_maximum, post_maximum):
     pre, post = np.asarray(pre_maximum, float), np.asarray(post_maximum, float)
     if (pre.shape != (6,) or post.shape != (6,)
-            or not np.isin(np.r_[pre, post], [0., 30.]).all()):
-        raise ValueError('Require six declared 0/30 maxima per stage')
+            or not np.isfinite(np.r_[pre, post]).all()
+            or np.any(np.r_[pre, post] < 0) or np.any(np.r_[pre, post] > 30)):
+        raise ValueError('Require six finite declared maxima within 0..30 degrees per stage')
     pre_points, post_points = box_corner_initial_caps(pre), box_corner_initial_caps(post)
     groups = [
         ('post30_pre_design', [list(p) + post.tolist() for p in pre_points]),

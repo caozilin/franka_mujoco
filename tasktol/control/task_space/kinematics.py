@@ -29,19 +29,25 @@ class RobotKinematics:
         self.model = model
         self.handles = handles
         self._data = mujoco.MjData(model)
+        self._jac_pos = np.zeros((3, model.nv))
+        self._jac_rot = np.zeros((3, model.nv))
+        self._identity_rotation = np.eye(3)
         # The author implementation represents a serial arm as joint-frame
         # points and measures distances between non-adjacent frame segments.
         self._link_body_ids = handles.link_body_ids.copy()
 
     def evaluate(self, q: np.ndarray, *, include_manipulability: bool = True, include_link_points: bool = True) -> KinematicState:
         self._data.qpos[self.handles.qpos_ids] = q
-        mujoco.mj_forward(self.model, self._data)
+        # MuJoCo's minimal position pipeline for geometric Jacobians. This
+        # scratch query consumes no contacts, dynamics, sensors or constraints.
+        mujoco.mj_kinematics(self.model, self._data)
+        mujoco.mj_comPos(self.model, self._data)
         position = self._data.site_xpos[self.handles.ee_site_id].copy()
         rotation = self._data.site_xmat[self.handles.ee_site_id].reshape(3, 3) @ getattr(
-            self.handles, "ee_rotation_offset", np.eye(3),
+            self.handles, "ee_rotation_offset", self._identity_rotation,
         )
-        jac_pos = np.zeros((3, self.model.nv))
-        jac_rot = np.zeros((3, self.model.nv))
+        jac_pos = self._jac_pos
+        jac_rot = self._jac_rot
         mujoco.mj_jacSite(self.model, self._data, jac_pos, jac_rot, self.handles.ee_site_id)
         # The paper evaluates pose errors in the goal/tool frame.  Tool-frame
         # angular rows also preserve the existing teleoperator convention.

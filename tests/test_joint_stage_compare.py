@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_joint_stage_compare import (
     joint_domain, paired_observe, run_one, search_block, summarize, validate_raw,
 )

@@ -15,6 +15,10 @@ from .pick_place import (
 )
 from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
 
+WIPE_COMPRESSION_DEPTH_M = 0.002
+WIPE_COMPRESSION_JITTER_M = 0.0
+WIPE_LINEAR_SPEED_M_S = 0.045
+
 
 def _append_horizontal_turn(
     frames: list[TaskFrame], start: np.ndarray, goal: np.ndarray,
@@ -125,7 +129,7 @@ class WipeWhiteboard:
             command_rate_hz=limits.command_rate_hz,
         )
         wipe = MotionLimits(
-            linear_speed_m_s=min(limits.linear_speed_m_s, 0.045),
+            linear_speed_m_s=min(limits.linear_speed_m_s, WIPE_LINEAR_SPEED_M_S),
             angular_speed_rad_s=limits.angular_speed_rad_s,
             command_rate_hz=limits.command_rate_hz,
         )
@@ -179,9 +183,9 @@ class WipeWhiteboard:
                          if candidate_index is None else
                          wipe_rotation @ np.diag((-1., -1., 1.)) if candidate_index % 2 else wipe_rotation)
         # Contact is defined by the cloth's bottom face. The eraser body origin
-        # is at the plastic base, 8 mm above it; using that origin would drive
-        # the deeper grip through the board/table. Request 3 mm of compression.
-        target_z = board_top + grasp_to_cloth_bottom - 0.003
+        # is at the plastic base, 7 mm above it; using that origin would drive
+        # the deeper grip through the board/table. Request 4 mm of compression.
+        target_z = board_top + grasp_to_cloth_bottom - WIPE_COMPRESSION_DEPTH_M
         mark_positions = np.array([
             self.model.geom(f"wipe_mark_{row}_{point:02d}").pos[:2]
             for row in range(3) for point in range(61)

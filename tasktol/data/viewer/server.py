@@ -8,6 +8,7 @@ from functools import lru_cache
 import json
 import math
 import mimetypes
+import os
 from pathlib import Path
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,7 @@ from ..tolerance_labels import DATASET_SCHEMA_VERSION, load_rotation_tolerance
 
 
 STATIC_ROOT = Path(__file__).with_name("static")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
 
 _GEOMETRY_OBJECT_LABELS = {
@@ -150,11 +152,17 @@ class DatasetCatalog:
 
     def __init__(self, root: Path, benchmark_root: Path | None = None) -> None:
         self.root = root.expanduser().resolve()
-        self.benchmark_root = (
-            self.root.parent / "benchmark_results"
-            if benchmark_root is None else benchmark_root
-        ).expanduser().resolve()
-        if not self.root.is_dir() and not self.benchmark_root.is_dir():
+        self.unified_benchmarks = benchmark_root is None
+        if self.unified_benchmarks:
+            datasets_root = PROJECT_ROOT / "datasets"
+            workspace = (PROJECT_ROOT if self.root == datasets_root or datasets_root in self.root.parents
+                         else self.root.parent)
+            self.benchmark_root = workspace
+            self.benchmark_roots = (workspace / "benchmark_results", workspace / "analysis_results")
+        else:
+            self.benchmark_root = benchmark_root.expanduser().resolve()
+            self.benchmark_roots = (self.benchmark_root,)
+        if not self.root.is_dir() and not any(path.is_dir() for path in self.benchmark_roots):
             raise FileNotFoundError(
                 "Neither dataset nor benchmark root exists: "
                 f"{self.root}, {self.benchmark_root}",
@@ -172,7 +180,52 @@ class DatasetCatalog:
         candidate = (root / unquote(relative_path)).resolve()
         if candidate != root and root not in candidate.parents:
             raise ValueError(f"Path escapes the {source_type} root")
+        if source_type == "benchmark" and not any(
+            candidate == allowed or allowed in candidate.parents for allowed in self.benchmark_roots
+        ):
+            raise ValueError("Path escapes the allowed benchmark roots")
         return candidate
+
+    def _benchmark_documents(self):
+        """Discover runs without descending into large search/episode trees."""
+        excluded = {"cases", "evaluations", "search", "searches", "source_snapshot",
+                    "failed_episodes", "warmup", "services", "control", "oracle_audit",
+                    "datasets", "node_modules", "__pycache__"}
+        for scan_root in self.benchmark_roots:
+            if not scan_root.is_dir():
+                continue
+            if not self.unified_benchmarks:
+                yield from (("legacy", path) for path in sorted(scan_root.rglob("benchmark.json")))
+                yield from (("parallel", path) for path in sorted(scan_root.rglob("plan.json"))
+                            if (path.parent / "suite.json").is_file())
+                continue
+            for current, children, files in os.walk(scan_root):
+                directory = Path(current)
+                children[:] = sorted(name for name in children if name not in excluded and not name.startswith("."))
+                if "benchmark.json" in files:
+                    yield "legacy", directory / "benchmark.json"
+                    children[:] = []
+                    continue
+                if "suite.json" in files:
+                    try:
+                        suite = _read_json(directory / "suite.json")
+                    except (OSError, ValueError):
+                        continue  # Incomplete/unrelated artifacts do not hide other runs.
+                    if suite.get("benchmark_version") == "parallel-1.0" and "plan.json" in files:
+                        yield "parallel", directory / "plan.json"
+                        children[:] = []
+                        continue
+                    if suite.get("benchmark_version") == "1.0" and suite.get("series") in {
+                        "training_tasks", "workspace_boundary", "unseen_objects"
+                    }:
+                        yield from (("legacy", path) for path in sorted(
+                            (directory / "tasks").glob("*/*/benchmark.json")))
+                        children[:] = []
+                        continue
+                # All formal entrypoints place a suite/run within this depth;
+                # never crawl arbitrary deeply nested BO/evaluation histories.
+                if len(directory.relative_to(scan_root).parts) >= 4:
+                    children[:] = []
 
     def _record(self, relative_path: str) -> DatasetRecord:
         directory = self._resolve(relative_path)
@@ -193,10 +246,79 @@ class DatasetCatalog:
     def _benchmark_record(self, relative_path: str) -> BenchmarkRecord:
         directory = self._resolve(relative_path, "benchmark")
         summary_path = directory / "benchmark.json"
-        if not summary_path.is_file():
-            raise FileNotFoundError(f"Not a TaskTol benchmark run: {relative_path}")
         normalized = directory.relative_to(self.benchmark_root).as_posix()
-        return BenchmarkRecord(normalized, _read_json(summary_path))
+        if summary_path.is_file():
+            return BenchmarkRecord(normalized, _read_json(summary_path))
+        return self._parallel_benchmark_record(directory)
+
+    def _parallel_benchmark_record(self, directory: Path) -> BenchmarkRecord:
+        """Read committed parallel jobs as one virtual per-task benchmark.
+
+        No exports, copied videos, or experimental result rewrites are needed.
+        Failed/in-progress attempts are not promoted to measured episodes.
+        """
+        if directory.parent.parent.name != "jobs":
+            raise FileNotFoundError(f"Not a TaskTol benchmark run: {directory}")
+        suite_root = directory.parents[2]
+        suite = _read_json(suite_root / "suite.json")
+        plan = _read_json(suite_root / "plan.json")
+        if suite.get("benchmark_version") != "parallel-1.0":
+            raise ValueError("Unsupported parallel benchmark schema")
+        selected = []
+        for job in plan.get("jobs", []):
+            parts = str(job["job_id"]).split("/")
+            if len(parts) != 3 or any(part in ("", ".", "..") for part in parts):
+                raise ValueError("Invalid parallel job identity")
+            if parts[:2] == [directory.parent.name, directory.name]:
+                selected.append(job)
+        if not selected:
+            raise FileNotFoundError(f"No planned parallel tasks: {directory}")
+        episodes = []
+        policy_metadata = dict(plan.get("model", {}))
+        for job in selected:
+            job_root = self._resolve(
+                f"{directory.relative_to(self.benchmark_root)}/{job['job_id'].split('/')[2]}",
+                "benchmark",
+            )
+            result_path = job_root / "result.json"
+            if not result_path.is_file():
+                continue
+            record = _read_json(result_path)
+            if record.get("status") != "complete":
+                continue
+            if record.get("job_id") != job["job_id"]:
+                raise ValueError("Parallel result does not match its planned job")
+            episode_dir = Path(record["episode_path"]).resolve()
+            if job_root not in episode_dir.parents:
+                raise ValueError("Parallel episode path escapes its job directory")
+            # Also enforce the global benchmark confinement (including symlinks).
+            self._resolve(episode_dir.relative_to(self.benchmark_root).as_posix(), "benchmark")
+            if not all((episode_dir / name).is_file() for name in ("rollout.json", *MEDIA_NAMES)):
+                continue
+            episodes.append({
+                **record["result"],
+                "path": episode_dir.relative_to(directory).as_posix(),
+                "environment_randomization": job["environment_randomization"],
+            })
+            policy_metadata = dict(record.get("metadata", policy_metadata))
+        first = selected[0]
+        configuration = {
+            **first["config"],
+            "robot": {"uid": first["config"].get("robot_uid", "panda")},
+            "frequency_hz": 10.0,
+            "maximum_steps": first["config"].get("maximum_steps") or first["task"]["maximum_steps"],
+        }
+        summary = {
+            "benchmark_version": "parallel-1.0",
+            "status": suite.get("status", "unknown"),
+            "task": first["task"],
+            "configuration": configuration,
+            "policy_server": {"metadata": policy_metadata},
+            "requested_episodes": len(selected),
+            "completed_episodes": len(episodes),
+            "episodes": episodes,
+        }
+        return BenchmarkRecord(directory.relative_to(self.benchmark_root).as_posix(), summary)
 
     def list_datasets(self) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
@@ -208,11 +330,43 @@ class DatasetCatalog:
                 continue
             relative = directory.relative_to(self.root).as_posix()
             records.append(self._record(relative).as_index_entry())
-        if self.benchmark_root.is_dir():
-            for summary_path in sorted(self.benchmark_root.rglob("benchmark.json")):
+        for kind, document_path in self._benchmark_documents():
+            if kind == "legacy":
+                summary_path = document_path
                 directory = summary_path.parent
                 relative = directory.relative_to(self.benchmark_root).as_posix()
                 records.append(self._benchmark_record(relative).as_index_entry())
+            else:
+                plan_path = document_path
+                suite_path = plan_path.parent / "suite.json"
+                if not suite_path.is_file():
+                    continue
+                suite = _read_json(suite_path)
+                if suite.get("benchmark_version") != "parallel-1.0":
+                    continue
+                plan = _read_json(plan_path)
+                groups = {"/".join(str(job["job_id"]).split("/")[:2]) for job in plan.get("jobs", [])}
+                for group in sorted(groups):
+                    relative = (plan_path.parent / "jobs" / group).relative_to(self.benchmark_root).as_posix()
+                    records.append(self._benchmark_record(relative).as_index_entry())
+        # Preflight plans and uncommitted task groups have no playable rollout.
+        # Keep their artifacts on disk, but do not publish empty menu folders.
+        # Re-scanning naturally reveals a running group after its first commit.
+        records = [entry for entry in records
+                   if entry["source_type"] != "benchmark" or entry["episode_count"] > 0]
+        directory_times: dict[tuple[str, str], float] = {}
+        for entry in records:
+            source = entry["source_type"]
+            parts = Path(entry["relative_path"]).parts
+            times = {}
+            for length in range(1, len(parts) + 1):
+                prefix = Path(*parts[:length]).as_posix()
+                key = (source, prefix)
+                if key not in directory_times:
+                    directory = self._resolve(prefix, source)
+                    directory_times[key] = directory.stat().st_mtime if directory.is_dir() else 0.0
+                times[prefix] = directory_times[key]
+            entry["directory_times"] = times
         return records
 
     def dataset_details(
@@ -705,14 +859,14 @@ def run_viewer(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
-    benchmark_root: Path = Path("benchmark_results"),
+    benchmark_root: Path | None = None,
 ) -> None:
     server = create_server(dataset_root, host, port, benchmark_root)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}/"
     print(f"TaskTol dataset viewer: {url}")
     print(f"Dataset root: {server.catalog.root}")
-    print(f"Benchmark root: {server.catalog.benchmark_root}")
+    print(f"Benchmark roots: {', '.join(str(path) for path in server.catalog.benchmark_roots)}")
     if open_browser:
         threading.Timer(0.35, lambda: webbrowser.open(url)).start()
     try:
@@ -728,7 +882,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset-root", type=Path, default=Path("datasets"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--benchmark-root", type=Path, default=Path("benchmark_results"))
+    parser.add_argument("--benchmark-root", type=Path, default=None,
+                        help="optional single result root; default unifies benchmark_results and analysis_results")
     parser.add_argument("--no-open", action="store_true", help="Do not open the default browser")
     return parser.parse_args()
 

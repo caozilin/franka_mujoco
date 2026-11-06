@@ -1,0 +1,73 @@
+{
+  "task_id": "close_handle_pot_lid",
+  "seed": 0,
+  "condition": "release_30deg",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/rollouts/production/close_handle_pot_lid/seed_0/release_30deg",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    18900,
+    18900
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    189,
+    189
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    4.289928,
+    3.825435
+  ],
+  "controller_p95_ms": [
+    5.9073162,
+    5.013701
+  ],
+  "speedup_p50": 1.1214222696242386,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.009500698489893222,
+    0.016560884221786608
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

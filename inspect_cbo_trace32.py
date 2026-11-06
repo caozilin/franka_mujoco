@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 import argparse
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from analyze_paper_cbo import score_run
 from benchmark_paper_cbo import pack, unpack
 from benchmark_paper_cbo_clearance_only import ClearanceOnlySearch

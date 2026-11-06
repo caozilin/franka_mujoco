@@ -69,7 +69,7 @@ def test_robot_only_uses_shared_backend_without_physics_or_table_rejection():
     assert all(call.kwargs == {"check_table_collisions": False} for call in checker.call_args_list)
     assert settings_seen[-1].squared_acceleration_weight == 10
     assert settings_seen[-1].squared_delta_q_weight == 1
-    assert settings_seen[-1].ema_release_loss_weight == 1
+    assert settings_seen[-1].ema_release_loss_weight == 10
     assert result.evaluation["backend"] == "kinematic_collision_checked"
     assert result.evaluation["physics_steps"] == 0
     assert result.evaluation["executed_frames"] == 8

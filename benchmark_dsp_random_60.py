@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 import benchmark_botorch_joint as historical
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_pre_post_t1_60 import best_row, evaluate
@@ -92,7 +92,7 @@ def prepare(output):
     paths = tuple(dict.fromkeys((str(Path(__file__).resolve()), str(PROTOCOL),
         'literature_botorch_search.py', 'botorch_joint_search.py', 'benchmark_botorch_joint.py',
         'benchmark_stage_joint_search.py', 'benchmark_seed_pre_grid_prior.py',
-        'annotate_custom_layouts.py', 'pyproject.toml', 'uv.lock',
+        'tasktol/data/annotation_io.py', 'pyproject.toml', 'uv.lock',
         *[p for p in old['code_sha256'] if p != 'uv.lock'])))
     manifest = dict(cases=cases, source=str(SOURCE),
         source_hashes={p: sha(SOURCE/p) for p in ('manifest.json', 'summary.json', 'completion.json')},

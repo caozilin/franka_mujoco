@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('botorch')
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from audit_search_improvements import audit_exact
 from benchmark_joint_pre_post_t1_60 import best_row
 from benchmark_stage_joint_search import digest, sha

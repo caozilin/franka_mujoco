@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 import benchmark_botorch_joint as shared
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_pre_post_t1_60 import best_row, joint_initial_design

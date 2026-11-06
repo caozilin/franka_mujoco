@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import norm
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import pack, stable_seed, unpack
 from benchmark_stage_joint_search import read, sha
 from continuous_t1_search import ContinuousT1Search, load_gradient_author

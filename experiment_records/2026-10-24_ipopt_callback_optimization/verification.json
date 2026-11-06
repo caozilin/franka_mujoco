@@ -1,0 +1,10 @@
+{
+  "pairs": 136,
+  "exact_pairs": 136,
+  "control_frames_per_variant": 28598,
+  "physics_digest_pairs": 86,
+  "physics_steps_per_variant": 1865597,
+  "success_regressions": 0,
+  "identical_production_vs_matched_trajectories": 100,
+  "supplemental_wall_recheck_pairs": 4
+}

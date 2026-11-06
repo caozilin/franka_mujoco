@@ -47,6 +47,19 @@ def test_lookahead_stops_at_gripper_phase_boundary():
     assert preset_stage_lookahead(executor, 1.0, ManipulationPhase.PREGRASP, 1) == ()
 
 
+def test_lookahead_does_not_predict_settling_or_use_action_names():
+    actions = tuple(TaskAction(
+        np.array((0.001, 0, 0, 0, 0, 0, 1)), label, '',
+    ) for label in ('Close gripper', 'Lift object'))
+    executor = SimpleNamespace(
+        peek_rate_scaled_trajectory_actions=lambda speed, limit: actions[:limit],
+    )
+    assert preset_stage_lookahead(executor, 1.0, ManipulationPhase.GRASP, 10) == ()
+    assert preset_stage_lookahead(executor, 1.0, ManipulationPhase.RELEASE, 10) == ()
+    preview = preset_stage_lookahead(executor, 1.0, ManipulationPhase.POSTGRASP, 10)
+    assert len(preview) == 2
+
+
 def test_h10_solves_once_then_executes_all_knots_without_replanning():
     _, data, handles, controller, release, tolerance, target = _setup()
     original_target = deepcopy(target)

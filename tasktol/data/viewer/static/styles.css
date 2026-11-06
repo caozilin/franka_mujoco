@@ -44,6 +44,8 @@ button { color: inherit; }
 .folder-list select:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan-soft); }
 .folder-list option, .folder-list optgroup { background: #101a22; color: var(--text); }
 .folder-summary { display: block; margin: 8px 3px 0; overflow: hidden; color: var(--muted); font-size: 9px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.episode-filter { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 11px; }
+.episode-filter select { flex: 1; width: auto; }
 .folder-item { width: 100%; padding: 10px 9px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; }
 .folder-item:hover { background: #121d25; }
 .folder-item.active { border-color: #315663; background: var(--cyan-soft); }

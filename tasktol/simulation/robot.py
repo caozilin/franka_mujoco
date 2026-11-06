@@ -11,6 +11,7 @@ from ..config import (
     MAX_SAFE_GRIPPER_FORCE_SCALE,
 )
 from .robots import PANDA, RobotSpec
+from .contact_materials import configure_grasp_pair_friction
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ def configure_gripper(model: mujoco.MjModel, handles: RobotHandles, force_scale:
         )
         model.geom_friction[geom_id, 1] = max(float(model.geom_friction[geom_id, 1]), DEFAULT_FINGER_TORSIONAL_FRICTION)
         model.geom_friction[geom_id, 2] = max(float(model.geom_friction[geom_id, 2]), DEFAULT_FINGER_ROLLING_FRICTION)
+    configure_grasp_pair_friction(model, effective_finger_friction)
 
 
 def scaled_gripper_control_step(

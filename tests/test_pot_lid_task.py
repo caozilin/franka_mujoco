@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import mujoco
 import numpy as np
+import pytest
 
 from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import (
@@ -22,6 +23,7 @@ from tasktol.tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from tasktol.tasks.planning.pot_lid import active_pot_lid_variant
+from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.registry import registered_tasks
 from tasktol.tolerance.annotations import active_pot_lid_stage_rotation_masks
@@ -44,9 +46,9 @@ def _case(scene: str, task: str, seed: int, robot_uid: str = "panda"):
 def test_task_selects_exactly_one_fixed_pot_and_lid_variant() -> None:
     expected = (
         ("Open Pot Lid", OPEN_CYLINDRICAL_POT_LID_TASK, "cylindrical", ((0, 1, 1), (0, 0, 1))),
-        ("Open Pot Lid", OPEN_HANDLE_POT_LID_TASK, "handle", ((1, 1, 0), (0, 0, 1))),
+        ("Open Pot Lid", OPEN_HANDLE_POT_LID_TASK, "handle", ((0, 1, 0), (0, 0, 1))),
         ("Close Pot Lid", CLOSE_CYLINDRICAL_POT_LID_TASK, "cylindrical", ((0, 1, 1), (0, 0, 1))),
-        ("Close Pot Lid", CLOSE_HANDLE_POT_LID_TASK, "handle", ((1, 1, 0), (0, 0, 1))),
+        ("Close Pot Lid", CLOSE_HANDLE_POT_LID_TASK, "handle", ((0, 1, 0), (0, 0, 1))),
     )
     for scene, task, kind, masks in expected:
         for seed in (0, 1, 17):
@@ -99,10 +101,10 @@ def test_open_plan_places_lid_clear_of_pot_handle() -> None:
                 frame for frame in executor.frames
                 if frame.phase == "Lower lid onto table"
             )
-            _, pot_name, _ = active_pot_lid_variant(model)
+            _, pot_name, lid_name = active_pot_lid_variant(model)
             pot_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, pot_name)
             angles = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
-            destination_lid = lower.position[:2] + 0.0824 * np.column_stack((
+            destination_lid = lower.position[:2] + model.site(f"{lid_name}_footprint").size[0] * np.column_stack((
                 np.cos(angles), np.sin(angles),
             ))
             assert polygon_distance(
@@ -133,12 +135,28 @@ def test_both_variants_generate_complete_open_and_close_plans() -> None:
             assert all(np.all(np.isfinite(frame.position)) for frame in executor.frames)
 
 
+def test_close_reference_seats_lid_on_each_variants_actual_height():
+    for task, pot_name, lid_name, offset in (
+        (CLOSE_CYLINDRICAL_POT_LID_TASK, "teleop_pot", "teleop_pot_lid", .089),
+        (CLOSE_HANDLE_POT_LID_TASK, "teleop_pot_lift", "teleop_pot_lift_lid", .072),
+    ):
+        model, data, handles, _ = _case("Close Pot Lid", task, -1)
+        executor = PresetTaskExecutor(model, handles)
+        executor.start(task, "Close Pot Lid", data, *ee_pose(data, handles),
+                       nominal_selection_enabled=False)
+        grasp = next(f for f in executor.frames if f.phase == "Close gripper")
+        release = executor.frames[-1]
+        ee_to_lid_z = grasp.position[2] - data.body(lid_name).xpos[2]
+        assert release.position[2] - ee_to_lid_z == pytest.approx(
+            data.body(pot_name).xpos[2] + offset)
+
+
 def test_live_context_resolves_targets_axes_and_task_masks() -> None:
     cases = (
         ("Open Pot Lid", OPEN_CYLINDRICAL_POT_LID_TASK, ((0, 1, 1), (0, 0, 1))),
-        ("Open Pot Lid", OPEN_HANDLE_POT_LID_TASK, ((1, 1, 0), (0, 0, 1))),
+        ("Open Pot Lid", OPEN_HANDLE_POT_LID_TASK, ((0, 1, 0), (0, 0, 1))),
         ("Close Pot Lid", CLOSE_CYLINDRICAL_POT_LID_TASK, ((0, 1, 1), (0, 0, 1))),
-        ("Close Pot Lid", CLOSE_HANDLE_POT_LID_TASK, ((1, 1, 0), (0, 0, 1))),
+        ("Close Pot Lid", CLOSE_HANDLE_POT_LID_TASK, ((0, 1, 0), (0, 0, 1))),
     )
     for scene, task, masks in cases:
         for seed in (0, 1):
@@ -187,10 +205,14 @@ def test_handle_grasp_targets_the_solid_bar_not_below_it() -> None:
         mujoco.mjtObj.mjOBJ_GEOM,
         "teleop_pot_lift_lid_handle_bar",
     )
-    # Uniform scaling changes the exact pad offset, but the close target must
-    # remain inside the solid bar rather than dropping below it.
-    vertical_offset = close.position[2] - data.geom_xpos[bar, 2]
-    assert -model.geom_size[bar, 0] <= vertical_offset <= 0.0
+    # The compact bar is shorter than Panda's pad. Check the contact interval,
+    # not the TCP (which may lie below the bar while the pad overlaps it).
+    envelope = gripper_vertical_envelope(model, handles)
+    pad_bottom = close.position[2] - envelope.closed_finger_bottom_z_offset_m
+    pad_top = pad_bottom + envelope.finger_contact_height_m
+    half_height = model.site("teleop_pot_lift_lid_grasp_site").size[2]
+    bar_bottom, bar_top = data.geom_xpos[bar, 2] + np.array((-half_height, half_height))
+    assert pad_bottom < bar_bottom < bar_top <= pad_top + 1e-9
 
 
 def test_long_finger_grippers_stay_above_the_lid() -> None:
@@ -213,14 +235,12 @@ def test_long_finger_grippers_stay_above_the_lid() -> None:
             geom = mujoco.mj_name2id(
                 model, mujoco.mjtObj.mjOBJ_GEOM, geom_name,
             )
-            half_height = (
-                float(model.geom_size[geom, 1])
-                if task == OPEN_CYLINDRICAL_POT_LID_TASK
-                else float(model.geom_size[geom, 0])
-            )
+            lid_name = "teleop_pot_lid" if task == OPEN_CYLINDRICAL_POT_LID_TASK else "teleop_pot_lift_lid"
+            grasp_site = model.site(f"{lid_name}_grasp_site").id
+            half_height = float(model.site_size[grasp_site, 2])
             fingertip_bottom_z = (
                 close.position[2]
                 - handles.spec.gripper_closed_finger_bottom_z_offset_m
             )
-            expected = data.geom_xpos[geom, 2] - half_height + 0.002
+            expected = data.site_xpos[grasp_site, 2] - half_height + 0.002
             assert np.isclose(fingertip_bottom_z, expected, atol=1e-9)

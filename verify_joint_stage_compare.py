@@ -1,7 +1,7 @@
 """Audit executed PRE/POST bounds, ordinary-CBO labels, checkpoints and budgets."""
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_joint_stage_compare import ARMS, OUTPUT, joint_domain, summarize, validate_raw
 from benchmark_paper_cbo import SpearmintGridSearch, pack, stable_seed, unpack
 from benchmark_post_then_pre_clearance import best_observation

@@ -1,0 +1,73 @@
+{
+  "task_id": "adjust_rectangular_bottle",
+  "seed": 2,
+  "condition": "strict",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_single_step_optimization/ui_realtime/production/adjust_rectangular_bottle/seed_2/strict",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    15300,
+    15300
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    153,
+    153
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    3.790545,
+    3.094261
+  ],
+  "controller_p95_ms": [
+    6.2904181999999995,
+    5.6377608
+  ],
+  "speedup_p50": 1.2250243272949501,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.0,
+    0.0
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

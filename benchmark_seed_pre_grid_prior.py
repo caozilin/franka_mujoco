@@ -18,7 +18,7 @@ from pathlib import Path
 import random
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_custom_layout_pre_grid import DIRECTIONS, compact, point_key, prepare_grid, run_trial
 from benchmark_full_tolerance_success import task_config
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV

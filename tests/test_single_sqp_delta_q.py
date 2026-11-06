@@ -43,7 +43,7 @@ def test_paired_conditions_zero_tolerance_loss() -> None:
     }
     assert nonzero == {
         "squared_delta_q_weight": 1.0,
-        "ema_release_loss_weight": 1.0,
+        "ema_release_loss_weight": 10.0,
     }
 
 
@@ -86,7 +86,7 @@ def test_maintained_ipopt_profile_rejects_nonzero_conditioning_weight() -> None:
     controller = IpoptIK(model, handles)
 
     controller.set_loss_profile("delta_q_squared_ema_release")
-    assert controller.objective_settings.ema_release_loss_weight == 1.0
+    assert controller.objective_settings.ema_release_loss_weight == 10.0
 
     with pytest.raises(ValueError, match=r"conditioning \(w_c\).*suspended"):
         controller.set_loss_profile(
@@ -114,7 +114,7 @@ def test_delta_q_squared_sigma_min_is_an_independent_loss_profile() -> None:
     assert nonzero == {
         "squared_delta_q_weight": 1.0,
         "sigma_min_weight": 1.0,
-        "ema_release_loss_weight": 1.0,
+        "ema_release_loss_weight": 10.0,
     }
     assert settings.jerk_weight == 0.0
 

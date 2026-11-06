@@ -299,7 +299,12 @@ class RotationalToleranceState:
         rotation_action: np.ndarray,
         dt: float,
     ) -> None:
-        """Update intent from a base-frame nominal rotation increment."""
+        """Sample a base-frame nominal increment in this cycle's frozen axes.
+
+        Runtime callers freeze ``frame`` from the advanced nominal pose before
+        sampling. EMA history is retained by semantic axis within a stage;
+        its unsigned per-axis magnitudes are not spatial rotation vectors.
+        """
         action = np.asarray(rotation_action, dtype=float)
         if action.shape != (3,) or dt <= 0.0:
             raise ValueError("Rotation intent requires a 3-vector and positive dt.")

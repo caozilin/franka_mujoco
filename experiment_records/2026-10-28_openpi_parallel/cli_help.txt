@@ -1,0 +1,144 @@
+usage: benchmark_openpi.py [-h] [--all-training-tasks]
+                           [--all-unseen-object-tasks]
+                           [--all-workspace-boundary-tasks]
+                           [--episodes-per-task EPISODES_PER_TASK]
+                           [--robot {panda,xarm7,ur5e}] [--seed SEED]
+                           [--variant-index VARIANT_INDEX]
+                           [--dataset-root DATASET_ROOT]
+                           [--output-root OUTPUT_ROOT] [--host HOST]
+                           [--port PORT] [--api-key API_KEY]
+                           [--run-name RUN_NAME] [--model-name MODEL_NAME]
+                           [--placement-difficulty PLACEMENT_DIFFICULTY]
+                           [--reachability-map-dir REACHABILITY_MAP_DIR]
+                           [--workspace-boundary-distance-min WORKSPACE_BOUNDARY_DISTANCE_MIN]
+                           [--workspace-boundary-distance-max WORKSPACE_BOUNDARY_DISTANCE_MAX]
+                           [--max-steps MAX_STEPS]
+                           [--replan-steps REPLAN_STEPS]
+                           [--environment-randomization | --no-environment-randomization | --environment-randomization-ratio ENVIRONMENT_RANDOMIZATION_PROBABILITY]
+                           [--tolerance {off,full30,policy}]
+                           [--tolerance-ema-alpha TOLERANCE_EMA_ALPHA]
+                           [--tolerance-correction {ema,ema-tsr}]
+                           [--tsr-max-step-deg TSR_MAX_STEP_DEG]
+                           [--tsr-acceptance {reject,monitor}]
+                           [--gpu-count {1,2,3,4,5,6,7} | --gpu-ids GPU_IDS [GPU_IDS ...]]
+                           [--server-host SERVER_HOST]
+                           [--server-openpi-root SERVER_OPENPI_ROOT]
+                           [--server-uv SERVER_UV]
+                           [--policy-config POLICY_CONFIG]
+                           [--checkpoint CHECKPOINT] [--asset-id ASSET_ID]
+                           [--clients-per-gpu CLIENTS_PER_GPU]
+                           [--local-port-base LOCAL_PORT_BASE]
+                           [--server-startup-timeout SERVER_STARTUP_TIMEOUT]
+                           [--request-timeout REQUEST_TIMEOUT]
+                           [--episode-timeout EPISODE_TIMEOUT]
+                           [--gpu-memory-fraction GPU_MEMORY_FRACTION]
+                           [--retries RETRIES] [--resume RESUME] [--dry-run]
+                           [--tolerances {off,full30,policy} [{off,full30,policy} ...]]
+                           [task] [count]
+
+Run the registered Franka MuJoCo tasks through an OpenPI server.
+
+positional arguments:
+  task                  task_id, task_name, or dataset task-directory name
+  count                 number of complete rollout episodes for a single task
+
+options:
+  -h, --help            show this help message and exit
+  --all-training-tasks  run every collected task for --robot, or every built-
+                        in task when no dataset catalogue exists
+  --all-unseen-object-tasks
+                        run the benchmark-only held-out-object task series
+  --all-workspace-boundary-tasks
+                        run all 22 short training tasks at the selected
+                        robot's IK boundary; move the source/device, keep the
+                        Post target nominal, exclude long tasks
+  --episodes-per-task EPISODES_PER_TASK
+                        complete rollouts per task in either all-task suite
+                        (default: 2)
+  --robot {panda,xarm7,ur5e}
+  --seed SEED           first domain seed; default -1 is nominal
+  --variant-index VARIANT_INDEX
+                        lock every rollout to one zero-based scene variant;
+                        for Click Bell, 0 is the gray bell and 1 is the blue
+                        bell
+  --dataset-root DATASET_ROOT
+                        optional collected dataset metadata root; the built-in
+                        task catalogue is used when it contains no tasks for
+                        --robot
+  --output-root OUTPUT_ROOT
+  --host HOST
+  --port PORT
+  --api-key API_KEY
+  --run-name RUN_NAME   label used for suite output, for example pi05_10k
+  --model-name MODEL_NAME
+                        model/checkpoint label embedded in every result
+                        directory; for example pi05_franka_mujoco_13d_10000
+  --placement-difficulty PLACEMENT_DIFFICULTY
+                        Home-orientation tabletop reachability difficulty in
+                        [0, 1]
+  --reachability-map-dir REACHABILITY_MAP_DIR
+  --workspace-boundary-distance-min WORKSPACE_BOUNDARY_DISTANCE_MIN
+                        minimum boundary offset factor in [0,2]; 1 is the IK
+                        curve and each 0.1 is 5 cm along its normal
+  --workspace-boundary-distance-max WORKSPACE_BOUNDARY_DISTANCE_MAX
+                        maximum boundary offset factor sampled per boundary
+                        episode
+  --max-steps MAX_STEPS
+  --replan-steps REPLAN_STEPS
+  --environment-randomization
+                        randomize table, front camera and lighting in every
+                        episode
+  --no-environment-randomization
+                        keep table, front camera and lighting nominal in every
+                        episode
+  --environment-randomization-ratio ENVIRONMENT_RANDOMIZATION_PROBABILITY, --environment-randomization-probability ENVIRONMENT_RANDOMIZATION_PROBABILITY
+                        per-task episode ratio in [0, 1] with
+                        table/camera/lighting randomization; the exact rounded
+                        count is selected reproducibly
+  --tolerance {off,full30,policy}
+                        TaskTol source: off (Specific), full30 (all rotational
+                        axes enabled with symmetric 30deg bounds in Pre/Post),
+                        or policy (7D actions plus 6D directional tolerance
+                        prediction)
+  --tolerance-ema-alpha TOLERANCE_EMA_ALPHA
+                        stage-local tolerance EMA coefficient in (0,1]; 1
+                        disables averaging
+  --tolerance-correction {ema,ema-tsr}
+                        EMA alone (default), or EMA followed by the shared TSR
+                        scalar correction
+  --tsr-max-step-deg TSR_MAX_STEP_DEG
+                        maximum accepted SO(3) command step for TSR
+                        correction, in degrees
+  --tsr-acceptance {reject,monitor}
+                        reject over-budget FK commands (default), or only
+                        record violations
+  --gpu-count {1,2,3,4,5,6,7}
+                        manage 1 to 7 GPU replicas, ids 0..N-1
+  --gpu-ids GPU_IDS [GPU_IDS ...]
+                        explicit GPU ids on the model host (1 to 7 cards)
+  --server-host SERVER_HOST
+                        SSH destination for remote OpenPI; omit to launch
+                        locally
+  --server-openpi-root SERVER_OPENPI_ROOT
+                        OpenPI checkout path on the model host
+  --server-uv SERVER_UV
+                        uv executable on the model host
+  --policy-config POLICY_CONFIG
+                        OpenPI training configuration for every replica
+  --checkpoint CHECKPOINT
+                        checkpoint path on the model host
+  --asset-id ASSET_ID   training dataset normalization asset id
+  --clients-per-gpu CLIENTS_PER_GPU
+                        local concurrent episode processes per GPU
+  --local-port-base LOCAL_PORT_BASE
+                        first local SSH forwarding port
+  --server-startup-timeout SERVER_STARTUP_TIMEOUT
+  --request-timeout REQUEST_TIMEOUT
+  --episode-timeout EPISODE_TIMEOUT
+  --gpu-memory-fraction GPU_MEMORY_FRACTION
+  --retries RETRIES     infrastructure retries per episode
+  --resume RESUME       resume an immutable parallel experiment directory
+  --dry-run             write parallel plan without starting GPU services
+  --tolerances {off,full30,policy} [{off,full30,policy} ...]
+                        managed comparison conditions; default: policy off
+                        full30

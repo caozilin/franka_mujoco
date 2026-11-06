@@ -15,7 +15,7 @@ from pathlib import Path
 from statistics import mean
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_botorch_joint import (BASELINE_COMMIT, PILOT, SOURCE,
     verify_historical_context)
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV

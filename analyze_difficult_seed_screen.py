@@ -10,7 +10,7 @@ from pathlib import Path
 
 from scipy.stats import beta
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_difficult_seed_screen import OUTPUT
 
 

@@ -14,6 +14,7 @@ from ...geometry import rotation_matrix, rotation_vector
 from ...simulation.robot import RobotHandles, ee_pose
 from ..subtasks import identify_pick_place_subtasks
 from .types import TaskFrame
+from .wipe_whiteboard import WIPE_COMPRESSION_JITTER_M
 
 
 @dataclass
@@ -219,10 +220,24 @@ def perturb_task_frames(
             if not strict:
                 strict = strict_placement(task, "") and "then" not in task.casefold()
             sigma_xy = 0.0005 if strict else 0.005
+            wiping = (frames[lower_start].phase.casefold().startswith("press cloth ")
+                      and final.phase.casefold() == "wipe whiteboard")
+            if wiping:
+                # A lower/higher pinch changes the EE-to-cloth offset by dz.
+                # Preserve that transform. Compression jitter is configurable;
+                # the default zero jitter keeps the 2 mm contact target fixed.
+                compression_delta = draw("contact", "compression_delta",
+                    WIPE_COMPRESSION_JITTER_M / 2,
+                    lower=-WIPE_COMPRESSION_JITTER_M, upper=WIPE_COMPRESSION_JITTER_M)
+                if abs(compression_delta) > WIPE_COMPRESSION_JITTER_M:
+                    raise ValueError("Cached whiteboard compression perturbation is out of range")
+                final_z = dz - compression_delta
+            else:
+                final_z = draw("placement", "z", 0.001)
             final_offset = np.array((
                 draw("placement", "x", sigma_xy),
                 draw("placement", "y", sigma_xy),
-                draw("placement", "z", 0.001),
+                final_z,
             ))
             place_yaw_active = has_yaw(lift_end + 1, end)
             final_yaw = (draw("placement", "yaw", math.radians(1.0))
@@ -230,6 +245,14 @@ def perturb_task_frames(
             above_offset = np.array((*final_offset[:2], lift_offset[2]))
             anchors.extend(((lower_start - 1, above_offset, final_yaw),
                             (end, final_offset, final_yaw)))
+            if wiping:
+                # Finish the descent's perturbation AT first contact, not at
+                # the end of the horizontal stroke. All later wipe frames
+                # keep the same height and compression, without lift drift.
+                lower_end = lower_start
+                while lower_end < end and frames[lower_end + 1].phase == frames[lower_start].phase:
+                    lower_end += 1
+                anchors.append((lower_end, final_offset, final_yaw))
         else:
             anchors.append((end, final_offset, final_yaw))
         release_end = end

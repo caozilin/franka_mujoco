@@ -1,0 +1,1717 @@
+{
+  "task_id": "press_button",
+  "scene": "Press Button",
+  "task": "Press the button",
+  "seed": 0,
+  "condition": "strict",
+  "variant": "baseline",
+  "budget": "production",
+  "ema_weight": 10.0,
+  "tolerance_frame_mode": "stage_endpoint",
+  "baseline_record": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-24_ipopt_callback_optimization",
+  "backend_output": "/media/czl/sata/franka_my_code/franka_mujoco/experiment_records/2026-10-24_ipopt_callback_optimization/rollouts/production/press_button/seed_0/strict/baseline/backend",
+  "initial_qpos": [
+    3.603526889999796e-10,
+    -0.7845007328750779,
+    0.00018468144497409825,
+    -2.3624932238148317,
+    -0.0003165547081099138,
+    1.5696644139731475,
+    0.7853980296801091,
+    0.039999998558934005,
+    0.040000000109682556,
+    0.0059231744039090475,
+    0.0059231744039090475,
+    0.0059231744039090475
+  ],
+  "initial_qvel": [
+    -3.239320329501183e-09,
+    1.364128397079759e-08,
+    6.034746750111997e-08,
+    -2.139141338204739e-06,
+    -1.1002114282172408e-07,
+    -3.1991344494915734e-07,
+    -2.0582665646636705e-09,
+    -5.1152058736086706e-11,
+    -5.56603813546249e-11,
+    -7.178996258778538e-20,
+    -7.178996258778538e-20,
+    -7.178996258778538e-20
+  ],
+  "physics_dt": 0.001,
+  "statuses": [
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+    "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options)."
+  ],
+  "phases": [
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "pregrasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "grasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp",
+    "postgrasp"
+  ],
+  "subtasks": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "ema_nonzero_frames": 0,
+  "positive_ema_cost_frames": 0,
+  "result": {
+    "condition": "strict",
+    "preset_horizon": 1,
+    "block_execution_mode": "execute_all_knots",
+    "optimizer_calls": 102,
+    "block_optimizations": 0,
+    "block_cached_execution_frames": 0,
+    "block_warm_start_enabled": true,
+    "block_warm_start_used_frames": 0,
+    "block_seed_source_counts": {},
+    "optimizer_elapsed_ms": {
+      "mean": 2.5576525195527426,
+      "p95": 3.15884734991414,
+      "max": 3.4009810005954932
+    },
+    "optimizer_controller_modes": {
+      "ipopt": 102
+    },
+    "frames": 102,
+    "executor_finished": true,
+    "preset_planning_stats": {},
+    "task_success": true,
+    "termination_reason": "success",
+    "task_evaluation": {
+      "success": true,
+      "termination_reason": "success",
+      "subgoals": {
+        "pressed": true
+      },
+      "final_conditions": {
+        "active_device": "press_button_yellow_red",
+        "maximum_press_m": 0.010040947024507092,
+        "required_press_m": 0.008,
+        "press_fraction": 1.0040947024507092
+      },
+      "collision": null,
+      "knocked_over": null
+    },
+    "declared_stage_rotation_masks": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        1,
+        1
+      ]
+    ],
+    "optimizer_rejected_frames": 0,
+    "optimizer_status_counts": {
+      "ipopt: Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).": 102
+    },
+    "standard_metrics": {
+      "velocity_rad_s": 0.22726187881022944,
+      "acceleration_rad_s2": 0.1905927430052802,
+      "mY": 0.07035314039182713,
+      "sigma_min": 1.2606955383285532
+    },
+    "trajectory_metric_domains": {
+      "optimized_10hz": {
+        "samples": 102,
+        "mean_position_error_m": 4.46062739593955e-15,
+        "mean_rotation_error_rad": 0.0,
+        "mean_joint_acceleration_rad_s2": 0.1905927430052802,
+        "mean_joint_jerk_rad_s3": 0.9651931359389652,
+        "mean_manipulability": 0.07035314039182713,
+        "exceed_tolerances": 0,
+        "mean_joint_movement_rad": 0.022726187881022944,
+        "minimum_sigma_min_full": 0.13799032521468504,
+        "joint_acceleration_samples": 100,
+        "joint_jerk_samples": 99,
+        "minimum_sigma_min_velocity_normalized": 1.2606955383285532,
+        "sigma_min_normalization": "velocity_capability_v1"
+      },
+      "actual_10hz": {
+        "samples": 102,
+        "mean_position_error_m": 0.004087584845145321,
+        "mean_rotation_error_rad": 0.0003380314802912658,
+        "mean_joint_acceleration_rad_s2": 0.18929417648212926,
+        "mean_joint_jerk_rad_s3": 0.6729353021695469,
+        "mean_manipulability": 0.07042368256763751,
+        "exceed_tolerances": 0,
+        "mean_joint_movement_rad": 0.022721451359262675,
+        "minimum_sigma_min_full": null,
+        "joint_acceleration_samples": 100,
+        "joint_jerk_samples": 99,
+        "minimum_sigma_min_velocity_normalized": null,
+        "sigma_min_normalization": null
+      },
+      "actual_100hz": {
+        "samples": 1020,
+        "mean_position_error_m": 0.004074505897297989,
+        "mean_rotation_error_rad": 0.0003196952616717161,
+        "mean_joint_acceleration_rad_s2": 0.1920233461596106,
+        "mean_joint_jerk_rad_s3": 12.04441966234755,
+        "mean_manipulability": 0.07047870404374176,
+        "exceed_tolerances": 0,
+        "mean_joint_movement_rad": 0.022527976372059923,
+        "minimum_sigma_min_full": null,
+        "joint_acceleration_samples": 1018,
+        "joint_jerk_samples": 1017,
+        "minimum_sigma_min_velocity_normalized": null,
+        "sigma_min_normalization": null
+      },
+      "filtered_100hz": {
+        "samples": 1020,
+        "mean_position_error_m": 0.005202089273496474,
+        "mean_rotation_error_rad": 0.00032598280295152986,
+        "mean_joint_acceleration_rad_s2": 0.18968740584978003,
+        "mean_joint_jerk_rad_s3": 6.045632093401653,
+        "mean_manipulability": 0.07050274073103949,
+        "exceed_tolerances": 149,
+        "mean_joint_movement_rad": 0.02252458903752021,
+        "minimum_sigma_min_full": null,
+        "joint_acceleration_samples": 1018,
+        "joint_jerk_samples": 1017,
+        "minimum_sigma_min_velocity_normalized": null,
+        "sigma_min_normalization": null
+      },
+      "actual_1khz": {
+        "samples": 10200,
+        "mean_position_error_m": 0.004073149585684533,
+        "mean_rotation_error_rad": 0.0003180560452643114,
+        "mean_joint_acceleration_rad_s2": 0.19788042356123672,
+        "mean_joint_jerk_rad_s3": 92.55343464799004,
+        "mean_manipulability": 0.07048417710524431,
+        "exceed_tolerances": 0,
+        "mean_joint_movement_rad": 0.022508457331723044,
+        "minimum_sigma_min_full": null,
+        "joint_acceleration_samples": 10198,
+        "joint_jerk_samples": 10197,
+        "minimum_sigma_min_velocity_normalized": null,
+        "sigma_min_normalization": null
+      }
+    },
+    "derivative_rms": {
+      "optimized_10hz": {
+        "samples": 102,
+        "acceleration_samples": 100,
+        "jerk_samples": 99,
+        "joint_acceleration_rms_rad_s2": 0.3314926560882316,
+        "joint_jerk_rms_rad_s3": 3.791218113220014
+      },
+      "filtered_100hz": {
+        "samples": 1020,
+        "acceleration_samples": 1018,
+        "jerk_samples": 1017,
+        "joint_acceleration_rms_rad_s2": 0.31751268631401186,
+        "joint_jerk_rms_rad_s3": 14.040699517244365
+      },
+      "actual_1khz": {
+        "samples": 10200,
+        "acceleration_samples": 10198,
+        "jerk_samples": 10197,
+        "joint_acceleration_rms_rad_s2": 0.8264981146300939,
+        "joint_jerk_rms_rad_s3": 1011.8509724417673
+      }
+    },
+    "phase_boundaries": [
+      {
+        "transition": "pregrasp->grasp",
+        "interval_index": 62,
+        "radius_control_intervals": 3,
+        "domains": {
+          "optimized_10hz": {
+            "samples": 7,
+            "acceleration_samples": 7,
+            "jerk_samples": 7,
+            "max_joint_acceleration_norm_rad_s2": 2.52165503567464,
+            "max_joint_jerk_norm_rad_s3": 25.216550356752716
+          },
+          "filtered_100hz": {
+            "samples": 70,
+            "acceleration_samples": 70,
+            "jerk_samples": 70,
+            "max_joint_acceleration_norm_rad_s2": 4.14746075293368,
+            "max_joint_jerk_norm_rad_s3": 229.2308077349986
+          },
+          "actual_1khz": {
+            "samples": 700,
+            "acceleration_samples": 700,
+            "jerk_samples": 700,
+            "max_joint_acceleration_norm_rad_s2": 59.04143689111521,
+            "max_joint_jerk_norm_rad_s3": 58891.08216814203
+          }
+        }
+      },
+      {
+        "transition": "grasp->postgrasp",
+        "interval_index": 74,
+        "radius_control_intervals": 3,
+        "domains": {
+          "optimized_10hz": {
+            "samples": 7,
+            "acceleration_samples": 7,
+            "jerk_samples": 7,
+            "max_joint_acceleration_norm_rad_s2": 1.2123538476441917,
+            "max_joint_jerk_norm_rad_s3": 12.287600381531966
+          },
+          "filtered_100hz": {
+            "samples": 70,
+            "acceleration_samples": 70,
+            "jerk_samples": 70,
+            "max_joint_acceleration_norm_rad_s2": 1.869552060111713,
+            "max_joint_jerk_norm_rad_s3": 106.82849443771032
+          },
+          "actual_1khz": {
+            "samples": 700,
+            "acceleration_samples": 700,
+            "jerk_samples": 700,
+            "max_joint_acceleration_norm_rad_s2": 27.238307400412115,
+            "max_joint_jerk_norm_rad_s3": 27237.76733746539
+          }
+        }
+      }
+    ],
+    "release_statistics": {
+      "pregrasp": {
+        "samples": 62,
+        "cumulative_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mean_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "peak_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_signed_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "direction_order": [
+          "Rx-",
+          "Rx+",
+          "Ry-",
+          "Ry+",
+          "Rz-",
+          "Rz+"
+        ],
+        "cumulative_directional_deg": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "peak_directional_deg": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "postgrasp": {
+        "samples": 28,
+        "cumulative_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mean_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "peak_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_signed_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_absolute_deg_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "direction_order": [
+          "Rx-",
+          "Rx+",
+          "Ry-",
+          "Ry+",
+          "Rz-",
+          "Rz+"
+        ],
+        "cumulative_directional_deg": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "peak_directional_deg": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "subtask_release_statistics": [
+      {
+        "subtask_index": 0,
+        "label": "Subtask 1",
+        "declared_stage_rotation_masks": null,
+        "observed": true,
+        "observed_stages": {
+          "pregrasp": true,
+          "postgrasp": true
+        },
+        "completed_stages": {
+          "pregrasp": true,
+          "postgrasp": false
+        },
+        "release_statistics": {
+          "pregrasp": {
+            "samples": 62,
+            "cumulative_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "mean_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "peak_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "final_signed_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "final_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "direction_order": [
+              "Rx-",
+              "Rx+",
+              "Ry-",
+              "Ry+",
+              "Rz-",
+              "Rz+"
+            ],
+            "cumulative_directional_deg": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "peak_directional_deg": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "postgrasp": {
+            "samples": 28,
+            "cumulative_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "mean_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "peak_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "final_signed_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "final_absolute_deg_xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "direction_order": [
+              "Rx-",
+              "Rx+",
+              "Ry-",
+              "Ry+",
+              "Rz-",
+              "Rz+"
+            ],
+            "cumulative_directional_deg": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "peak_directional_deg": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "observed_release_axes": {
+          "pregrasp": [
+            false,
+            false,
+            false
+          ],
+          "postgrasp": [
+            false,
+            false,
+            false
+          ]
+        }
+      }
+    ],
+    "stage_tolerance_bounds_deg": {
+      "pregrasp": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "postgrasp": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "nominal_action_ema": {
+      "pregrasp": {
+        "samples": 62,
+        "mean_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "postgrasp": {
+        "samples": 28,
+        "mean_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max_xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "ema_release_cost_sum": 0.0,
+    "objective_ema_release_loss_weight": 10.0,
+    "objective_influence": {
+      "overall": {
+        "samples": 102,
+        "region_fraction": {
+          "healthy": 0.803921568627451,
+          "transition": 0.19607843137254902,
+          "critical": 0.0
+        },
+        "mean_activation": 0.0,
+        "active_fraction": 0.0,
+        "cost": {
+          "mean": {
+            "delta_q_squared": 0.000820328876793909,
+            "conditioning": 0.0
+          },
+          "aggregate_share": {
+            "delta_q_squared": 1.0000000000000002,
+            "conditioning": 0.0
+          }
+        },
+        "gradient": {
+          "mean_norm": {
+            "delta_q_squared": 0.04502653006070655,
+            "conditioning": 0.0
+          },
+          "aggregate_norm_share": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          },
+          "mean_per_frame_norm_share": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          },
+          "nonzero_frame_fraction": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          }
+        },
+        "hard_constraint_tangent_gradient": {
+          "mean_norm": {
+            "delta_q_squared": 2.47995671185426e-10,
+            "conditioning": 0.0
+          },
+          "aggregate_norm_share": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          },
+          "mean_per_frame_norm_share": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          },
+          "nonzero_frame_fraction": {
+            "delta_q_squared": 1.0,
+            "conditioning": 0.0
+          }
+        },
+        "mean_gradient_cancellation_ratio": 1.0,
+        "mean_tangent_gradient_cancellation_ratio": 1.0
+      },
+      "by_phase": {
+        "pregrasp": {
+          "samples": 62,
+          "region_fraction": {
+            "healthy": 0.9354838709677419,
+            "transition": 0.06451612903225806,
+            "critical": 0.0
+          },
+          "mean_activation": 0.0,
+          "active_fraction": 0.0,
+          "cost": {
+            "mean": {
+              "delta_q_squared": 0.0013148700202818492,
+              "conditioning": 0.0
+            },
+            "aggregate_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "gradient": {
+            "mean_norm": {
+              "delta_q_squared": 0.0668387566906966,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 1.0000000000000002,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "hard_constraint_tangent_gradient": {
+            "mean_norm": {
+              "delta_q_squared": 4.813683760321588e-12,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "mean_gradient_cancellation_ratio": 1.0,
+          "mean_tangent_gradient_cancellation_ratio": 1.0
+        },
+        "grasp": {
+          "samples": 12,
+          "region_fraction": {
+            "healthy": 0.0,
+            "transition": 1.0,
+            "critical": 0.0
+          },
+          "mean_activation": 0.0,
+          "active_fraction": 0.0,
+          "cost": {
+            "mean": {
+              "delta_q_squared": 1.0784557076256169e-18,
+              "conditioning": 0.0
+            },
+            "aggregate_share": {
+              "delta_q_squared": 0.0,
+              "conditioning": 0.0
+            }
+          },
+          "gradient": {
+            "mean_norm": {
+              "delta_q_squared": 2.076974441465871e-09,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 1.0000000000000002,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "hard_constraint_tangent_gradient": {
+            "mean_norm": {
+              "delta_q_squared": 2.0769744414598605e-09,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "mean_gradient_cancellation_ratio": 1.0,
+          "mean_tangent_gradient_cancellation_ratio": 1.0
+        },
+        "postgrasp": {
+          "samples": 28,
+          "region_fraction": {
+            "healthy": 0.8571428571428571,
+            "transition": 0.14285714285714285,
+            "critical": 0.0
+          },
+          "mean_activation": 0.0,
+          "active_fraction": 0.0,
+          "cost": {
+            "mean": {
+              "delta_q_squared": 7.684300626800132e-05,
+              "conditioning": 0.0
+            },
+            "aggregate_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "gradient": {
+            "mean_norm": {
+              "delta_q_squared": 0.016025111658756634,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 1.0000000000000002,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "hard_constraint_tangent_gradient": {
+            "mean_norm": {
+              "delta_q_squared": 2.6220275091138853e-12,
+              "conditioning": 0.0
+            },
+            "aggregate_norm_share": {
+              "delta_q_squared": 0.9999999999999998,
+              "conditioning": 0.0
+            },
+            "mean_per_frame_norm_share": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            },
+            "nonzero_frame_fraction": {
+              "delta_q_squared": 1.0,
+              "conditioning": 0.0
+            }
+          },
+          "mean_gradient_cancellation_ratio": 1.0,
+          "mean_tangent_gradient_cancellation_ratio": 1.0
+        },
+        "release": {
+          "samples": 0
+        }
+      }
+    },
+    "jacobian": {
+      "samples": 102,
+      "frame_values": {
+        "yoshikawa_raw": [
+          0.0797468082039914,
+          0.07969945638184732,
+          0.07962189697000203,
+          0.07951543173852106,
+          0.07938157027613031,
+          0.07922206150843673,
+          0.07903891700782381,
+          0.07883442312758225,
+          0.07861113834867381,
+          0.07837187186539542,
+          0.0781196393878707,
+          0.07785759242094295,
+          0.07758891890531479,
+          0.07731676349752144,
+          0.07704423113461786,
+          0.07677433925833625,
+          0.07650993906847996,
+          0.076253630261842,
+          0.07600767155157741,
+          0.07577388943577394,
+          0.07555358798502608,
+          0.07534746266061167,
+          0.07515552135161115,
+          0.07497701592663279,
+          0.07481038763114016,
+          0.0746532296254311,
+          0.07450226985628025,
+          0.07435337729808383,
+          0.07420159440527505,
+          0.07404119841308149,
+          0.0738657939431111,
+          0.07366843925615922,
+          0.07344180849477422,
+          0.07317839242068228,
+          0.07287074051644948,
+          0.0725117479006607,
+          0.07209499126045822,
+          0.07161511878816869,
+          0.07106829958375832,
+          0.07045273748978705,
+          0.0697692516705238,
+          0.069021919449098,
+          0.06821876294038139,
+          0.06737243574964415,
+          0.0665008250149186,
+          0.06562742515731977,
+          0.06478126856536663,
+          0.06399613772939004,
+          0.06330878108380494,
+          0.0627559796669833,
+          0.06237064729524624,
+          0.06217759344562584,
+          0.06218973609374826,
+          0.06240587538836776,
+          0.06281074191730879,
+          0.0633772394608043,
+          0.06407012654129961,
+          0.06485010233685465,
+          0.06567742421398559,
+          0.0665145809811814,
+          0.06732793361357015,
+          0.06808848136061889,
+          0.06808848139908728,
+          0.06808848143755633,
+          0.06808848147602542,
+          0.06808848151449436,
+          0.06808848155296317,
+          0.06808848159143241,
+          0.06808848162990126,
+          0.06808848166837017,
+          0.06808848170683911,
+          0.06808848174530838,
+          0.06808848178377731,
+          0.06808848182224649,
+          0.06800756203635688,
+          0.06793146037929797,
+          0.06786121361671459,
+          0.06779760888802629,
+          0.06774116776221535,
+          0.06769214863535133,
+          0.06765056824010621,
+          0.06761624198479065,
+          0.06758884196357841,
+          0.06756797081992079,
+          0.06755324918405368,
+          0.06754441406264719,
+          0.06754142518890424,
+          0.06753661556143861,
+          0.06752363689934766,
+          0.06750512405968793,
+          0.06748403263251106,
+          0.06746329672083305,
+          0.06744552701440444,
+          0.06743275179471972,
+          0.06742621456018469,
+          0.06742624618154491,
+          0.0674322276953241,
+          0.06744265403591451,
+          0.06745530184222887,
+          0.06746749850989578,
+          0.06747648667883314,
+          0.06747987885563048
+        ],
+        "yoshikawa_clipped": [
+          0.0797468082039914,
+          0.07969945638184732,
+          0.07962189697000203,
+          0.07951543173852106,
+          0.07938157027613031,
+          0.07922206150843673,
+          0.07903891700782381,
+          0.07883442312758225,
+          0.07861113834867381,
+          0.07837187186539542,
+          0.0781196393878707,
+          0.07785759242094295,
+          0.07758891890531479,
+          0.07731676349752144,
+          0.07704423113461786,
+          0.07677433925833625,
+          0.07650993906847996,
+          0.076253630261842,
+          0.07600767155157741,
+          0.07577388943577394,
+          0.07555358798502608,
+          0.07534746266061167,
+          0.07515552135161115,
+          0.07497701592663279,
+          0.07481038763114016,
+          0.0746532296254311,
+          0.07450226985628025,
+          0.07435337729808383,
+          0.07420159440527505,
+          0.07404119841308149,
+          0.0738657939431111,
+          0.07366843925615922,
+          0.07344180849477422,
+          0.07317839242068228,
+          0.07287074051644948,
+          0.0725117479006607,
+          0.07209499126045822,
+          0.07161511878816869,
+          0.07106829958375832,
+          0.07045273748978705,
+          0.0697692516705238,
+          0.069021919449098,
+          0.06821876294038139,
+          0.06737243574964415,
+          0.0665008250149186,
+          0.06562742515731977,
+          0.06478126856536663,
+          0.06399613772939004,
+          0.06330878108380494,
+          0.0627559796669833,
+          0.06237064729524624,
+          0.06217759344562584,
+          0.06218973609374826,
+          0.06240587538836776,
+          0.06281074191730879,
+          0.0633772394608043,
+          0.06407012654129961,
+          0.06485010233685465,
+          0.06567742421398559,
+          0.0665145809811814,
+          0.06732793361357015,
+          0.06808848136061889,
+          0.06808848139908728,
+          0.06808848143755633,
+          0.06808848147602542,
+          0.06808848151449436,
+          0.06808848155296317,
+          0.06808848159143241,
+          0.06808848162990126,
+          0.06808848166837017,
+          0.06808848170683911,
+          0.06808848174530838,
+          0.06808848178377731,
+          0.06808848182224649,
+          0.06800756203635688,
+          0.06793146037929797,
+          0.06786121361671459,
+          0.06779760888802629,
+          0.06774116776221535,
+          0.06769214863535133,
+          0.06765056824010621,
+          0.06761624198479065,
+          0.06758884196357841,
+          0.06756797081992079,
+          0.06755324918405368,
+          0.06754441406264719,
+          0.06754142518890424,
+          0.06753661556143861,
+          0.06752363689934766,
+          0.06750512405968793,
+          0.06748403263251106,
+          0.06746329672083305,
+          0.06744552701440444,
+          0.06743275179471972,
+          0.06742621456018469,
+          0.06742624618154491,
+          0.0674322276953241,
+          0.06744265403591451,
+          0.06745530184222887,
+          0.06746749850989578,
+          0.06747648667883314,
+          0.06747987885563048
+        ],
+        "sigma_min_full": [
+          0.22141692887328757,
+          0.22146125804500386,
+          0.22153272885660583,
+          0.2216285186357538,
+          0.22174510970397965,
+          0.22187835197365274,
+          0.22202353848133904,
+          0.22217549251666627,
+          0.2223286640757118,
+          0.2224772323936916,
+          0.22261521030085213,
+          0.22273654515657235,
+          0.22283520957661604,
+          0.22290524343409088,
+          0.22294071524338938,
+          0.222935701731764,
+          0.22288426197850608,
+          0.22278038691792054,
+          0.2226179230271721,
+          0.2223904707579396,
+          0.22209126046150993,
+          0.22171301123884934,
+          0.22124778112436566,
+          0.22068681999382805,
+          0.22002043922050188,
+          0.21923791402964224,
+          0.21832743541804123,
+          0.21727612823105852,
+          0.21607015050975764,
+          0.2146948867020962,
+          0.213135244098547,
+          0.2113760583203624,
+          0.20940261027405124,
+          0.20720125400574232,
+          0.20476015248734178,
+          0.20207011647855375,
+          0.1991255399665073,
+          0.1959254238131757,
+          0.19247447638408807,
+          0.18878427481970705,
+          0.18487446103063168,
+          0.18077392870577186,
+          0.17652192584919513,
+          0.17216894403685049,
+          0.16777718358208188,
+          0.16342027281443386,
+          0.15918179898310772,
+          0.1551521350144193,
+          0.1514231280073874,
+          0.14808058775402894,
+          0.1451952718315284,
+          0.14281401206281594,
+          0.14095310547892495,
+          0.13959611487498508,
+          0.1386970690900513,
+          0.1381882469201181,
+          0.13799032521468502,
+          0.1380223213933151,
+          0.13820941623850422,
+          0.13848783108873697,
+          0.13880687615571716,
+          0.13912881672085148,
+          0.13912881680535236,
+          0.13912881688985357,
+          0.13912881697435486,
+          0.1391288170588562,
+          0.13912881714335767,
+          0.13912881722785894,
+          0.13912881731236015,
+          0.1391288173968615,
+          0.1391288174813626,
+          0.13912881756586437,
+          0.13912881765036553,
+          0.13912881773486696,
+          0.13956103446841203,
+          0.1399940834779461,
+          0.14042337170466898,
+          0.14084378986419024,
+          0.14124967584824208,
+          0.1416348152297579,
+          0.14199248193189248,
+          0.1423155197823717,
+          0.14259646350431593,
+          0.1428276958431218,
+          0.1430016360328845,
+          0.14311095356075218,
+          0.14314879993436982,
+          0.1432108715996615,
+          0.14338675689632846,
+          0.14366195242138607,
+          0.14402265696767283,
+          0.14445503713521468,
+          0.1449445732810123,
+          0.145475489887108,
+          0.14603030057850575,
+          0.14658951007401286,
+          0.14713151389678358,
+          0.14763272493731103,
+          0.14806793918173924,
+          0.14841093703910643,
+          0.14863530668954514,
+          0.1487154739930875
+        ],
+        "sigma_min_task_conditioned": [
+          0.22141692887328757,
+          0.22146125804500386,
+          0.22153272885660583,
+          0.2216285186357538,
+          0.22174510970397965,
+          0.22187835197365274,
+          0.22202353848133904,
+          0.22217549251666627,
+          0.2223286640757118,
+          0.2224772323936916,
+          0.22261521030085213,
+          0.22273654515657235,
+          0.22283520957661604,
+          0.22290524343409088,
+          0.22294071524338938,
+          0.222935701731764,
+          0.22288426197850608,
+          0.22278038691792054,
+          0.2226179230271721,
+          0.2223904707579396,
+          0.22209126046150993,
+          0.22171301123884934,
+          0.22124778112436566,
+          0.22068681999382805,
+          0.22002043922050188,
+          0.21923791402964224,
+          0.21832743541804123,
+          0.21727612823105852,
+          0.21607015050975764,
+          0.2146948867020962,
+          0.213135244098547,
+          0.2113760583203624,
+          0.20940261027405124,
+          0.20720125400574232,
+          0.20476015248734178,
+          0.20207011647855375,
+          0.1991255399665073,
+          0.1959254238131757,
+          0.19247447638408807,
+          0.18878427481970705,
+          0.18487446103063168,
+          0.18077392870577186,
+          0.17652192584919513,
+          0.17216894403685049,
+          0.16777718358208188,
+          0.16342027281443386,
+          0.15918179898310772,
+          0.1551521350144193,
+          0.1514231280073874,
+          0.14808058775402894,
+          0.1451952718315284,
+          0.14281401206281594,
+          0.14095310547892495,
+          0.13959611487498508,
+          0.1386970690900513,
+          0.1381882469201181,
+          0.13799032521468502,
+          0.1380223213933151,
+          0.13820941623850422,
+          0.13848783108873697,
+          0.13880687615571716,
+          0.13912881672085148,
+          0.13912881680535236,
+          0.13912881688985357,
+          0.13912881697435486,
+          0.1391288170588562,
+          0.13912881714335767,
+          0.13912881722785894,
+          0.13912881731236015,
+          0.1391288173968615,
+          0.1391288174813626,
+          0.13912881756586437,
+          0.13912881765036553,
+          0.13912881773486696,
+          0.13956103446841203,
+          0.1399940834779461,
+          0.14042337170466898,
+          0.14084378986419024,
+          0.14124967584824208,
+          0.1416348152297579,
+          0.14199248193189248,
+          0.1423155197823717,
+          0.14259646350431593,
+          0.1428276958431218,
+          0.1430016360328845,
+          0.14311095356075218,
+          0.14314879993436982,
+          0.1432108715996615,
+          0.14338675689632846,
+          0.14366195242138607,
+          0.14402265696767283,
+          0.14445503713521468,
+          0.1449445732810123,
+          0.145475489887108,
+          0.14603030057850575,
+          0.14658951007401286,
+          0.14713151389678358,
+          0.14763272493731103,
+          0.14806793918173924,
+          0.14841093703910643,
+          0.14863530668954514,
+          0.1487154739930875
+        ]
+      },
+      "mean_yoshikawa": 0.07035314039182716,
+      "mean_sigma_min_full": 0.1735295236775402,
+      "minimum_sigma_min_full": 0.13799032521468502,
+      "mean_sigma_min_task_conditioned": 0.1735295236775402,
+      "minimum_sigma_min_task_conditioned": 0.13799032521468502,
+      "clip_hit_rate": 0.0,
+      "frame_spearman_yoshikawa_sigma_min_full": 0.7220598130629738,
+      "frame_spearman_yoshikawa_sigma_min_task_conditioned": 0.7220598130629738
+    },
+    "workspace_boundary": null,
+    "domain_randomization": {
+      "seed_routing": {
+        "episode_seed": 0,
+        "environment_randomization_enabled": false,
+        "environment_randomization_probability": 0.0,
+        "environment_seed": -1,
+        "table_seed": -1,
+        "front_camera_seed": -1,
+        "lighting_seed": -1,
+        "object_layout_seed": 0,
+        "semantic_goal_seed": 0
+      },
+      "scene_variant_index": null,
+      "active_scene_bodies": [
+        "press_button_yellow_red"
+      ],
+      "table_offset_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "front_camera_local_translation_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "front_camera_local_angles_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "front_camera_framing_angles_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "front_camera_tabletop_visible_fraction_before": 0.8424176481732274,
+      "front_camera_tabletop_visible_fraction_after": 0.8424176481732274,
+      "front_camera_tabletop_visible_fraction_reference": 0.8424176481732274,
+      "lighting_brightness": [
+        1.0,
+        1.0
+      ],
+      "object_layout": {
+        "minimum_clearance_m": null,
+        "placements": [
+          {
+            "bodies": [
+              "press_button_yellow_red"
+            ],
+            "anchor_xy_m": [
+              0.3267465939907441,
+              0.4878821969274043
+            ],
+            "yaw_rad": -0.3245750752300012
+          }
+        ]
+      },
+      "custom_layout_path": null,
+      "reachability_guided_layout": null
+    },
+    "robot_table_clearance": null
+  },
+  "episode_wall_s": 1.5439885899977526,
+  "controller_wall_ms": {
+    "count": 102,
+    "mean": 3.651829264705882,
+    "p50": 3.145548,
+    "p95": 4.041171599999999,
+    "p99": 4.321114580000001,
+    "max": 42.064769
+  },
+  "physics_state_digest": {
+    "steps": 10200,
+    "sha256": "a1d556161528765859536962d05a823e654750bd3b18245caf62a09ae046147b"
+  },
+  "controller_wall_samples_ms": [
+    4.041644,
+    3.38028,
+    3.146064,
+    3.073239,
+    3.170492,
+    3.050554,
+    3.087157,
+    3.265833,
+    2.959393,
+    3.317234,
+    2.960816,
+    3.141034,
+    3.020795,
+    3.010704,
+    3.072358,
+    2.955996,
+    3.126284,
+    2.989112,
+    3.212957,
+    2.962669,
+    3.153348,
+    2.951888,
+    3.205572,
+    2.985996,
+    3.291172,
+    2.992699,
+    3.219419,
+    3.122116,
+    2.992739,
+    3.251864,
+    3.013861,
+    3.166194,
+    2.925976,
+    3.111255,
+    2.964223,
+    3.403406,
+    3.0588,
+    3.053931,
+    2.976376,
+    2.959413,
+    2.908672,
+    2.967098,
+    3.10386,
+    3.021907,
+    3.191785,
+    3.56132,
+    3.309268,
+    3.288617,
+    3.506811,
+    4.117104,
+    3.79311,
+    3.835144,
+    3.461892,
+    3.535438,
+    3.644114,
+    3.195582,
+    3.356652,
+    3.416371,
+    3.170072,
+    3.140814,
+    3.099312,
+    3.007308,
+    3.776337,
+    3.749052,
+    4.032196,
+    3.757639,
+    3.881597,
+    3.754965,
+    3.800114,
+    3.756889,
+    3.7475,
+    3.7428,
+    3.83828,
+    4.082035,
+    3.565608,
+    3.321052,
+    4.289888,
+    3.358797,
+    3.067648,
+    2.957489,
+    2.986386,
+    2.931297,
+    2.995735,
+    2.916558,
+    2.941117,
+    2.924503,
+    2.933291,
+    2.915456,
+    42.064769,
+    3.004112,
+    2.996967,
+    2.924424,
+    2.938461,
+    2.926428,
+    3.590277,
+    3.121315,
+    3.145032,
+    3.174651,
+    3.011086,
+    3.402654,
+    4.32143,
+    3.463636
+  ],
+  "ema_scalar_profile": {
+    "calls": 0,
+    "nonzero_calls": 0,
+    "total_ms": 0.0,
+    "fraction_of_controller_time": 0.0
+  }
+}

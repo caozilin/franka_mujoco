@@ -35,6 +35,18 @@ def test_default_weighted_plan_is_five_franka_copies() -> None:
     assert sum(task_id.startswith("stack_") for task_id in counts) == 1
 
 
+def test_every_training_task_can_prepare_and_load_its_instructions(tmp_path: Path) -> None:
+    from tasktol.data.instructions import load_or_create_instructions
+
+    jobs = curated_collection_plan(1, output_root=tmp_path)
+    for job in jobs:
+        _prepare_curated_instructions(job)
+        path, instructions = load_or_create_instructions(job.output_dir, job.task.runtime_task)
+        assert path.exists()
+        assert instructions == list(job.task.instructions)
+        assert all(not text.endswith((".", "?", "!")) for text in instructions)
+
+
 def test_weighted_plan_scales_and_limits_registered_variants() -> None:
     jobs = curated_collection_plan(
         2, output_root=Path("custom_dataset"),

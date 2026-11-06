@@ -9,7 +9,9 @@ sent to OpenPI at the configured action-chunk cadence.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import csv
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 import time
@@ -26,7 +28,6 @@ from ..policies.openpi.client import (
 from ..policies.base import PolicyStep
 from ..simulation.robot import ee_pose
 from ..simulation.robots import get_robot_spec
-from ..tasks.phases import ManipulationPhase, scripted_manipulation_phase
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tolerance.oracle import (
     TOLERANCE_MODE_DATASET_ORACLE,
@@ -125,6 +126,107 @@ def _episode_state(frame: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.nd
     )
 
 
+def compare_recorded_actions(policy, episode_dir: Path, output_dir: Path, *, replan_steps: int = 10) -> dict:
+    """Teacher-forced inference against existing schema-8 data; never modifies it.
+
+    Frame t's image/state predicts action t onward, exactly as in conversion.
+    End-of-episode padding is excluded from metrics. Overlapping full chunks
+    and the non-overlapping executed prefixes are reported separately.
+    """
+    if replan_steps <= 0:
+        raise ValueError("replan_steps must be positive")
+    episode_dir, output_dir = episode_dir.resolve(), output_dir.resolve()
+    if output_dir == episode_dir or episode_dir in output_dir.parents:
+        raise ValueError("output must be outside the source episode")
+    names = ("trajectory.json", "main_rgb.mp4", "wrist_rgb.mp4")
+    def hashes():
+        return {name: hashlib.sha256((episode_dir / name).read_bytes()).hexdigest() for name in names}
+    before = hashes()
+    payload = json.loads((episode_dir / "trajectory.json").read_text())
+    frames = payload["trajectory"]
+    truth = np.asarray([frame["action"] for frame in frames], dtype=float)
+    if truth.shape != (len(frames), 7) or not np.isfinite(truth).all():
+        raise ValueError("invalid ground-truth actions")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    policy.reset()
+    records, rows = [], []
+    count = 0
+    for index, (main, wrist) in enumerate(zip(
+        _video_frames(episode_dir / "main_rgb.mp4"),
+        _video_frames(episode_dir / "wrist_rgb.mp4"), strict=True,
+    )):
+        count += 1
+        if index >= len(frames) or frames[index]["video_frame_index"] != index:
+            raise ValueError("video/trajectory index mismatch")
+        if index % replan_steps:
+            continue
+        observation = franka_mujoco_observation(
+            *_episode_state(frames[index]), main, wrist, payload["episode"]["instruction"],
+        )
+        started = time.perf_counter()
+        response = policy.infer(observation)
+        latency = time.perf_counter() - started
+        prediction = np.asarray(response["actions"], dtype=float)
+        if prediction.ndim != 2 or prediction.shape[1] != 7 or not np.isfinite(prediction).all():
+            raise ValueError("invalid prediction")
+        if len(prediction) < replan_steps:
+            raise ValueError("prediction shorter than execution prefix")
+        valid = min(len(prediction), len(frames) - index)
+        records.append(dict(
+            source_frame_index=index, source_time_s=frames[index]["time_s"],
+            observation_state=observation["observation/state"], latency_s=latency,
+            valid_truth_length=valid, truth=truth[index:index + valid], response=response,
+        ))
+        for offset in range(valid):
+            target, pred = truth[index + offset], prediction[offset]
+            delta = pred - target
+            rows.append(dict(
+                chunk_start=index, offset=offset, frame_index=index + offset,
+                time_s=frames[index + offset]["time_s"], phase=frames[index + offset]["phase"],
+                executed_prefix=offset < replan_steps,
+                translation_error_mm=float(np.linalg.norm(delta[:3]) * 1000),
+                rotation_error_deg=float(np.rad2deg(np.linalg.norm(delta[3:6]))),
+                gripper_match=bool((pred[6] >= 0) == (target[6] >= 0)),
+                **{f"truth_{axis}": float(target[j]) for j, axis in enumerate(("dx", "dy", "dz", "rx", "ry", "rz", "gripper"))},
+                **{f"pred_{axis}": float(pred[j]) for j, axis in enumerate(("dx", "dy", "dz", "rx", "ry", "rz", "gripper"))},
+            ))
+        print(f"Offline chunk {len(records)}: frame {index}/{len(frames)}, {latency:.2f}s", flush=True)
+        _write_json(output_dir / "inferences.json", dict(inferences=records, complete=False))
+    if count != len(frames):
+        raise ValueError("video/trajectory length mismatch")
+    def summarize(selected):
+        if not selected:
+            return dict(compared_rows=0)
+        return dict(
+            compared_rows=len(selected),
+            translation_mean_mm=float(np.mean([r["translation_error_mm"] for r in selected])),
+            translation_p95_mm=float(np.percentile([r["translation_error_mm"] for r in selected], 95)),
+            rotation_mean_deg=float(np.mean([r["rotation_error_deg"] for r in selected])),
+            rotation_p95_deg=float(np.percentile([r["rotation_error_deg"] for r in selected], 95)),
+            gripper_accuracy=float(np.mean([r["gripper_match"] for r in selected])),
+        )
+    after = hashes()
+    if before != after:
+        raise RuntimeError("source files changed during inference")
+    result = dict(
+        complete=True, source=str(episode_dir), source_sha256=after, source_unchanged=True,
+        observation_mode="teacher_forced_recorded_nominal_video", sampling_seed=getattr(getattr(policy, "config", None), "sampling_seed", None),
+        server_metadata=getattr(policy, "server_metadata", {}), source_frame_count=count,
+        replan_steps=replan_steps, inference_count=len(records),
+        metric_definition="physical unnormalized action increments; rotation-vector difference, not absolute pose error; gripper sign >=0 closes",
+        full_chunks=summarize(rows), executed_prefix=summarize([r for r in rows if r["executed_prefix"]]),
+        by_offset={str(o): summarize([r for r in rows if r["offset"] == o]) for o in range(max(r["offset"] for r in rows) + 1)},
+        by_phase={p: summarize([r for r in rows if r["executed_prefix"] and r["phase"] == p]) for p in sorted({r["phase"] for r in rows})},
+    )
+    _write_json(output_dir / "inferences.json", dict(inferences=records, complete=True))
+    _write_json(output_dir / "comparison.json", result)
+    with (output_dir / "action_comparison.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return result
+
+
 def _offline_infer_episode(
     policy: OpenPIWebsocketPolicy,
     episode_dir: Path,
@@ -206,22 +308,8 @@ def _preset_actions(
         episode_seed=environment.case.seed,
     )
     result: list[PolicyStep] = []
-    previous = ManipulationPhase.PREGRASP
-    for index, action in enumerate(executor.actions):
-        phase = scripted_manipulation_phase(
-            action.phase,
-            action.gripper_closed,
-            previous,
-            has_future_grasp=any(
-                future.gripper_closed
-                for future in executor.actions[index + 1:]
-            ),
-        )
-        result.append(PolicyStep(
-            np.asarray(action.value, dtype=float),
-            phase_override=phase.key,
-        ))
-        previous = phase
+    for action in executor.actions:
+        result.append(PolicyStep(np.asarray(action.value, dtype=float)))
     return tuple(result)
 
 

@@ -296,7 +296,9 @@ def test_single_task_uses_builtin_fallback_when_real_catalogue_lacks_it(tmp_path
 
     assert task.directory.name == "press_button"
     assert task.scene == "Press Button"
-    assert task.instructions == ("Press the button.",)
+    from tasktol.data.task_sets import training_tasks
+    registered = next(item for _, item in training_tasks() if item.task_id == 'press_button')
+    assert task.instructions == registered.instructions
 
     cross_robot = resolve_dataset_task(dataset_root, "press_button", "xarm7")
     assert cross_robot.robot_uid == "xarm7"

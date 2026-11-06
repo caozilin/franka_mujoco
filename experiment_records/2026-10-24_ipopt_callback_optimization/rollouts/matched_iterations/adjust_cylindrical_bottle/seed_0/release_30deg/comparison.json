@@ -1,0 +1,73 @@
+{
+  "task_id": "adjust_cylindrical_bottle",
+  "seed": 0,
+  "condition": "release_30deg",
+  "budget": "matched_iterations",
+  "folder": "experiment_records/2026-10-24_ipopt_callback_optimization/rollouts/matched_iterations/adjust_cylindrical_bottle/seed_0/release_30deg",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": null,
+  "physics_steps": [
+    0,
+    0
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    190,
+    190
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    3.867418,
+    3.6454965
+  ],
+  "controller_p95_ms": [
+    5.0104608,
+    4.53042255
+  ],
+  "speedup_p50": 1.0608755213453092,
+  "ema_positive_cost_frames": [
+    19,
+    19
+  ],
+  "ema_scalar_fraction": [
+    0.009525206377782546,
+    0.016566297590306516
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

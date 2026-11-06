@@ -78,9 +78,10 @@ class PhaseObservation:
 class PhaseClassifier:
     """Classify high-level manipulation phase from symmetric finger slides.
 
-    A tolerance is required because MuJoCo contact stabilization never makes
-    floating-point joint positions bit-for-bit constant.  Both finger joints
-    are observed independently so opposing drift cannot cancel in their sum.
+    Stability uses the change in total finger opening, with a tolerance for
+    MuJoCo contact jitter. Stable phases latch until the command changes.
+    Simulation entry points sample through PresetSimulationBackend before
+    each 10 Hz solve, without planned-label overrides or future commands.
     """
 
     def __init__(
@@ -134,6 +135,7 @@ class PhaseClassifier:
         self._previous_phase: ManipulationPhase | None = None
         self._subtask_index = 0
         self._subtask_had_postgrasp = False
+        self._release_subtask_index = 0
         self._stable_width_frames = 0
 
     @property
@@ -146,6 +148,7 @@ class PhaseClassifier:
         self._previous_phase = None
         self._subtask_index = 0
         self._subtask_had_postgrasp = False
+        self._release_subtask_index = 0
         self._stable_width_frames = 0
 
     def update(
@@ -154,10 +157,16 @@ class PhaseClassifier:
         commanded_closed: bool,
         *,
         phase_override: ManipulationPhase | None = None,
+        semantic_subtask_index: int | None = None,
     ) -> PhaseObservation:
         positions = np.asarray(finger_positions, dtype=float)
         if positions.shape != (2,) or not np.all(np.isfinite(positions)):
             raise ValueError("Finger positions must contain two finite values.")
+        if semantic_subtask_index is not None and (
+            type(semantic_subtask_index) is not int
+            or semantic_subtask_index < self._subtask_index
+        ):
+            raise ValueError("Semantic subtask index must be a nondecreasing integer")
 
         aperture = float(np.sum(positions))
         if self._previous_positions is None:
@@ -206,15 +215,33 @@ class PhaseClassifier:
                     else ManipulationPhase.RELEASE
                 )
 
+        # A preset supplies its actual live-planning boundary, never a planned
+        # phase label. Stable open fingers alone cannot distinguish the old
+        # segment's release/retraction from the next segment's approach.
+        if phase is ManipulationPhase.RELEASE and self._previous_phase is not ManipulationPhase.RELEASE:
+            self._release_subtask_index = self._subtask_index
+        if (semantic_subtask_index is not None
+                and semantic_subtask_index <= self._release_subtask_index
+                and self._previous_phase is ManipulationPhase.RELEASE
+                and phase is ManipulationPhase.PREGRASP):
+            phase = ManipulationPhase.RELEASE
+
         if phase is ManipulationPhase.POSTGRASP:
             self._subtask_had_postgrasp = True
-        subtask_changed = bool(
-            self._previous_phase is ManipulationPhase.RELEASE
-            and phase is ManipulationPhase.PREGRASP
-            and self._subtask_had_postgrasp
+        subtask_changed = (
+            semantic_subtask_index != self._subtask_index
+            if semantic_subtask_index is not None
+            else bool(
+                self._previous_phase is ManipulationPhase.RELEASE
+                and phase is ManipulationPhase.PREGRASP
+                and self._subtask_had_postgrasp
+            )
         )
         if subtask_changed:
-            self._subtask_index += 1
+            self._subtask_index = (
+                semantic_subtask_index if semantic_subtask_index is not None
+                else self._subtask_index + 1
+            )
             self._subtask_had_postgrasp = False
         self._previous_positions = positions.copy()
         self._previous_commanded_closed = bool(commanded_closed)
@@ -234,10 +261,12 @@ class PhaseClassifier:
         commanded_closed: bool,
         *,
         phase_override: ManipulationPhase | None = None,
+        semantic_subtask_index: int | None = None,
     ) -> PhaseObservation:
         return self.update(
             self.finger_positions(data), commanded_closed,
             phase_override=phase_override,
+            semantic_subtask_index=semantic_subtask_index,
         )
 
     def finger_positions(self, data: mujoco.MjData) -> np.ndarray:

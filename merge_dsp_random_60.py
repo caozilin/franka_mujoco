@@ -1,7 +1,7 @@
 """Publish the complete paired cohort with explicit original/retry provenance."""
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_dsp_random_60 import aggregate
 from benchmark_post_then_pre_clearance import immutable_json
 from benchmark_stage_joint_search import read, sha

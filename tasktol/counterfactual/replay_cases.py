@@ -27,7 +27,7 @@ def _load_trials(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         raise FileNotFoundError(
             f"Counterfactual trial cache not found: {path}. "
-            "Run annotate_tolerance.py first.",
+            "Historical replay requires its archived counterfactual trial cache. Current labels use label_franka_nominal_dsp.py.",
         )
     trials = [
         json.loads(line)

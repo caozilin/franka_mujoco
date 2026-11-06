@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 import hashlib
 import json
@@ -27,12 +27,12 @@ from .environment import (
 from .metrics import BenchmarkEpisodeResult, aggregate_episode_results
 from .runner import BenchmarkCase, BenchmarkRunner
 from ..tolerance.oracle import (
-    TOLERANCE_MODE_DATASET_ORACLE,
+    TOLERANCE_MODE_FULL_30,
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
-    TOLERANCE_MODES,
 )
 from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
+from ..tolerance.so3_preprocessor import SO3PreprocessorSettings
 from ..simulation.robots import get_robot_spec
 from ..reachability.layout import (
     WORKSPACE_BOUNDARY_DISTANCE_MAX,
@@ -97,6 +97,8 @@ class OpenPIBenchmarkConfig:
     maximum_steps: int | None = None
     replan_steps: int = 10
     tolerance_mode: str = TOLERANCE_MODE_OFF
+    tolerance_prediction_ema_alpha: float = 0.25
+    so3_preprocessor: SO3PreprocessorSettings | None = None
     environment_randomization_probability: float = 0.0
     # Compatibility for existing Python callers; new CLI code uses probability.
     environment_randomization: bool | None = None
@@ -110,6 +112,10 @@ class OpenPIBenchmarkConfig:
     model_name: str | None = None
 
     def __post_init__(self) -> None:
+        if not 0.0 < self.tolerance_prediction_ema_alpha <= 1.0:
+            raise ValueError('Tolerance prediction EMA alpha must be in (0, 1]')
+        if self.so3_preprocessor is not None and self.tolerance_mode == TOLERANCE_MODE_OFF:
+            raise ValueError('SO(3) tolerance correction requires tolerance to be enabled')
         get_robot_spec(self.robot_uid)
         if self.count <= 0:
             raise ValueError("count must be positive")
@@ -119,7 +125,9 @@ class OpenPIBenchmarkConfig:
             raise ValueError("maximum_steps must be positive")
         if self.replan_steps <= 0:
             raise ValueError("replan_steps must be positive")
-        if self.tolerance_mode not in TOLERANCE_MODES:
+        if self.tolerance_mode not in (
+            TOLERANCE_MODE_OFF, TOLERANCE_MODE_POLICY_PREDICTED, TOLERANCE_MODE_FULL_30,
+        ):
             raise ValueError(f"Unknown tolerance mode: {self.tolerance_mode}")
         if self.orientation_reference_mode != ORIENTATION_REFERENCE_STAGE_RELATIVE:
             raise ValueError(
@@ -156,6 +164,16 @@ class OpenPIBenchmarkConfig:
                 "workspace-boundary distance factors must satisfy "
                 "0 <= min <= max <= 2",
             )
+
+
+def _tolerance_processing(config: OpenPIBenchmarkConfig) -> dict[str, Any]:
+    return {
+        "ema_alpha": config.tolerance_prediction_ema_alpha,
+        "ema_reset": "episode_and_subtask_phase",
+        "so3_preprocessor": (
+            None if config.so3_preprocessor is None else asdict(config.so3_preprocessor)
+        ),
+    }
 
 
 def _safe_directory_label(value: object) -> str:
@@ -219,7 +237,7 @@ def _timestamped_model_directory(
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     tolerance_labels = {
         TOLERANCE_MODE_OFF: "off",
-        TOLERANCE_MODE_DATASET_ORACLE: "dataset",
+        TOLERANCE_MODE_FULL_30: "full30",
         TOLERANCE_MODE_POLICY_PREDICTED: "policy",
     }
     tolerance_label = tolerance_labels[config.tolerance_mode]
@@ -340,14 +358,14 @@ def _write_summary(
             "controller": "TaskTol stage-relative IPOPT",
             "optimizer_backend": "ipopt",
             "tolerance_mode": config.tolerance_mode,
+            "tolerance_processing": _tolerance_processing(config),
             "tolerance_release": config.tolerance_mode != TOLERANCE_MODE_OFF,
             "orientation_reference_mode": config.orientation_reference_mode,
             "tolerance_parameter_source": (
                 None if config.tolerance_mode == TOLERANCE_MODE_OFF
                 else (
-                    "seeded preset-demonstration target plus hard-coded "
-                    "datasets/v1_tolerance_summary_v2.csv"
-                    if config.tolerance_mode == TOLERANCE_MODE_DATASET_ORACLE
+                    "constant full rotational mask with symmetric 30deg bounds in Pre/Post"
+                    if config.tolerance_mode == TOLERANCE_MODE_FULL_30
                     else "OpenPI 7D actions + 6D rotation_tolerance output"
                 )
             ),
@@ -422,6 +440,60 @@ def _write_summary(
     temporary.replace(path)
 
 
+def run_openpi_episode(
+    config: OpenPIBenchmarkConfig,
+    task: Any,
+    policy: OpenPIWebsocketPolicy,
+    *,
+    seed: int,
+    instruction: str,
+    episode_dir: Path,
+    environment_randomization: bool,
+    episode_index: int = 0,
+) -> BenchmarkEpisodeResult:
+    """Execute one scheduled episode through the sole maintained backend."""
+    environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
+        output_dir=episode_dir,
+        robot_uid=config.robot_uid,
+        width=task.width,
+        height=task.height,
+        tolerance_mode=config.tolerance_mode,
+        tolerance_prediction_ema_alpha=config.tolerance_prediction_ema_alpha,
+        so3_preprocessor=config.so3_preprocessor,
+        dataset_task_id=task.directory.name,
+        scene_variant_index=config.scene_variant_index,
+        environment_randomization=environment_randomization,
+        orientation_reference_mode=config.orientation_reference_mode,
+        placement_difficulty=config.placement_difficulty,
+        reachability_map_dir=config.reachability_map_dir,
+        workspace_boundary_mode=(
+            _workspace_boundary_mode(task, episode_index)
+            if config.workspace_boundary else None
+        ),
+        workspace_boundary_distance_min=(
+            config.workspace_boundary_distance_min
+        ),
+        workspace_boundary_distance_max=(
+            config.workspace_boundary_distance_max
+        ),
+    ))
+    try:
+        result = BenchmarkRunner(environment).run_case(
+            policy,
+            BenchmarkCase(
+                scene=task.scene,
+                task=task.task_id,
+                seed=seed,
+                instruction=instruction,
+                maximum_steps=config.maximum_steps or task.maximum_steps,
+                replan_steps=config.replan_steps,
+            ),
+        )
+    finally:
+        environment.close()
+    return result
+
+
 def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
     task = resolve_dataset_task(config.dataset_root, config.task, config.robot_uid)
     seeds = benchmark_seed_plan(config.count, config.seed)
@@ -445,48 +517,16 @@ def run_openpi_benchmark(config: OpenPIBenchmarkConfig) -> Path:
         policy_metadata=policy_metadata, results=results, status="in_progress",
     )
 
-    maximum_steps = config.maximum_steps or task.maximum_steps
     try:
         for index, seed in enumerate(seeds):
             instruction = task.instructions[index % len(task.instructions)]
             episode_dir = run_root / f"episode_{index:04d}_seed_{seed}"
-            environment = MuJoCoVLABenchmarkEnvironment(BenchmarkEnvironmentConfig(
-                output_dir=episode_dir,
-                robot_uid=config.robot_uid,
-                width=task.width,
-                height=task.height,
-                tolerance_mode=config.tolerance_mode,
-                dataset_task_id=task.directory.name,
-                scene_variant_index=config.scene_variant_index,
+            result = run_openpi_episode(
+                config, task, policy, seed=seed, instruction=instruction,
+                episode_dir=episode_dir,
                 environment_randomization=environment_plan[index],
-                orientation_reference_mode=config.orientation_reference_mode,
-                placement_difficulty=config.placement_difficulty,
-                reachability_map_dir=config.reachability_map_dir,
-                workspace_boundary_mode=(
-                    _workspace_boundary_mode(task, index)
-                    if config.workspace_boundary else None
-                ),
-                workspace_boundary_distance_min=(
-                    config.workspace_boundary_distance_min
-                ),
-                workspace_boundary_distance_max=(
-                    config.workspace_boundary_distance_max
-                ),
-            ))
-            try:
-                result = BenchmarkRunner(environment).run_case(
-                    policy,
-                    BenchmarkCase(
-                        scene=task.scene,
-                        task=task.task_id,
-                        seed=seed,
-                        instruction=instruction,
-                        maximum_steps=maximum_steps,
-                        replan_steps=config.replan_steps,
-                    ),
-                )
-            finally:
-                environment.close()
+                episode_index=index,
+            )
             results.append(result)
             _write_summary(
                 summary_path, config=config, task=task, seeds=seeds,
@@ -566,6 +606,7 @@ def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
             "policy_server_metadata": _jsonable(policy_metadata),
             "robot": config.robot_uid,
             "tolerance_mode": config.tolerance_mode,
+            "tolerance_processing": _tolerance_processing(config),
             "environment_randomization_probability": (
                 config.environment_randomization_probability
             ),
@@ -677,6 +718,7 @@ def run_openpi_unseen_object_suite(config: OpenPIBenchmarkConfig) -> Path:
             "policy_server_metadata": _jsonable(policy_metadata),
             "robot": config.robot_uid,
             "tolerance_mode": config.tolerance_mode,
+            "tolerance_processing": _tolerance_processing(config),
             "environment_randomization_probability": (
                 config.environment_randomization_probability
             ),

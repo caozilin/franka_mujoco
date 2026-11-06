@@ -56,8 +56,8 @@ def test_board_eraser_dimensions_and_curated_registration():
     assert tuple(model.geom("wipe_board_surface").size[:2] * 2) == (0.35, 0.5)
     assert tuple(model.geom("board_eraser_plastic").size[:2] * 2) == (0.04, 0.1)
     assert model.geom("board_eraser_plastic").size[2] * 2 == 0.015
-    assert model.geom("board_eraser_cloth_center").size[2] * 2 == 0.008
-    assert model.geom("board_eraser_cloth_left").size[2] * 2 < 0.008
+    assert model.geom("board_eraser_cloth_center").size[2] * 2 == 0.007
+    assert model.geom("board_eraser_cloth_left").size[2] * 2 == 0.0065
     assert model.geom("board_eraser_cloth_left").pos[0] - model.geom("board_eraser_cloth_left").size[0] == -0.020
     assert model.geom("board_eraser_cloth_right").pos[0] + model.geom("board_eraser_cloth_right").size[0] == 0.020
     assert data.body("board_eraser").xpos[1] - 0.05 > data.body("wipe_board").xpos[1] + 0.25
@@ -120,7 +120,9 @@ def test_eraser_grasp_has_side_contact_and_table_clearance(robot_uid, seed, cand
         assert finger_top == pytest.approx(plastic + half_height)
         assert overlap == pytest.approx(2. * half_height)
     if seed == -1 and not settled:
-        assert overlap == pytest.approx(0.015 if robot_uid == "panda" else 0.010)
+        # With 7 mm cloth, non-Panda fingers retain 9 mm side overlap
+        # at the same conservative table clearance.
+        assert overlap == pytest.approx(0.015 if robot_uid == "panda" else 0.009)
     if seed == -1:
         cloth_bottom = min(float(data.geom(name).xpos[2] - np.abs(
             data.geom(name).xmat.reshape(3, 3)[2]) @ model.geom(name).size)
@@ -128,7 +130,7 @@ def test_eraser_grasp_has_side_contact_and_table_clearance(robot_uid, seed, cand
         press = next(f for f in reversed(executor.frames) if f.phase == "Press cloth onto whiteboard")
         board_top = data.geom("wipe_board_surface").xpos[2] + model.geom("wipe_board_surface").size[2]
         expected_cloth_bottom = press.position[2] - (grasp.position[2] - cloth_bottom)
-        assert expected_cloth_bottom == pytest.approx(board_top - 0.003)
+        assert expected_cloth_bottom == pytest.approx(board_top - 0.002)
 
 
 def test_manual_ui_observes_whiteboard_ink_without_starting_preset(monkeypatch):
@@ -471,6 +473,22 @@ def test_randomized_eraser_keeps_contact_through_full_stroke(tmp_path):
     result = _collect_episode(
         config, 0, 19, 0, "Wipe the whiteboard",
     )
+    assert result["success"]
+    assert result["termination_reason"] == "success"
+
+
+@pytest.mark.parametrize("seed", (1, 2))
+def test_full_dr_wipe_compensates_grasp_and_lift_height(tmp_path, monkeypatch, seed):
+    # Use the same public collector/backend as the real dataset. This catches
+    # the old seed-1 failure (138/183 ink points left) beyond endpoint geometry.
+    monkeypatch.setenv("TASKTOL_NOMINAL_PLAN_TABLE_ROOT", str(tmp_path / "nominal_cache"))
+    monkeypatch.setenv("TASKTOL_NOMINAL_CANDIDATE_WORKERS", "1")
+    output = tmp_path / "episode_data"
+    output.mkdir()
+    config = CollectionConfig(scene=SCENE, task=WIPE_WHITEBOARD_TASK, batch_size=1,
+        output_dir=output, width=64, height=48, workers=1,
+        environment_randomization_probability=1.)
+    result = _collect_episode(config, 0, seed, 0, "Wipe the whiteboard")
     assert result["success"]
     assert result["termination_reason"] == "success"
 

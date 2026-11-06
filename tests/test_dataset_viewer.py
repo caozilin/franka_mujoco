@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import numpy as np
+import pytest
 
 from tasktol.data.viewer import DatasetCatalog, create_server
 from tasktol.data.viewer.server import dataset_display_name
@@ -117,6 +119,131 @@ def test_dataset_display_names_are_specific_and_unambiguous() -> None:
     assert dataset_display_name(
         "Blocks", "Blue block -> plate", "Place the block",
     ) == "Blue block → plate"
+
+
+def _parallel_fixture(tmp_path, subdir="benchmark_results"):
+    source = tmp_path / "legacy_source"
+    run, original = _benchmark_fixture(source)
+    root = tmp_path / subdir
+    suite = root / "parallel_run"
+    task = suite / "jobs/off/blocks_task"
+    episode = task / "0000_seed_200/attempt_0001/episode"
+    shutil.copytree(source / run / original, episode)
+    job = dict(
+        job_id="off/blocks_task/0000_seed_200",
+        config=dict(robot_uid="panda", tolerance_mode="off", maximum_steps=None),
+        task=dict(scene="Blocks", task_id="Blue block -> plate", task_name="Place the block",
+                  maximum_steps=100),
+        environment_randomization=True,
+    )
+    _write_json(suite / "plan.json", {"jobs": [job], "model": {"policy_config": "test_9000"}})
+    _write_json(suite / "suite.json", {"benchmark_version": "parallel-1.0", "status": "running"})
+    result = dict(status="complete", job_id=job["job_id"], episode_path=str(episode),
+                  result=dict(seed=200, frames=1, success=False, termination_reason="timeout"))
+    _write_json(task / "0000_seed_200/result.json", result)
+    return root, task, episode, result
+
+
+def test_default_viewer_unifies_results_without_moving_files(tmp_path):
+    _fixture(tmp_path / "datasets")
+    legacy, _ = _benchmark_fixture(tmp_path / "benchmark_results")
+    root, task, episode, _ = _parallel_fixture(tmp_path, "analysis_results")
+    before = (episode / "main_rgb.mp4").read_bytes()
+    catalog = DatasetCatalog(tmp_path / "datasets")
+    entries = catalog.list_datasets()
+    assert len(entries) == 3
+    benchmarks = {item["relative_path"]: item for item in entries if item["source_type"] == "benchmark"}
+    assert f"benchmark_results/{legacy}" in benchmarks
+    assert benchmarks[f"benchmark_results/{legacy}"]["directory_times"]["benchmark_results"] > 0
+    parallel_id = "analysis_results/parallel_run/jobs/off/blocks_task"
+    assert parallel_id in benchmarks
+    assert benchmarks[parallel_id]["directory_times"]["analysis_results/parallel_run"] > 0
+    row = benchmarks[parallel_id]["episodes"][0]
+    assert catalog.media(parallel_id, row["path"], "main_rgb.mp4", "benchmark") == episode / "main_rgb.mp4"
+    assert (episode / "main_rgb.mp4").read_bytes() == before
+    # A subsequent experiment is discovered by the same already-running catalogue.
+    _benchmark_fixture(tmp_path / "analysis_results" / "later_experiment")
+    assert len(catalog.list_datasets()) == 4
+
+
+def test_unified_benchmark_namespace_cannot_read_other_workspace_files(tmp_path):
+    (tmp_path / "datasets").mkdir()
+    (tmp_path / "secret.txt").write_text("not a rollout")
+    (tmp_path / "analysis_results").mkdir()
+    (tmp_path / "analysis_results" / "escape").symlink_to(tmp_path / "secret.txt")
+    catalog = DatasetCatalog(tmp_path / "datasets")
+    for name in ["secret.txt", "analysis_results/../secret.txt", "analysis_results/escape"]:
+        with pytest.raises(ValueError, match="escapes"):
+            catalog._resolve(name, "benchmark")
+
+
+def test_parallel_jobs_are_live_read_only_benchmark_records(tmp_path):
+    root, task, episode, result = _parallel_fixture(tmp_path)
+    catalog = DatasetCatalog(tmp_path / "missing_datasets", root)
+    entry, = catalog.list_datasets()
+    assert entry["source_type"] == "benchmark"
+    assert entry["episode_count"] == 1
+    assert entry["tolerance_mode"] == "off"
+    assert entry["episodes"][0]["success"] is False  # Valid task failure is still viewable.
+    relative = task.relative_to(root).as_posix()
+    episode_path = entry["episodes"][0]["path"]
+    before = (episode / "rollout.json").read_bytes()
+    payload = catalog.episode(relative, episode_path, "benchmark")
+    assert payload["trajectory"][0]["index"] == 0
+    assert (episode / "rollout.json").read_bytes() == before
+    assert catalog.media(relative, episode_path, "main_rgb.mp4", "benchmark") == episode / "main_rgb.mp4"
+    assert not list(root.rglob("benchmark.json"))  # No synthetic exports were written.
+    result["status"] = "failed"
+    _write_json(task / "0000_seed_200/result.json", result)
+    assert catalog.list_datasets() == []  # Re-read status; no empty menu or stale cache.
+
+
+def test_parallel_viewer_rejects_episode_paths_outside_job(tmp_path):
+    root, task, episode, result = _parallel_fixture(tmp_path)
+    result["episode_path"] = str(tmp_path / "outside")
+    _write_json(task / "0000_seed_200/result.json", result)
+    with pytest.raises(ValueError, match="escapes"):
+        DatasetCatalog(tmp_path / "missing", root).list_datasets()
+
+
+def test_parallel_viewer_does_not_publish_incomplete_attempt(tmp_path):
+    root, task, episode, result = _parallel_fixture(tmp_path)
+    (episode / "main_rgb.mp4").unlink()
+    catalog = DatasetCatalog(tmp_path / "missing", root)
+    assert catalog.list_datasets() == []
+
+
+def test_parallel_viewer_hides_preflight_until_first_committed_rollout(tmp_path):
+    root, task, episode, result = _parallel_fixture(tmp_path)
+    suite_root = task.parents[2]
+    result_path = task / "0000_seed_200/result.json"
+    result_path.unlink()
+    _write_json(suite_root / "suite.json", {
+        "benchmark_version": "parallel-1.0", "status": "planned",
+    })
+    before = (suite_root / "plan.json").read_bytes()
+    catalog = DatasetCatalog(tmp_path / "missing", root)
+    assert catalog.list_datasets() == []
+    assert (suite_root / "plan.json").read_bytes() == before
+    assert (episode / "main_rgb.mp4").is_file()
+    _write_json(suite_root / "suite.json", {
+        "benchmark_version": "parallel-1.0", "status": "running",
+    })
+    _write_json(result_path, result)
+    entry, = catalog.list_datasets()
+    assert entry["episode_count"] == 1
+
+
+def test_viewer_hides_empty_legacy_benchmark_without_deleting_it(tmp_path):
+    root = tmp_path / "benchmark_results"
+    relative, _ = _benchmark_fixture(root)
+    summary_path = root / relative / "benchmark.json"
+    summary = json.loads(summary_path.read_text())
+    summary["episodes"] = []
+    _write_json(summary_path, summary)
+    catalog = DatasetCatalog(tmp_path / "missing", root)
+    assert catalog.list_datasets() == []
+    assert json.loads(summary_path.read_text()) == summary
 
 
 def test_catalog_can_show_benchmarks_without_a_dataset_root(tmp_path) -> None:
@@ -293,6 +420,10 @@ def test_catalog_and_http_range() -> None:
             with urlopen(f"{base}/") as response:
                 html = response.read().decode("utf-8")
                 assert "TaskTol Dataset Studio" in html
+                assert 'id="toleranceFilter"' in html
+                assert '<option value="all">全部</option>' in html
+                assert '<option value="nominal">仅无容差</option>' in html
+                assert '<option value="tolerance">仅容差</option>' in html
                 assert "data-speed=\"0.5\"" in html
                 assert "actionTranslationChart" in html
                 assert "actionRotationChart" in html

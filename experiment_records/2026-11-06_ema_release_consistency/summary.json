@@ -1,0 +1,150 @@
+[
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 0,
+    "ema_weight": 0.0,
+    "frames": 166,
+    "executor_finished": true,
+    "task_success": false,
+    "termination_reason": "robot_table_collision",
+    "optimizer_rejected_frames": 0,
+    "ema_release_cost_sum": 0.0,
+    "declared_stage_rotation_masks": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "standard_metrics": {
+      "velocity_rad_s": 0.25388299343702203,
+      "acceleration_rad_s2": 0.21139166335536128,
+      "mY": 0.076566037098175,
+      "sigma_min": 1.7168973816931672
+    },
+    "frame_audit": {
+      "samples": 166,
+      "max_ema_difference_from_current_frame": 0.9746697548908375,
+      "max_tolerant_axis_ema_difference": 0.0,
+      "max_published_strict_rotation_residual_rad": 1.0951985796205987e-11,
+      "max_published_constraint_violation": 0.0
+    },
+    "elapsed_s": 8.062166117997549
+  },
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 0,
+    "ema_weight": 10.0,
+    "frames": 166,
+    "executor_finished": true,
+    "task_success": false,
+    "termination_reason": "robot_table_collision",
+    "optimizer_rejected_frames": 0,
+    "ema_release_cost_sum": 0.0003302956051631602,
+    "declared_stage_rotation_masks": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "standard_metrics": {
+      "velocity_rad_s": 0.2535929313038217,
+      "acceleration_rad_s2": 0.21033970817346684,
+      "mY": 0.07467806647350496,
+      "sigma_min": 1.6892503601810394
+    },
+    "frame_audit": {
+      "samples": 166,
+      "max_ema_difference_from_current_frame": 0.9746697548908375,
+      "max_tolerant_axis_ema_difference": 0.0,
+      "max_published_strict_rotation_residual_rad": 4.663877412873606e-10,
+      "max_published_constraint_violation": 0.0
+    },
+    "elapsed_s": 3.734496876000776
+  },
+  {
+    "task_id": "adjust_cylindrical_bottle",
+    "seed": 0,
+    "ema_weight": 0.0,
+    "frames": 190,
+    "executor_finished": true,
+    "task_success": true,
+    "termination_reason": "success",
+    "optimizer_rejected_frames": 0,
+    "ema_release_cost_sum": 0.0,
+    "declared_stage_rotation_masks": [
+      [
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "standard_metrics": {
+      "velocity_rad_s": 0.202338343845728,
+      "acceleration_rad_s2": 0.14005188906100963,
+      "mY": 0.07565382504388665,
+      "sigma_min": 1.5017811887743462
+    },
+    "frame_audit": {
+      "samples": 190,
+      "max_ema_difference_from_current_frame": 0.04636122643964108,
+      "max_tolerant_axis_ema_difference": 0.04636122643964108,
+      "max_published_strict_rotation_residual_rad": 1.5577575010730677e-11,
+      "max_published_constraint_violation": 0.0
+    },
+    "elapsed_s": 8.663088544002676
+  },
+  {
+    "task_id": "adjust_cylindrical_bottle",
+    "seed": 0,
+    "ema_weight": 10.0,
+    "frames": 190,
+    "executor_finished": true,
+    "task_success": true,
+    "termination_reason": "success",
+    "optimizer_rejected_frames": 0,
+    "ema_release_cost_sum": 1.615035311863943e-05,
+    "declared_stage_rotation_masks": [
+      [
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "standard_metrics": {
+      "velocity_rad_s": 0.2023176150353716,
+      "acceleration_rad_s2": 0.13969979555057732,
+      "mY": 0.07568912310262255,
+      "sigma_min": 1.501724510484862
+    },
+    "frame_audit": {
+      "samples": 190,
+      "max_ema_difference_from_current_frame": 0.04636122643964108,
+      "max_tolerant_axis_ema_difference": 0.04636122643964108,
+      "max_published_strict_rotation_residual_rad": 1.353779565575373e-10,
+      "max_published_constraint_violation": 0.0
+    },
+    "elapsed_s": 4.417909712999972
+  }
+]

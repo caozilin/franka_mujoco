@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_seed_pre_grid_prior import DEFAULT_OUTPUT, TASK_IDS, TASK_NAMES
 
 BUDGETS = (4, 8, 16, 32, 64, 128)

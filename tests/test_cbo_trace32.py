@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_post_then_pre_clearance import observe, search_stage
 from benchmark_stage_joint_search import candidates, read
 from benchmark_stage_tolerance_corners import initial_design

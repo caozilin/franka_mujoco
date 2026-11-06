@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_pre_post_t1_60 import (
     PROTOCOL as SOURCE_PROTOCOL, audit_search, best_row, evaluate, joint_initial_design,

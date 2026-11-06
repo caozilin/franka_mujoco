@@ -67,7 +67,7 @@ class ThreeModelLogCEI(AcquisitionFunction):
 
 
 class BoTorchJointSearch:
-    """Continuous signed PRE6+POST6, fixed full 0..30 domain, exact resume.
+    """Continuous signed PRE6+POST6 within declared 0..30 maxima, exact resume.
 
     Fits start from the same priors on every ask. Query-specific seeds are
     isolated from ambient RNG, so checkpoints need no opaque fitted GP objects.
@@ -83,11 +83,19 @@ class BoTorchJointSearch:
         return None
 
     def __init__(self, maximum, seed, history, *, state=None, fit_maxiter=100,
-                 sobol_points=1024, restarts=8, optimizer_maxiter=100):
+                 sobol_points=1024, restarts=8, optimizer_maxiter=100,
+                 clearance_m=.005, clearance_strict=False, constraint_metric='minimum_clearance_m'):
+        if not np.isfinite(clearance_m) or clearance_m < 0:
+            raise ValueError('Clearance threshold must be finite and nonnegative')
+        if constraint_metric not in ('minimum_clearance_m', 'clearance_margin_m'):
+            raise ValueError('Unknown clearance constraint metric')
+        self.constraint_metric = constraint_metric
+        self.clearance_m = float(clearance_m)
+        self.clearance_strict = bool(clearance_strict)
         self.maximum = np.asarray(maximum, float)
-        if (self.maximum.shape != (12,) or not np.isin(self.maximum, [0., 30.]).all()
-                or not np.any(self.maximum)):
-            raise ValueError('Require nonempty declared 12D 0/30 domain')
+        if (self.maximum.shape != (12,) or not np.isfinite(self.maximum).all()
+                or np.any(self.maximum < 0) or np.any(self.maximum > 30) or not np.any(self.maximum)):
+            raise ValueError('Require nonempty finite declared 12D maxima within 0..30 degrees')
         if (fit_maxiter < 1 or optimizer_maxiter < 1 or sobol_points < 2
                 or sobol_points & (sobol_points-1) or not 1 <= restarts <= sobol_points):
             raise ValueError('Invalid fit/acquisition budget')
@@ -96,7 +104,7 @@ class BoTorchJointSearch:
         self.configuration = dict(version=1, maximum=self.maximum.tolist(), seed=self.seed,
             fit_maxiter=int(fit_maxiter), sobol_points=int(sobol_points), restarts=int(restarts),
             optimizer_maxiter=int(optimizer_maxiter), duplicate_unit_tolerance=1e-8,
-            clearance_m=.005, dtype='float64', device='cpu',
+            clearance_m=self.clearance_m, dtype='float64', device='cpu',
             kernel=self.kernel_description,
             regressors='exact GP MAP; fixed standardized observation variance 1e-6',
             solver='Bernoulli probit variational GP; all fixed inducing locations; ELBO MAP',
@@ -104,16 +112,20 @@ class BoTorchJointSearch:
             fit_start=self.fit_description,
             botorch_version=__import__('botorch').__version__,
             gpytorch_version=__import__('gpytorch').__version__, torch_version=torch.__version__)
+        if self.constraint_metric != 'minimum_clearance_m':
+            self.configuration['constraint_metric'] = self.constraint_metric
+        if self.clearance_strict:
+            self.configuration['clearance_comparison'] = '>'
         initial = [dict(deepcopy(r), index=i, query_index=i) for i, r in enumerate(history)]
         if not initial:
             raise ValueError('Need at least one initial observation')
         self._validate_rows(initial)
         qualified = [r['velocity_rad_s'] for r in initial if r['success']]
-        distances = [r['minimum_clearance_m']*1000 for r in initial if r['trajectory_complete']]
+        distances = [r[self.constraint_metric]*1000 for r in initial if r['trajectory_complete']]
         vstd = float(np.std(qualified)) if qualified else 0.
         anchor = dict(velocity_offset=float(np.mean(qualified)) if qualified else 0.,
             velocity_scale=vstd if vstd > 1e-12 else 1.,
-            clearance_offset_mm=float(np.mean(distances)) if distances else 5.,
+            clearance_offset_mm=float(np.mean(distances)) if distances else 1000*self.clearance_m,
             clearance_scale_mm=max(float(np.std(distances)) if distances else 0., 1.))
         self.state = deepcopy(state) if state is not None else dict(
             configuration=deepcopy(self.configuration), observations=initial,
@@ -146,19 +158,24 @@ class BoTorchJointSearch:
             if r['solver_pass'] is not complete:
                 raise ValueError('Solver label must mean complete admissible kinematics')
             if complete:
-                v, c = r['observed_velocity_rad_s'], r['minimum_clearance_m']
+                v, c = r['observed_velocity_rad_s'], r.get(self.constraint_metric)
+                if self.constraint_metric != 'minimum_clearance_m' and (r.get('minimum_clearance_m') is None
+                        or not np.isfinite(r['minimum_clearance_m'])):
+                    raise ValueError('Relative feedback must retain finite absolute clearance')
+                qualifies = (c is not None and (c > self.clearance_m
+                    if self.clearance_strict else c >= self.clearance_m))
                 if (v is None or c is None or not np.isfinite([v, c]).all() or v < 0
-                        or r['other_pass'] is not True or r['success'] != (c >= .005)
-                        or r['velocity_rad_s'] != (v if c >= .005 else None)):
+                        or r['other_pass'] is not True or r['success'] != qualifies
+                        or r['velocity_rad_s'] != (v if qualifies else None)):
                     raise ValueError('Invalid complete objective/clearance feedback')
             elif (r['success'] or any(r.get(k) is not None for k in (
-                    'observed_velocity_rad_s', 'minimum_clearance_m', 'velocity_rad_s'))):
+                    'observed_velocity_rad_s', 'minimum_clearance_m', 'clearance_margin_m', 'velocity_rad_s'))):
                 raise ValueError('Do not fabricate incomplete objective/clearance')
         if len(set(map(tuple, points))) != len(points):
             raise ValueError('Duplicate physical observations')
 
     def _unit(self, rows):
-        return torch.tensor(np.asarray([self.coordinates(r) for r in rows])[:, self.active]/30., dtype=torch.double)
+        return torch.tensor(np.asarray([self.coordinates(r) for r in rows])[:, self.active]/self.maximum[self.active], dtype=torch.double)
 
     def _fit(self):
         rows = self.state['observations']
@@ -187,7 +204,7 @@ class BoTorchJointSearch:
             gp.eval()
             return gp
         objective = regression([(r['observed_velocity_rad_s']-anchor['velocity_offset'])/anchor['velocity_scale'] for r in complete], 'objective')
-        clearance = regression([(r['minimum_clearance_m']*1000-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm'] for r in complete], 'clearance')
+        clearance = regression([(r[self.constraint_metric]*1000-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm'] for r in complete], 'clearance')
         x = self._unit(rows)
         y = torch.tensor([float(r['solver_pass']) for r in rows], dtype=torch.double).unsqueeze(-1)
         solver = SingleTaskVariationalGP(x, y, likelihood=BernoulliLikelihood(),
@@ -197,7 +214,7 @@ class BoTorchJointSearch:
         solver.eval()
         feasible = [r['velocity_rad_s'] for r in rows if r['success']]
         target = (min(feasible)-anchor['velocity_offset'])/anchor['velocity_scale'] if feasible else None
-        threshold = (5.-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
+        threshold = (1000*self.clearance_m-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
         self.models = dict(objective=objective, solver=solver, clearance=clearance)
         return ThreeModelLogCEI(objective, solver, clearance, target, threshold)
 
@@ -241,7 +258,7 @@ class BoTorchJointSearch:
                 raise FloatingPointError('Nonfinite acquisition after optimization')
             chosen = int(scores.argmax())
             caps = np.zeros(12)
-            caps[self.active] = pool[chosen].numpy()*30.
+            caps[self.active] = pool[chosen].numpy()*self.maximum[self.active]
             self.pending = caps.tolist()
             self.last_timing = dict(fit_seconds=fit_seconds, acquisition_seconds=time.monotonic()-start)
             complete = [r['index'] for r in self.state['observations'] if r['trajectory_complete']]

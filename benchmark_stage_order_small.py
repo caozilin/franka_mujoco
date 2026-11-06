@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import SpearmintGridSearch, environment_manifest, pack, stable_seed, unpack
 from benchmark_post_then_pre_clearance import best_observation, immutable_json, observe, probe_design

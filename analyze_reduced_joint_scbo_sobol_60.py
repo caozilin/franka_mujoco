@@ -8,7 +8,7 @@ from statistics import mean, median
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_joint_pre_post_t1_60 import best_row
 from benchmark_paper_cbo import unpack
 from benchmark_reduced_joint_init_t1_60 import gain_summary, speed_gain, time_totals

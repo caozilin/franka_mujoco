@@ -18,7 +18,7 @@ import time
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from analyze_paper_cbo import score_run
 from benchmark_custom_layout_pre_grid import run_trial
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV

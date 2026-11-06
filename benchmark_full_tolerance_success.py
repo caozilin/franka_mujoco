@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV, _run_condition
 from tasktol.control.ipopt import IpoptSettings
 from tasktol.control.task_space.objective import ObjectiveSettings

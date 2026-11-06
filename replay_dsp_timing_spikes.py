@@ -10,7 +10,7 @@ import argparse
 from copy import deepcopy
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_botorch_joint import verify_context
 from benchmark_paper_cbo import stable_seed
 from benchmark_stage_joint_search import digest, read, sha

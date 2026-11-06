@@ -15,7 +15,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_difficult_post_cbo import query_counts
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest, pack, stable_seed, unpack

@@ -1,0 +1,112 @@
+{
+  "l1": {
+    "count": 360,
+    "mean_squared_deg2": 76.28131565384875,
+    "sum_squared_deg2": 27461.27363538555
+  },
+  "l1_multi": {
+    "count": 360,
+    "mean_squared_deg2": 76.52195385323975,
+    "sum_squared_deg2": 27547.903387166312
+  },
+  "squared_l2": {
+    "count": 360,
+    "mean_squared_deg2": 74.44571527780693,
+    "sum_squared_deg2": 26800.45750001049
+  },
+  "fixed_ray": {
+    "count": 345,
+    "mean_squared_deg2": 57.43526139758845,
+    "sum_squared_deg2": 19815.165182168017
+  },
+  "old_euler": {
+    "count": 419,
+    "mean_squared_deg2": 106.46521576373507,
+    "sum_squared_deg2": 44608.92540500499
+  },
+  "paired_l1_l2": {
+    "count": 360,
+    "old_sum": 27461.27363538555,
+    "new_sum": 26800.45750001049,
+    "worse_over_1e_minus5_deg2": 0
+  },
+  "reference_max_gap_deg2": 2.4910867451393517e-07,
+  "paired_l1": {
+    "count": 360,
+    "comparator_sum_deg2": 27461.27363538555,
+    "squared_sum_deg2": 26800.45750001049
+  },
+  "paired_l1_multi": {
+    "count": 360,
+    "comparator_sum_deg2": 27547.903387166312,
+    "squared_sum_deg2": 26800.45750001049
+  },
+  "paired_fixed_ray": {
+    "count": 345,
+    "comparator_sum_deg2": 19815.165182168017,
+    "squared_sum_deg2": 19724.927903895135
+  },
+  "paired_old_euler": {
+    "count": 345,
+    "comparator_sum_deg2": 31673.063017036766,
+    "squared_sum_deg2": 23306.269628001515
+  },
+  "random": {
+    "states": 320,
+    "comparisons": {
+      "l1": {
+        "count": 261,
+        "comparator_sum_deg2": 22167.981848862848,
+        "squared_sum_deg2": 21539.107206245473,
+        "new_materially_worse": 0
+      },
+      "l1_multi": {
+        "count": 261,
+        "comparator_sum_deg2": 22254.285406410236,
+        "squared_sum_deg2": 21539.107206245473,
+        "new_materially_worse": 0
+      },
+      "fixed_ray": {
+        "count": 246,
+        "comparator_sum_deg2": 14545.181098239844,
+        "squared_sum_deg2": 14463.57761013012,
+        "new_materially_worse": 0
+      },
+      "old_euler": {
+        "count": 246,
+        "comparator_sum_deg2": 24213.044033736107,
+        "squared_sum_deg2": 18044.9193342365,
+        "new_materially_worse": 0
+      }
+    }
+  },
+  "closed_loop": {
+    "states": 99,
+    "comparisons": {
+      "l1": {
+        "count": 99,
+        "comparator_sum_deg2": 5293.291786522703,
+        "squared_sum_deg2": 5261.3502937650155,
+        "new_materially_worse": 0
+      },
+      "l1_multi": {
+        "count": 99,
+        "comparator_sum_deg2": 5293.6179807560775,
+        "squared_sum_deg2": 5261.3502937650155,
+        "new_materially_worse": 0
+      },
+      "fixed_ray": {
+        "count": 99,
+        "comparator_sum_deg2": 5269.984083928171,
+        "squared_sum_deg2": 5261.3502937650155,
+        "new_materially_worse": 0
+      },
+      "old_euler": {
+        "count": 99,
+        "comparator_sum_deg2": 7460.018983300654,
+        "squared_sum_deg2": 5261.3502937650155,
+        "new_materially_worse": 0
+      }
+    }
+  }
+}

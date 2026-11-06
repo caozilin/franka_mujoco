@@ -1,7 +1,7 @@
 """Verify budget pairing, source prefixes, complete feedback and fixed ceilings."""
 from pathlib import Path
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import unpack
 from benchmark_search_space_budget import OUTPUT, optimum_and_initial, reached
 from benchmark_stage_joint_search import read, sha

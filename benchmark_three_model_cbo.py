@@ -15,7 +15,7 @@ import time
 import numpy as np
 from scipy.stats import norm
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_paper_cbo import environment_manifest, load_author, pack, stable_seed, unpack
 from benchmark_paper_cbo_ablation import feasible_target_ei, validate_outcome

@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import unpack
 from benchmark_stage_joint_search import read
 from benchmark_three_model_cbo import OUTPUT, summarize

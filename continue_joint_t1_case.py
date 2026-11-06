@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import time
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_geometry_metric_diagnostics import _THREAD_ENV
 from benchmark_joint_t1_small import run_arm
 from benchmark_paper_cbo import unpack

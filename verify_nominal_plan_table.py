@@ -3,7 +3,7 @@ import statistics
 import time
 from unittest.mock import patch
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_nominal_plan_table import OUTPUT, make_spec, read, seed_job
 from tasktol.counterfactual.runner import _setup_trial
 

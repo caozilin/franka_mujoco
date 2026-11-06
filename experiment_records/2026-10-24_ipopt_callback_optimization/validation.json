@@ -1,0 +1,22 @@
+{
+  "runs": [
+    {
+      "file": "pytest.xml",
+      "passed": 283,
+      "failed": 0,
+      "seconds": 113.907,
+      "test_modules": 21
+    },
+    {
+      "file": "callback_tests.xml",
+      "passed": 20,
+      "failed": 0,
+      "seconds": 2.576,
+      "test_modules": 1
+    }
+  ],
+  "compileall": "passed",
+  "whitespace_check": "passed",
+  "data_verification": "passed; see verification.json",
+  "dependency_changes": false
+}

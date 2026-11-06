@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_paper_cbo import SpearmintGridSearch, pack, unpack
 from benchmark_stage_joint_search import candidates, bo_one, read, read_oracle
 from prepare_spearmint_reference import DEFAULT_CACHE

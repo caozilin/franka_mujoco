@@ -1,0 +1,26 @@
+{
+  "tasks": [
+    "adjust_cylindrical_bottle",
+    "adjust_rectangular_bottle"
+  ],
+  "seeds": [
+    0,
+    1
+  ],
+  "objective": "delta_q_squared_ema_release",
+  "ema_weight": 0.0,
+  "horizon": 1,
+  "tolerance_conditions": [
+    "release_30deg"
+  ],
+  "randomization": false,
+  "tolerance_frame_mode": "realtime_nominal",
+  "physics_digest": false,
+  "backend": "PresetSimulationBackend via maintained _run_condition",
+  "source_sha256": {
+    "tasktol/control/task_space/kinematics.py": "e831fe05f99a221457d6979239843666eab48a6803e8d15d6910a885ae3b570d",
+    "tasktol/control/ipopt/controller.py": "745674943e362af7dddbdd0cdf6d5b23655db1c2dbf9ff1ee917ae6fd89c8177",
+    "tasktol/control/task_space/objective.py": "375232d679ef02d5a96103878a60df21f417e2350840088184d3614e3dda8859",
+    "benchmark_geometry_metric_diagnostics.py": "ebe9f2c101ae1b439f75309127c3a725614a8938f774660bee1dc95ac9db15be"
+  }
+}

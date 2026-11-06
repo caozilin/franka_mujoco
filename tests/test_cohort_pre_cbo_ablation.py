@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from benchmark_cohort_pre_cbo_ablation import (
     ARMS, LEGACY_SELF_COLLISION_CODE, audit_case, request_shutdown,
     resume_self_collision_manifest, run_arm, run_case,

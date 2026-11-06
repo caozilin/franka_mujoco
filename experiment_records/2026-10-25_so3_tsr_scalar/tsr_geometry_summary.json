@@ -1,0 +1,90 @@
+{
+  "joint": {
+    "states": 3600,
+    "usable": 3597,
+    "statuses": {
+      "latest_compatible": 2044,
+      "expanded_analytic": 551,
+      "semantic_set_empty": 3,
+      "expanded_verified_local": 1002
+    },
+    "timing_by_dimension": [
+      {
+        "dimension": 0,
+        "mean": 0.22648895322668572,
+        "p95": 0.2983651507747708,
+        "p99": 0.3649833594317897,
+        "maximum": 1.7265069982386194
+      },
+      {
+        "dimension": 1,
+        "mean": 0.2999496393803619,
+        "p95": 0.3920215505786473,
+        "p99": 0.4911163088763714,
+        "maximum": 2.0704359994851984
+      },
+      {
+        "dimension": 2,
+        "mean": 1.5644083755560805,
+        "p95": 5.031778350530657,
+        "p99": 8.694677709718235,
+        "maximum": 25.21060399885755
+      },
+      {
+        "dimension": 3,
+        "mean": 1.8877446932957456,
+        "p95": 4.753457501828961,
+        "p99": 7.088225790066641,
+        "maximum": 10.410512000817107
+      }
+    ]
+  },
+  "tsr_scalar": {
+    "states": 3600,
+    "usable": 3594,
+    "statuses": {
+      "latest_compatible": 2044,
+      "expanded_tsr_scalar": 1550,
+      "semantic_set_empty": 3,
+      "scalar_path_unresolved": 3
+    },
+    "timing_by_dimension": [
+      {
+        "dimension": 0,
+        "mean": 0.21556576888542622,
+        "p95": 0.28541209994727973,
+        "p99": 0.3339222203067038,
+        "maximum": 0.47079200157895684
+      },
+      {
+        "dimension": 1,
+        "mean": 0.7043239466212172,
+        "p95": 1.4781875011976808,
+        "p99": 1.6970852893427943,
+        "maximum": 2.0891519998258445
+      },
+      {
+        "dimension": 2,
+        "mean": 1.0209847933260283,
+        "p95": 2.1059070488263383,
+        "p99": 2.364556112079299,
+        "maximum": 3.3379740016243886
+      },
+      {
+        "dimension": 3,
+        "mean": 1.2292937554836196,
+        "p95": 2.7605018003669097,
+        "p99": 3.3147591490705963,
+        "maximum": 4.821807000553235
+      }
+    ]
+  },
+  "paired": {
+    "count": 3594,
+    "joint_squared_deg2": 364048.12797284796,
+    "scalar_squared_deg2": 365320.64770313934,
+    "scalar_materially_worse": 707,
+    "scalar_materially_better": 0,
+    "compatible_disagreements": 0
+  }
+}

@@ -21,7 +21,7 @@ import time
 
 import numpy as np
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 from prepare_spearmint_reference import COMMIT, DEFAULT_CACHE
 
 DEFAULT_OUTPUT = Path("analysis_results/paper_cbo_20261008")

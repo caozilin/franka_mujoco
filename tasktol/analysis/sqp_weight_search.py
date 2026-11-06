@@ -577,8 +577,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         for scene, task, path in missing:
             lines.extend((
                 f"  - {scene}/{task}: {path}",
-                "    uv run python annotate_tolerance.py "
-                f"--scene {scene} --task {task} --robot {args.robot}",
+                "    This historical analysis requires archived tolerance_annotation.json. "
+                "Current labeling uses label_franka_nominal_dsp.py --extra 16.",
             ))
         message = "\n".join(lines)
         if not args.skip_missing_annotations:

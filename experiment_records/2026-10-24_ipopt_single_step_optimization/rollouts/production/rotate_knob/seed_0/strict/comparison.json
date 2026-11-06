@@ -1,0 +1,73 @@
+{
+  "task_id": "rotate_knob",
+  "seed": 0,
+  "condition": "strict",
+  "budget": "production",
+  "folder": "experiment_records/2026-10-24_ipopt_single_step_optimization/rollouts/production/rotate_knob/seed_0/strict",
+  "errors": [
+    null,
+    null
+  ],
+  "same_initial_state": true,
+  "same_success": true,
+  "same_multirate_metrics": true,
+  "same_task_evaluation": true,
+  "same_physics_digest": true,
+  "physics_steps": [
+    11100,
+    11100
+  ],
+  "success": [
+    true,
+    true
+  ],
+  "frames": [
+    111,
+    111
+  ],
+  "same_statuses": true,
+  "same_phases": true,
+  "executor_finished": [
+    true,
+    true
+  ],
+  "rejected": [
+    0,
+    0
+  ],
+  "controller_p50_ms": [
+    4.990561,
+    3.075483
+  ],
+  "controller_p95_ms": [
+    7.9820020000000005,
+    4.183146
+  ],
+  "speedup_p50": 1.6226917853228255,
+  "ema_positive_cost_frames": [
+    0,
+    0
+  ],
+  "ema_scalar_fraction": [
+    0.0,
+    0.0
+  ],
+  "max_absolute_difference": {
+    "q_command": 0.0,
+    "q_measured": 0.0,
+    "dq_measured": 0.0,
+    "ee_position": 0.0,
+    "ee_rotation_vector": 0.0,
+    "nominal_position": 0.0,
+    "nominal_rotation_vector": 0.0,
+    "actions": 0.0,
+    "cost": 0.0,
+    "iterations": 0.0,
+    "publishable": 0.0,
+    "position_residual": 0.0,
+    "rotation_residual": 0.0,
+    "constraint_violation": 0.0,
+    "ema": 0.0,
+    "release": 0.0
+  }
+}

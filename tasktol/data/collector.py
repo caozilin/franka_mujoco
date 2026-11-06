@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import json
 import math
 import multiprocessing
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -29,11 +30,6 @@ from ..config import (
     DEFAULT_MAX_GRIPPER_FORCE,
     GRIPPER_TRAVEL_TIME,
     TELEOP_DT,
-)
-from ..tasks.phases import (
-    ManipulationPhase,
-    PhaseClassifier,
-    scripted_manipulation_phase,
 )
 from ..control.pose import TargetPose
 from ..control.joint_tracker import (
@@ -62,7 +58,12 @@ from ..tasks.catalog import (
     pot_lid_task_variant_index,
 )
 from ..tasks.planning.presets import PresetTaskExecutor
-from ..tolerance.runtime import advance_reference_pose
+from ..tolerance.runtime import advance_reference_pose, rebase_rotation_subtask, solve_stage_relative_target
+from ..tolerance.context import resolve_planned_subtask_tolerances
+from ..tolerance.release_state import RotationReleaseState
+from ..tolerance.state import RotationalToleranceState
+from ..tolerance.metrics import StageRotationReleaseRecorder
+from ..tasks.phases import ManipulationPhase
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import (
     DATASET_JOINT_STATE_DIMENSION,
@@ -104,6 +105,11 @@ _DATASET_SQP_SETTINGS = IpoptSettings(
 )
 
 
+def _initialize_collection_worker() -> None:
+    """Parallelize episodes, not both episodes and nominal candidates."""
+    os.environ["TASKTOL_NOMINAL_CANDIDATE_WORKERS"] = "1"
+
+
 OPENPI_IMAGE_WIDTH = 224
 OPENPI_IMAGE_HEIGHT = 224
 _OPEN_POT_LID_SCENES = {
@@ -130,8 +136,9 @@ def _progress_bar(current: int, total: int, width: int = 22) -> str:
 class _CollectionProgress:
     """One-line batch and current-plan progress for PowerShell terminals."""
 
-    def __init__(self, episode_total: int) -> None:
+    def __init__(self, episode_total: int, *, enabled: bool = True) -> None:
         self.episode_total = episode_total
+        self.enabled = enabled
         self._last_width = 0
 
     def update(
@@ -143,6 +150,8 @@ class _CollectionProgress:
         plan_current: int,
         plan_total: int,
     ) -> None:
+        if not self.enabled:
+            return
         line = (
             f"Batch {_progress_bar(episode_completed, self.episode_total)}  "
             f"Episode {episode_number}/{self.episode_total} seed={seed}  "
@@ -175,6 +184,12 @@ class CollectionConfig:
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
     variant_indices: tuple[int, ...] | None = None
+    # None preserves the historical -1 + random seed selection. An integer
+    # selects consecutive nonnegative seeds, including retry candidates.
+    sequential_seed_start: int | None = None
+    # Per-semantic-subtask [PRE, POST][Rx-,Rx+,Ry-,Ry+,Rz-,Rz+] radians.
+    # None keeps the nominal collector byte-for-byte on its existing branch.
+    subtask_rotation_tolerance_rad: tuple | None = None
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
@@ -218,6 +233,10 @@ class CollectionConfig:
             raise ValueError("maximum_attempts must be at least batch_size")
         if self.workers <= 0:
             raise ValueError("workers must be positive")
+        if self.sequential_seed_start is not None and (
+            type(self.sequential_seed_start) is not int or self.sequential_seed_start < 0
+        ):
+            raise ValueError("sequential_seed_start must be a nonnegative integer")
         if not 0.0 <= self.environment_randomization_probability <= 1.0:
             raise ValueError("environment_randomization_probability must be in [0, 1]")
         if not 0.0 <= self.placement_difficulty <= 1.0:
@@ -229,6 +248,39 @@ class CollectionConfig:
             if not indices or any(index < 0 for index in indices):
                 raise ValueError("variant_indices must contain non-negative indices")
             object.__setattr__(self, "variant_indices", indices)
+        if self.subtask_rotation_tolerance_rad is not None:
+            caps = np.asarray(self.subtask_rotation_tolerance_rad, dtype=float)
+            if (caps.ndim != 3 or caps.shape[1:] != (2, 6) or not len(caps)
+                    or not np.isfinite(caps).all() or np.any(caps < 0)
+                    or np.any(caps > np.radians(30.) + 1e-12)):
+                raise ValueError('Tolerance requires finite [subtask,2,6] bounds in [0,30] degrees')
+            object.__setattr__(self, 'subtask_rotation_tolerance_rad',
+                tuple(tuple(tuple(float(v) for v in stage) for stage in box) for box in caps))
+
+
+def _activate_collection_tolerance(tolerance, release_state, phase, subtask_index,
+        descriptor, caps, target, accepted_rotation, *, subtask_changed):
+    """Configure existing canonical control state; no solve or physics loop."""
+    key = (phase.key, int(subtask_index))
+    if subtask_changed:
+        rebase_rotation_subtask(target, tolerance, release_state,
+            stage_key=key, accepted_rotation=accepted_rotation)
+    else:
+        release_state.begin_stage(key, optimized_rotation=accepted_rotation,
+                                  nominal_rotation=target.rotation)
+    if phase in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+        index = int(phase is ManipulationPhase.POSTGRASP)
+        stage = descriptor.pregrasp if index == 0 else descriptor.postgrasp
+        negative, positive = np.asarray(caps[index])[0::2], np.asarray(caps[index])[1::2]
+        tolerance.configure_stage(int(phase), stage.target_rotation, stage.tolerance_frame,
+            .5*(negative+positive), negative_limits=negative, positive_limits=positive,
+            stage_key=key)
+        # Zero bounds do not change an authored FlatRange axis to Specific.
+        # Match the search/UI task semantics even for a collapsed interval.
+        tolerance.ranged = stage.ranged_axes.copy()
+    else:
+        tolerance.active_stage = int(phase)
+        tolerance.ranged[:] = False
 
 
 def _json_array(value: np.ndarray) -> list[Any]:
@@ -321,6 +373,62 @@ def _next_episode_indices(
             result.append(candidate)
         candidate += 1
     return result
+
+
+def _recover_sequential_collection(config, episodes, failures):
+    """Recover finished attempts; preserve partial files and retry their seed."""
+    root = config.output_dir
+    known = {item["path"] for item in episodes}
+    failures = list(failures)
+    known_failures = {item["path"] for item in failures}
+    for receipt in sorted(root.glob("failed_episodes/attempt_*/attempt_summary.json")):
+        item = json.loads(receipt.read_text(encoding="utf-8"))
+        if item["path"] not in known_failures:
+            failures.append(item)
+            known_failures.add(item["path"])
+    episodes = list(episodes)
+    for directory in sorted(root.glob("episode_*_seed_*")):
+        if not directory.is_dir():
+            continue
+        if directory.name in known:
+            continue
+        trajectory = directory / "trajectory.json"
+        item = None
+        try:
+            if trajectory.is_file():
+                payload = json.loads(trajectory.read_text(encoding="utf-8"))
+                episode = payload["episode"]
+                if episode["result"]["success"]:
+                    episodes.append(_episode_summary_from_directory(directory))
+                    continue
+                item = dict(episode_index=episode["episode_index"], seed=episode["seed"],
+                    path=directory.name, frames=episode["frame_count"], success=False,
+                    termination_reason=episode["result"]["termination_reason"])
+            elif (directory / "failure.json").is_file():
+                item = json.loads((directory / "failure.json").read_text(encoding="utf-8"))
+                item.update(path=directory.name, frames=0, success=False)
+        except (json.JSONDecodeError, KeyError, ValueError, RuntimeError):
+            # A kill may interrupt trajectory serialization or video closing.
+            # Incomplete results must be retried rather than labelled failed.
+            item = None
+        if item is not None:
+            archived = _archive_failed_episode(root, item, len(failures))
+            failures.append(archived)
+            continue
+        # Incomplete recordings are not evidence of task failure. Keep all
+        # partial artifacts, then allow the same seed to be submitted again.
+        parent = root / "interrupted_episodes"
+        parent.mkdir(exist_ok=True)
+        destination = parent / directory.name
+        suffix = 0
+        while destination.exists():
+            suffix += 1
+            destination = parent / f"{directory.name}.interrupted_{suffix}"
+        shutil.move(str(directory), str(destination))
+    indices = [int(item["episode_index"]) for item in episodes]
+    if len(indices) != len(set(indices)):
+        raise RuntimeError("Cannot recover dataset with duplicate episode indices")
+    return sorted(episodes, key=lambda e: e["episode_index"]), failures
 
 
 def _layout_json(layout: Any) -> dict[str, Any]:
@@ -512,8 +620,11 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         "collection": {
             "maximum_frames_per_episode": config.maximum_frames,
             "minimum_object_clearance_m": config.object_clearance_m,
-            "nominal_seed": -1,
-            "random_seed_type": "unique unsigned 32-bit integer",
+            "nominal_seed": -1 if config.sequential_seed_start is None else None,
+            "random_seed_type": ("unique unsigned 32-bit integer"
+                if config.sequential_seed_start is None else "consecutive nonnegative integers"),
+            **({"sequential_seed_start": config.sequential_seed_start}
+               if config.sequential_seed_start is not None else {}),
             "environment_randomization_probability": (
                 config.environment_randomization_probability
             ),
@@ -614,10 +725,13 @@ def _archive_failed_episode(
     )
     if destination.exists():
         raise FileExistsError(f"Failure archive already exists: {destination}")
-    shutil.move(str(source), str(destination))
     archived = dict(episode)
     archived["attempt_index"] = int(attempt_index)
     archived["path"] = destination.relative_to(root).as_posix()
+    # Persist the receipt before the rename, so interruption cannot leave an
+    # archived failure that has neither a manifest entry nor a receipt.
+    _atomic_write_json(source / "attempt_summary.json", archived)
+    shutil.move(str(source), str(destination))
     return archived
 
 
@@ -766,10 +880,11 @@ def _collect_episode(
     simulation_backend.settle(_PRE_RECORD_SETTLE_TIME_S)
 
     executor = PresetTaskExecutor(model, handles)
-    phase_classifier = PhaseClassifier(model, handles)
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
-    executor.start(config.task, config.scene, data, position, rotation, episode_seed=seed)
+    executor.start(config.task, config.scene, data, position, rotation,
+        episode_seed=seed,
+        domain_randomization_enabled=seed_routing.environment_seed != -1)
     # A long task may legitimately contain several complete pick-place cycles.
     # Never truncate a generated expert plan merely because the legacy
     # single-cycle default frame budget is shorter than that plan.
@@ -790,16 +905,33 @@ def _collect_episode(
     )
     active_dofs = np.ones(6, dtype=bool)
     joint_command = data.qpos[handles.qpos_ids].copy()
+    tolerance = release_state = rotation_release = None
+    tolerance_caps = config.subtask_rotation_tolerance_rad
+    active_tolerance_key = None
+    successor_replans = []
+    resolved_tolerance = None
+    if tolerance_caps is not None:
+        resolved_tolerance = resolve_planned_subtask_tolerances(model, executor.frames,
+            scene=config.scene, task=config.task, subtask_index_offset=0)[0]
+        first = resolved_tolerance.pregrasp
+        tolerance = RotationalToleranceState(target=first.target_rotation,
+            frame=first.tolerance_frame,
+            negative_limits=np.asarray(tolerance_caps[0][0])[0::2],
+            positive_limits=np.asarray(tolerance_caps[0][0])[1::2])
+        release_state = RotationReleaseState(rotation_for_joint=lambda q:
+            ik.kinematics.evaluate(q, include_manipulability=False,
+                                  include_link_points=False).rotation)
+        rotation_release = StageRotationReleaseRecorder(len(tolerance_caps))
     joint_tracker = JointReferenceTracker(controller_handles.spec.arm_dof)
     gripper_ctrl = spec.gripper_open_ctrl
     gripper_closed = False
-    scripted_phase = ManipulationPhase.PREGRASP
     gripper_speed = abs(spec.gripper_open_ctrl - spec.gripper_closed_ctrl) / GRIPPER_TRAVEL_TIME
     physics_steps = max(1, int(round(TELEOP_DT / float(model.opt.timestep))))
     frames: list[dict[str, Any]] = []
     previous_source_frame: dict[str, Any] | None = None
     source_frame_count = 0
     timed_out = False
+    tolerance_solver_failed = False
 
     # Initial open-gripper dwell belongs to simulator preparation, not to the
     # demonstration. Start JSON and both videos at the first moving command.
@@ -837,20 +969,36 @@ def _collect_episode(
                 planned_action = first_action
             else:
                 if executor.needs_subtask_plan:
+                    if release_state is not None:
+                        # Plan from the accepted released orientation, not
+                        # the old strict trajectory's endpoint. Actions for
+                        # this successor are still the new nominal actions.
+                        accepted = release_state.accepted_rotation.copy()
+                        rebase_rotation_subtask(
+                            target, tolerance, release_state,
+                            stage_key=('pregrasp', executor.subtask_index + 1),
+                            accepted_rotation=accepted,
+                        )
                     executor.plan_next_subtask(
                         data, target.position, target.rotation,
                     )
+                    if release_state is not None:
+                        resolved_tolerance = resolve_planned_subtask_tolerances(model, executor.frames,
+                            scene=config.scene, task=config.task,
+                            subtask_index_offset=executor.subtask_index)[0]
+                        successor_replans.append(dict(subtask_index=executor.subtask_index,
+                            entry_nominal_position_m=target.position.tolist(),
+                            accepted_entry_rotation=accepted.tolist(),
+                            initial_frames=len(executor.frames)))
                 planned_action = (
                     executor.trajectory_action()
                     if executor.active else None
                 )
             if planned_action is not None:
                 action = planned_action.value.copy()
-                target.position, target.rotation = advance_reference_pose(
-                    target.position,
-                    target.rotation,
-                    action,
-                )
+                if tolerance is None:
+                    target.position, target.rotation = advance_reference_pose(
+                        target.position, target.rotation, action)
                 gripper_closed = planned_action.gripper_closed
             else:
                 action = np.array((
@@ -860,23 +1008,34 @@ def _collect_episode(
             if frame_index == 0 and np.linalg.norm(action[:6]) <= 1e-12:
                 raise RuntimeError("The first recorded frame must contain Cartesian action")
 
-            joint_target, diagnostics = ik.solve(
-                data, target, active_dofs,
+            phase_observation = simulation_backend.observe_manipulation_phase(
+                gripper_closed, preset_subtask_index=executor.subtask_index,
             )
-            scripted_phase = scripted_manipulation_phase(
-                "" if planned_action is None else planned_action.phase,
-                gripper_closed,
-                scripted_phase,
-                has_future_grasp=any(
-                    future.gripper_closed
-                    for future in executor.actions[executor.index:]
-                ),
-            )
-            phase_observation = phase_classifier.update_from_data(
-                data,
-                gripper_closed,
-                phase_override=scripted_phase,
-            )
+            if tolerance is None:
+                joint_target, diagnostics = ik.solve(data, target, active_dofs)
+            else:
+                phase_key = (phase_observation.phase.key, phase_observation.subtask_index)
+                if phase_key != active_tolerance_key:
+                    semantic_index = min(phase_observation.subtask_index, len(tolerance_caps)-1)
+                    accepted = (release_state.accepted_rotation.copy() if active_tolerance_key is not None
+                                else release_state.rotation_for_joint(joint_command))
+                    _activate_collection_tolerance(tolerance, release_state, phase_observation.phase,
+                        phase_observation.subtask_index, resolved_tolerance,
+                        tolerance_caps[semantic_index], target, accepted,
+                        subtask_changed=(active_tolerance_key is not None
+                                         and active_tolerance_key[1] != phase_key[1]))
+                    active_tolerance_key = phase_key
+                target.position, target.rotation = advance_reference_pose(
+                    target.position, target.rotation, action, tolerance=tolerance, dt=TELEOP_DT)
+                joint_target, diagnostics, _, _, release_step = solve_stage_relative_target(
+                    ik, data, target, tolerance, release_state, active_dofs)
+                tolerance_solver_failed = (not diagnostics.feasible
+                    or not np.isfinite(joint_target).all() or not np.isfinite(diagnostics.cost))
+                if diagnostics.feasible and phase_observation.phase in (
+                        ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+                    rotation_release.sample(min(phase_observation.subtask_index, len(tolerance_caps)-1),
+                        phase_observation.phase.key,
+                        release_state.accepted_rotation @ release_step.stage_reference_rotation().T)
             phase = phase_observation.phase.key
             nominal_rotvec = continuous_rotation_vector(
                 target.rotation, previous_nominal_rotvec,
@@ -887,7 +1046,7 @@ def _collect_episode(
             )
             previous_nominal_rotvec = nominal_rotvec
             previous_actual_rotvec = actual_rotvec
-            finger_positions = phase_classifier.finger_positions(data)
+            finger_positions = simulation_backend.phase_classifier.finger_positions(data)
             source_frame = {
                 "index": frame_index,
                 "time_s": frame_index * TELEOP_DT,
@@ -931,6 +1090,9 @@ def _collect_episode(
                     _render_rgb(wrist_renderer, data, "wrist_camera"),
                 ))
                 frames.append(retained_frame)
+
+            if tolerance_solver_failed:
+                break
 
             evaluation_frame_index = max(0, len(frames) - 1)
             interval = simulation_backend.run_control_interval(
@@ -984,6 +1146,8 @@ def _collect_episode(
         else None
     )
     evaluation = evaluator.result(not executor.active, timed_out)
+    if tolerance_solver_failed:
+        evaluation = dict(evaluation, success=False, termination_reason='optimizer_infeasible')
 
     payload = {
         "schema_version": DATASET_SCHEMA_VERSION,
@@ -1046,6 +1210,14 @@ def _collect_episode(
         },
         "trajectory": frames,
     }
+    if tolerance is not None:
+        payload['episode']['tolerance_execution'] = dict(enabled=True,
+            tolerance_frame_mode='realtime_nominal',
+            subtask_rotation_tolerance_rad=tolerance_caps,
+            state='actual pre-action physics observation', action='preset nominal Cartesian increment before tolerance solve',
+            successor_planning='live accepted released orientation at every semantic boundary',
+            successor_replans=successor_replans,
+            release=rotation_release.summary(trajectory_complete=bool(evaluation['success'])))
     metadata_path = episode_dir / "trajectory.json"
     metadata_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return {
@@ -1062,8 +1234,15 @@ def _collect_episode(
     }
 
 
-def collect_batch(config: CollectionConfig) -> Path:
-    """Collect ``batch_size`` successful demonstrations, retrying failures."""
+def collect_batch(
+    config: CollectionConfig, *, target_total: int | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+) -> Path:
+    """Collect successful demonstrations, retrying failures.
+
+    By default ``batch_size`` successes are added. ``target_total`` instead
+    fills an absolute quota and makes repeated append calls idempotent.
+    """
     manifest_path = config.output_dir / "manifest.json"
     task_metadata_path = config.output_dir / "task_metadata.json"
     failure_manifest_path = config.output_dir / "failed_episodes" / "manifest.json"
@@ -1094,11 +1273,13 @@ def collect_batch(config: CollectionConfig) -> Path:
             existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             existing_episodes = list(existing_manifest.get("episodes", ()))
         else:
-            existing_episodes = _recover_episode_manifest_entries(config.output_dir)
+            existing_episodes = ([] if config.sequential_seed_start is not None
+                                 else _recover_episode_manifest_entries(config.output_dir))
             unknown = [
                 child.name for child in config.output_dir.iterdir()
                 if child.name not in {
                     "instructions.json", "task_metadata.json", "failed_episodes",
+                    "interrupted_episodes", "collection_registration.json",
                 }
                 and not child.name.startswith("episode_")
             ]
@@ -1120,6 +1301,23 @@ def collect_batch(config: CollectionConfig) -> Path:
         else:
             existing_failures = []
 
+    if config.mode == "append" and config.sequential_seed_start is not None:
+        existing_episodes, existing_failures = _recover_sequential_collection(
+            config, existing_episodes, existing_failures,
+        )
+        if existing_failures:
+            _atomic_write_json(failure_manifest_path, {
+                "schema_version": DATASET_SCHEMA_VERSION,
+                "failure_count": len(existing_failures), "failures": existing_failures,
+            })
+    already_complete = False
+    if target_total is not None:
+        if type(target_total) is not int or target_total <= 0:
+            raise ValueError("target_total must be a positive integer")
+        remaining = max(0, target_total - len(existing_episodes))
+        already_complete = remaining == 0
+        config = replace(config, batch_size=max(1, remaining))
+
     existing_seeds = {
         int(episode["seed"])
         for episode in (*existing_episodes, *existing_failures)
@@ -1133,14 +1331,14 @@ def collect_batch(config: CollectionConfig) -> Path:
             existing_metadata = json.loads(task_metadata_path.read_text(encoding="utf-8"))
             if existing_metadata != metadata:
                 raise ValueError("Append configuration differs from task_metadata.json")
-    task_metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_json(task_metadata_path, metadata)
     episode_indices = _next_episode_indices(existing_episodes, config.batch_size)
     episode_number_by_index = {
         episode_index: offset + 1
         for offset, episode_index in enumerate(episode_indices)
     }
     maximum_attempts = _maximum_attempts(config)
-    progress = _CollectionProgress(config.batch_size)
+    progress = _CollectionProgress(config.batch_size, enabled=progress_callback is None)
     new_episodes: list[dict[str, Any]] = []
     new_failures: list[dict[str, Any]] = []
     attempted_seeds = set(existing_seeds)
@@ -1168,15 +1366,28 @@ def collect_batch(config: CollectionConfig) -> Path:
             },
             "episodes": episodes,
         })
+        if progress_callback is not None:
+            progress_callback(dict(status=status, episode_count=len(episodes),
+                failed_attempts=len(existing_failures)+len(new_failures),
+                attempts_this_run=attempts, target_total=target_total,
+                seeds=[int(e["seed"]) for e in episodes]))
 
     # A valid manifest exists before expensive workers start. If collection is
     # interrupted, append mode can continue from every completed success.
     checkpoint("in_progress")
+    if already_complete:
+        checkpoint("complete")
+        return manifest_path
 
     def next_seed() -> int:
-        seed = -1 if -1 not in attempted_seeds else sample_batch_seeds(
-            1, include_nominal=False, excluded=attempted_seeds,
-        )[0]
+        if config.sequential_seed_start is not None:
+            seed = config.sequential_seed_start
+            while seed in attempted_seeds:
+                seed += 1
+        else:
+            seed = -1 if -1 not in attempted_seeds else sample_batch_seeds(
+                1, include_nominal=False, excluded=attempted_seeds,
+            )[0]
         attempted_seeds.add(seed)
         return seed
 
@@ -1247,6 +1458,7 @@ def collect_batch(config: CollectionConfig) -> Path:
             context = multiprocessing.get_context("spawn")
             with ProcessPoolExecutor(
                 max_workers=config.workers, mp_context=context,
+                initializer=_initialize_collection_worker,
             ) as pool:
                 pending: dict[Any, tuple[int, int, int]] = {}
 
@@ -1264,32 +1476,46 @@ def collect_batch(config: CollectionConfig) -> Path:
                     )
                     return True
 
-                for episode_index in episode_indices:
-                    submit(episode_index)
+                remaining_indices = iter(episode_indices)
+                for _ in range(min(config.workers, len(episode_indices))):
+                    submit(next(remaining_indices))
 
-                while pending:
-                    completed, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
-                    for future in completed:
-                        episode_index, seed, attempt_number = pending.pop(future)
-                        try:
-                            episode = future.result()
-                        except Exception as error:
-                            instruction_index = episode_index % len(instructions)
-                            episode = _exception_episode(
-                                config, episode_index, seed, instruction_index,
-                                instructions[instruction_index], error,
-                            )
-                        episode_number = episode_number_by_index[episode_index]
-                        if episode["success"]:
-                            new_episodes.append(episode)
-                            checkpoint("in_progress")
-                            progress.update(
-                                len(new_episodes), episode_number, seed,
-                                int(episode["frames"]), 1, 1,
-                            )
-                        else:
-                            archive_failure(episode, attempt_number)
-                            submit(episode_index)
+                try:
+                    while pending:
+                        completed, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                        for future in sorted(completed, key=lambda f: pending[f][1]):
+                            episode_index, seed, attempt_number = pending.pop(future)
+                            try:
+                                episode = future.result()
+                            except Exception as error:
+                                instruction_index = episode_index % len(instructions)
+                                episode = _exception_episode(
+                                    config, episode_index, seed, instruction_index,
+                                    instructions[instruction_index], error,
+                                )
+                            episode_number = episode_number_by_index[episode_index]
+                            if episode["success"]:
+                                new_episodes.append(episode)
+                                checkpoint("in_progress")
+                                progress.update(
+                                    len(new_episodes), episode_number, seed,
+                                    int(episode["frames"]), 1, 1,
+                                )
+                                next_index = next(remaining_indices, None)
+                                if next_index is not None:
+                                    submit(next_index)
+                            else:
+                                archive_failure(episode, attempt_number)
+                                submit(episode_index)
+                except BaseException:
+                    # Stop only workers owned by this batch. Partial recording
+                    # directories are preserved for append-mode recovery.
+                    for future in pending:
+                        future.cancel()
+                    for process in (getattr(pool, "_processes", None) or {}).values():
+                        if process.is_alive():
+                            process.terminate()
+                    raise
 
         if len(new_episodes) < config.batch_size:
             checkpoint("exhausted")

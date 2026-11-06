@@ -153,8 +153,6 @@ def test_reference_pose_accepts_only_base_frame_rotation() -> None:
 
 def test_execution_paths_do_not_reanchor_to_absolute_planner_frames() -> None:
     execution_paths = (
-        "benchmark_optimized_trajectories.py",
-        "benchmark_preset_controllers.py",
         "tasktol/benchmark/environment.py",
         "tasktol/counterfactual/runner.py",
         "tasktol/data/collector.py",

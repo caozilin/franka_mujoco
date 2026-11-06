@@ -1,0 +1,42 @@
+[
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 1,
+    "condition": "strict",
+    "ema_weight": 10,
+    "exact": true,
+    "frames": 161,
+    "task_success": true,
+    "physics_steps": 16100
+  },
+  {
+    "task_id": "round_handle_pot_pear_sequence",
+    "seed": 2,
+    "condition": "strict",
+    "ema_weight": 10,
+    "exact": true,
+    "frames": 457,
+    "task_success": true,
+    "physics_steps": 45700
+  },
+  {
+    "task_id": "adjust_cylindrical_bottle",
+    "seed": 0,
+    "condition": "release_30deg",
+    "ema_weight": 10,
+    "exact": true,
+    "frames": 190,
+    "task_success": true,
+    "physics_steps": 19000
+  },
+  {
+    "task_id": "adjust_rectangular_bottle",
+    "seed": 0,
+    "condition": "release_30deg",
+    "ema_weight": 10,
+    "exact": true,
+    "frames": 166,
+    "task_success": false,
+    "physics_steps": 14175
+  }
+]

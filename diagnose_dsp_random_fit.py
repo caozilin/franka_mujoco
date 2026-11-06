@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 from unittest.mock import patch
 
-from annotate_custom_layouts import write_json
+from tasktol.data.annotation_io import write_json
 import botorch_joint_search as engine
 from benchmark_stage_joint_search import read
 from literature_botorch_search import LiteratureJointSearch
