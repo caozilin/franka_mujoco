@@ -27,6 +27,7 @@ os.environ.setdefault('MUJOCO_GL', 'egl')
 
 import numpy as np
 from tasktol.data.collector import _atomic_write_json as write
+from tasktol.data.trial_io import compact_trial, read_json
 from tasktol.data.task_sets import training_tasks
 from tasktol.data.tolerance_labels import trajectory_sha256, write_tolerance_labels, load_rotation_tolerance
 from tasktol.counterfactual.runner import CounterfactualTrialSpec, prepare_dataset_nominal_trial, run_counterfactual_trial
@@ -45,7 +46,7 @@ METRICS = ('mean_joint_velocity_rad_s', 'mean_joint_acceleration_rad_s2',
 
 
 def read(path):
-    return json.loads(Path(path).read_text())
+    return read_json(path)
 
 
 def sha(path):
@@ -253,7 +254,7 @@ def evaluate(folder, spec, prepared, frames, point, identity, clearance_m=.005, 
         raw = dict(identity_sha256=expected, point=point, row=row,
                    result=result, seconds=time.monotonic()-start)
         path.parent.mkdir(parents=True, exist_ok=True)
-        write(path, raw)
+        write(path, compact_trial(raw, path))
     return dict(raw['row'], raw_trial_path=str(path), raw_trial_sha256=sha(path)), raw['seconds']
 
 

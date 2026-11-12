@@ -72,3 +72,10 @@ Object任务使用LIBERO_Floor_Manipulation，来源XML仅有floor水平碰撞pl
 整段回放的所有有效方向上限均为零时，仍使用同一RPY硬约束及雅可比，但硬参考始终为独立名义姿态；初始化、阶段切换和子任务切换不再把实际跟踪误差或上一命令的数值残差继承为转阶段偏置。实际关节状态仍作为初始构型，名义动作和目标不重写。
 
 此策略按完整回放描述符一次确定，不由当前帧是否严格触发。有容差回放的ENG/DIS阶段及临时零宽区间继续保留原交接机制。结果显式记录zero_tolerance_nominal_reference和stage_handoff_policy。协议变更后的请求使用新输出目录和源码SHA，旧198条标签及原候选保留原位。
+
+
+## 候选文件的静态元数据绑定
+
+新写入的LIBERO候选默认不重复保存robot_xml、assets路径表及asset_sha256；三项静态字段通过libero.prepared_static_metadata_ref.v1引用本demo的prepared_input.json/metadata；其他候选专有元数据继续内嵌保存。绑定为suite/task_id/demo/episode_index及源文件SHA，不以单独的随机seed数字查找。引用路径相对trial，源demo目录整体移动后仍可读取；读取时校验SHA及身份，源缺失、变更、错配均明确报错，禁止静默使用当前全局模型。
+
+label_franka_nominal_dsp.read和libero_annotation.source.read会自动还原相同的内存result结构，兼容旧内嵌记录；直接json.load只能看到引用。逐候选运动学指标、净空、状态、上限与耗时仍完整保存；不改优化器或搜索算法。prepared_input保留一份可复现的静态记录，不把所有模型凭空隐式化。当前冻结运行不会被迁移/压缩/重写，新存储格式从之后新请求生效，旧请求以原源码快照和SHA审计。

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..trial_io import read_json
+
 
 def sha(path):
     digest = hashlib.sha256()
@@ -17,7 +19,7 @@ def sha(path):
 
 
 def read(path):
-    return json.loads(Path(path).read_text())
+    return read_json(path)
 
 
 def write(path, value):
