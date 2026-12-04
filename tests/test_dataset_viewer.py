@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -177,6 +178,26 @@ def test_unified_benchmark_namespace_cannot_read_other_workspace_files(tmp_path)
             catalog._resolve(name, "benchmark")
 
 
+def test_default_viewer_discovers_sibling_openpi_rollouts(tmp_path):
+    workspace = tmp_path / "franka_mujoco"
+    _fixture(workspace / "datasets")
+    _, _, episode, _ = _parallel_fixture(tmp_path, "openpi/analysis/eval_run/results")
+    catalog = DatasetCatalog(workspace / "datasets")
+    entries = catalog.list_datasets()
+    entry, = [item for item in entries if item["source_type"] == "benchmark"]
+    relative = "openpi-analysis/eval_run/results/parallel_run/jobs/off/blocks_task"
+    assert entry["relative_path"] == relative
+    row, = entry["episodes"]
+    assert catalog.episode(relative, row["path"], "benchmark")["trajectory"][0]["index"] == 0
+    assert catalog.media(relative, row["path"], "main_rgb.mp4", "benchmark") == episode / "main_rgb.mp4"
+    secret = tmp_path / "openpi" / "outside.txt"
+    secret.write_text("not a rollout")
+    (secret.parent / "analysis" / "escape").symlink_to(secret)
+    for path in ("openpi-analysis/../outside.txt", "openpi-analysis/escape"):
+        with pytest.raises(ValueError, match="escapes"):
+            catalog._resolve(path, "benchmark")
+
+
 def test_parallel_jobs_are_live_read_only_benchmark_records(tmp_path):
     root, task, episode, result = _parallel_fixture(tmp_path)
     catalog = DatasetCatalog(tmp_path / "missing_datasets", root)
@@ -196,6 +217,33 @@ def test_parallel_jobs_are_live_read_only_benchmark_records(tmp_path):
     result["status"] = "failed"
     _write_json(task / "0000_seed_200/result.json", result)
     assert catalog.list_datasets() == []  # Re-read status; no empty menu or stale cache.
+
+
+def test_rollout_recency_uses_committed_results_instead_of_directory_mtime(tmp_path):
+    root, task, _, result = _parallel_fixture(tmp_path)
+    legacy, _ = _benchmark_fixture(root)
+    result_path = task / "0000_seed_200/result.json"
+    plan_path = task.parents[2] / "plan.json"
+    plan = json.loads(plan_path.read_text())
+    running_id = "off/blocks_task/0001_seed_201"
+    plan["jobs"].append({**plan["jobs"][0], "job_id": running_id})
+    _write_json(plan_path, plan)
+    unfinished = task / "0001_seed_201/result.json"
+    unfinished.parent.mkdir()
+    _write_json(unfinished, {**result, "job_id": running_id, "status": "running"})
+    os.utime(unfinished, (800, 800))
+    os.utime(result_path, (300, 300))
+    os.utime(task, (100, 100))
+    os.utime(root / legacy / "benchmark.json", (200, 200))
+    catalog = DatasetCatalog(tmp_path / "missing", root)
+    timestamps = {entry["relative_path"]: entry["updated_at_unix_s"]
+                  for entry in catalog.list_datasets()}
+    assert timestamps[task.relative_to(root).as_posix()] == 300
+    assert timestamps[legacy] == 200
+    os.utime(result_path, (400, 400))
+    updated = next(entry for entry in catalog.list_datasets()
+                   if entry["relative_path"] == task.relative_to(root).as_posix())
+    assert updated["updated_at_unix_s"] == 400
 
 
 def test_parallel_viewer_rejects_episode_paths_outside_job(tmp_path):
@@ -258,6 +306,33 @@ def test_catalog_can_show_benchmarks_without_a_dataset_root(tmp_path) -> None:
     assert len(listed) == 1
     assert listed[0]["source_type"] == "benchmark"
     assert listed[0]["relative_path"] == benchmark_name
+
+
+def test_recent_catalog_prioritizes_modified_folders_and_direct_lookup_can_open_history(tmp_path):
+    root = tmp_path / "benchmark_results"
+    relative, episode_name = _benchmark_fixture(root)
+    summary_path = root / relative / "benchmark.json"
+    summary = json.loads(summary_path.read_text())
+    summary["episodes"][0]["environment_randomization"] = {"example": 1}
+    _write_json(summary_path, summary)
+    os.utime(root / "blocks_task", (100, 100))
+    for index in range(5):
+        folder = root / f"recent_{index}"
+        folder.mkdir()
+        os.utime(folder, (200 + index, 200 + index))
+    recent, _ = _benchmark_fixture(root / "recent_4")
+    recent_relative = f"recent_4/{recent}"
+    catalog = DatasetCatalog(tmp_path / "datasets")
+
+    entry, = catalog.list_datasets(recent=True, compact=True)
+    assert entry["relative_path"] == f"benchmark_results/{recent_relative}"
+    assert "directory_times" not in entry
+    assert len(catalog.list_datasets(compact=True)) == 2
+    direct = catalog.dataset_index_entry(f"benchmark_results/{relative}", "benchmark")
+    assert direct["episodes"] == [{
+        "path": episode_name, "seed": -1, "frames": 1, "success": False,
+        "termination_reason": "timeout",
+    }]
 
 
 def test_schema8_viewer_reads_optional_labels_without_changing_base_data(tmp_path) -> None:
@@ -396,6 +471,12 @@ def test_catalog_and_http_range() -> None:
                 assert len(sources) == 2
                 assert all(item["task_id"] == "Blue block -> plate" for item in sources)
                 assert all(item["display_name"] == "Blue block → plate" for item in sources)
+            with urlopen(f"{base}/api/datasets?view=recent") as response:
+                recent = json.load(response)["datasets"]
+                assert {entry["source_type"] for entry in recent} == {"dataset", "benchmark"}
+            with urlopen(f"{base}/api/datasets?{urlencode({'dataset': dataset_name})}") as response:
+                direct, = json.load(response)["datasets"]
+                assert direct["episodes"][0]["path"] == episode_name
             episode_query = urlencode({
                 "dataset": dataset_name, "episode": episode_name,
             })

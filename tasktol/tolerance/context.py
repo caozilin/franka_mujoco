@@ -364,10 +364,12 @@ def resolve_task_tolerance_context(
     episode_seed: int = -1,
     planned_frames: Sequence[TaskFrame] | None = None,
     nominal_validation_options: dict | None = None,
+    fixed_training: bool = False,
 ) -> ResolvedTaskTolerance:
     """Plan the live task and derive its stable-stage tolerance context."""
     if planned_frames is None:
-        executor = PresetTaskExecutor(model, handles)
+        executor = (PresetTaskExecutor(model, handles, fixed_training=True)
+                    if fixed_training else PresetTaskExecutor(model, handles))
         executor.start(
             task,
             scene,

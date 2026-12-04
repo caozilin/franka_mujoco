@@ -20,6 +20,7 @@ from typing import Any, Iterable, Iterator
 import imageio_ffmpeg
 import numpy as np
 
+from ..config import DEFAULT_REPLAN_STEPS
 from ..policies.openpi.client import (
     OpenPIClientConfig,
     OpenPIWebsocketPolicy,
@@ -58,7 +59,7 @@ class OfflineObservationBenchmarkConfig:
     host: str = "127.0.0.1"
     port: int = 8000
     api_key: str | None = None
-    replan_steps: int = 10
+    replan_steps: int = DEFAULT_REPLAN_STEPS
     maximum_steps: int | None = None
     run_name: str = "preset_observation_pair"
 
@@ -126,7 +127,9 @@ def _episode_state(frame: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.nd
     )
 
 
-def compare_recorded_actions(policy, episode_dir: Path, output_dir: Path, *, replan_steps: int = 10) -> dict:
+def compare_recorded_actions(
+    policy, episode_dir: Path, output_dir: Path, *, replan_steps: int = DEFAULT_REPLAN_STEPS,
+) -> dict:
     """Teacher-forced inference against existing schema-8 data; never modifies it.
 
     Frame t's image/state predicts action t onward, exactly as in conversion.

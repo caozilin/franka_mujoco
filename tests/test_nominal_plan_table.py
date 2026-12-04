@@ -184,6 +184,20 @@ def test_resume_invalidations_and_corruption_without_failure_speed(tmp_path,monk
     with patch('tasktol.counterfactual.runner.run_counterfactual_trial',side_effect=[fake_result(i) for i in range(4)]) as backend:
         _,randomized=select_nominal_candidate(model,data,handles,domain_randomization_enabled=True,**arguments)
         assert backend.call_count==4 and randomized['entry_key']!=meta['entry_key']
+    boundary_options = {
+        "workspace_boundary_placements": [
+            {"body_names": ["board_eraser"], "endpoint_m": [0.64, 0.1, 0.72]},
+        ],
+    }
+    with pytest.raises(NominalChoiceNotCached):
+        select_nominal_candidate(model, data, handles, options=boundary_options, cache_only=True, **arguments)
+    with patch('tasktol.counterfactual.runner.run_counterfactual_trial', side_effect=[fake_result(i) for i in range(4)]):
+        _, boundary = select_nominal_candidate(model, data, handles, options=boundary_options, **arguments)
+    assert boundary["entry_key"] != meta["entry_key"]
+    _, cached_boundary = select_nominal_candidate(
+        model, data, handles, options=boundary_options, cache_only=True, **arguments,
+    )
+    assert cached_boundary["entry_key"] == boundary["entry_key"]
     entry['selected_index']=0
     from pathlib import Path
     Path(changed['path']).write_text(json.dumps(entry))
@@ -277,6 +291,15 @@ def test_selection_uses_absolute_travel_not_mean_velocity(tmp_path, monkeypatch)
 
 def observation(travel, angle, feasible=True):
     return dict(feasible=feasible, total_joint_travel_rad=travel, total_rotation_deg=angle)
+
+
+def test_exec_yaw_tail_prefers_enough_turn_among_feasible_release_orientations():
+    short = dict(observation(1.0, 10.0), placement_rotation_deg=5.0)
+    long = dict(observation(2.0, 175.0), placement_rotation_deg=170.0)
+    infeasible = dict(observation(None, None, False), placement_rotation_deg=175.0)
+    assert rank_nominal_observations([short, long, infeasible]) == 0
+    assert rank_nominal_observations([short, long, infeasible], minimum_placement_turn_deg=33.0) == 1
+    assert rank_nominal_observations([short, infeasible], minimum_placement_turn_deg=33.0) == 0
 
 
 def test_rotation_penalty_rejects_large_rotation_for_small_gain_but_keeps_good_tradeoff():

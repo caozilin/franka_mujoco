@@ -15,6 +15,7 @@ from tasktol.benchmark.openpi_runner import (
     run_openpi_unseen_object_suite,
     run_openpi_workspace_boundary_suite,
 )
+from tasktol.config import DEFAULT_REPLAN_STEPS
 from tasktol.tolerance.oracle import (
     TOLERANCE_MODE_FULL_30,
     TOLERANCE_MODE_OFF,
@@ -111,7 +112,8 @@ def parse_args() -> argparse.Namespace:
         help="maximum boundary offset factor sampled per boundary episode",
     )
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--replan-steps", type=int, default=10)
+    parser.add_argument("--replan-steps", type=int, default=DEFAULT_REPLAN_STEPS)
+    parser.add_argument("--fixed-training", action="store_true", help="use the fixed training scene profile")
     environment = parser.add_mutually_exclusive_group()
     environment.add_argument(
         "--environment-randomization",
@@ -273,6 +275,7 @@ def main() -> None:
         api_key=args.api_key,
         maximum_steps=args.max_steps,
         replan_steps=args.replan_steps,
+        fixed_training=args.fixed_training,
         tolerance_mode=TOLERANCE_CLI_MODES[
             next((v for v in args.tolerances if v != 'off'), 'off') if args.managed else args.tolerance
         ],

@@ -103,10 +103,11 @@ def _pre_post_endpoints(
     *,
     nominal_selection_enabled: bool = True,
     candidate_index: int | None = None,
+    fixed_training: bool = False,
 ) -> dict[str, np.ndarray]:
     """Return the first scripted Pre/Post endpoint for every training task."""
     position, rotation = ee_pose(data, handles)
-    executor = PresetTaskExecutor(model, handles)
+    executor = PresetTaskExecutor(model, handles, fixed_training=fixed_training)
     executor.start(
         task_name, scene_name, data, position, rotation,
         nominal_selection_enabled=nominal_selection_enabled,
@@ -130,6 +131,8 @@ def training_workspace_boundary_anchor(
     handles: RobotHandles,
     task_name: str,
     scene_name: str,
+    *,
+    fixed_training: bool = False,
 ) -> tuple[np.ndarray, str]:
     """Resolve a task's geometric grasp/operation target before feasibility checks.
 
@@ -140,10 +143,10 @@ def training_workspace_boundary_anchor(
     normal candidate selection remains part of execution planning.
     """
     if task_name == ADJUST_BOTTLE_TASK:
-        return StandFallenBottle(model, handles).grasp_position(data), "grasp"
+        return StandFallenBottle(model, handles, fixed_training=fixed_training).grasp_position(data), "grasp"
     if task_name == PRESS_BUTTON_TASK:
         position, rotation = ee_pose(data, handles)
-        executor = PresetTaskExecutor(model, handles)
+        executor = PresetTaskExecutor(model, handles, fixed_training=fixed_training)
         executor.start(
             task_name, scene_name, data, position, rotation,
             nominal_selection_enabled=False,
@@ -152,6 +155,7 @@ def training_workspace_boundary_anchor(
     return _pre_post_endpoints(
         model, data, handles, task_name, scene_name,
         nominal_selection_enabled=False,
+        fixed_training=fixed_training,
         candidate_index=(
             0 if nominal_candidate_definitions(model, data, scene_name, task_name)
             else None
@@ -240,6 +244,17 @@ def _training_boundary_roles(
     )
 
 
+def supports_workspace_boundary(
+    scene_name: str, task_name: str, active_names: tuple[str, ...],
+) -> bool:
+    """Check whether the active scene and task have a supported source layout."""
+    try:
+        _training_boundary_roles(scene_name, task_name, active_names)
+    except (RuntimeError, ValueError):
+        return False
+    return True
+
+
 def _set_group_xy_delta(
     scene_manager: SceneManager,
     data: mujoco.MjData,
@@ -306,6 +321,7 @@ def apply_training_workspace_boundary(
     distance_factor_lower: float = WORKSPACE_BOUNDARY_DISTANCE_MIN,
     distance_factor_upper: float = WORKSPACE_BOUNDARY_DISTANCE_MAX,
     map_directory: Path | None = None,
+    fixed_training: bool = False,
 ) -> dict[str, object]:
     """Place the source object on a signed offset of the dense IK boundary.
 
@@ -374,6 +390,7 @@ def apply_training_workspace_boundary(
             continue
         endpoint, anchor_kind = training_workspace_boundary_anchor(
             model, data, handles, task_name, scene_manager.current_name,
+            fixed_training=fixed_training,
         )
         if not surface.z_m[0] - 1e-9 <= endpoint[2] <= surface.z_m[-1] + 1e-9:
             raise ValueError(
@@ -497,6 +514,7 @@ def apply_training_workspace_boundary(
                 actual, _ = training_workspace_boundary_anchor(
                     model, data, handles, task_name,
                     scene_manager.current_name,
+                    fixed_training=fixed_training,
                 )
             except (RuntimeError, ValueError):
                 _set_group_xy_delta(

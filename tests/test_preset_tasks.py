@@ -24,7 +24,8 @@ from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.pick_place import (
     panda_gripper_vertical_envelope,
 )
-from tasktol.tasks.planning.types import TaskFrame
+from tasktol.tasks.planning.timing import retime_preset_frames
+from tasktol.tasks.planning.types import MotionLimits, TaskFrame
 from tasktol.simulation.scenes import SceneManager
 
 
@@ -33,6 +34,7 @@ def test_action_compilation_removes_only_leading_open_gripper_dwell() -> None:
     initial_rotation = np.eye(3)
     moving_position = initial_position + np.array((0.01, 0.0, 0.0))
     executor = object.__new__(PresetTaskExecutor)
+    executor.fixed_training = False
     executor.frames = [
         *(
             TaskFrame(
@@ -54,12 +56,59 @@ def test_action_compilation_removes_only_leading_open_gripper_dwell() -> None:
     executor._compile_actions(initial_position, initial_rotation)
 
     assert [frame.phase for frame in executor.frames] == [
-        "Move immediately", "Keep later dwell",
+        "Move immediately", "Move immediately", "Keep later dwell",
     ]
     np.testing.assert_allclose(
-        executor.actions[0].value[:3], moving_position - initial_position,
+        executor.actions[0].value[:3], (0.0015, 0., 0.),
     )
-    np.testing.assert_allclose(executor.actions[1].value[:6], np.zeros(6))
+    np.testing.assert_allclose(executor.actions[1].value[:3], (0.0085, 0., 0.))
+    np.testing.assert_allclose(executor.actions[2].value[:6], np.zeros(6))
+
+
+def test_preset_retiming_uses_the_same_floor_for_rotation_and_after_holds() -> None:
+    initial_position = np.zeros(3)
+    initial_rotation = np.eye(3)
+    goal_rotation = rotation_matrix(np.array((0., 0., .20)))
+    tiny_position = np.array((0., 0., .0001))
+    goal_position = np.array((0., 0., .010))
+    frames = [
+        TaskFrame(tiny_position, initial_rotation, False, "Sub-threshold move"),
+        TaskFrame(tiny_position, initial_rotation, True, "Hold"),
+        TaskFrame(tiny_position, goal_rotation, True, "Turn"),
+        TaskFrame(tiny_position, goal_rotation, True, "Hold"),
+        TaskFrame(goal_position, goal_rotation, True, "Lower"),
+    ]
+    limits = MotionLimits(linear_speed_m_s=.150)
+    timed, mapping = retime_preset_frames(frames, initial_position, initial_rotation, limits)
+    np.testing.assert_array_equal(timed[0].position, initial_position)
+    np.testing.assert_array_equal(timed[1].position, initial_position)
+    assert timed[1].gripper_closed
+    first_turn = rotation_vector(timed[2].rotation)
+    np.testing.assert_allclose(np.linalg.norm(first_turn), .1 * limits.angular_speed_rad_s / 10,
+                               atol=2e-6)
+    first_lower = timed[mapping[3] + 1].position - timed[mapping[3]].position
+    np.testing.assert_allclose(np.linalg.norm(first_lower), .1 * limits.linear_speed_m_s / 10)
+    np.testing.assert_array_equal(timed[-1].position, goal_position)
+
+
+def test_preset_retiming_starts_decelerating_before_speed_boundaries() -> None:
+    origin = np.zeros(3)
+    rotation = np.eye(3)
+    frames = [TaskFrame(np.array([0., 0., -.010 * i]), rotation, False, "Descend")
+              for i in range(1, 50)]
+    bands = {-1: (.38, .55), 19: (.22, .32), 34: (.10, .16)}
+    limits = MotionLimits(linear_speed_m_s=.150)
+    timed, mapped = retime_preset_frames(
+        frames, origin, rotation, limits, speed_bands=bands, blend_speed_at={19, 34},
+    )
+    speeds = -np.diff([0., *(frame.position[2] for frame in timed)]) / .015
+    for anchor in (19, 34):
+        index = mapped[anchor]
+        np.testing.assert_array_equal(timed[index].position, frames[anchor].position)
+        assert speeds[index - 2] > speeds[index - 1] > speeds[index]
+        assert abs(speeds[index + 1] - speeds[index]) < .10
+    assert np.max(speeds[mapped[34] + 1:]) <= .16 + 1e-10
+    np.testing.assert_array_equal(timed[-1].position, frames[-1].position)
 
 
 def test_block_to_plate_plan_uses_live_geometry() -> None:

@@ -161,6 +161,7 @@ class BenchmarkEnvironmentConfig:
     scene_variant_index: int | None = None
     custom_layout_path: Path | None = None
     environment_randomization: bool = False
+    fixed_training: bool = False
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     placement_difficulty: float = 0.0
     reachability_map_dir: Path | None = None
@@ -347,7 +348,9 @@ class MuJoCoVLABenchmarkEnvironment:
         self.config.output_dir.mkdir(parents=True, exist_ok=False)
 
         spec = get_robot_spec(self.config.robot_uid)
-        model = load_scene_model(case.scene, self.config.robot_uid)
+        fixed = self.config.fixed_training
+        model = (load_scene_model(case.scene, self.config.robot_uid, fixed_training=True)
+                 if fixed else load_scene_model(case.scene, self.config.robot_uid))
         handles = find_handles(model, spec)
         configure_contact_solver(model, 0.001)
         configure_gripper(
@@ -424,6 +427,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 data,
                 seed_routing.object_layout_seed,
                 variant_index=fixed_variant_index,
+                **({"fixed_training": True, "robot_uid": self.config.robot_uid} if fixed else {}),
             )
             difficult_layout = (
                 apply_training_workspace_boundary(
@@ -437,6 +441,7 @@ class MuJoCoVLABenchmarkEnvironment:
                         self.config.workspace_boundary_distance_max
                     ),
                     map_directory=self.config.reachability_map_dir,
+                    fixed_training=fixed,
                 )
                 if self.config.workspace_boundary_mode is not None
                 else apply_blocks_difficulty(
@@ -566,6 +571,7 @@ class MuJoCoVLABenchmarkEnvironment:
             self._wrist_writer.send(None)
         self._domain_randomization = {
             "seed_routing": seed_routing_metadata,
+            "fixed_training": fixed,
             "scene_variant_index": fixed_variant_index,
             "active_scene_bodies": list(scene_manager.active_body_names),
             "table_offset_m": _array(table_pose.offset),

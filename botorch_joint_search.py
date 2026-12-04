@@ -45,7 +45,7 @@ class ThreeModelLogCEI(AcquisitionFunction):
         super().__init__(model=objective)
         self.solver = solver
         self.clearance = clearance
-        self.threshold = float(clearance_threshold)
+        self.threshold = None if clearance_threshold is None else float(clearance_threshold)
         self.ei = (LogExpectedImprovement(objective, best_f=best_f, maximize=False)
             if objective is not None and best_f is not None else None)
 
@@ -59,7 +59,7 @@ class ThreeModelLogCEI(AcquisitionFunction):
             p = self.clearance.posterior(X)
             z = (p.mean.squeeze(-1).squeeze(-1)-self.threshold) / p.variance.squeeze(-1).squeeze(-1).clamp_min(1e-18).sqrt()
             result = result + torch.special.log_ndtr(z)
-        else:
+        elif self.threshold is not None:
             result = result - np.log(2.)
         if self.ei is not None:
             result = result + self.ei(X)
@@ -87,7 +87,7 @@ class BoTorchJointSearch:
                  clearance_m=.005, clearance_strict=False, constraint_metric='minimum_clearance_m'):
         if not np.isfinite(clearance_m) or clearance_m < 0:
             raise ValueError('Clearance threshold must be finite and nonnegative')
-        if constraint_metric not in ('minimum_clearance_m', 'clearance_margin_m'):
+        if constraint_metric not in ('minimum_clearance_m', 'clearance_margin_m', None):
             raise ValueError('Unknown clearance constraint metric')
         self.constraint_metric = constraint_metric
         self.clearance_m = float(clearance_m)
@@ -121,7 +121,8 @@ class BoTorchJointSearch:
             raise ValueError('Need at least one initial observation')
         self._validate_rows(initial)
         qualified = [r['velocity_rad_s'] for r in initial if r['success']]
-        distances = [r[self.constraint_metric]*1000 for r in initial if r['trajectory_complete']]
+        distances = [r[self.constraint_metric]*1000 for r in initial if r['trajectory_complete']
+                     and self.constraint_metric is not None]
         vstd = float(np.std(qualified)) if qualified else 0.
         anchor = dict(velocity_offset=float(np.mean(qualified)) if qualified else 0.,
             velocity_scale=vstd if vstd > 1e-12 else 1.,
@@ -158,12 +159,13 @@ class BoTorchJointSearch:
             if r['solver_pass'] is not complete:
                 raise ValueError('Solver label must mean complete admissible kinematics')
             if complete:
-                v, c = r['observed_velocity_rad_s'], r.get(self.constraint_metric)
-                if self.constraint_metric != 'minimum_clearance_m' and (r.get('minimum_clearance_m') is None
+                v = r['observed_velocity_rad_s']
+                c = r.get(self.constraint_metric) if self.constraint_metric is not None else 0.
+                if self.constraint_metric == 'clearance_margin_m' and (r.get('minimum_clearance_m') is None
                         or not np.isfinite(r['minimum_clearance_m'])):
                     raise ValueError('Relative feedback must retain finite absolute clearance')
-                qualifies = (c is not None and (c > self.clearance_m
-                    if self.clearance_strict else c >= self.clearance_m))
+                qualifies = self.constraint_metric is None or (c is not None and (
+                    c > self.clearance_m if self.clearance_strict else c >= self.clearance_m))
                 if (v is None or c is None or not np.isfinite([v, c]).all() or v < 0
                         or r['other_pass'] is not True or r['success'] != qualifies
                         or r['velocity_rad_s'] != (v if qualifies else None)):
@@ -204,7 +206,8 @@ class BoTorchJointSearch:
             gp.eval()
             return gp
         objective = regression([(r['observed_velocity_rad_s']-anchor['velocity_offset'])/anchor['velocity_scale'] for r in complete], 'objective')
-        clearance = regression([(r[self.constraint_metric]*1000-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm'] for r in complete], 'clearance')
+        clearance = (regression([(r[self.constraint_metric]*1000-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
+                                 for r in complete], 'clearance') if self.constraint_metric is not None else None)
         x = self._unit(rows)
         y = torch.tensor([float(r['solver_pass']) for r in rows], dtype=torch.double).unsqueeze(-1)
         solver = SingleTaskVariationalGP(x, y, likelihood=BernoulliLikelihood(),
@@ -214,7 +217,8 @@ class BoTorchJointSearch:
         solver.eval()
         feasible = [r['velocity_rad_s'] for r in rows if r['success']]
         target = (min(feasible)-anchor['velocity_offset'])/anchor['velocity_scale'] if feasible else None
-        threshold = (1000*self.clearance_m-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
+        threshold = ((1000*self.clearance_m-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
+                     if self.constraint_metric is not None else None)
         self.models = dict(objective=objective, solver=solver, clearance=clearance)
         return ThreeModelLogCEI(objective, solver, clearance, target, threshold)
 
@@ -263,7 +267,7 @@ class BoTorchJointSearch:
             self.last_timing = dict(fit_seconds=fit_seconds, acquisition_seconds=time.monotonic()-start)
             complete = [r['index'] for r in self.state['observations'] if r['trajectory_complete']]
             self.pending_diagnostic = dict(after_queries=n, objective_indices=complete,
-                solver_indices=list(range(n)), clearance_indices=complete,
+                solver_indices=list(range(n)), clearance_indices=complete if self.constraint_metric is not None else [],
                 log_cei=float(scores[chosen]), screen_best_log_cei=float(values.max()),
                 warnings=[f'{type(w.message).__name__}: {w.message}' for w in caught],
                 gp_fits=deepcopy(self.fit_diagnostics),

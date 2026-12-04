@@ -9,8 +9,10 @@ import zlib
 import mujoco
 import numpy as np
 
-from ...config import WORKCELL_ELEVATION_M
+from ...config import WHITEBOARD_POINTS_PER_STROKE, WHITEBOARD_STROKES, WORKCELL_ELEVATION_M
 from ..scenes import (
+    ADJUST_CYLINDRICAL_BOTTLE_SCENE,
+    ADJUST_RECTANGULAR_BOTTLE_SCENE,
     BANANA_APPLE_TRAY_SCENE,
     OPEN_CYLINDRICAL_POT_LID_SCENE,
     OPEN_HANDLE_POT_LID_SCENE,
@@ -1270,17 +1272,18 @@ class ObjectLayoutRandomizer:
         # sampled first and every mark retains its margin as the board turns.
         half_length = float(rng.uniform(0.075, 0.115))
         width = float(rng.uniform(0.060, 0.080))
+        # Preserve the angle and eraser sampling streams from the old layout.
         phase = rng.uniform(-0.6, 0.6, size=3)
         angle = float(rng.uniform(-math.pi / 6.0, math.pi / 6.0))
         cosine, sine = math.cos(angle), math.sin(angle)
-        for row in range(3):
-            for point in range(61):
+        for row in range(WHITEBOARD_STROKES):
+            for point in range(WHITEBOARD_POINTS_PER_STROKE):
                 geom_id = mujoco.mj_name2id(
                     self.model, mujoco.mjtObj.mjOBJ_GEOM,
                     f"wipe_mark_{row}_{point:02d}",
                 )
-                t = point / 60.0
-                across = ((row - 1) * (width - 0.010) / 2.0
+                t = point / (WHITEBOARD_POINTS_PER_STROKE - 1)
+                across = ((row - 0.5) * (width - 0.010) / 2.0
                           + 0.005 * math.sin(
                               6.0 * math.pi * t + row * 1.2 + phase[row]
                           ))
@@ -1584,7 +1587,16 @@ class ObjectLayoutRandomizer:
         *,
         variant_index: int | None = None,
         variant_indices: tuple[int, ...] | None = None,
+        fixed_training: bool = False,
+        robot_uid: str = "panda",
     ) -> RandomizedObjectLayout:
+        # Fixed training pins asset identity. The episode seed still controls
+        # the object poses, independently of table, camera, and lighting.
+        if fixed_training:
+            fixed_variant = SceneManager.fixed_training_variant(self.scene_manager.current_name)
+            if fixed_variant is not None:
+                variant_index = fixed_variant
+            variant_indices = None
         if seed < -1:
             raise ValueError("Domain seed must be -1 (disabled) or a non-negative integer")
         # Always start from the scene's nominal pose at the current table offset.
@@ -1593,24 +1605,38 @@ class ObjectLayoutRandomizer:
         if variant_index is not None and variant_indices is not None:
             raise ValueError("variant_index and variant_indices are mutually exclusive")
         if variant_index is None:
-            self.scene_manager.select_seeded_variant(seed, variant_indices)
+            self.scene_manager.select_seeded_variant(-1 if fixed_training else seed, variant_indices)
         else:
             self.scene_manager.select_variant_index(variant_index)
         self.scene_manager.activate(data, self.scene_manager.current_name)
+        if fixed_training:
+            scene = self.scene_manager.current_name
+            if scene == ADJUST_CYLINDRICAL_BOTTLE_SCENE or (
+                scene == ADJUST_RECTANGULAR_BOTTLE_SCENE and robot_uid != "panda"
+            ):
+                # Calibrated fixtures keep the whole stand-up path reachable,
+                # including the fixed upright release at the table centre.
+                name, = self.scene_manager.active_body_names
+                position = data.body(name).xpos.copy()
+                x = 0.47 if scene == ADJUST_CYLINDRICAL_BOTTLE_SCENE else 0.42
+                position[:2] = self.scene_manager.workspace_position(np.array((x, 0.0, 0.0)))[:2]
+                self.scene_manager.set_layout_pose(data, name, position,
+                                                   np.array((0.5, -0.5, 0.5, 0.5)))
+                mujoco.mj_forward(self.model, data)
         table_bounds, table_height = self._table_bounds(data)
         outer_reach = self.workspace.planar_outer_radius(table_height)
         sampling_center, sampling_half_span = self._uniform_distribution(table_bounds)
         if seed == -1:
             if self.scene_manager.current_name == WHITEBOARD_SCENE:
-                for row in range(3):
-                    for point in range(61):
+                for row in range(WHITEBOARD_STROKES):
+                    for point in range(WHITEBOARD_POINTS_PER_STROKE):
                         geom_id = mujoco.mj_name2id(
                             self.model, mujoco.mjtObj.mjOBJ_GEOM,
                             f"wipe_mark_{row}_{point:02d}",
                         )
-                        t = point / 60.0
+                        t = point / (WHITEBOARD_POINTS_PER_STROKE - 1)
                         self.model.geom_pos[geom_id, :2] = (
-                            (row - 1) * 0.025
+                            (row - 0.5) * 0.025
                             + 0.005 * math.sin(6.0 * math.pi * t + row * 1.2),
                             -0.105 + 0.210 * t,
                         )

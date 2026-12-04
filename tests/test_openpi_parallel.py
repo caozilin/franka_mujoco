@@ -22,6 +22,7 @@ from tasktol.benchmark.openpi_parallel import (
     run_parallel_benchmark,
 )
 from tasktol.benchmark.openpi_runner import OpenPIBenchmarkConfig
+from tasktol.data.task_sets import fixed_training_tasks
 from tasktol.benchmark.openpi_services import (
     ManagedOpenPIServices,
     OpenPIServiceConfig,
@@ -31,6 +32,23 @@ from tasktol.tolerance.so3_preprocessor import SO3PreprocessorSettings
 
 
 PROJECT = Path(__file__).resolve().parents[1]
+
+
+def test_fixed_training_boundary_plan_uses_sixteen_tasks_and_five_steps(tmp_path):
+    config = OpenPIBenchmarkConfig(
+        task="*", count=10, fixed_training=True, dataset_root=tmp_path / "missing",
+        workspace_boundary_distance_min=1.0, workspace_boundary_distance_max=1.1,
+    )
+    options = ParallelBenchmarkConfig(services(), series="workspace_boundary",
+                                      tolerance_modes=("off",), clients_per_gpu=3)
+    plan = build_parallel_plan(config, options)
+    expected = {task.task_id: 10 for _, task in fixed_training_tasks()}
+    assert len(expected) == 16
+    assert Counter(Path(job["task"]["directory"]).name for job in plan["jobs"]) == expected
+    assert all(job["config"]["workspace_boundary"] and job["config"]["replan_steps"] == 5
+               and job["config"]["workspace_boundary_distance_min"] == 1.0
+               and job["config"]["workspace_boundary_distance_max"] == 1.1
+               for job in plan["jobs"])
 
 
 @pytest.mark.parametrize("error_kind", ("invalid_http", "closed_connection"))

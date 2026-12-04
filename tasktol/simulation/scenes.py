@@ -1060,6 +1060,13 @@ class SceneManager:
             )
         return indices
 
+    @classmethod
+    def fixed_training_variant(cls, scene_name: str) -> int | None:
+        """The red, full-size geometry used by the sixteen-task suite."""
+        if scene_name in _GEOMETRY_SCENE_VARIANTS:
+            return 2
+        return None
+
     def select_seeded_variant(
         self,
         seed: int,

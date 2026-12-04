@@ -1,5 +1,6 @@
 """Seeded ink geometry and physical-contact erasure for the whiteboard task."""
 
+import json
 import math
 import sys
 
@@ -9,6 +10,7 @@ import pytest
 
 from tasktol.data.collector import CollectionConfig, _collect_episode
 from tasktol.data.task_sets import resolve_training_task
+from tasktol.config import WHITEBOARD_POINTS_PER_STROKE, WHITEBOARD_STROKES
 from tasktol.tolerance.annotations import static_stage_rotation_masks
 from tasktol.tolerance.context import resolve_task_tolerance_context
 from tasktol.teleop import app as teleop_app
@@ -25,12 +27,13 @@ from tasktol.tasks.catalog import WIPE_WHITEBOARD_TASK
 from tasktol.tasks.evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.wipe_whiteboard import (
-    _append_horizontal_turn, _choose_wipe_rotation,
+    WhiteboardWipeFeedback, WipeWhiteboard, WIPE_LOWERING_PHASE, WIPE_PHASE, WIPE_PRESS_PHASE,
+    WIPE_RETURN_PHASE, _append_horizontal_turn, _choose_wipe_rotation,
 )
 from tasktol.geometry import axis_angle_matrix, rotation_vector
-from tasktol.tasks.planning.types import MotionLimits
+from tasktol.tasks.planning.types import MotionLimits, TaskAction
 from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
-from tasktol.tasks.planning.perturbations import grasp_height_floor
+from tasktol.tasks.planning.perturbations import EpisodePerturbations, grasp_height_floor
 from tasktol.tasks.registry import create_task_evaluator
 
 SCENE = "Whiteboard"
@@ -47,12 +50,16 @@ def setup_scene():
 def ink(model):
     return np.array([
         model.geom(f"wipe_mark_{row}_{point:02d}").pos[:2].copy()
-        for row in range(3) for point in range(61)
+        for row in range(WHITEBOARD_STROKES)
+        for point in range(WHITEBOARD_POINTS_PER_STROKE)
     ])
 
 
 def test_board_eraser_dimensions_and_curated_registration():
     model, data, manager = setup_scene()
+    evaluator = WipeWhiteboardEvaluator(model, data)
+    assert len(evaluator.marks) == 122
+    assert evaluator.result(False)["final_conditions"]["marks_remaining_by_stroke"] == (61, 61)
     assert tuple(model.geom("wipe_board_surface").size[:2] * 2) == (0.35, 0.5)
     assert tuple(model.geom("board_eraser_plastic").size[:2] * 2) == (0.04, 0.1)
     assert model.geom("board_eraser_plastic").size[2] * 2 == 0.015
@@ -197,7 +204,7 @@ def test_seeded_marks_rotate_within_thirty_degrees_and_keep_board_margin():
     assert np.ptp(np.array(eraser_positions), axis=0).min() > 0.20
     randomizer.apply(data, -1)
     nominal = ink(model)
-    assert np.isclose(nominal[61, 0], 0.005 * math.sin(1.2))
+    assert np.isclose(nominal[61, 0], 0.0125 + 0.005 * math.sin(1.2))
     assert np.isclose(nominal[61, 1], -0.105)
 
 
@@ -325,6 +332,9 @@ def test_preset_uses_registered_planner_and_evaluator(seed, pickup_side):
     # rotation ranking is covered by test_nominal_candidate_expansion instead.
     executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, rotation,
                    nominal_selection_enabled=False)
+    planned_frames = WipeWhiteboard(model, handles).plan(
+        data, position, rotation, MotionLimits(linear_speed_m_s=0.15),
+    )
     # The nominal 10 Hz rotation increments share the preset planner's
     # 45-degree/s cap, including the in-place turn before wiping.
     rotations = [rotation, *(frame.rotation for frame in executor.frames)]
@@ -348,16 +358,19 @@ def test_preset_uses_registered_planner_and_evaluator(seed, pickup_side):
             contact = next(f for f in reversed(executor.frames)
                            if f.phase == "Press cloth onto whiteboard")
             assert segment[-1].position[2] - contact.position[2] == pytest.approx(0.05)
+        # The retimer enforces a speed floor. The uniform turn is a
+        # property of the original timed planner segment.
+        planned_segment = [frame for frame in planned_frames if frame.phase == phase]
         increments = [
             math.acos(float(np.clip(
                 (np.trace(a.rotation.T @ b.rotation) - 1.0) / 2.0,
                 -1.0, 1.0,
-            ))) for a, b in zip(segment, segment[1:])
+            ))) for a, b in zip(planned_segment, planned_segment[1:])
         ]
         assert np.ptp(increments) < 1e-6
     for phase in ("Lower onto eraser", "Lift eraser",
                   "Move to the start of the scribbles"):
-        segment = [frame for frame in executor.frames if frame.phase == phase]
+        segment = [frame for frame in planned_frames if frame.phase == phase]
         for a, b in zip(segment, segment[1:]):
             np.testing.assert_allclose(a.rotation, b.rotation, atol=1e-12)
     wipe_frames = [frame for frame in executor.frames
@@ -441,21 +454,20 @@ def test_seeded_wipe_target_stays_near_initial_heading_without_detours():
     model, data, manager = setup_scene()
     handles = find_handles(model, get_robot_spec("panda"))
     randomizer = ObjectLayoutRandomizer(model, manager)
-    executor = PresetTaskExecutor(model, handles)
+    planner = WipeWhiteboard(model, handles)
     for seed in range(200):
         set_home(model, data, handles)
         randomizer.apply(data, seed)
         position, initial = ee_pose(data, handles)
-        executor.start(WIPE_WHITEBOARD_TASK, SCENE, data, position, initial,
-                       nominal_selection_enabled=False)
-        grasp = next(f.rotation for f in executor.frames if f.phase == "Grip eraser")
-        target = executor.frames[-1].rotation
+        frames = planner.plan(data, position, initial, MotionLimits(linear_speed_m_s=0.15))
+        grasp = next(f.rotation for f in frames if f.phase == "Grip eraser")
+        target = frames[-1].rotation
         assert np.linalg.norm(rotation_vector(target @ initial.T)) <= math.radians(45) + 1e-9, seed
         assert np.linalg.norm(rotation_vector(grasp @ initial.T)) <= math.pi / 2 + 1e-9, seed
         expected_turn = rotation_vector(target @ grasp.T)[2]
         previous = grasp
         travel_angle = 0.0
-        for frame in executor.frames:
+        for frame in frames:
             if frame.phase in ("Move near scribbles", "Align eraser with scribbles"):
                 step_yaw = rotation_vector(frame.rotation @ previous.T)[2]
                 assert expected_turn * step_yaw >= -1e-9, seed
@@ -463,6 +475,77 @@ def test_seeded_wipe_target_stays_near_initial_heading_without_detours():
                 previous = frame.rotation
         assert travel_angle == pytest.approx(abs(expected_turn), abs=1e-9), seed
         assert travel_angle <= math.radians(135) + 1e-9, seed
+
+
+def test_whiteboard_hover_uses_one_seed_per_five_and_covers_the_height_range():
+    assert EpisodePerturbations(-1).whiteboard_hover() is None
+    samples = [EpisodePerturbations(seed).whiteboard_hover() for seed in range(50)]
+    for i in range(0, 50, 5):
+        assert sum(value is not None for value in samples[i:i + 5]) == 1
+    heights = [value for value in samples if value is not None]
+    assert sorted(int(value / 0.002) for value in heights) == list(range(10))
+    assert samples == [EpisodePerturbations(seed).whiteboard_hover() for seed in range(50)]
+
+
+def test_whiteboard_feedback_waits_two_ticks_at_both_edges_and_reverses(monkeypatch):
+    model, data, _ = setup_scene()
+    evaluator = WipeWhiteboardEvaluator(model, data)
+    monkeypatch.setattr(evaluator, "cloth_over_remaining_ink", lambda _: True)
+    press = TaskAction(np.array((0., 0., -0.004, 0., 0., 0., 1.)), WIPE_PRESS_PHASE, "")
+    sweep = TaskAction(np.array((0., 0.004, 0., 0., 0., 0., 1.)), WIPE_PHASE, "")
+    feedback = WhiteboardWipeFeedback(evaluator, [press] * 10 + [sweep] * 10, 0.015)
+    descent = [feedback.step(index, press, data).value[2] for index in range(10)]
+    assert sum(descent) == pytest.approx(-0.04 + 0.017)
+    commands = []
+    for index in range(10, 20):
+        if index == 15:
+            evaluator.remaining.pop()
+        commands.append(feedback.step(index, sweep, data))
+    assert feedback.events["missed_ink_frame"] == 10
+    assert feedback.events["descent_start_frame"] == 12
+    assert feedback.events["first_erasure_frame"] == 15
+    assert feedback.events["descent_stop_frame"] == 17
+    np.testing.assert_allclose([action.value[2] for action in commands],
+                               (0., 0., -.002, -.002, -.002, -.002, -.002, 0., 0., 0.))
+    assert all(action.value[1] == sweep.value[1] for action in commands)
+    assert commands[2].phase == WIPE_LOWERING_PHASE
+    reverse = feedback.return_actions(20)
+    assert len(reverse) == 10
+    assert all(action.phase == WIPE_RETURN_PHASE for action in reverse)
+    np.testing.assert_allclose(reverse[0].value, (0., -0.004, 0., 0., 0., 0., 1.))
+
+
+def test_whiteboard_hover_spans_recovery_frames_inside_the_press():
+    model, data, _ = setup_scene()
+    evaluator = WipeWhiteboardEvaluator(model, data)
+    value = np.array((0., 0., -0.004, 0., 0., 0., 1.))
+    press = TaskAction(value, WIPE_PRESS_PHASE, "")
+    approach = TaskAction(value, "Recover while approaching contact", "")
+    actions = [press, approach, approach, press]
+    feedback = WhiteboardWipeFeedback(evaluator, actions, 0.018)
+    z = [feedback.step(i, action, data).value[2] for i, action in enumerate(actions)]
+    np.testing.assert_allclose(z, [0.001] * len(actions))
+    assert feedback.offset_m == pytest.approx(0.020)
+
+
+def test_fixed_training_whiteboard_recovers_and_records_the_return_pass(tmp_path, monkeypatch):
+    monkeypatch.setenv("TASKTOL_NOMINAL_PLAN_TABLE_ROOT", str(tmp_path / "nominal"))
+    monkeypatch.setenv("TASKTOL_NOMINAL_CANDIDATE_WORKERS", "1")
+    config = CollectionConfig(
+        scene=SCENE, task=WIPE_WHITEBOARD_TASK, batch_size=1, workers=1,
+        output_dir=tmp_path, fixed_training=True, environment_randomization_probability=0.,
+    )
+    result = _collect_episode(config, 0, 6, 0, "Wipe the whiteboard", render_videos=False)
+    assert result["success"]
+    with (tmp_path / result["path"] / "trajectory.json").open() as source:
+        trajectory = json.load(source)
+    feedback = trajectory["episode"]["preset_planning"]["whiteboard_recovery"]
+    assert feedback["initial_hover_m"] > 0.018
+    assert feedback["descent_start_frame"] == feedback["missed_ink_frame"] + 2
+    assert feedback["descent_stop_frame"] == feedback["first_erasure_frame"] + 2
+    assert feedback["first_pass_marks_remaining"] > 0
+    assert any(frame["preset_phase"] == WIPE_RETURN_PHASE for frame in trajectory["trajectory"])
+    assert trajectory["episode"]["result"]["final_conditions"]["marks_remaining_by_stroke"] == [0, 0]
 
 
 def test_randomized_eraser_keeps_contact_through_full_stroke(tmp_path):

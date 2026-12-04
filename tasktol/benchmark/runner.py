@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from ..config import DEFAULT_REPLAN_STEPS
 from ..policies.base import ActionPolicy, PolicyStep
 from .metrics import BenchmarkEpisodeResult
 
@@ -19,7 +20,7 @@ class BenchmarkCase:
     seed: int
     instruction: str
     maximum_steps: int = 600
-    replan_steps: int = 10
+    replan_steps: int = DEFAULT_REPLAN_STEPS
 
     def __post_init__(self) -> None:
         if self.maximum_steps <= 0 or self.replan_steps <= 0:

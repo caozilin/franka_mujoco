@@ -22,7 +22,7 @@ from ..control.ipopt import IpoptIK, IpoptSettings
 from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
-from ..simulation.preset_runtime import PresetSimulationBackend
+from ..simulation.preset_runtime import PRESET_SCENE_SETTLE_TIME_S, PresetSimulationBackend
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
@@ -43,7 +43,10 @@ from ..geometry import (
     rotation_matrix,
     rotation_vector,
 )
-from ..simulation.robot import configure_contact_solver, configure_gripper, ee_pose, find_handles, set_gripper_fully_open, set_home
+from ..simulation.robot import (
+    configure_contact_solver, configure_gripper, ee_pose, find_handles,
+    gripper_mechanism_qpos_ids, set_gripper_fully_open, set_home,
+)
 from ..simulation.randomization.objects import ObjectLayoutLimits, ObjectLayoutRandomizer
 from ..tasks.catalog import (
     BLOCK_TO_PLATE_TASK,
@@ -57,7 +60,9 @@ from ..tasks.catalog import (
     STACK_COLORED_BLOCKS_TASK,
     pot_lid_task_variant_index,
 )
+from ..tasks.planning.fine_adjustment import GRASP_ALIGNMENT_WAIT_PHASE, PLACEMENT_ALIGNMENT_WAIT_PHASE
 from ..tasks.planning.presets import PresetTaskExecutor
+from ..tasks.planning.perturbations import fixed_training_profile_revision
 from ..tolerance.runtime import advance_reference_pose, rebase_rotation_subtask, solve_stage_relative_target
 from ..tolerance.context import resolve_planned_subtask_tolerances
 from ..tolerance.release_state import RotationReleaseState
@@ -65,6 +70,7 @@ from ..tolerance.state import RotationalToleranceState
 from ..tolerance.metrics import StageRotationReleaseRecorder
 from ..tasks.phases import ManipulationPhase
 from ..simulation.loader import load_scene_model
+from ..simulation.layouts import apply_custom_layout, load_custom_layout
 from ..simulation.robots import (
     DATASET_JOINT_STATE_DIMENSION,
     dataset_joint_state,
@@ -98,7 +104,6 @@ from .seeding import sample_batch_seeds
 
 DATASET_RELEASE_VERSION = "5.0"
 GENERATOR_VERSION = "4.0.0"
-_PRE_RECORD_SETTLE_TIME_S = 1.0
 _DATASET_SQP_SETTINGS = IpoptSettings(
     max_iterations=20,
     max_cpu_time_s=1.0e6,
@@ -190,9 +195,40 @@ class CollectionConfig:
     # Per-semantic-subtask [PRE, POST][Rx-,Rx+,Ry-,Ry+,Rz-,Rz+] radians.
     # None keeps the nominal collector byte-for-byte on its existing branch.
     subtask_rotation_tolerance_rad: tuple | None = None
+    # Explicit UI-compatible object poses replace seeded placement. Both
+    # nominal and tolerance collection still use PresetSimulationBackend.
+    custom_layout_path: Path | None = None
+    fixed_training: bool = False
+    solver_fk_actions: bool = False
 
     def __post_init__(self) -> None:
         get_robot_spec(self.robot_uid)
+        if self.solver_fk_actions and self.subtask_rotation_tolerance_rad is None:
+            raise ValueError("Solver FK actions require the tolerance controller")
+        default_root = Path("datasets")
+        default_task_path = None
+        if self.fixed_training:
+            from .task_sets import fixed_training_tasks
+
+            entry = next(((scene, task) for scene, task in fixed_training_tasks()
+                          if (self.scene, self.task) == (scene.runtime_scene, task.runtime_task)), None)
+            if entry is None:
+                raise ValueError("Task is outside the fixed sixteen-task suite")
+            if (self.environment_randomization_probability or self.placement_difficulty
+                    or self.variant_indices is not None):
+                raise ValueError("Fixed training requires nominal environment and a fixed variant")
+            if self.sequential_seed_start is None:
+                object.__setattr__(self, "sequential_seed_start", 0)
+            scene, task = entry
+            default_root /= "fixed_training"
+            default_task_path = Path(scene.scene_id) / task.task_id
+        if self.custom_layout_path is not None:
+            object.__setattr__(self, "custom_layout_path", Path(self.custom_layout_path).resolve())
+            layout = load_custom_layout(self.custom_layout_path)
+            if layout.scene != self.scene:
+                raise ValueError("Custom layout scene must match collection scene")
+            if self.placement_difficulty != 0.0:
+                raise ValueError("Custom layout and placement difficulty are mutually exclusive")
         if self.output_dir is None:
             default_directory = {
                 BLOCK_TO_PLATE_TASK: "blocks_blue_block_to_plate",
@@ -207,7 +243,7 @@ class CollectionConfig:
             object.__setattr__(
                 self,
                 "output_dir",
-                Path("datasets") / self.robot_uid / default_directory,
+                default_root / self.robot_uid / (default_task_path or default_directory),
             )
         else:
             object.__setattr__(self, "output_dir", Path(self.output_dir))
@@ -292,6 +328,12 @@ def _pose_json(position: np.ndarray, rotation_vector_base: np.ndarray) -> dict[s
         "position_m": _json_array(position),
         "rotation_vector_base_rad": _json_array(rotation_vector_base),
     }
+
+
+def solver_fk_action(previous: TargetPose, current: TargetPose, gripper: float) -> np.ndarray:
+    """Encode one increment for the runtime's persistent Cartesian target."""
+    return np.r_[current.position - previous.position,
+                 rotation_vector(current.rotation @ previous.rotation.T), gripper]
 
 
 def _maximum_attempts(config: CollectionConfig) -> int:
@@ -451,7 +493,9 @@ def _layout_json(layout: Any) -> dict[str, Any]:
 def _camera_calibration(config: CollectionConfig) -> dict[str, Any]:
     """Return task-invariant simulated RGB intrinsics and nominal extrinsics."""
     spec = get_robot_spec(config.robot_uid)
-    model = load_scene_model(config.scene, config.robot_uid)
+    model = load_scene_model(
+        config.scene, config.robot_uid, fixed_training=config.fixed_training,
+    )
     wrist_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
     if wrist_id < 0:
         raise RuntimeError("Dataset scene is missing wrist_camera")
@@ -618,6 +662,9 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
             },
         },
         "collection": {
+            **({"fixed_training": True,
+                "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid)}
+               if config.fixed_training else {}),
             "maximum_frames_per_episode": config.maximum_frames,
             "minimum_object_clearance_m": config.object_clearance_m,
             "nominal_seed": -1 if config.sequential_seed_start is None else None,
@@ -778,6 +825,8 @@ def _collect_episode(
     instruction_index: int,
     instruction: str,
     progress: Callable[[int, int, int], None] | None = None,
+    *,
+    render_videos: bool = True,
 ) -> dict[str, Any]:
     episode_dir = _episode_directory(config.output_dir, episode_index, seed)
     if episode_dir.exists():
@@ -787,7 +836,8 @@ def _collect_episode(
     wrist_video_path = episode_dir / "wrist_rgb.mp4"
 
     spec = get_robot_spec(config.robot_uid)
-    model = load_scene_model(config.scene, config.robot_uid)
+    model = load_scene_model(config.scene, config.robot_uid,
+                             **({"fixed_training": True} if config.fixed_training else {}))
     handles = find_handles(model, spec)
     configure_contact_solver(model, 0.001)
     configure_gripper(
@@ -819,16 +869,26 @@ def _collect_episode(
         model, scene_manager,
         limits=ObjectLayoutLimits(minimum_clearance_m=config.object_clearance_m),
     )
+    variant_index = pot_lid_task_variant_index(config.task)
+    layout_seed = seed_routing.object_layout_seed
     layout = object_randomizer.apply(
         data,
-        seed_routing.object_layout_seed,
-        variant_index=pot_lid_task_variant_index(config.task),
+        layout_seed,
+        variant_index=variant_index,
         variant_indices=(
             None
-            if pot_lid_task_variant_index(config.task) is not None
+            if variant_index is not None
             else config.variant_indices
         ),
+        **({"fixed_training": True, "robot_uid": config.robot_uid} if config.fixed_training else {}),
     )
+    custom_layout = None
+    if config.custom_layout_path is not None:
+        custom_layout = load_custom_layout(config.custom_layout_path)
+        apply_custom_layout(
+            scene_manager, data, custom_layout, robot=config.robot_uid,
+            restore_variant=not config.fixed_training,
+        )
     instruction = resolve_episode_instruction(
         instruction,
         task_id=config.task,
@@ -877,22 +937,27 @@ def _collect_episode(
     # Let randomized objects and the robot settle before any video or state is
     # recorded. The scripted plan is built afterwards from the settled poses.
     simulation_backend = PresetSimulationBackend(model, data, handles)
-    simulation_backend.settle(_PRE_RECORD_SETTLE_TIME_S)
+    simulation_backend.settle(PRESET_SCENE_SETTLE_TIME_S)
 
-    executor = PresetTaskExecutor(model, handles)
+    executor = (PresetTaskExecutor(model, handles, fixed_training=True)
+                if config.fixed_training else PresetTaskExecutor(model, handles))
     evaluator = create_task_evaluator(config.scene, config.task, model, data)
     position, rotation = ee_pose(data, handles)
     executor.start(config.task, config.scene, data, position, rotation,
         episode_seed=seed,
         domain_randomization_enabled=seed_routing.environment_seed != -1)
+    executor.attach_task_evaluator(evaluator)
     # A long task may legitimately contain several complete pick-place cycles.
     # Never truncate a generated expert plan merely because the legacy
     # single-cycle default frame budget is shorter than that plan.
     episode_frame_limit = max(
         config.maximum_frames,
-        len(executor.frames) + int(np.ceil(GRIPPER_TRAVEL_TIME / TELEOP_DT)) + 2,
+        len(executor.frames) + int(np.ceil(GRIPPER_TRAVEL_TIME / TELEOP_DT)) + 2
+        + (executor.fine_adjustment.alignment_wait_budget if executor.fine_adjustment else 0)
+        + (len(executor.whiteboard_feedback.swipe) if executor.whiteboard_feedback else 0),
     )
     target = TargetPose(position.copy(), rotation.copy())
+    previous_solver_pose = TargetPose(position.copy(), rotation.copy())
     previous_nominal_rotvec = home_rotation_vector.copy()
     previous_actual_rotvec = home_rotation_vector.copy()
     # Every newly collected demonstration uses the maintained IPOPT backend.
@@ -932,6 +997,19 @@ def _collect_episode(
     source_frame_count = 0
     timed_out = False
     tolerance_solver_failed = False
+    mechanism_qpos = (gripper_mechanism_qpos_ids(model, handles)
+                      if config.fixed_training and spec.uid != "panda" else None)
+    last_release_samples = {}
+    key_releases = {}
+
+    def record_key_release(key, actual_rotation, frame_index, event):
+        if key in last_release_samples:
+            step, accepted = last_release_samples[key]
+            key_releases[key] = dict(
+                subtask_index=key[0], stage=key[1], event=event, source_frame_index=frame_index,
+                actual_deg=_json_array(np.degrees(step.stage_relative_coordinates(actual_rotation))),
+                accepted_deg=_json_array(np.degrees(accepted)),
+            )
 
     # Initial open-gripper dwell belongs to simulator preparation, not to the
     # demonstration. Start JSON and both videos at the first moving command.
@@ -941,20 +1019,21 @@ def _collect_episode(
 
     # Do not start FFmpeg until scene setup and CPU trajectory planning have
     # succeeded. Recoverable planner rejection must not create empty MP4 files.
-    main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
-    wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
-    main_writer = imageio_ffmpeg.write_frames(
-        str(main_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
-        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-        quality=8, macro_block_size=1,
-    )
-    wrist_writer = imageio_ffmpeg.write_frames(
-        str(wrist_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
-        codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
-        quality=8, macro_block_size=1,
-    )
-    main_writer.send(None)
-    wrist_writer.send(None)
+    if render_videos:
+        main_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
+        wrist_renderer = mujoco.Renderer(model, height=config.height, width=config.width)
+        main_writer = imageio_ffmpeg.write_frames(
+            str(main_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
+            codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+            quality=8, macro_block_size=1,
+        )
+        wrist_writer = imageio_ffmpeg.write_frames(
+            str(wrist_video_path), (OPENPI_IMAGE_WIDTH, OPENPI_IMAGE_HEIGHT), fps=10,
+            codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+            quality=8, macro_block_size=1,
+        )
+        main_writer.send(None)
+        wrist_writer.send(None)
 
     try:
         for frame_index in range(episode_frame_limit):
@@ -962,6 +1041,7 @@ def _collect_episode(
             # over [time_s, time_s + TELEOP_DT). This is the causal convention
             # expected by behavior cloning and LeRobot-style datasets.
             actual_position, actual_rotation = ee_pose(data, handles)
+            previous_gripper_closed = gripper_closed
             # Advance the scripted expert trajectory exactly once per recorded
             # 10 Hz frame.  Robot feedback is recorded as state, but must not
             # inject controller-wait no-ops into the demonstrated action.
@@ -991,7 +1071,7 @@ def _collect_episode(
                             accepted_entry_rotation=accepted.tolist(),
                             initial_frames=len(executor.frames)))
                 planned_action = (
-                    executor.trajectory_action()
+                    executor.trajectory_action(data)
                     if executor.active else None
                 )
             if planned_action is not None:
@@ -1014,6 +1094,11 @@ def _collect_episode(
             if tolerance is None:
                 joint_target, diagnostics = ik.solve(data, target, active_dofs)
             else:
+                if gripper_closed != previous_gripper_closed:
+                    stage = 'pregrasp' if gripper_closed else 'postgrasp'
+                    event = 'close_command' if gripper_closed else 'open_command'
+                    key = (min(executor.subtask_index, len(tolerance_caps) - 1), stage)
+                    record_key_release(key, actual_rotation, frame_index, event)
                 phase_key = (phase_observation.phase.key, phase_observation.subtask_index)
                 if phase_key != active_tolerance_key:
                     semantic_index = min(phase_observation.subtask_index, len(tolerance_caps)-1)
@@ -1033,9 +1118,13 @@ def _collect_episode(
                     or not np.isfinite(joint_target).all() or not np.isfinite(diagnostics.cost))
                 if diagnostics.feasible and phase_observation.phase in (
                         ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
-                    rotation_release.sample(min(phase_observation.subtask_index, len(tolerance_caps)-1),
-                        phase_observation.phase.key,
+                    key = (min(phase_observation.subtask_index, len(tolerance_caps) - 1),
+                           phase_observation.phase.key)
+                    rotation_release.sample(*key,
                         release_state.accepted_rotation @ release_step.stage_reference_rotation().T)
+                    last_release_samples[key] = (
+                        release_step, release_step.stage_relative_coordinates(release_state.accepted_rotation),
+                    )
             phase = phase_observation.phase.key
             nominal_rotvec = continuous_rotation_vector(
                 target.rotation, previous_nominal_rotvec,
@@ -1073,22 +1162,43 @@ def _collect_episode(
                     "cost": float(diagnostics.cost),
                 },
             }
-            retained_frame = retain_source_frame(
-                previous_source_frame,
-                source_frame,
-                output_index=len(frames),
-                frequency_hz=1.0 / TELEOP_DT,
-            )
+            if config.fixed_training and planned_action is not None:
+                source_frame["preset_phase"] = planned_action.phase
+                if planned_action.phase in (GRASP_ALIGNMENT_WAIT_PHASE, PLACEMENT_ALIGNMENT_WAIT_PHASE):
+                    source_frame["preserve_stationary"] = True
+            if mechanism_qpos is not None:
+                source_frame["gripper_state"]["mechanism_joint_positions"] = _json_array(data.qpos[mechanism_qpos])
+            if config.solver_fk_actions:
+                if tolerance_solver_failed:
+                    break
+                solved_pose = ik.kinematics.evaluate(
+                    joint_target, include_manipulability=False, include_link_points=False,
+                )
+                current_solver_pose = TargetPose(solved_pose.position, solved_pose.rotation)
+                source_frame["action"] = _json_array(solver_fk_action(
+                    previous_solver_pose, current_solver_pose, action[6],
+                ))
+                source_frame["solver_joint_target_rad"] = _json_array(joint_target)
+                previous_solver_pose = current_solver_pose
+                retained_frame = source_frame
+            else:
+                retained_frame = retain_source_frame(
+                    previous_source_frame,
+                    source_frame,
+                    output_index=len(frames),
+                    frequency_hz=1.0 / TELEOP_DT,
+                )
             previous_source_frame = source_frame
             source_frame_count += 1
             if retained_frame is not None:
                 # JSON and both videos share this compact zero-based index.
-                main_writer.send(_openpi_video_frame(
-                    _render_rgb(main_renderer, data, "front_view"),
-                ))
-                wrist_writer.send(_openpi_video_frame(
-                    _render_rgb(wrist_renderer, data, "wrist_camera"),
-                ))
+                if render_videos:
+                    main_writer.send(_openpi_video_frame(
+                        _render_rgb(main_renderer, data, "front_view"),
+                    ))
+                    wrist_writer.send(_openpi_video_frame(
+                        _render_rgb(wrist_renderer, data, "wrist_camera"),
+                    ))
                 frames.append(retained_frame)
 
             if tolerance_solver_failed:
@@ -1120,17 +1230,23 @@ def _collect_episode(
             # open, closed, or without ever actuating the gripper; once every
             # planned frame has been applied, recording is complete.
             if not executor.active:
+                if tolerance is not None and phase_observation.phase.key in rotation_release.stages:
+                    key = (min(phase_observation.subtask_index, len(tolerance_caps) - 1),
+                           phase_observation.phase.key)
+                    if key not in key_releases:
+                        record_key_release(key, ee_pose(data, handles)[1], frame_index, 'task_endpoint')
                 break
         else:
             timed_out = True
     finally:
-        main_writer.close()
-        wrist_writer.close()
-        main_renderer.close()
-        wrist_renderer.close()
+        if render_videos:
+            main_writer.close()
+            wrist_writer.close()
+            main_renderer.close()
+            wrist_renderer.close()
 
     video_frame_counts = {}
-    for video_path in (main_video_path, wrist_video_path):
+    for video_path in (main_video_path, wrist_video_path) if render_videos else ():
         count, _ = imageio_ffmpeg.count_frames_and_secs(str(video_path))
         if count != len(frames):
             raise RuntimeError(
@@ -1148,6 +1264,9 @@ def _collect_episode(
     evaluation = evaluator.result(not executor.active, timed_out)
     if tolerance_solver_failed:
         evaluation = dict(evaluation, success=False, termination_reason='optimizer_infeasible')
+    if executor.fine_adjustment and executor.fine_adjustment.alignment_timeout_phase:
+        phase = executor.fine_adjustment.alignment_timeout_phase
+        evaluation = dict(evaluation, success=False, termination_reason=f"{phase}_alignment_timeout")
 
     payload = {
         "schema_version": DATASET_SCHEMA_VERSION,
@@ -1171,7 +1290,12 @@ def _collect_episode(
             "effective_maximum_frames": episode_frame_limit,
             "preset_planning": dict(executor.last_planning_stats),
             "domain_randomization": {
-                "seed_routing": seed_routing.as_dict(),
+                "seed_routing": dict(seed_routing.as_dict(), object_layout_seed=layout_seed),
+                **({"fixed_training": True,
+                    "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid)}
+                   if config.fixed_training else {}),
+                **({"fine_adjustment_events": executor.fine_adjustment.events}
+                   if executor.fine_adjustment is not None else {}),
                 "semantic_goal_perturbations": dict(executor.perturbations.samples),
                 "table_offset_m": _json_array(table_pose.offset),
                 "front_camera_local_translation_m": _json_array(camera_pose.local_translation),
@@ -1181,7 +1305,11 @@ def _collect_episode(
                 "front_camera_tabletop_visible_fraction_after": camera_pose.tabletop_visible_fraction_after,
                 "front_camera_tabletop_visible_fraction_reference": camera_pose.tabletop_visible_fraction_reference,
                 "lighting_brightness": _json_array(lighting.brightness),
-                "object_layout": _layout_json(layout),
+                "object_layout": _layout_json(layout) if custom_layout is None else None,
+                **({
+                    "custom_layout_path": str(config.custom_layout_path),
+                    "custom_layout": custom_layout.to_dict(),
+                } if custom_layout is not None else {}),
                 "active_scene_bodies": list(scene_manager.active_body_names),
                 **(
                     {
@@ -1217,7 +1345,12 @@ def _collect_episode(
             state='actual pre-action physics observation', action='preset nominal Cartesian increment before tolerance solve',
             successor_planning='live accepted released orientation at every semantic boundary',
             successor_replans=successor_replans,
+            key_releases=list(key_releases.values()),
             release=rotation_release.summary(trajectory_complete=bool(evaluation['success'])))
+    if config.solver_fk_actions:
+        payload["episode"]["execution_variant"] = "tolerance"
+        payload["episode"]["frame_filter"]["enabled"] = False
+        payload["episode"]["tolerance_execution"]["action"] = "cartesian_delta_from_solver_joint_target_fk"
     metadata_path = episode_dir / "trajectory.json"
     metadata_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return {

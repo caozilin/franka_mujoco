@@ -111,10 +111,16 @@ def nominal_selection_score(observation, policy=None):
     return math.log(max(travel, floor)) + weight * (rotation / scale) ** power
 
 
-def rank_nominal_observations(observations, policy=None):
+def rank_nominal_observations(observations, policy=None, *, minimum_placement_turn_deg=0.0):
     """Fixed candidate order breaks exact score ties deterministically."""
-    return min((i for i, o in enumerate(observations) if o['feasible']),
-               key=lambda i: (nominal_selection_score(observations[i], policy), i), default=None)
+    feasible = [i for i, observation in enumerate(observations) if observation['feasible']]
+    if minimum_placement_turn_deg:
+        # Prefer an equivalent release orientation with enough room to retain
+        # the sampled error as part of a single-direction approach.
+        enough_turn = [i for i in feasible
+                       if (observations[i].get('placement_rotation_deg') or 0.0) >= minimum_placement_turn_deg]
+        feasible = enough_turn or feasible
+    return min(feasible, key=lambda i: (nominal_selection_score(observations[i], policy), i), default=None)
 
 
 def rank_reference_rotations(observations):
@@ -126,7 +132,7 @@ def rank_reference_rotations(observations):
 
 
 def selection_identity(*, scene, task, robot_uid, episode_seed, candidates,
-                       domain_randomization_enabled):
+                       domain_randomization_enabled, fixed_training=False):
     """Discrete cache routing ONLY, independent of model/data/solver state."""
     identity = dict(schema_version=SCHEMA_VERSION, scene=scene, task=task,
                 robot_uid=robot_uid, episode_seed=int(episode_seed),
@@ -136,13 +142,18 @@ def selection_identity(*, scene, task, robot_uid, episode_seed, candidates,
                 rotation_score_policy=dict(ROTATION_SCORE_POLICY),
                 candidate_definitions=json.loads(json.dumps(candidates, allow_nan=False)))
     from .contact_materials import CONTACT_MATERIAL_REVISION
+    from ..tasks.planning.timing import PRESET_TIMING_REVISION
     identity["contact_material_revision"] = CONTACT_MATERIAL_REVISION
+    identity["preset_timing_revision"] = PRESET_TIMING_REVISION
+    if fixed_training:
+        from ..tasks.planning.perturbations import fixed_training_profile_revision
+        identity["fixed_training_profile_revision"] = fixed_training_profile_revision(task, robot_uid=robot_uid)
     if scene == "Whiteboard":
         from ..tasks.planning.wipe_whiteboard import (
             WIPE_COMPRESSION_DEPTH_M, WIPE_COMPRESSION_JITTER_M,
         )
         # Only the affected task's old candidate rankings are invalidated.
-        identity["whiteboard_contact_policy"] = dict(revision=3,
+        identity["whiteboard_contact_policy"] = dict(revision=4,
             nominal_compression_m=WIPE_COMPRESSION_DEPTH_M,
             compression_jitter_m=WIPE_COMPRESSION_JITTER_M,
             compensate_grasp_height=True, hold_contact_height_during_wipe=True)
@@ -439,7 +450,8 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
     allowed = {"sqp_loss_profile", "sqp_loss_weights", "ipopt_max_iterations",
                "sqp_conditioning_eta_low", "sqp_conditioning_eta_high",
                "sqp_conditioning_sigma_epsilon", "sqp_conditioning_fd_relative_step",
-               "kinematic_sampling_stride", "candidate_workers"}
+               "kinematic_sampling_stride", "candidate_workers",
+               "workspace_boundary_placements"}
     if set(options)-allowed:
         raise ValueError("Unsupported nominal validation options")
     # Screening fixes PRE/POST release to zero. Validate
@@ -462,9 +474,16 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
     if any(set(c)-{"candidate_id", "metadata"} for c in candidates):
         raise ValueError("Candidate definitions cannot contain trajectories or perturbations")
     serialized = json.loads(json.dumps(candidates, allow_nan=False))
+    fixed_training = bool((planning_conditions or {}).get("fixed_training"))
     identity = selection_identity(scene=scene, task=task, robot_uid=handles.spec.uid,
         episode_seed=episode_seed, candidates=serialized,
-        domain_randomization_enabled=domain_randomization_enabled)
+        domain_randomization_enabled=domain_randomization_enabled, fixed_training=fixed_training)
+    boundary_placements = options.get("workspace_boundary_placements")
+    if boundary_placements is not None:
+        identity["workspace_boundary_placements"] = boundary_placements
+    minimum_placement_turn = (planning_conditions or {}).get("minimum_placement_turn_deg", 0.0)
+    if minimum_placement_turn:
+        identity["minimum_placement_turn_deg"] = minimum_placement_turn
     key = digest(identity)
     path = selection_cache_path(identity)
     started = time.monotonic()
@@ -474,7 +493,9 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
         entry = _read_entry(path, identity, serialized)
         if entry["complete"]:
             return _selected_result(entry, path, cache_hit=True, started=started)
-    legacy, legacy_path = _legacy_entry(identity, serialized) if not path.exists() else (None, None)
+    legacy, legacy_path = (None, None)
+    if not fixed_training and boundary_placements is None and not path.exists():
+        legacy, legacy_path = _legacy_entry(identity, serialized)
     if legacy is not None and legacy["complete"] and legacy["selected_index"] is not None:
         return _selected_result(legacy, legacy_path, cache_hit=True, started=started)
     if cache_only:
@@ -507,7 +528,7 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
             _screen_pass(entry, path, model, data, handles, scene=scene, task=task,
                 episode_seed=episode_seed, candidates=candidates, build_candidate=build_candidate,
                 settings=settings, workers=workers, built=built)
-            best = rank_nominal_observations(entry['observations'])
+            best = rank_nominal_observations(entry['observations'], minimum_placement_turn_deg=minimum_placement_turn)
             reason = "feasible_joint_travel_plus_rotation"
             if best is None:
                 best = rank_reference_rotations(entry['observations'])

@@ -13,10 +13,12 @@ from tasktol.data.task_sets import (
     DatasetScene,
     DatasetTask,
     GEOMETRIC_BASIS_SUBCATEGORY,
+    fixed_training_tasks,
     training_tasks,
     weighted_training_plan,
 )
 from tasktol.tasks.catalog import BLOCK_TO_PLATE_TASK, CUBE_TO_PLATE_TASK
+from tasktol.tasks.planning.perturbations import fixed_training_profile_revision
 from tasktol.simulation.robots import ROBOT_CHOICES
 from tasktol.simulation.scenes import SceneManager
 
@@ -73,6 +75,7 @@ def curated_collection_plan(
     *,
     robot_uid: str = DEFAULT_TRAINING_ROBOT,
     output_root: Path = Path("datasets"),
+    fixed_training: bool = False,
 ) -> tuple[CuratedCollectionJob, ...]:
     """Expand the robot-specific registered weighted collection plan."""
     if copies <= 0:
@@ -91,11 +94,12 @@ def curated_collection_plan(
                 SceneManager.variant_indices_for_bodies(
                     scene.runtime_scene, task.variants.object_names,
                 )
-                if task.variants.object_names else None
+                if task.variants.object_names and not fixed_training else None
             ),
         )
-        for scene, task, episode_count in _weighted_training_plan_for_robot(
-            copies, robot_uid,
+        for scene, task, episode_count in (
+            ((scene, task, copies) for scene, task in fixed_training_tasks())
+            if fixed_training else _weighted_training_plan_for_robot(copies, robot_uid)
         )
     )
 
@@ -206,6 +210,10 @@ def parse_args() -> argparse.Namespace:
         help="use the legacy --scene/--task/--episodes collection mode",
     )
     parser.add_argument(
+        "--fixed-training", action="store_true",
+        help="collect the sixteen teleoperation-matched tasks with fixed assets and environment",
+    )
+    parser.add_argument(
         "--copies", type=int, default=DEFAULT_TRAINING_COPIES,
         help=(
             "number of complete preset-weight units in weighted mode "
@@ -224,7 +232,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--robot", choices=ROBOT_CHOICES, default=None,
         help=(
-            "robot to collect; weighted mode defaults to panda (Franka), "
+            "robot to collect; fixed-suite mode defaults to all three, "
+            "weighted mode defaults to panda (Franka), "
             "single-task mode uses --robot-ratio when omitted"
         ),
     )
@@ -339,6 +348,7 @@ def _config(
         placement_difficulty=args.placement_difficulty,
         reachability_map_dir=args.reachability_map_dir,
         variant_indices=variant_indices,
+        fixed_training=args.fixed_training,
     )
 
 
@@ -346,11 +356,23 @@ def _weighted_job_progress(
     job: CuratedCollectionJob,
     *,
     restart: bool,
+    fixed_training: bool = False,
 ) -> tuple[int, str]:
     """Return the remaining successes and collector mode for one job."""
     manifest_path = job.output_dir / "manifest.json"
     if restart or not manifest_path.exists():
         return job.episode_count, "overwrite"
+    metadata_path = job.output_dir / "task_metadata.json"
+    if metadata_path.exists():
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        collection = metadata.get("collection", {})
+        if collection.get("fixed_training", False) != fixed_training:
+            raise ValueError(f"Collection profile does not match existing dataset: {job.output_dir}")
+        revision = collection.get("fixed_training_profile_revision")
+        if fixed_training and revision != fixed_training_profile_revision(job.task.runtime_task, robot_uid=job.robot_uid):
+            raise ValueError(
+                f"Fixed training profile revision differs; use a new output directory: {job.output_dir}"
+            )
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     completed = int(payload.get(
         "episode_count", len(payload.get("episodes", ())),
@@ -359,19 +381,23 @@ def _weighted_job_progress(
 
 
 def _run_weighted(args: argparse.Namespace) -> list[Path]:
-    robot_uid = args.robot or DEFAULT_TRAINING_ROBOT
-    output_root = args.output or Path("datasets")
-    jobs = curated_collection_plan(
+    robots = ((args.robot,) if args.robot else
+              ROBOT_CHOICES if args.fixed_training else (DEFAULT_TRAINING_ROBOT,))
+    output_root = args.output or (Path("datasets/fixed_training") if args.fixed_training else Path("datasets"))
+    jobs = tuple(job for robot_uid in robots for job in curated_collection_plan(
         args.copies, robot_uid=robot_uid, output_root=output_root,
-    )
+        fixed_training=args.fixed_training,
+    ))
     total_episodes = sum(job.episode_count for job in jobs)
+    plan_name = "Fixed training plan" if args.fixed_training else "Weighted training plan"
     print(
-        f"Weighted training plan: {len(jobs)} tasks, "
-        f"{args.copies} copies, {total_episodes} episodes, robot={robot_uid}"
+        f"{plan_name}: {len(jobs)} tasks, "
+        f"{args.copies} copies, {total_episodes} episodes, robots={','.join(robots)}"
     )
     for index, job in enumerate(jobs, start=1):
+        weight = "" if args.fixed_training else f"weight={job.task.weight} "
         print(
-            f"  [{index:02d}/{len(jobs)}] weight={job.task.weight} "
+            f"  [{index:02d}/{len(jobs)}] {weight}"
             f"episodes={job.episode_count}  {job.scene.scene_id} / {job.task.task_id}"
         )
     if args.dry_run:
@@ -380,7 +406,7 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
     manifests: list[Path] = []
     for index, job in enumerate(jobs, start=1):
         episode_count, collection_mode = _weighted_job_progress(
-            job, restart=args.restart,
+            job, restart=args.restart, fixed_training=args.fixed_training,
         )
         manifest_path = job.output_dir / "manifest.json"
         if episode_count == 0:
@@ -406,17 +432,26 @@ def _run_weighted(args: argparse.Namespace) -> list[Path]:
             output_dir=job.output_dir,
             variant_indices=job.variant_indices,
             mode=collection_mode,
-        )))
+        ), **({"target_total": job.episode_count} if args.fixed_training else {})))
         _write_collection_registration(job, args.copies)
     return manifests
 
 
 def _run_single_task(args: argparse.Namespace) -> list[Path]:
     plan = collection_plan(args.episodes, args.robot_ratio, args.robot)
+    fixed_task_directory = None
+    if args.fixed_training:
+        fixed_task_directory = next((
+            Path(scene.scene_id) / task.task_id
+            for scene, task in fixed_training_tasks()
+            if (args.scene, args.task) == (scene.runtime_scene, task.runtime_task)
+        ), None)
+        if fixed_task_directory is None:
+            raise ValueError("Task is outside the fixed sixteen-task suite")
     unsupported = [
         robot_uid for robot_uid, _ in plan
         if robot_uid != DEFAULT_TRAINING_ROBOT
-        and not _non_franka_task_allowed(args.scene, args.task)
+        and not args.fixed_training and not _non_franka_task_allowed(args.scene, args.task)
     ]
     if unsupported:
         raise ValueError(
@@ -434,7 +469,7 @@ def _run_single_task(args: argparse.Namespace) -> list[Path]:
                 if args.task == CUBE_TO_PLATE_TASK
                 else "blocks_blue_block_to_plate"
             )
-            output = output / robot_uid / task_directory
+            output = output / robot_uid / (fixed_task_directory or task_directory)
         print(
             f"[{index}/{len(plan)}] Collecting {episode_count} "
             f"{robot_uid} episodes"
@@ -458,6 +493,9 @@ def _run_single_task(args: argparse.Namespace) -> list[Path]:
 
 def main() -> None:
     args = parse_args()
+    if args.fixed_training and (args.environment_randomization_probability or args.placement_difficulty
+                                or args.variant_index is not None):
+        raise ValueError("--fixed-training requires a nominal environment and fixed object variants")
     if args.variant_index is not None:
         if not args.single_task:
             raise ValueError("--variant-index requires --single-task")

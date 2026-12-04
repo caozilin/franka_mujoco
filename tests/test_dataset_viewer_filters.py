@@ -23,7 +23,9 @@ function element() {
     appendChild(value) { this.children.push(value); },
     querySelector() { return element(); },
     addEventListener(name, callback) { this[name] = callback; },
-    pause() {}, load() {}, removeAttribute() {},
+    paused: true, currentTime: 0, readyState: 1,
+    pause() { this.paused = true; }, play() { this.paused = false; return Promise.resolve(); },
+    load() {}, removeAttribute(name) { delete this[name]; },
   };
 }
 const elements = new Map();
@@ -32,9 +34,12 @@ global.document = {
     if (!elements.has(selector)) elements.set(selector, element());
     return elements.get(selector);
   },
+  querySelectorAll() { return []; },
   createElement: element,
 };
-global.location = {href: 'http://localhost/?dataset=mixed&episode=old'};
+global.location = {href: 'http://localhost/?dataset=mixed&episode=old', get search() {
+  return new URL(this.href).search;
+}};
 global.history = {replaceState(_, __, url) { location.href = url.href; }};
 const source = fs.readFileSync(process.argv[1], 'utf8');
 vm.runInThisContext(source.slice(0, source.indexOf('$("#playButton").addEventListener')));
@@ -66,6 +71,7 @@ vm.runInThisContext(source.slice(0, source.indexOf('$("#playButton").addEventLis
   assert.equal(datasetFolders()[0].episodes, 2);
 
   const selected = [];
+  const realSelectEpisode = selectEpisode;
   selectEpisode = async index => { selected.push(index); state.episode = state.dataset.episodes[index]; };
   await selectDataset(0, 'nominal');
   assert.equal(selected.at(-1), 1); // Original manifest index, not filtered index.
@@ -96,21 +102,81 @@ vm.runInThisContext(source.slice(0, source.indexOf('$("#playButton").addEventLis
   assert.equal(new URL(location.href).searchParams.has('episode'), false);
   assert.equal(dataset.episodes[0], nominal); // Never mutate manifest entries.
 
-  // Compare sibling times at each level, not leaf times globally or names.
-  const roll = (path, times) => ({source_type: 'benchmark', relative_path: path,
-    directory_times: times, episodes: [], episode_count: 0});
-  state.datasets = [
-    roll('older/new_child/jobs/off/task', {'older': 100, 'older/new_child': 999}),
-    roll('newer/z_old_child/jobs/off/task', {'newer': 200, 'newer/z_old_child': 10}),
-    roll('newer/a_new_child/jobs/off/task', {'newer': 200, 'newer/a_new_child': 20}),
+  const roll = (path, time, mode = 'off') => ({source_type: 'benchmark', relative_path: path,
+    updated_at_unix_s: time, tolerance_mode: mode, episodes: [{path: 'rollout'}], episode_count: 1});
+  const latest = roll('old_parent/jobs/off/task_b', 100);
+  const older = roll('new_parent/jobs/tolerance/task', 50, 'dataset-oracle');
+  const entries = [
+    {...other, updated_at_unix_s: 900},
+    older,
+    roll('old_parent/jobs/off/task_a', 60),
+    latest,
   ];
-  assert.deepEqual(datasetFolders().map(folder => folder.path), [
-    'newer/a_new_child/jobs/off', 'newer/z_old_child/jobs/off', 'older/new_child/jobs/off',
+  const requests = [];
+  fetchJSON = async url => {
+    requests.push(url);
+    const params = new URL(url, location.href).searchParams;
+    return {datasets: params.has('dataset') ? entries.filter(item => item.relative_path === params.get('dataset')) : [...entries]};
+  };
+  location.href = 'http://localhost/';
+  await loadDatasets();
+  assert.deepEqual(requests.splice(0), ['/api/datasets?view=recent']);
+  assert.equal(state.dataset, latest);
+  assert.equal(state.episode.path, 'rollout');
+  assert.deepEqual(datasetFolders().map(folder => folder.name), [
+    'benchmark:old_parent/jobs/off', 'benchmark:new_parent/jobs/tolerance', 'dataset:mixed/panda',
   ]);
-  renderFolderList();
   assert.deepEqual(document.querySelector('#folderSelect').children.map(group => group.label), [
-    'newer / a_new_child / jobs', 'newer / z_old_child / jobs', 'older / new_child / jobs',
+    'Rollouts', 'Datasets', undefined,
   ]);
+  assert.equal(document.querySelector('#folderSelect').children.at(-1).value, 'history');
+  assert.deepEqual(state.datasets.filter(item => folderForDataset(item) === state.folder).map(item => item.relative_path), [
+    'old_parent/jobs/off/task_b', 'old_parent/jobs/off/task_a',
+  ]);
+
+  location.href = 'http://localhost/?source=benchmark&dataset=new_parent/jobs/tolerance/task&episode=rollout';
+  await loadDatasets();
+  assert.deepEqual(requests.splice(0), [
+    '/api/datasets?dataset=new_parent%2Fjobs%2Ftolerance%2Ftask&source=benchmark',
+  ]);
+  assert.equal(state.dataset, older);
+  const selectionCount = selected.length;
+  await selectFolder('history');
+  assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
+  assert.equal(state.dataset, older);
+  assert.equal(selected.length, selectionCount); // Opening history does not reload the video.
+  await loadDatasets({followLatest: true});
+  assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
+  assert.equal(state.dataset, latest);
+  location.href = 'http://localhost/?execution=tolerance';
+  await loadDatasets();
+  assert.equal(state.dataset, older);
+
+  // Video sources and controls are usable while trajectory requests are still pending.
+  const pending = [];
+  const second = {...boundary, frames: 20};
+  const first = {...nominal, frames: 10};
+  state.dataset = {...dataset, episodes: [first, second], frequency_hz: 10};
+  selectEpisode = realSelectEpisode;
+  fetchJSON = (url, {signal}) => new Promise(resolve => pending.push({url, signal, resolve}));
+  const earlier = selectEpisode(0);
+  assert.match(mainVideo.src, /episode=nominal&stream=main_rgb\.mp4/);
+  assert.match(wristVideo.src, /episode=nominal&stream=wrist_rgb\.mp4/);
+  assert.equal(document.querySelector('#timeline').max, 1);
+  await togglePlayback();
+  assert.equal(mainVideo.paused, false);
+  assert.equal(wristVideo.paused, false);
+  assert.equal(document.querySelector('#playButton').textContent, 'Ⅱ');
+  const later = selectEpisode(1);
+  assert.equal(pending[0].signal.aborted, true);
+  assert.match(mainVideo.src, /episode=boundary&stream=main_rgb\.mp4/);
+  pending[0].resolve({episode: {instruction: 'stale'}});
+  await earlier;
+  assert.equal(state.payload, null);
+  pending[1].resolve({episode: {instruction: 'selected'}, trajectory: []});
+  await later;
+  assert.equal(state.payload.episode.instruction, 'selected');
+  assert.equal(document.querySelector('#timeline').max, 2);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run([node, "-e", script, str(app)], capture_output=True, text=True)

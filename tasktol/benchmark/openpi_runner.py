@@ -12,7 +12,8 @@ from typing import Any
 
 import numpy as np
 
-from ..data.task_sets import short_training_tasks
+from ..config import DEFAULT_REPLAN_STEPS
+from ..data.task_sets import fixed_training_tasks, short_training_tasks
 from ..policies.openpi.client import OpenPIClientConfig, OpenPIWebsocketPolicy
 from .catalog import (
     benchmark_only_tasks_for_robot,
@@ -61,11 +62,23 @@ WORKSPACE_BOUNDARY_GEOMETRY_TASKS = frozenset({
 WORKSPACE_BOUNDARY_TASKS = frozenset(
     task.task_id for _, task in short_training_tasks()
 )
+FIXED_WORKSPACE_BOUNDARY_TASKS = frozenset(
+    task.task_id for _, task in fixed_training_tasks()
+)
+
+
+def workspace_boundary_tasks(tasks, *, fixed_training: bool):
+    required = FIXED_WORKSPACE_BOUNDARY_TASKS if fixed_training else WORKSPACE_BOUNDARY_TASKS
+    missing = required - {task.directory.name for task in tasks}
+    if missing:
+        suite = "fixed training" if fixed_training else "short training"
+        raise ValueError(f"Workspace-boundary suite is missing {suite} tasks: {', '.join(sorted(missing))}")
+    return tuple(task for task in tasks if task.directory.name in required)
 
 
 def _workspace_boundary_task_family(task: Any) -> str:
     task_key = task.directory.name
-    if task_key not in WORKSPACE_BOUNDARY_TASKS:
+    if task_key not in WORKSPACE_BOUNDARY_TASKS | FIXED_WORKSPACE_BOUNDARY_TASKS:
         raise ValueError(
             f"Task {task_key!r} is not one of the 22 short training "
             "workspace-boundary tasks",
@@ -95,11 +108,12 @@ class OpenPIBenchmarkConfig:
     port: int = 8000
     api_key: str | None = None
     maximum_steps: int | None = None
-    replan_steps: int = 10
+    replan_steps: int = DEFAULT_REPLAN_STEPS
     tolerance_mode: str = TOLERANCE_MODE_OFF
     tolerance_prediction_ema_alpha: float = 0.25
     so3_preprocessor: SO3PreprocessorSettings | None = None
     environment_randomization_probability: float = 0.0
+    fixed_training: bool = False
     # Compatibility for existing Python callers; new CLI code uses probability.
     environment_randomization: bool | None = None
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
@@ -375,6 +389,7 @@ def _write_summary(
             "environment_randomization_probability": (
                 config.environment_randomization_probability
             ),
+            "fixed_training": config.fixed_training,
             "environment_randomization_episode_plan": list(environment_plan),
             "environment_randomized_episodes_requested": int(sum(
                 environment_plan
@@ -463,6 +478,7 @@ def run_openpi_episode(
         dataset_task_id=task.directory.name,
         scene_variant_index=config.scene_variant_index,
         environment_randomization=environment_randomization,
+        fixed_training=config.fixed_training,
         orientation_reference_mode=config.orientation_reference_mode,
         placement_difficulty=config.placement_difficulty,
         reachability_map_dir=config.reachability_map_dir,
@@ -564,17 +580,7 @@ def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
             f"{config.dataset_root}"
         )
     if config.workspace_boundary:
-        available = {task.directory.name: task for task in tasks}
-        missing = sorted(WORKSPACE_BOUNDARY_TASKS - available.keys())
-        if missing:
-            raise ValueError(
-                "Workspace-boundary suite is missing short training tasks: "
-                + ", ".join(missing),
-            )
-        tasks = tuple(
-            task for task in tasks
-            if task.directory.name in WORKSPACE_BOUNDARY_TASKS
-        )
+        tasks = workspace_boundary_tasks(tasks, fixed_training=config.fixed_training)
 
     policy_metadata = _read_policy_server_metadata(config)
     label = _safe_directory_label(config.run_name or "openpi") or "openpi"
@@ -678,7 +684,7 @@ def run_openpi_training_suite(config: OpenPIBenchmarkConfig) -> Path:
 def run_openpi_workspace_boundary_suite(
     config: OpenPIBenchmarkConfig,
 ) -> Path:
-    """Run all 15 Geometric Basis Tasks on the robot's IK boundary."""
+    """Run the selected training catalogue on the robot's IK boundary."""
     return run_openpi_training_suite(replace(
         config,
         workspace_boundary=True,

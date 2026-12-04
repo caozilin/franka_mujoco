@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ..config import DEFAULT_REPLAN_STEPS
 from ..policies.base import PolicyStep
 from ..policies.openpi.client import OpenPIClientConfig, OpenPIWebsocketPolicy
 from ..simulation.robot import ee_pose
@@ -38,7 +39,7 @@ class PresetHandoffBenchmarkConfig:
     port: int = 8000
     api_key: str | None = None
     maximum_steps: int | None = None
-    replan_steps: int = 10
+    replan_steps: int = DEFAULT_REPLAN_STEPS
     orientation_reference_mode: str = ORIENTATION_REFERENCE_STAGE_RELATIVE
     run_name: str = "preset_handoff"
     model_name: str | None = None

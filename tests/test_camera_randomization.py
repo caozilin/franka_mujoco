@@ -46,6 +46,35 @@ def test_nominal_front_camera_is_on_the_workcell_centerline() -> None:
     assert np.isclose(focus[1], 0.0, atol=1e-12)
 
 
+def test_fixed_panda_front_camera_matches_real_first_frame_table_edges() -> None:
+    model = load_scene_model("Cylinder to Narrow Box", "panda", fixed_training=True)
+    camera = model.camera("front_view")
+    corners = tabletop_corners(model)
+    camera_corners = (corners - camera.pos) @ quaternion_to_matrix(camera.quat)
+    focal_length = 240.0 / np.tan(np.radians(float(camera.fovy[0]) / 2.0))
+    rows = 240.0 + focal_length * camera_corners[:, 1] / camera_corners[:, 2]
+
+    assert float(camera.fovy[0]) == 42.0
+    np.testing.assert_allclose(rows, (200.0, 456.0, 456.0, 201.0), atol=4.0)
+
+
+@pytest.mark.parametrize(
+    ("robot", "fixed_training", "width"),
+    (("panda", True, 1.85), ("panda", False, 1.656), ("xarm7", True, 1.656)),
+)
+def test_backdrop_calibration_is_centered_and_visual_only(robot, fixed_training, width) -> None:
+    model = load_scene_model("Cylinder to Narrow Box", robot, fixed_training=fixed_training)
+    panel = model.geom("whiteboard_panel")
+    screen = model.body("whiteboard_screen")
+
+    assert 2.0 * panel.size[0] == pytest.approx(width)
+    assert screen.pos[1] == 0.0
+    assert int(panel.contype[0]) == int(panel.conaffinity[0]) == 0
+    if robot == "panda" and fixed_training:
+        red, green, blue, _ = model.material("whiteboard_surface").rgba
+        assert red < green < blue
+
+
 def test_front_camera_randomization_geometry_and_distribution() -> None:
     model = load_scene_model("Click Bell", "panda")
     camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")

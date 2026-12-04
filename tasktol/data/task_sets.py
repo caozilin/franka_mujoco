@@ -584,6 +584,24 @@ def training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     )
 
 
+_FIXED_TRAINING_IDS = frozenset((
+    "geometry_plate_ball",
+    "geometry_plate_cylinder_upright", "geometry_plate_cylinder_upright_stable",
+    "geometry_plate_cylinder_lying", "geometry_region_cylinder_lying",
+    "cylinder_to_narrow_box",
+    "geometry_plate_box_upright", "geometry_region_box_upright", "box_to_narrow_box",
+    "adjust_cylindrical_bottle", "adjust_rectangular_bottle",
+    "press_button", "rotate_knob", "close_cylindrical_pot_lid",
+    "close_handle_pot_lid", "wipe_whiteboard",
+))
+
+
+def fixed_training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
+    """Match the sixteen real demonstration tasks on every embodiment."""
+    return tuple((scene, task) for scene, task in training_tasks()
+                 if task.task_id in _FIXED_TRAINING_IDS)
+
+
 def short_training_tasks() -> tuple[tuple[DatasetScene, DatasetTask], ...]:
     """Return training tasks with one manipulation cycle."""
     return tuple(

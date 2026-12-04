@@ -55,6 +55,21 @@ def test_collection_fingerprints_include_updated_pot_assets():
     assert "scene.xml" in hashes
 
 
+def test_fixed_panda_camera_metadata_matches_render_model():
+    from tasktol.simulation.loader import load_scene_model
+
+    config = collector.CollectionConfig(
+        scene="Geometry Plate - Ball", task="Ball -> plate", fixed_training=True,
+    )
+    model = load_scene_model(config.scene, config.robot_uid, fixed_training=True)
+    camera = model.camera("front_view")
+    calibration = collector._camera_calibration(config)["main_rgb"]
+    pose = calibration["nominal_pose_parent"]
+    assert pose["position_m"] == pytest.approx(camera.pos)
+    assert pose["quaternion_wxyz"] == pytest.approx(camera.quat)
+    assert calibration["intrinsics"]["fovy_deg"] == float(camera.fovy[0])
+
+
 @pytest.mark.parametrize("probability,expected",[(0.,False),(1.,True)])
 def test_actual_collection_routes_environment_flag_to_shared_executor(tmp_path,monkeypatch,probability,expected):
     class ReachedPlanner(Exception):
@@ -73,6 +88,41 @@ def test_actual_collection_routes_environment_flag_to_shared_executor(tmp_path,m
         collector._collect_episode(cfg,0,0,0,"Replace the lid on the pot")
     assert captured["episode_seed"]==0
     assert captured["domain_randomization_enabled"] is expected
+
+
+def test_custom_layout_reaches_shared_planner_and_overrides_seed(tmp_path, monkeypatch):
+    import mujoco
+    import numpy as np
+    from tasktol.simulation.layouts import capture_custom_layout, save_custom_layout
+    from tasktol.simulation.scenes import SceneManager
+    from tasktol.simulation.loader import load_scene_model
+
+    model = load_scene_model("Geometry Plate - Ball", "panda")
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene="Geometry Plate - Ball")
+    manager.activate(data, "Geometry Plate - Ball")
+    layout = capture_custom_layout(manager, data, robot="panda", source_seed=9999)
+    path = tmp_path / "layout.json"
+    save_custom_layout(path, layout)
+    captured = {}
+    class ReachedPlanner(Exception):
+        pass
+    def start(self, task, scene, data, *args, **kwargs):
+        for item in layout.objects:
+            captured[item["name"]] = data.xpos[mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, item["name"])].copy()
+        raise ReachedPlanner
+    monkeypatch.setattr(collector.PresetTaskExecutor, "start", start)
+    cfg = collector.CollectionConfig(scene="Geometry Plate - Ball", task="Ball -> plate",
+        output_dir=tmp_path / "custom", custom_layout_path=path)
+    with pytest.raises(ReachedPlanner):
+        collector._collect_episode(cfg, 0, 9999, 0, "Place the ball on the tray")
+    for item in layout.objects:
+        np.testing.assert_allclose(captured[item["name"]][:2], item["position"][:2], atol=0.002)
+    assert cfg.custom_layout_path == path.resolve()
+    with pytest.raises(ValueError, match="scene"):
+        collector.CollectionConfig(custom_layout_path=path)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        replace(cfg, placement_difficulty=0.5)
 
 
 def test_sequential_failures_skip_and_completed_quota_is_idempotent(config, monkeypatch):

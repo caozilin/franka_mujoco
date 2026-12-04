@@ -11,7 +11,7 @@ from ...config import GRIPPER_TRAVEL_TIME
 from ...simulation.robot import RobotHandles
 from .paper_placement import PlaceBlockOnPaper
 from .pick_place import append_blended_motion, append_dwell
-from .types import MotionLimits, TaskFrame
+from .types import MotionLimits, PlanningInfeasibleError, TaskFrame
 
 
 _BOX_HEIGHT_M = 0.052
@@ -98,6 +98,14 @@ class PlaceCylinderInNarrowBox:
         self.object_prefix = object_prefix
         self.box_prefix = box_prefix
         self.object_label = object_label
+
+    def horizontal_object_axis(self, data: mujoco.MjData) -> np.ndarray:
+        object_name, _, _ = _active_pair(self.model, self.object_prefix, self.box_prefix)
+        axis = data.body(object_name).xmat.reshape(3, 3)[:2, 2]
+        length = np.linalg.norm(axis)
+        if length < 1e-8:
+            raise PlanningInfeasibleError("The cylinder must expose a horizontal grasp axis")
+        return axis / length
 
     def _placement_frames(
         self,

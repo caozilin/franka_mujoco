@@ -166,6 +166,19 @@ def set_gripper_fully_open(
     mujoco.mj_forward(model, data)
 
 
+def gripper_mechanism_qpos_ids(model: mujoco.MjModel, handles: RobotHandles) -> np.ndarray:
+    """Return the native coordinates of the driven and passive finger joints."""
+    root = model.body(handles.spec.wrist_camera_mount).id
+    positions = []
+    for joint in range(model.njnt):
+        body = int(model.jnt_bodyid[joint])
+        while body > root:
+            body = int(model.body_parentid[body])
+        if body == root:
+            positions.append(int(model.jnt_qposadr[joint]))
+    return np.asarray(positions, dtype=int)
+
+
 def set_home(model: mujoco.MjModel, data: mujoco.MjData, handles: RobotHandles) -> None:
     data.qpos[handles.qpos_ids] = handles.spec.home_q
     data.ctrl[handles.actuator_ids] = handles.spec.home_q

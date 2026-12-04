@@ -10,6 +10,7 @@ from tasktol.benchmark.offline_observation_runner import (
     run_offline_observation_benchmark,
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
+from tasktol.config import DEFAULT_REPLAN_STEPS
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,8 +36,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--api-key")
     parser.add_argument(
-        "--replan-steps", type=int, default=10,
-        help="infer once per action chunk (default: every 10 frames)",
+        "--replan-steps", type=int, default=DEFAULT_REPLAN_STEPS,
+        help="steps to take from each action chunk (default: %(default)s)",
     )
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--run-name", default="preset_observation_pair")

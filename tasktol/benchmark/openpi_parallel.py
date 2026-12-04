@@ -34,11 +34,11 @@ from .catalog import (
 from .metrics import BenchmarkEpisodeResult, EvaluationSummary, aggregate_episode_results
 from .openpi_runner import (
     OpenPIBenchmarkConfig,
-    WORKSPACE_BOUNDARY_TASKS,
     _environment_randomization_plan,
     _jsonable,
     _safe_directory_label,
     run_openpi_episode,
+    workspace_boundary_tasks,
 )
 from .openpi_services import ManagedOpenPIServices, OpenPIServiceConfig
 from ..policies.openpi.client import (
@@ -115,10 +115,7 @@ def build_parallel_plan(config: OpenPIBenchmarkConfig, parallel: ParallelBenchma
     else:
         tasks = dataset_tasks_for_robot(config.dataset_root, config.robot_uid)
         if parallel.series == "workspace_boundary":
-            missing = WORKSPACE_BOUNDARY_TASKS - {t.directory.name for t in tasks}
-            if missing:
-                raise ValueError(f"Workspace-boundary suite missing tasks: {sorted(missing)}")
-            tasks = tuple(t for t in tasks if t.directory.name in WORKSPACE_BOUNDARY_TASKS)
+            tasks = workspace_boundary_tasks(tasks, fixed_training=config.fixed_training)
     if not tasks:
         raise ValueError("The selected suite contains no tasks")
     # Dataset metadata cannot turn the supervisor into an arbitrary rollout runner.

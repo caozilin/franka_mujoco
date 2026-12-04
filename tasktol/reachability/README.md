@@ -52,8 +52,11 @@ Each surface covers the far 50 cm of the physical table and the central 90% of
 its Y length. Its default Z range is measured from all 33 size/orientation variants of
 the 15 Geometric Basis Tasks. The UI's **3D boundary surface** overlay automatically
 loads the selected robot. **Workspace boundary** supports all 22 short training
-tasks on Panda, xArm7 and UR5e, excluding the three Multi-Subtask Tasks. It moves
-only the pickup object or complete operation device; placement targets remain
+tasks on Panda, xArm7 and UR5e, excluding the three Multi-Subtask Tasks. The
+checkbox starts cleared. Select it or launch with `--workspace-boundary` to
+enable boundary placement. Clear it to restore the seeded layout. Custom
+layouts start with the checkbox cleared. Boundary placement moves only the
+pickup object or complete operation device; placement targets remain
 nominal. For contextual tasks this means the bottle, eraser, lid, button device
 or knob device, while the whiteboard and pot remain stationary. Buttons use
 the final press endpoint; the other tasks use the grasp target. The bottle

@@ -102,7 +102,7 @@ def test_offline_benchmark_defaults_to_no_domain_randomization() -> None:
     config = OfflineObservationBenchmarkConfig(
         tasks=("geometry_plate_box_upright",), seeds_per_task=2,
     )
-    assert config.replan_steps == 10
+    assert config.replan_steps == 5
     assert config.initial_seed == -1
 
 

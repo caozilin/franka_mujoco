@@ -7,6 +7,11 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from ...config import WHITEBOARD_POINTS_PER_STROKE, WHITEBOARD_STROKES
+
+_MIN_CLOTH_UP_ALIGNMENT = 0.8
+_INK_OVERLAP_MARGIN_M = 0.0018
+
 
 class WipeWhiteboardEvaluator:
     def __init__(self, model: mujoco.MjModel, data: mujoco.MjData | None) -> None:
@@ -18,8 +23,12 @@ class WipeWhiteboardEvaluator:
             "board_eraser_cloth_center", "board_eraser_cloth_left",
             "board_eraser_cloth_right",
         ))
-        self.marks = tuple(int(model.geom(f"wipe_mark_{row}_{point:02d}").id)
-                           for row in range(3) for point in range(61))
+        self.strokes = tuple(
+            tuple(int(model.geom(f"wipe_mark_{row}_{point:02d}").id)
+                  for point in range(WHITEBOARD_POINTS_PER_STROKE))
+            for row in range(WHITEBOARD_STROKES)
+        )
+        self.marks = tuple(mark for stroke in self.strokes for mark in stroke)
         self.remaining = set(self.marks)
         self.contact_observed = False
         self.swipe_observed = False
@@ -34,6 +43,22 @@ class WipeWhiteboardEvaluator:
     def should_abort(self) -> bool:
         return False
 
+    def cloth_over_remaining_ink(self, data: mujoco.MjData) -> bool:
+        """Check the cloth footprint vertically above visible ink, even in air."""
+        if not self.remaining:
+            return False
+        ink = data.geom_xpos[list(self.remaining), :2]
+        for cloth_id in self.cloth_geoms:
+            rotation = data.geom_xmat[cloth_id].reshape(3, 3)
+            if rotation[2, 2] < _MIN_CLOTH_UP_ALIGNMENT:
+                continue
+            delta = ink - data.geom_xpos[cloth_id, :2]
+            local = np.linalg.solve(rotation[:2, :2], delta.T).T
+            half = self.model.geom_size[cloth_id, :2] + _INK_OVERLAP_MARGIN_M
+            if np.any(np.all(np.abs(local) <= half, axis=1)):
+                return True
+        return False
+
     def observe_contacts(
         self, data: mujoco.MjData, frame_index: int, time_s: float,
     ) -> None:
@@ -45,7 +70,7 @@ class WipeWhiteboardEvaluator:
                 touching.update(pair.intersection(self.cloth_geoms))
         touching = {
             geom_id for geom_id in touching
-            if data.geom_xmat[geom_id].reshape(3, 3)[2, 2] >= 0.8
+            if data.geom_xmat[geom_id].reshape(3, 3)[2, 2] >= _MIN_CLOTH_UP_ALIGNMENT
         }
         if not touching:
             self._last_contact_xy = None
@@ -67,7 +92,8 @@ class WipeWhiteboardEvaluator:
             half = self.model.geom_size[cloth_id]
             for mark_id in tuple(self.remaining):
                 local = rotation.T @ (data.geom_xpos[mark_id] - center)
-                if abs(local[0]) <= half[0] + 0.0018 and abs(local[1]) <= half[1] + 0.0018:
+                if (abs(local[0]) <= half[0] + _INK_OVERLAP_MARGIN_M
+                        and abs(local[1]) <= half[1] + _INK_OVERLAP_MARGIN_M):
                     self.model.geom_rgba[mark_id, 3] = 0.0
                     self.remaining.remove(mark_id)
 
@@ -95,8 +121,8 @@ class WipeWhiteboardEvaluator:
                 "marks_total": len(self.marks),
                 "marks_remaining": len(self.remaining),
                 "marks_remaining_by_stroke": tuple(
-                    sum(mark in self.remaining for mark in self.marks[row * 61:(row + 1) * 61])
-                    for row in range(3)
+                    sum(mark in self.remaining for mark in stroke)
+                    for stroke in self.strokes
                 ),
             },
             "collision": None,

@@ -6,8 +6,9 @@ The bridge has filleted trapezoidal inner/outer outlines and rolled edges; its
 round wooden mounting puck and the round knob use smooth turned profiles.
 Only the visual surfaces are tessellated: the open bridge still uses separate
 convex contact pieces, never the convex hull of the entire handle/window.
-The bridge alone is scaled to 55% about its glass mounting plane: approximately
-40 mm wide and 30 mm high. The round knob and both lid diameters are unchanged.
+The bridge has 50% more volume than the previous 55%-scale handle, uniformly
+scaled about its glass mounting plane: approximately 46 mm wide and 34 mm high.
+The round knob and both lid diameters are unchanged.
 Both lids use one flat cylindrical contact envelope for the glass/metal plate.
 This retains the full outer radius and thickness without segmented underside
 edges that can interlock with the pot wall. Transparent visuals stay separate.
@@ -22,7 +23,7 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parent
-BRIDGE_SCALE = .55
+BRIDGE_SCALE = .55 * 1.5 ** (1. / 3.)
 BRIDGE_MOUNT_Z = .0016
 BRIDGE_BAR_CENTER_Z = BRIDGE_MOUNT_Z + (.0472 - BRIDGE_MOUNT_Z) * BRIDGE_SCALE
 BRIDGE_BAR_HALF_SIZE = np.array((.024, .0064, .0064)) * BRIDGE_SCALE

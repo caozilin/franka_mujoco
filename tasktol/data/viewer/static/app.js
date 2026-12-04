@@ -18,6 +18,7 @@ const DEFAULT_SPATIAL_PITCH_RAD = 12 * Math.PI / 180;
 const state = {
   datasets: [], folder: null, dataset: null, episode: null, payload: null, frames: [], annotations: [],
   frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false, toleranceFilter: "all", episodeRequest: 0,
+  catalogRequest: 0, historyLoaded: false, episodeAbort: null,
   view: {...FALLBACK_MAIN_CAMERA, zoom: 1.0, mode: "FRONT_VIEW"}, chartCache: null,
 };
 
@@ -25,10 +26,10 @@ const mainVideo = $("#mainVideo");
 const wristVideo = $("#wristVideo");
 const spatialCanvas = $("#spatialCanvas");
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
+async function fetchJSON(url, options) {
+  const response = await fetch(url, options);
   const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(payload.error || `HTTP ${response.status}`), {status: response.status});
   return payload;
 }
 
@@ -197,31 +198,77 @@ function buildDerivedFrames() {
   };
 }
 
-async function loadDatasets() {
+async function loadDatasets({followLatest = false, historyOnly = false} = {}) {
+  const request = ++state.catalogRequest;
+  const previousSelection = state.episodeRequest;
+  const query = new URLSearchParams(location.search);
+  const requested = followLatest || historyOnly ? null : query.get("dataset");
+  const requestedSource = query.get("source") || "dataset";
+  let fullHistory = followLatest || historyOnly;
+  if (!fullHistory) {
+    const filter = query.get("execution");
+    state.toleranceFilter = ["nominal", "tolerance"].includes(filter) ? filter : "all";
+    $("#toleranceFilter").value = state.toleranceFilter;
+  }
   try {
-    const payload = await fetchJSON("/api/datasets");
-    state.datasets = payload.datasets;
-    if (!state.datasets.length) {
-      state.folder = null;
+    let payload;
+    if (requested) {
+      try {
+        payload = await fetchJSON(`/api/datasets?${encodeQuery({dataset: requested, source: requestedSource})}`);
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    if (!payload) {
+      payload = await fetchJSON(`/api/datasets?view=${fullHistory ? "summary" : "recent"}`);
+      if (request !== state.catalogRequest) return;
+      if (!fullHistory && !payload.datasets.some(dataset => filteredEpisodes(dataset).length)) {
+        fullHistory = true;
+        payload = await fetchJSON("/api/datasets?view=summary");
+      }
+    }
+    if (request !== state.catalogRequest) return;
+    state.historyLoaded = fullHistory;
+    state.datasets = payload.datasets.sort((a, b) => (
+      Number(b.source_type === "benchmark") - Number(a.source_type === "benchmark")
+      || (b.updated_at_unix_s || 0) - (a.updated_at_unix_s || 0)
+      || a.relative_path.localeCompare(b.relative_path, undefined, {numeric: true})
+    ));
+    if (historyOnly || (state.dataset && previousSelection !== state.episodeRequest)) {
+      if (state.dataset) {
+        const active = state.datasets.find(item => (
+          item.relative_path === state.dataset.relative_path && item.source_type === state.dataset.source_type
+        ));
+        if (active) {
+          state.dataset = active;
+          state.episode = active.episodes.find(episode => episode.path === state.episode?.path) || state.episode;
+        } else {
+          state.datasets.unshift(state.dataset);
+        }
+      }
       renderFolderList();
       renderDatasetList();
+      renderEpisodeList();
+      return;
+    }
+    if (!state.datasets.length) {
+      state.dataset = null;
+      state.folder = null;
+      clearEpisode();
+      renderFolderList();
+      renderDatasetList();
+      renderEpisodeList();
       $("#emptyState h2").textContent = "未发现 TaskTol 数据集";
       $("#emptyState p").textContent = "指定的目录中需要包含 manifest.json 与 task_metadata.json。";
       return;
     }
-    const query = new URLSearchParams(location.search);
-    const filter = query.get("execution");
-    state.toleranceFilter = ["nominal", "tolerance"].includes(filter) ? filter : "all";
-    $("#toleranceFilter").value = state.toleranceFilter;
-    const requested = query.get("dataset");
-    const requestedSource = query.get("source") || "dataset";
-    const index = Math.max(0, state.datasets.findIndex(item => (
+    const requestedIndex = state.datasets.findIndex(item => (
       item.relative_path === requested && item.source_type === requestedSource
-    )));
-    state.folder = folderForDataset(state.datasets[index]);
-    renderFolderList();
-    await selectDataset(index, query.get("episode"));
-  } catch (error) { showError(error.message); }
+    ));
+    const latestIndex = state.datasets.findIndex(item => filteredEpisodes(item).length > 0);
+    const index = requestedIndex >= 0 ? requestedIndex : Math.max(0, latestIndex);
+    await selectDataset(index, requestedIndex >= 0 ? query.get("episode") : null);
+  } catch (error) { if (request === state.catalogRequest) showError(error.message); }
 }
 
 function folderForDataset(dataset) {
@@ -261,6 +308,7 @@ function filteredEpisodes(dataset) {
 
 function clearEpisode() {
   state.episodeRequest += 1;
+  state.episodeAbort?.abort();
   pauseVideos();
   state.episode = null;
   state.payload = null;
@@ -308,58 +356,23 @@ async function selectToleranceFilter(filter) {
   else { clearEpisode(); renderEpisodeList(); }
 }
 
-function folderDetails(key) {
-  const separator = key.indexOf(":");
-  const source = key.slice(0, separator);
-  const path = key.slice(separator + 1);
-  const parts = path.split("/").filter(Boolean);
-  if (source === "benchmark") {
-    return {
-      source, path,
-      group: parts.slice(0, -1).join(" / ") || "Benchmark",
-      label: parts.at(-1) || path,
-      title: path,
-    };
-  }
-  return {
-    source, path, group: "Datasets",
-    label: parts.join(" / ") || path, title: path,
-  };
-}
-
 function datasetFolders() {
   const folders = new Map();
-  const directoryTimes = new Map();
+  // The first entry for each folder is its newest task. Keep insertion order
+  // so an old parent directory can't hide a recently completed rollout.
   state.datasets.forEach(dataset => {
     const name = folderForDataset(dataset);
+    const path = name.slice(name.indexOf(":") + 1);
     const entry = folders.get(name) || {
-      name, ...folderDetails(name), datasets: 0, episodes: 0,
+      name, title: path, label: path.split("/").join(" / "),
+      group: dataset.source_type === "benchmark" ? "Rollouts" : "Datasets",
+      datasets: 0, episodes: 0,
     };
-    const parts = entry.path.split("/").filter(Boolean);
-    let sourceTime = 0;
-    parts.forEach((_, index) => {
-      const prefix = parts.slice(0, index + 1).join("/");
-      const value = Number(dataset.directory_times?.[prefix]) || 0;
-      const key = `${entry.source}:${prefix}`;
-      directoryTimes.set(key, Math.max(directoryTimes.get(key) || 0, value));
-      sourceTime = Math.max(sourceTime, value);
-    });
-    directoryTimes.set(entry.source, Math.max(directoryTimes.get(entry.source) || 0, sourceTime));
     entry.datasets += 1;
     entry.episodes += filteredEpisodes(dataset).length;
     folders.set(name, entry);
   });
-  return [...folders.values()].sort((a, b) => {
-    const left = [a.source, ...a.path.split("/").filter(Boolean)];
-    const right = [b.source, ...b.path.split("/").filter(Boolean)];
-    for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-      if (left[index] === right[index]) continue;
-      const key = (parts) => index === 0 ? parts[0] : `${parts[0]}:${parts.slice(1, index + 1).join("/")}`;
-      return (directoryTimes.get(key(right)) || 0) - (directoryTimes.get(key(left)) || 0)
-        || right[index].localeCompare(left[index], undefined, {numeric: true});
-    }
-    return left.length - right.length;
-  });
+  return [...folders.values()];
 }
 
 function renderFolderList() {
@@ -384,6 +397,12 @@ function renderFolderList() {
     });
     select.appendChild(optgroup);
   });
+  if (!state.historyLoaded) {
+    const option = document.createElement("option");
+    option.value = "history";
+    option.textContent = "浏览全部目录…";
+    select.appendChild(option);
+  }
   select.value = state.folder || "";
   const active = folders.find(folder => folder.name === state.folder);
   $("#folderSummary").textContent = active
@@ -393,13 +412,22 @@ function renderFolderList() {
 }
 
 async function selectFolder(folder) {
+  if (folder === "history") {
+    $("#folderSelect").value = state.folder || "";
+    $("#folderSummary").textContent = "正在读取全部目录…";
+    await loadDatasets({historyOnly: true});
+    renderFolderList();
+    return;
+  }
   state.folder = folder;
   state.dataset = null;
   state.episode = null;
   renderFolderList();
   renderDatasetList();
   renderEpisodeList();
-  const index = state.datasets.findIndex(dataset => folderForDataset(dataset) === folder);
+  const matching = dataset => folderForDataset(dataset) === folder;
+  const playableIndex = state.datasets.findIndex(dataset => matching(dataset) && filteredEpisodes(dataset).length);
+  const index = playableIndex >= 0 ? playableIndex : state.datasets.findIndex(matching);
   if (index >= 0) await selectDataset(index);
 }
 
@@ -462,53 +490,70 @@ function renderEpisodeList() {
 async function selectEpisode(index) {
   pauseVideos();
   const request = ++state.episodeRequest;
+  state.episodeAbort?.abort();
+  const abort = new AbortController();
+  state.episodeAbort = abort;
   state.episode = state.dataset.episodes[index];
+  state.payload = null;
+  state.frames = [];
+  state.annotations = [];
+  state.chartCache = null;
+  state.frameIndex = 0;
+  state.renderedFrame = -1;
   renderEpisodeList();
-  try {
-    const query = encodeQuery({
-      source: state.dataset.source_type || "dataset",
-      dataset: state.dataset.relative_path,
-      episode: state.episode.path,
-    });
-    const payload = await fetchJSON(`/api/episode?${query}`);
-    if (request !== state.episodeRequest) return;
-    state.payload = payload;
-    state.frames = state.payload.trajectory || [];
-    state.annotations = state.payload.stage_annotations || [];
-    state.frameIndex = 0;
-    state.renderedFrame = -1;
-    resetSpatialView();
-    buildDerivedFrames();
-    configureVideos();
-    renderHeader();
-    renderMetadata();
-    updateFrame(0, true);
-    $("#emptyState").classList.add("hidden");
-    $("#content").classList.remove("hidden");
-    const url = new URL(location.href);
-    url.searchParams.set("dataset", state.dataset.relative_path);
-    url.searchParams.set("episode", state.episode.path);
-    url.searchParams.set("source", state.dataset.source_type || "dataset");
-    history.replaceState(null, "", url);
-  } catch (error) { if (request === state.episodeRequest) showError(error.message); }
-}
-
-function configureVideos() {
-  const base = {
+  const selection = {
     source: state.dataset.source_type || "dataset",
     dataset: state.dataset.relative_path,
     episode: state.episode.path,
   };
+  const query = encodeQuery(selection);
+  const url = new URL(location.href);
+  Object.entries(selection).forEach(([key, value]) => url.searchParams.set(key, value));
+  history.replaceState(null, "", url);
+
+  const analysisPanels = $$(".analysis-grid, .timeline-panel, .metadata-panel");
+  analysisPanels.forEach(panel => panel.classList.add("hidden"));
+  configureVideos(selection);
+  renderHeader();
+  $("#emptyState").classList.add("hidden");
+  $("#content").classList.remove("hidden");
+  try {
+    const payload = await fetchJSON(`/api/episode?${query}`, {signal: abort.signal});
+    if (request !== state.episodeRequest) return;
+    state.payload = payload;
+    state.frames = state.payload.trajectory || [];
+    state.annotations = state.payload.stage_annotations || [];
+    resetSpatialView();
+    buildDerivedFrames();
+    renderHeader();
+    renderMetadata();
+    updateDuration();
+    analysisPanels.forEach(panel => panel.classList.remove("hidden"));
+    updateFrame(videoFrameIndex(mainVideo.currentTime), true);
+  } catch (error) { if (request === state.episodeRequest) showError(error.message); }
+}
+
+function configureVideos(base) {
   mainVideo.src = `/media?${encodeQuery({...base, stream: "main_rgb.mp4"})}`;
   wristVideo.src = `/media?${encodeQuery({...base, stream: "wrist_rgb.mp4"})}`;
   mainVideo.playbackRate = state.speed;
   wristVideo.playbackRate = state.speed;
-  mainVideo.load(); wristVideo.load();
-  const duration = state.frames.length / Number(state.dataset.frequency_hz || 10);
-  $("#timeline").max = duration;
   $("#timeline").value = 0;
-  $("#durationTime").textContent = formatTime(duration);
-  $("#playButton").textContent = "▶";
+  $("#currentTime").textContent = formatTime(0);
+  $("#currentFrame").textContent = "000";
+  updateDuration();
+}
+
+function episodeFrameCount() {
+  return state.frames.length || Number(state.episode?.frames) || 0;
+}
+
+function updateDuration() {
+  if (!state.episode) return;
+  const duration = episodeFrameCount() / Number(state.dataset.frequency_hz || 10) || mainVideo.duration;
+  const seconds = Number.isFinite(duration) ? duration : 0;
+  $("#timeline").max = seconds;
+  $("#durationTime").textContent = formatTime(seconds);
 }
 
 function instructionForEpisode() {
@@ -526,9 +571,10 @@ function renderHeader() {
   $("#taskName").textContent = state.dataset.task_name;
   $("#instructionText").textContent = instructionForEpisode();
   $("#seedValue").textContent = state.episode.seed;
-  $("#frameCountValue").textContent = state.frames.length;
-  const result = state.payload.episode?.result || {};
-  $("#resultValue").textContent = result.success ? "SUCCESS" : (result.termination_reason || "FAILED").toUpperCase();
+  $("#frameCountValue").textContent = episodeFrameCount() || "—";
+  const result = state.payload?.episode?.result || state.episode;
+  $("#resultValue").textContent = result.success ? "SUCCESS"
+    : (result.termination_reason || (result.success === false ? "FAILED" : "—")).toUpperCase();
   $("#resultValue").className = result.success ? "success" : "";
 }
 
@@ -566,20 +612,21 @@ function renderMetadata() {
 
 function videoFrameIndex(time) {
   const fps = Number(state.dataset?.frequency_hz || 10);
-  return clamp(Math.floor(time * fps + 0.04), 0, Math.max(0, state.frames.length - 1));
+  return clamp(Math.floor(time * fps + 0.04), 0, Math.max(0, episodeFrameCount() - 1));
 }
 
 function seekFrame(index) {
-  if (!state.frames.length) return;
+  const frameCount = episodeFrameCount();
+  if (!frameCount) return;
   const fps = Number(state.dataset.frequency_hz || 10);
-  const time = clamp(index / fps, 0, state.frames.length / fps);
+  const time = clamp(index / fps, 0, frameCount / fps);
   mainVideo.currentTime = time;
   wristVideo.currentTime = time;
   updateFrame(index, true);
 }
 
 function updateFrame(index, force = false) {
-  state.frameIndex = clamp(index, 0, Math.max(0, state.frames.length - 1));
+  state.frameIndex = clamp(index, 0, Math.max(0, episodeFrameCount() - 1));
   if (!force && state.renderedFrame === state.frameIndex) return;
   state.renderedFrame = state.frameIndex;
   const fps = Number(state.dataset?.frequency_hz || 10);
@@ -587,13 +634,14 @@ function updateFrame(index, force = false) {
   $("#timeline").value = mainVideo.readyState ? mainVideo.currentTime : time;
   $("#currentTime").textContent = formatTime(mainVideo.readyState ? mainVideo.currentTime : time);
   $("#currentFrame").textContent = String(state.frameIndex).padStart(3, "0");
+  if (!state.frames.length) return;
   renderInspector();
   drawSpatial();
   drawCharts();
 }
 
 function animationLoop() {
-  if (state.frames.length && !mainVideo.paused) {
+  if (state.episode && !mainVideo.paused) {
     if (Math.abs(wristVideo.currentTime - mainVideo.currentTime) > 0.075) wristVideo.currentTime = mainVideo.currentTime;
     updateFrame(videoFrameIndex(mainVideo.currentTime));
     $("#timeline").value = mainVideo.currentTime;
@@ -603,15 +651,18 @@ function animationLoop() {
 }
 
 async function togglePlayback() {
-  if (!state.frames.length) return;
+  if (!state.episode) return;
   if (mainVideo.paused) {
+    const request = state.episodeRequest;
     if (mainVideo.ended) seekFrame(0);
     wristVideo.currentTime = mainVideo.currentTime;
     mainVideo.playbackRate = wristVideo.playbackRate = state.speed;
     try {
       await Promise.all([mainVideo.play(), wristVideo.play()]);
-      $("#playButton").textContent = "Ⅱ";
-    } catch (error) { showError(`视频无法播放：${error.message}`); }
+      if (request === state.episodeRequest && !mainVideo.paused) $("#playButton").textContent = "Ⅱ";
+    } catch (error) {
+      if (request === state.episodeRequest && error.name !== "AbortError") showError(`视频无法播放：${error.message}`);
+    }
   } else pauseVideos();
 }
 
@@ -875,6 +926,7 @@ $("#playButton").addEventListener("click",togglePlayback);
 $("#folderSelect").addEventListener("change", event => selectFolder(event.target.value));
 $("#toleranceFilter").addEventListener("change", event => selectToleranceFilter(event.target.value));
 mainVideo.addEventListener("ended",pauseVideos);
+mainVideo.addEventListener("loadedmetadata",updateDuration);
 $("#timeline").addEventListener("input", event => {
   const time=Number(event.target.value);mainVideo.currentTime=time;wristVideo.currentTime=time;updateFrame(videoFrameIndex(time),true);
 });
@@ -882,7 +934,7 @@ $$('.speed-control button').forEach(button=>button.addEventListener("click",()=>
   state.speed=Number(button.dataset.speed);mainVideo.playbackRate=wristVideo.playbackRate=state.speed;
   $$('.speed-control button').forEach(item=>item.classList.toggle("active",item===button));
 }));
-$("#refreshButton").addEventListener("click",loadDatasets);
+$("#refreshButton").addEventListener("click", () => loadDatasets({followLatest: true}));
 $("#resetView").addEventListener("click",()=>{resetSpatialView();drawSpatial();});
 document.addEventListener("keydown",event=>{
   if(event.target.matches("input,textarea,select"))return;

@@ -54,6 +54,14 @@ cd G:\Code\franka_mujoco
 uv run python main.py
 ```
 
+See the [fixed training workflow](docs/fixed_training_presets_zh.md) for
+trajectory generation, seeded Panda collection, and dataset validation.
+
+**Workspace boundary** starts disabled. Enable it with the checkbox or launch
+with `--workspace-boundary` for supported tasks, including fixed training scenes.
+Clear the checkbox to restore the seeded object layout.
+The checkbox state carries across scene and robot switches.
+
 The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
@@ -224,13 +232,18 @@ Launch the read-only local viewer after collection:
 uv run python view_dataset.py
 ```
 
-The same browser automatically unifies OpenPI rollouts in `benchmark_results/`
-and `analysis_results/`, including local/remote and legacy/parallel experiments.
-Use the single normal command above and `http://127.0.0.1:8765/`; select the
-experiment and tolerance condition in the folder dropdown. New runs appear on
-refresh without changing commands or ports. Original videos stay in place.
-Folder dropdowns preserve hierarchy and sort sibling directories newest first
-at every level, using each directory's filesystem modification time.
+The same browser automatically unifies OpenPI rollouts in `benchmark_results/`,
+`analysis_results/`, and the sibling repository's `../openpi/analysis/`,
+including local/remote and legacy/parallel experiments.
+Open `http://127.0.0.1:8765/` to preview the latest playable rollout from
+recently modified result folders. A direct episode link looks up its task
+immediately. Both paths start loading the selected videos while fetching
+that episode's trajectory and charts. Choose **浏览全部目录…** in the folder
+menu to browse older results without interrupting playback. The sidebar
+refresh button searches the entire catalog and opens the latest result
+matching the execution filter, including runs resumed in older folders.
+Rollouts are ordered by benchmark summary or committed result file time.
+Original videos stay in place.
 `--benchmark-root` remains an optional single-directory diagnostic override.
 
 It browses every task and episode under `datasets/`, synchronizes the main and

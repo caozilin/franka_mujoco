@@ -44,6 +44,8 @@ from ...simulation.scenes import (
 )
 from ...simulation.robot import RobotHandles, find_handles
 from .perturbations import EpisodePerturbations, grasp_height_floor, perturb_task_frames
+from .fine_adjustment import FineAdjustment, adjustment_gates
+from .timing import retime_preset_frames
 from ..catalog import (
     ADJUST_BOTTLE_TASK,
     BALL_TO_PLATE_TASK,
@@ -83,13 +85,16 @@ from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
 from .ball_paper_sequence import PlaceBallThenBlockOnPaper
 from .paper_placement import PlaceBlockOnPaper
 from .rotate_knob import RotateKnobClockwise
-from .wipe_whiteboard import WipeWhiteboard
+from ..evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
+from .wipe_whiteboard import WhiteboardWipeFeedback, WipeWhiteboard
 from .color_block_stack import StackColoredBlocks
 from .pick_place import (
     PickBox,
     PickCylinder,
     PickSphere,
     PlaceOnPlate,
+    append_dwell,
+    append_rest_to_rest_motion,
     gripper_vertical_envelope,
 )
 from .press_device import PressDevice
@@ -97,6 +102,13 @@ from .pot_lid import ManipulatePotLid
 from .pot_fruit_sequence import RoundHandlePotPearSequence
 from .types import MotionLimits, PlanningInfeasibleError, PreparedTaskPlan, TaskAction, TaskCommand, TaskFrame
 from .nominal_candidates import nominal_candidate_definitions, supports_nominal_selection
+
+
+@lru_cache(maxsize=1)
+def _fixed_training_scene_tasks() -> frozenset[tuple[str, str]]:
+    from ...data.task_sets import fixed_training_tasks
+
+    return frozenset((scene.runtime_scene, task.runtime_task) for scene, task in fixed_training_tasks())
 
 
 @lru_cache(maxsize=1)
@@ -241,9 +253,13 @@ class PresetTaskExecutor:
     _MAX_GATE_TICKS = 6
     _PLATE_TRANSFER_CLEARANCE_M = 0.040
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles | None = None) -> None:
+    def __init__(self, model: mujoco.MjModel, handles: RobotHandles | None = None,
+                 *, fixed_training: bool = False) -> None:
         self.model = model
         self.handles = handles
+        self.fixed_training = fixed_training
+        self.fine_adjustment: FineAdjustment | None = None
+        self.whiteboard_feedback: WhiteboardWipeFeedback | None = None
         self.gripper_envelope = gripper_vertical_envelope(model, handles)
         self.frames: list[TaskFrame] = []
         self.actions: list[TaskAction] = []
@@ -271,6 +287,8 @@ class PresetTaskExecutor:
         return cls.TASKS_BY_SCENE.get(scene_name, ())
 
     def cancel(self, reason: str = "cancelled") -> None:
+        self.fine_adjustment = None
+        self.whiteboard_feedback = None
         self.frames.clear()
         self.actions.clear()
         self.index = 0
@@ -315,6 +333,15 @@ class PresetTaskExecutor:
             if candidates:
                 from ...simulation.nominal_plan_table import select_nominal_candidate
 
+                placement_turn = 0.0
+                if self.fixed_training and task_name in (BOX_TO_NARROW_BOX_TASK, CYLINDER_TO_NARROW_BOX_TASK, PLACE_OBJECT_ON_PAPER_TASK):
+                    task_key = {BOX_TO_NARROW_BOX_TASK: "block", CYLINDER_TO_NARROW_BOX_TASK: "cylinder"}.get(
+                        task_name, scene_name.casefold().replace(" ", "_"),
+                    )
+                    entry_yaw = EpisodePerturbations(episode_seed).sample_block_entry_yaw("placement", task_key=task_key)
+                    if entry_yaw >= math.radians(10.0):
+                        placement_turn = math.degrees(entry_yaw) / 0.9
+
                 def build_candidate(index):
                     self.start(task_name, scene_name, data, current_position, current_rotation,
                         episode_seed=episode_seed, nominal_selection_enabled=False,
@@ -326,7 +353,9 @@ class PresetTaskExecutor:
                 selected_index, table = select_nominal_candidate(
                     self.model, data, self.handles, scene=scene_name, task=task_name,
                     episode_seed=episode_seed, candidates=candidates, build_candidate=build_candidate,
-                    planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=0),
+                    planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=0,
+                        **({"fixed_training": True} if self.fixed_training else {}),
+                        **({"minimum_placement_turn_deg": placement_turn} if placement_turn else {})),
                     options=nominal_validation_options,
                     domain_randomization_enabled=domain_randomization_enabled,
                     cache_only=nominal_cache_only)
@@ -341,6 +370,8 @@ class PresetTaskExecutor:
                 return
         self.last_planning_stats = {}
         self.perturbations = EpisodePerturbations(episode_seed)
+        self.fine_adjustment = None
+        self.whiteboard_feedback = None
         self._perturbation_task = task_name
         mujoco.mj_forward(self.model, data)
         self._grasp_floor = (
@@ -391,6 +422,9 @@ class PresetTaskExecutor:
                 raise RuntimeError("Adjust Bottle requires explicit robot handles")
             bottle_planner = StandFallenBottle(
                 self.model, self.handles,
+                fixed_training=self.fixed_training and scene_name in (
+                    ADJUST_CYLINDRICAL_BOTTLE_SCENE, ADJUST_RECTANGULAR_BOTTLE_SCENE,
+                ),
             )
             self.frames = list(bottle_planner.plan(
                 data,
@@ -400,7 +434,7 @@ class PresetTaskExecutor:
                 candidate_index=_nominal_candidate_index,
             ))
             self.last_planning_stats = dict(bottle_planner.last_planning_stats)
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -429,7 +463,7 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -455,7 +489,7 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -480,17 +514,18 @@ class PresetTaskExecutor:
                 if task_name == CYLINDER_TO_NARROW_BOX_TASK
                 else PlaceBoxInNarrowBox
             )
-            self.frames = list(planner_type(
-                self.model,
-                self.handles,
-            ).plan(
+            planner = planner_type(self.model, self.handles)
+            self.frames = list(planner.plan(
                 data,
                 current_position,
                 current_rotation,
                 motion_limits,
                 candidate_index=_nominal_candidate_index,
             ))
-            self._compile_actions(current_position, current_rotation)
+            grasp_axis = (planner.horizontal_object_axis(data)
+                          if self.fixed_training and task_name == CYLINDER_TO_NARROW_BOX_TASK
+                          else None)
+            self._compile_actions(current_position, current_rotation, data=data, grasp_axis_xy=grasp_axis)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -533,7 +568,7 @@ class PresetTaskExecutor:
                     current_rotation,
                     motion_limits,
                 ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -561,7 +596,7 @@ class PresetTaskExecutor:
                 data, current_position, current_rotation, motion_limits,
                 candidate_index=_nominal_candidate_index,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -589,7 +624,7 @@ class PresetTaskExecutor:
             )
             self.frames = list(first_subtask)
             self._pending_subtask_planners = [planner.plan_second_subtask]
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -607,8 +642,9 @@ class PresetTaskExecutor:
             self.frames = list(WipeWhiteboard(self.model, self.handles).plan(
                 data, current_position, current_rotation, motion_limits,
                 candidate_index=_nominal_candidate_index,
+                fixed_training=self.fixed_training,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -634,7 +670,7 @@ class PresetTaskExecutor:
                 current_rotation,
                 motion_limits,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -667,7 +703,7 @@ class PresetTaskExecutor:
                 )
                 for i in range(1, len(planner.order) - 1)
             ]
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -696,7 +732,7 @@ class PresetTaskExecutor:
                 planner.plan_pear_subtask,
                 planner.plan_close_subtask,
             ]
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -724,7 +760,7 @@ class PresetTaskExecutor:
                 motion_limits,
                 candidate_index=_nominal_candidate_index,
             ))
-            self._compile_actions(current_position, current_rotation)
+            self._compile_actions(current_position, current_rotation, data=data)
             self.index = 0
             self._gate_ticks = 0
             self._trajectory_credit = 0.0
@@ -871,7 +907,7 @@ class PresetTaskExecutor:
                 data, pick, motion_limits,
             )
         self.frames = [*pick.frames, *place]
-        self._compile_actions(current_position, current_rotation)
+        self._compile_actions(current_position, current_rotation, data=data)
         self.index = 0
         self._gate_ticks = 0
         self._trajectory_credit = 0.0
@@ -884,16 +920,29 @@ class PresetTaskExecutor:
         self,
         initial_position: np.ndarray,
         initial_rotation: np.ndarray,
+        *,
+        data: mujoco.MjData | None = None,
+        grasp_axis_xy: np.ndarray | None = None,
     ) -> None:
         """Drop the opening dwell and compile base-frame 6+1 actions."""
         initial_position = np.asarray(initial_position, dtype=float)
         initial_rotation = np.asarray(initial_rotation, dtype=float)
+        nominal_frames = self.frames.copy() if self.fixed_training else None
+        upright_tray_release = (
+            self.fixed_training and self.handles is not None and self.handles.spec.uid == "ur5e"
+            and self._perturbation_task == BLOCK_TO_PLATE_TASK
+        )
         noise = getattr(self, "perturbations", None)
         if noise is not None:
             self.frames = perturb_task_frames(
                 self.frames, initial_position, initial_rotation, noise,
                 task=self._perturbation_task, subtask_index=self.subtask_index,
                 grasp_floor=self._grasp_floor,
+                fixed_training=self.fixed_training,
+                grasp_axis_xy=grasp_axis_xy,
+                # The UR5e tray release can lose support on the tall upright
+                # block when the final drop height is increased.
+                wide_release_z=not upright_tray_release,
             )
         while self.frames:
             frame = self.frames[0]
@@ -906,6 +955,8 @@ class PresetTaskExecutor:
             if frame.gripper_closed or not stationary:
                 break
             self.frames.pop(0)
+            if nominal_frames is not None:
+                nominal_frames.pop(0)
         if not self.frames:
             raise RuntimeError("Preset task contains no motion after its opening dwell")
         if (
@@ -913,6 +964,40 @@ class PresetTaskExecutor:
             and not getattr(self, "_pending_subtask_planners", ())
         ):
             self.frames = _end_after_final_release(self.frames)
+        if upright_tray_release and not self.frames[-1].gripper_closed:
+            released = self.frames[-1]
+            retreat = released.position + np.array((0.0, 0.0, 0.025))
+            append_rest_to_rest_motion(
+                self.frames, released.position, released.rotation, retreat, released.rotation,
+                False, "Clear tray after release", MotionLimits(linear_speed_m_s=0.060),
+            )
+            append_dwell(self.frames, retreat, released.rotation, False, "Settle in tray", 8)
+        if nominal_frames is not None and self.handles is not None:
+            self.fine_adjustment = FineAdjustment(
+                adjustment_gates(nominal_frames[:len(self.frames)]),
+                self.perturbations, self.frames, self.handles,
+                unperturbed_grasp_frames=nominal_frames,
+            )
+            shaped = self.fine_adjustment.shape_approaches()
+            if data is not None:
+                self.fine_adjustment.constrain_open_grasp_descent(
+                    shaped, self.model, data, self._LIMITS,
+                    self.gripper_envelope.open_finger_bottom_z_offset_m,
+                )
+                if (self._nominal_configuration["scene"], self._perturbation_task) in _fixed_training_scene_tasks():
+                    self.fine_adjustment.align_training_approaches(
+                        shaped, self.model, data,
+                        self.gripper_envelope.open_finger_bottom_z_offset_m,
+                        initial_position, initial_rotation, self._LIMITS,
+                        task=self._perturbation_task, scene=self._nominal_configuration["scene"],
+                    )
+            self.frames = self.fine_adjustment.retime(
+                shaped, initial_position, initial_rotation, self._LIMITS,
+            )
+            if self.fine_adjustment.recovery_windows:
+                self.last_planning_stats["recovery_windows"] = self.fine_adjustment.recovery_windows
+        else:
+            self.frames, _ = retime_preset_frames(self.frames, initial_position, initial_rotation, self._LIMITS)
         self.actions = compile_task_actions(
             self.frames, initial_position, initial_rotation,
         )
@@ -1014,7 +1099,7 @@ class PresetTaskExecutor:
             pending = self._pending_subtask_planners
             self._pending_subtask_planners = pending[1:]
             try:
-                self._compile_actions(current_position, current_rotation)
+                self._compile_actions(current_position, current_rotation, data=data)
             finally:
                 self._pending_subtask_planners = pending
             return dict(frames=tuple(self.frames), perturbations=dict(self.perturbations.samples))
@@ -1103,16 +1188,46 @@ class PresetTaskExecutor:
             frame.gripper_closed, self.status,
         )
 
-    def trajectory_action(self) -> TaskAction | None:
-        """Return one precomputed 10 Hz 6+1 incremental action."""
-        if not self.active or not self.actions or self.index >= len(self.actions):
+    def attach_task_evaluator(self, evaluator: object) -> None:
+        """Bind the live observations used by the seeded whiteboard expert."""
+        if not self.fixed_training or not isinstance(evaluator, WipeWhiteboardEvaluator):
+            return
+        hover_m = self.perturbations.whiteboard_hover()
+        if hover_m is not None:
+            self.whiteboard_feedback = WhiteboardWipeFeedback(evaluator, self.actions, hover_m)
+            self.last_planning_stats["whiteboard_recovery"] = self.whiteboard_feedback.events
+
+    def trajectory_action(self, data: mujoco.MjData | None = None) -> TaskAction | None:
+        """Return one 10 Hz 6+1 action from the preset and its live feedback."""
+        if not self.active or not self.actions:
+            return None
+        feedback = self.whiteboard_feedback
+        if self.index >= len(self.actions) and feedback is not None and feedback.return_pending:
+            self.actions.extend(feedback.return_actions(self.index))
+            if self.index >= len(self.actions):
+                self.active = False
+                self.status = "Preset task: completed"
+        if self.index >= len(self.actions):
             return None
         action = self.actions[self.index]
+        if data is not None and self.fine_adjustment is not None:
+            hold = self.fine_adjustment.wait_for_block_alignment(self.model, data, self.index, action)
+            if hold is not None:
+                timeout_phase = self.fine_adjustment.alignment_timeout_phase
+                self.active = timeout_phase is None
+                self.status = (f"Preset task: {hold.phase.lower()}" if self.active
+                               else f"Preset task: stopped before descent ({timeout_phase} alignment timeout)")
+                return TaskAction(hold.value, hold.phase, self.status)
+            action = self.fine_adjustment.step(self.model, data, self.index, action)
+        if data is not None and feedback is not None:
+            action = feedback.step(self.index, action, data)
         self.index += 1
         self._last_gripper_closed = action.gripper_closed
         if self.index >= len(self.actions):
             if self._pending_subtask_planners:
                 self.status = "Preset task: waiting to plan next subtask"
+            elif feedback is not None and feedback.return_pending:
+                self.status = "Preset task: checking remaining ink"
             else:
                 self.active = False
                 self.status = "Preset task: completed"
@@ -1155,7 +1270,9 @@ class PresetTaskExecutor:
         last_closed = self._last_gripper_closed
         preview: list[TaskAction] = []
         for _ in range(limit):
-            if index >= len(self.actions):
+            if index >= len(self.actions) or (
+                self.whiteboard_feedback is not None and index >= self.whiteboard_feedback.press_start
+            ):
                 break
             if index == 0:
                 action = self.actions[index]

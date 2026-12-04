@@ -97,7 +97,7 @@ def _worker_main(arguments: list[str]) -> int:
     from tasktol.teleop.app import parse_args, run
 
     sys.argv = [sys.argv[0], *cleaned]
-    next_scene = run(parse_args())
+    next_scene = run(parse_args(default_fixed_training=True))
     handoff_path.write_text(json.dumps(next_scene, ensure_ascii=False), encoding="utf-8")
     return 0
 
@@ -107,6 +107,8 @@ def supervise(arguments: list[str]) -> int:
     scene_group = _extract_option(arguments, "--scene-group", _DEFAULT_SCENE_GROUP)
     scene_choice = _extract_option(arguments, "--scene-choice", "")
     robot_uid = _extract_option(arguments, "--robot", "panda")
+    domain_seed = _extract_option(arguments, "--domain-seed", "")
+    workspace_boundary: bool | None = None
     while True:
         with tempfile.NamedTemporaryFile(prefix="franka_scene_", suffix=".json", delete=False) as file:
             handoff_path = Path(file.name)
@@ -120,6 +122,16 @@ def supervise(arguments: list[str]) -> int:
             # runtime scene on the first launch.
             worker_arguments = _remove_option(worker_arguments, "--scene-choice")
         worker_arguments = _replace_option(worker_arguments, "--robot", robot_uid)
+        if domain_seed:
+            worker_arguments = _replace_option(worker_arguments, "--domain-seed", domain_seed)
+        if workspace_boundary is not None:
+            worker_arguments = [
+                argument for argument in worker_arguments
+                if argument not in ("--workspace-boundary", "--no-workspace-boundary")
+            ]
+            worker_arguments.append(
+                "--workspace-boundary" if workspace_boundary else "--no-workspace-boundary"
+            )
         command = [
             sys.executable, str(Path(__file__).resolve()),
             _WORKER_FLAG, _HANDOFF_FLAG, str(handoff_path),
@@ -151,6 +163,8 @@ def supervise(arguments: list[str]) -> int:
             scene_group = str(handoff.get("scene_group", scene_group))
             scene_choice = str(handoff.get("scene_choice", scene_choice))
             robot_uid = str(handoff["robot"])
+            domain_seed = str(handoff.get("domain_seed", domain_seed))
+            workspace_boundary = handoff.get("workspace_boundary", workspace_boundary)
 
 
 if __name__ == "__main__":

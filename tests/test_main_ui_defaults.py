@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from main import (
     _DEFAULT_SCENE_GROUP,
     _remove_option,
     _worker_environment,
+    supervise,
 )
 from tasktol.data.task_sets import TRAINING_TASK_GROUP
 from tasktol.simulation.scenes import GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
@@ -36,6 +38,7 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     assert args.scene_group == TRAINING_TASK_GROUP
     assert args.scene == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
     assert args.sqp_loss == "delta-q-squared-ema-release"
+    assert args.workspace_boundary is False
     assert not hasattr(args, "sqp_conditioning_weight")
     assert KeyboardPanel.LOSS_CHOICES == {
         "Δq² + EMA release": "delta_q_squared_ema_release",
@@ -44,6 +47,7 @@ def test_main_ui_defaults_to_training_tasks_and_ipopt(monkeypatch) -> None:
     defaults = inspect.signature(KeyboardPanel).parameters
     assert defaults["initial_scene_group"].default == TRAINING_TASK_GROUP
     assert defaults["initial_scene"].default == GEOMETRY_PLATE_BOX_UPRIGHT_SCENE
+    assert defaults["initial_workspace_boundary"].default is False
     assert "initial_optimizer_backend" not in defaults
 
 
@@ -144,6 +148,40 @@ def test_supervisor_defaults_do_not_override_training_task_selection() -> None:
         ["--scene-choice", "legacy", "--robot", "panda"],
         "--scene-choice",
     ) == ["--robot", "panda"]
+
+
+@pytest.mark.parametrize(("options", "enabled"), (
+    ([], True),
+    (["--scene", "Cylinder to Narrow Box"], True),
+    (["--scene", "Cylinder to Narrow Box", "--scene-group", "existing_scenes"], True),
+    (["--scene", "Blocks"], False),
+    (["--scene", "Cylinder to Narrow Box", "--scene-group", "unseen_objects"], False),
+    (["--no-fixed-training"], False),
+))
+def test_main_chooses_fixed_training_for_supported_training_scenes(monkeypatch, options, enabled):
+    monkeypatch.setattr(sys, "argv", ["main.py", *options])
+    assert parse_args(default_fixed_training=True).fixed_training is enabled
+
+
+def test_supervisor_preserves_seed_and_boundary_across_scene_workers(monkeypatch):
+    commands = []
+
+    def worker(command, **_):
+        commands.append(command)
+        handoff = Path(command[command.index("--_scene-handoff") + 1])
+        handoff.write_text(json.dumps({
+            "scene": "Cylinder to Narrow Box", "robot": "ur5e",
+            "domain_seed": 42, "workspace_boundary": False,
+        } if len(commands) == 1 else None))
+        return SimpleNamespace(wait=lambda: 0)
+
+    monkeypatch.setattr("main.subprocess.Popen", worker)
+    assert supervise(["--workspace-boundary"]) == 0
+    assert "--domain-seed" not in commands[0]
+    assert commands[1][commands[1].index("--domain-seed") + 1] == "42"
+    assert "--workspace-boundary" in commands[0]
+    assert "--workspace-boundary" not in commands[1]
+    assert "--no-workspace-boundary" in commands[1]
 
 
 def test_supervisor_exposes_project_local_ipopt_runtime(

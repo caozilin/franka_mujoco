@@ -52,6 +52,10 @@ def make_editor_panel():
     panel.active_dofs = np.ones(6, dtype=bool)
     panel._toggled_dofs = []
     panel._execute_preset_task = False
+    panel._execute_preset_seed = None
+    panel._domain_seed_value = 0
+    panel._domain_seed = _Value("0")
+    panel._domain_seed_entry = SimpleNamespace(configure=lambda **_: None, focus_set=lambda: None)
     panel._tolerance_enabled = _Value(True)
     panel._creation_mode = _Value(False)
     panel._preset_task_name = _Value("task")
@@ -244,6 +248,22 @@ def test_execute_rejects_invalid_limit_instead_of_silently_using_old_value(value
     panel._request_preset_task()
     assert not panel._execute_preset_task
     assert "Invalid tolerance" in panel._preset_task_status.get()
+
+
+def test_execute_rejects_invalid_seed_and_latches_the_valid_click():
+    panel = make_editor_panel()
+    panel._domain_seed.set("3")
+    panel._request_preset_task()
+    assert panel._execute_preset_task
+    assert panel._execute_preset_seed == 3
+    panel._domain_seed.set("11")
+    panel._commit_seed()
+    assert panel._domain_seed_value == 11
+    assert panel._execute_preset_seed == 3
+    panel._domain_seed.set("bad")
+    panel._request_preset_task()
+    assert not panel._execute_preset_task
+    assert panel._execute_preset_seed is None
 
 
 def test_edited_bounds_reach_the_shared_optimizer_and_zero_becomes_specific():

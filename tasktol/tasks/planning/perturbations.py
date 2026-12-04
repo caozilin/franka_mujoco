@@ -12,21 +12,47 @@ import numpy as np
 
 from ...geometry import rotation_matrix, rotation_vector
 from ...simulation.robot import RobotHandles, ee_pose
+from ..catalog import ADJUST_BOTTLE_TASK, CYLINDER_TO_NARROW_BOX_TASK, PRESS_BUTTON_TASK, ROTATE_KNOB_TASK
 from ..subtasks import identify_pick_place_subtasks
 from .types import TaskFrame
 from .wipe_whiteboard import WIPE_COMPRESSION_JITTER_M
+
+
+FIXED_TRAINING_PROFILE_REVISION = 17
+_CYLINDER_BOX_PROFILE_REVISION = 18
+_BOTTLE_PROFILE_REVISION = 19
+_CENTERED_GRASP_SIGMA_M = 0.00025
+_AXIAL_TAIL_MAX_M = 0.0015
+_AXIAL_STRATUM_SIZE = 10
+_PRECISE_XY_SIGMA_M = 0.0002
+_PRECISE_Z_SIGMA_M = 0.00025
+_FREE_RELEASE_SCALE = 10
+
+
+def fixed_training_profile_revision(task: str, *, robot_uid: str = "panda") -> int:
+    if task == CYLINDER_TO_NARROW_BOX_TASK:
+        return _CYLINDER_BOX_PROFILE_REVISION
+    if task == ADJUST_BOTTLE_TASK:
+        return _BOTTLE_PROFILE_REVISION
+    return FIXED_TRAINING_PROFILE_REVISION
 
 
 @dataclass
 class EpisodePerturbations:
     """Cache accepted scalar draws by subtask/node/axis, independent of call order.
 
-    Each axis is N(0, sigma²) conditioned on |epsilon| <= 2 sigma. Extra
-    geometric bounds also use rejection, never clipping. Seed -1 is nominal.
+    Gaussian draws are conditioned on |epsilon| <= 2 sigma. Extra geometric
+    bounds also use rejection. Seed -1 is nominal.
     """
 
     seed: int
     samples: dict[str, float] = field(default_factory=dict)
+
+    @staticmethod
+    def _rng(seed: int, key: str) -> np.random.Generator:
+        digest = hashlib.blake2b(key.encode(), digest_size=16).digest()
+        words = np.frombuffer(digest, dtype="<u4").tolist()
+        return np.random.default_rng(np.random.SeedSequence((seed, *words)))
 
     def sample(
         self, key: str, sigma: float, *, lower: float = -math.inf,
@@ -42,9 +68,7 @@ class EpisodePerturbations:
             low, high = max(-2.0 * sigma, lower), min(2.0 * sigma, upper)
             if not low < high:
                 raise ValueError(f"No legal perturbation for {key}")
-            digest = hashlib.blake2b(key.encode(), digest_size=16).digest()
-            words = np.frombuffer(digest, dtype="<u4").tolist()
-            rng = np.random.default_rng(np.random.SeedSequence((self.seed, *words)))
+            rng = self._rng(self.seed, key)
             for _ in range(100_000):
                 value = float(rng.normal(0.0, sigma))
                 if low <= value <= high:
@@ -53,6 +77,56 @@ class EpisodePerturbations:
                 raise ValueError(f"Unable to sample a legal perturbation for {key}")
         self.samples[key] = value
         return value
+
+    def sample_axial_grasp(self, key: str) -> float:
+        """Give each block of ten consecutive episode seeds one tail draw."""
+        if key in self.samples:
+            return self.samples[key]
+        if self.seed == -1:
+            return self.sample(key, 0.0)
+        group, slot = divmod(self.seed, _AXIAL_STRATUM_SIZE)
+        tail_slot = self._rng(group, f"{key}/stratum").integers(_AXIAL_STRATUM_SIZE)
+        if slot != tail_slot:
+            return self.sample(key, _CENTERED_GRASP_SIGMA_M)
+        rng = self._rng(self.seed, key)
+        magnitude = rng.uniform(2.0 * _CENTERED_GRASP_SIGMA_M, _AXIAL_TAIL_MAX_M)
+        value = float(rng.choice((-1, 1)) * magnitude)
+        self.samples[key] = value
+        return value
+
+    def sample_block_entry_yaw(self, phase: str, *, task_key: str = "block") -> float:
+        """Sample one large entry per ten attempted seeds independently by phase."""
+        key = f"approach/{phase}/{task_key}_yaw/entry_rad"
+        if key in self.samples or self.seed < 0:
+            return self.samples.get(key, 0.0)
+        group, slot = divmod(self.seed, 10)
+        if slot != self._rng(group, f"{key}/stratum").integers(10):
+            value = abs(self.sample(key, math.radians(4.75)))
+            self.samples[key] = value
+            return value
+        cohort, stratum = divmod(group, 5)
+        extreme_stratum = self._rng(cohort, f"{key}/extreme").integers(5)
+        lower_deg = 28.0 if stratum == extreme_stratum else 10.0
+        magnitude_deg = self._rng(self.seed, key).uniform(lower_deg, 30.0)
+        value = math.radians(magnitude_deg)
+        self.samples[key] = value
+        return value
+
+    def whiteboard_hover(self) -> float | None:
+        """Select one correction episode in each group of five seeded layouts."""
+        if self.seed < 0:
+            return None
+        key = "whiteboard/initial_hover_m"
+        group, slot = divmod(self.seed, 5)
+        if slot != self._rng(group, f"{key}/stratum").integers(5):
+            return None
+        if key not in self.samples:
+            cohort, index = divmod(group, 10)
+            height_bin = int(self._rng(cohort, f"{key}/height").permutation(10)[index])
+            self.samples[key] = float(self._rng(self.seed, key).uniform(
+                height_bin * 0.002, (height_bin + 1) * 0.002,
+            ))
+        return self.samples[key]
 
 
 def strict_placement(task: str, phase: str) -> bool:
@@ -136,6 +210,9 @@ def perturb_task_frames(
     task: str,
     subtask_index: int,
     grasp_floor: Callable[[np.ndarray], float],
+    fixed_training: bool = False,
+    grasp_axis_xy: np.ndarray | None = None,
+    wide_release_z: bool = True,
 ) -> list[TaskFrame]:
     """Deform the existing motion profiles between semantic goal anchors.
 
@@ -147,6 +224,8 @@ def perturb_task_frames(
         return list(frames)
     result = list(frames)
     cycle_start = 0
+    contact_z_sigma = _PRECISE_Z_SIGMA_M if fixed_training else 0.001
+    yaw_sigma = math.radians(0.25 if fixed_training else 1.0)
 
     def has_yaw(first: int, last: int) -> bool:
         previous = initial_rotation if first == 0 else frames[first - 1].rotation
@@ -156,15 +235,25 @@ def perturb_task_frames(
             previous = frame.rotation
         return False
 
+    if fixed_training and task == PRESS_BUTTON_TASK:
+        first = next((i for i, f in enumerate(frames) if f.phase.startswith("Press ")), len(frames))
+        offset = np.array([noise.sample(f"contact/button/{axis}", sigma) for axis, sigma in
+                           zip("xyz", (_PRECISE_XY_SIGMA_M, _PRECISE_XY_SIGMA_M, _PRECISE_Z_SIGMA_M))])
+        for i in range(first, len(frames)):
+            u = (i - first + 1) / (len(frames) - first)
+            f = frames[i]
+            result[i] = TaskFrame(f.position + u*u*(3-2*u)*offset, f.rotation, f.gripper_closed, f.phase)
+        return result
+
     for span in identify_pick_place_subtasks(frames):
         close = span.pregrasp_index + 1
         end = span.postgrasp_index
-        # Pressing and knob control have no pick/lift node.
+        knob = fixed_training and task == ROTATE_KNOB_TASK
         lifts = [i for i in range(close, end + 1)
                  if frames[i].phase.casefold().startswith(("lift ", "raise "))]
         descents = [i for i in range(cycle_start, close)
                     if frames[i].phase.casefold().startswith(("descend ", "lower "))]
-        if not lifts or not descents:
+        if (not lifts and not knob) or not descents:
             cycle_start = end + 1
             continue
         descent = descents[-1]
@@ -180,17 +269,29 @@ def perturb_task_frames(
         def draw(node: str, axis: str, sigma: float, **bounds: float) -> float:
             return noise.sample(f"{prefix}/{node}/{axis}", sigma, **bounds)
 
-        xy = np.array([draw("pregrasp", axis, 0.002) for axis in ("x", "y")])
+        if not fixed_training:
+            xy = np.array([draw("pregrasp", axis, 0.002) for axis in ("x", "y")])
+        else:
+            axis = grasp_axis_xy
+            if axis is None:
+                axis = grasp.rotation[:2, 0]
+                if np.linalg.norm(axis) < 0.5:
+                    axis = grasp.rotation[:2, 1]
+                axis = axis / np.linalg.norm(axis)
+            axial = noise.sample_axial_grasp(f"{prefix}/pregrasp/axial")
+            lateral = draw("pregrasp", "lateral", _CENTERED_GRASP_SIGMA_M)
+            transverse_axis = np.array((-axis[1], axis[0]))
+            xy = axial * axis + lateral * transverse_axis
         yaw_active = has_yaw(cycle_start, pre)
-        yaw = draw("grasp", "yaw", math.radians(1.0) if yaw_active else 0.0)
+        yaw = draw("grasp", "yaw", yaw_sigma if yaw_active else 0.0)
         biased_rotation = rotation_matrix(np.array((0.0, 0.0, yaw))) @ grasp.rotation
-        dz = draw("grasp", "z", 0.001,
+        dz = draw("grasp", "z", contact_z_sigma,
                   lower=grasp_floor(biased_rotation) - float(grasp.position[2]),
                   upper=float(frames[pre].position[2] - grasp.position[2]) - 0.010)
         grasp_offset = np.array((*xy, dz))
         pre_offset = np.array((*xy, draw("pregrasp", "z", 0.005)))
-        lift_offset = np.array((*xy, dz + draw("lift", "z", 0.005)))
-        lift_end = lifts[-1]
+        lift_offset = grasp_offset if knob else np.array((*xy, dz + draw("lift", "z", 0.005)))
+        lift_end = lifts[-1] if lifts else end
         # Separate height raises from the subsequent transfer; both inherit XY.
         lowerings = [i for i in range(lift_end + 1, end + 1)
                      if frames[i].phase.casefold().startswith(("lower ", "insert ", "press cloth "))]
@@ -202,7 +303,7 @@ def perturb_task_frames(
             (cycle_start - 1, prior_offset, prior_yaw),
             (pre, pre_offset, yaw),
             (span.pregrasp_index, grasp_offset, yaw),
-            (lifts[0] - 1, grasp_offset, yaw),
+            ((lifts[0] if lifts else close) - 1, grasp_offset, yaw),
         ]
         anchors.extend((i, lift_offset, yaw) for i in lifts
                        if i == end or frames[i + 1].phase != frames[i].phase)
@@ -212,14 +313,28 @@ def perturb_task_frames(
         if approach > cycle_start:
             anchors.append((approach - 1, prior_offset, prior_yaw))
         final_offset, final_yaw = lift_offset, yaw
-        if lowerings:
+        if knob:
+            turn = next((i for i in range(close, end + 1) if frames[i].phase.startswith("Rotate knob")), end)
+            final_offset = np.array((draw("contact", "x", _PRECISE_XY_SIGMA_M),
+                                     draw("contact", "y", _PRECISE_XY_SIGMA_M),
+                                     draw("contact", "z", _PRECISE_Z_SIGMA_M)))
+            final_yaw = draw("contact", "yaw", yaw_sigma if has_yaw(turn, end) else 0.0)
+            anchors.extend(((turn - 1, grasp_offset, yaw), (end, final_offset, final_yaw)))
+        elif lowerings:
             lower_start = lowerings[0]
             final = frames[end]
             # The destination semantics take precedence over a mixed task name.
             strict = strict_placement("", final.phase + " " + frames[lower_start].phase)
             if not strict:
                 strict = strict_placement(task, "") and "then" not in task.casefold()
-            sigma_xy = 0.0005 if strict else 0.005
+            lower_phase = frames[lower_start].phase.casefold()
+            free_release = not strict and not any(
+                text in lower_phase for text in ("unified release", "press cloth")
+            )
+            if fixed_training:
+                sigma_xy = _PRECISE_XY_SIGMA_M * (_FREE_RELEASE_SCALE if free_release else 1)
+            else:
+                sigma_xy = 0.0005 if strict else 0.005
             wiping = (frames[lower_start].phase.casefold().startswith("press cloth ")
                       and final.phase.casefold() == "wipe whiteboard")
             if wiping:
@@ -233,14 +348,18 @@ def perturb_task_frames(
                     raise ValueError("Cached whiteboard compression perturbation is out of range")
                 final_z = dz - compression_delta
             else:
-                final_z = draw("placement", "z", 0.001)
+                # Lowering targets can sit on a support surface. A larger
+                # vertical offset may lift the release, but cannot push below it.
+                z_scale = _FREE_RELEASE_SCALE if fixed_training and free_release and wide_release_z else 1
+                final_z = draw("placement", "z", contact_z_sigma * z_scale,
+                               lower=-2 * contact_z_sigma if z_scale > 1 else -math.inf)
             final_offset = np.array((
                 draw("placement", "x", sigma_xy),
                 draw("placement", "y", sigma_xy),
                 final_z,
             ))
             place_yaw_active = has_yaw(lift_end + 1, end)
-            final_yaw = (draw("placement", "yaw", math.radians(1.0))
+            final_yaw = (draw("placement", "yaw", yaw_sigma)
                          if place_yaw_active else yaw)
             above_offset = np.array((*final_offset[:2], lift_offset[2]))
             anchors.extend(((lower_start - 1, above_offset, final_yaw),

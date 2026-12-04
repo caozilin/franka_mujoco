@@ -12,6 +12,7 @@ import numpy as np
 from ...config import GRIPPER_TRAVEL_TIME
 from ...geometry import axis_angle_matrix, rotation_matrix, rotation_vector
 from ...simulation.robot import RobotHandles
+from .fine_adjustment import GRASP_RECOVERY_HEIGHT_M, collision_top_z
 from .pick_place import (
     GripperVerticalEnvelope,
     append_blended_motion,
@@ -26,6 +27,8 @@ from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame, PlanningInfeas
 _BOTTLE_BODY_PREFIX = "adjust_bottle_"
 _FIXED_GRASP_AXIAL_FRACTION = 0.52
 _GRASP_AXIAL_FRACTIONS = (_FIXED_GRASP_AXIAL_FRACTION,)
+_FIXED_TRAINING_GRASP_AXIAL_OFFSET_M = -0.010
+_PANDA_FIXED_TRAINING_GRASP_Z_OFFSET_M = -0.005
 # Offline Franka calibration over the held-out Adjust Bottle SQP seeds found
 # this single table-relative point feasible for every tested bottle pose.
 _UNIFIED_RELEASE_OFFSET_M = np.array((-0.100, 0.0))
@@ -613,9 +616,16 @@ class StandFallenBottle:
         self,
         model: mujoco.MjModel,
         handles: RobotHandles,
+        *,
+        fixed_training: bool = False,
     ) -> None:
         self.model = model
         self.handles = handles
+        self.fixed_training = fixed_training
+        self.grasp_z_offset_m = (
+            _PANDA_FIXED_TRAINING_GRASP_Z_OFFSET_M
+            if fixed_training and handles.spec.uid == "panda" else 0.0
+        )
         self.body_ids = tuple(
             body_id for body_id in range(model.nbody)
             if (
@@ -693,15 +703,16 @@ class StandFallenBottle:
         """Return the fixed grasp templates independently of IK feasibility."""
         radius = 0.5 * float(np.max(local_max[:2] - local_min[:2]))
         deepest, shallowest = self.gripper_envelope.object_center_offset_range(radius)
-        offset_z = 0.5 * (deepest + shallowest)
+        offset_z = 0.5 * (deepest + shallowest) + self.grasp_z_offset_m
         if self.handles.spec.uid in ("xarm7", "ur5e"):
             offset_z += 0.010
         center = 0.5 * (local_min[:2] + local_max[:2])
+        axial_offset = _FIXED_TRAINING_GRASP_AXIAL_OFFSET_M if self.fixed_training else 0.0
         positions = []
         for fraction in _GRASP_AXIAL_FRACTIONS:
             local_point = np.array((
                 center[0], center[1],
-                local_min[2] + fraction * (local_max[2] - local_min[2]),
+                local_min[2] + fraction * (local_max[2] - local_min[2]) + axial_offset,
             ))
             point = data.xpos[body_id] + data.xmat[body_id].reshape(3, 3) @ local_point
             point[2] += offset_z
@@ -747,6 +758,15 @@ class StandFallenBottle:
     ) -> list[_GraspBranch]:
         body_position = data.xpos[body_id].copy()
         body_rotation = data.xmat[body_id].reshape(3, 3).copy()
+        minimum_pregrasp_z = -math.inf
+        if self.fixed_training:
+            bottle_geoms = tuple(np.flatnonzero(
+                (self.model.geom_bodyid == body_id)
+                & ((self.model.geom_contype != 0) | (self.model.geom_conaffinity != 0)),
+            ))
+            minimum_pregrasp_z = (collision_top_z(self.model, data, bottle_geoms)
+                                  + self.gripper_envelope.open_finger_bottom_z_offset_m
+                                  + GRASP_RECOVERY_HEIGHT_M)
         branches: list[_GraspBranch] = []
         serial = 0
         for point in self._grasp_positions(data, body_id, local_min, local_max):
@@ -757,7 +777,7 @@ class StandFallenBottle:
                 grasp_rotation = self._grasp_rotation(body_rotation, sign)
                 grasp_position = point.copy()
                 pregrasp_position = grasp_position.copy()
-                pregrasp_position[2] += _PREGRASP_CLEARANCE_M
+                pregrasp_position[2] = max(grasp_position[2] + _PREGRASP_CLEARANCE_M, minimum_pregrasp_z)
                 lifted_position = grasp_position.copy()
                 lifted_position[2] += _LIFT_CLEARANCE_M
                 wrist_seed = current_q.copy()

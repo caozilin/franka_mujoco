@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -282,8 +283,10 @@ def _configure_robot_pedestal(root: ET.Element, spec: RobotSpec) -> None:
     plate.set("pos", f"0 0 {mounting_height - plate_size_z:.9g}")
 
 
-def _configure_robot_workspace(root: ET.Element, spec: RobotSpec) -> None:
-    """Translate the table and main camera while preserving Panda framing."""
+def _configure_robot_workspace(
+    root: ET.Element, spec: RobotSpec, *, fixed_training: bool,
+) -> None:
+    """Place the table and main camera for the selected robot and profile."""
     offset = np.asarray(spec.table_offset_m, dtype=float)
     table = next(
         (body for body in root.iter("body") if body.get("name") == "work_surface"),
@@ -297,20 +300,39 @@ def _configure_robot_workspace(root: ET.Element, spec: RobotSpec) -> None:
         position += offset
         table.set("pos", " ".join(f"{value:.9g}" for value in position))
 
-    # xArm7 and UR5e place the tabletop workspace farther along world +X.
-    # Move only the main camera by the same offset so its pose relative to the
-    # workspace (and therefore its framing) remains identical to Panda's.
     front_camera = next(
         (camera for camera in root.iter("camera") if camera.get("name") == "front_view"),
         None,
     )
     if front_camera is not None:
-        position = np.asarray(
-            [float(value) for value in front_camera.get("pos", "").split()],
-            dtype=float,
-        )
+        if fixed_training and spec.uid == "panda" and table is not None:
+            # Fit the tabletop edges in the real Panda cam1 first frame.
+            position = np.array((1.2594, 0.0, 1.5026))
+            pitch = math.radians(41.37)
+            front_camera.set(
+                "xyaxes", f"0 1 0 {-math.sin(pitch):.9g} 0 {math.cos(pitch):.9g}",
+            )
+        else:
+            position = np.asarray(
+                [float(value) for value in front_camera.get("pos", "").split()],
+                dtype=float,
+            )
         position += offset
         front_camera.set("pos", " ".join(f"{value:.9g}" for value in position))
+
+
+def _configure_fixed_panda_backdrop(root: ET.Element) -> None:
+    """Fit the visual-only cloth behind the Panda to the real main camera."""
+    screen = _find_body(root, "whiteboard_screen")
+    panel = _find_geom(screen, "whiteboard_panel")
+    material = root.find("./asset/material[@name='whiteboard_surface']")
+    screen.set("pos", "-0.288 0 0.805")
+    # Keep the camera-facing surface at X = -0.282 m as the panel gets thinner.
+    panel.set("size", "0.925 0.805 0.006")
+    material.set("rgba", "0.878 0.950 0.998 1")
+    material.set("texrepeat", "0.87 1")
+    material.set("specular", "0")
+    material.set("emission", "0.06")
 
 
 def _add_wrist_camera(root: ET.Element, spec: RobotSpec) -> None:
@@ -478,7 +500,31 @@ def _build_robot_include(spec: RobotSpec) -> Path | None:
     return _temporary_xml(root)
 
 
-def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, list[Path]]:
+def _fixed_training_geometry(root: ET.Element) -> None:
+    # Keep legacy size variants available for recorded-data replay. XML
+    # compilation derives collision bounds, mass and inertia from these sizes.
+    sizes = {
+        "paper_object_cylinder_large_geom": "0.030 0.050",
+        "paper_object_cylinder_large_upright_geom": "0.030 0.050",
+        "paper_object_box_large_geom": "0.030 0.030 0.050",
+        "paper_object_box_large_upright_geom": "0.030 0.030 0.050",
+        "narrow_box_block_large_geom": "0.030 0.030 0.050",
+        "paper_decal_cylinder_large_geom": "0.055 0.035 0.0001",
+        "paper_decal_box_large_upright_geom": "0.035 0.035 0.0001",
+        "board_eraser_plastic": "0.020 0.050 0.015",
+    }
+    for geom in root.iter("geom"):
+        size = sizes.get(geom.get("name"))
+        if size is not None:
+            geom.set("size", size)
+        if geom.get("name") == "board_eraser_plastic":
+            # Preserve the cloth underside while giving articulated fingers
+            # a taller side for their downward motion during closure.
+            geom.set("pos", "0 0 0.015")
+
+
+def build_scene_xml(scene_name: str, robot_uid: str = "panda", *,
+                    fixed_training: bool = False) -> tuple[Path, list[Path]]:
     """Generate temporary XML in the runtime folder with valid asset paths."""
     if scene_name not in SceneManager.NAMES:
         raise ValueError(f"Unknown scene: {scene_name}")
@@ -486,7 +532,9 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     source_path = _EMPTY_SCENE_PATH if scene_name == _EMPTY_SCENE else SCENE_PATH
     root = ET.parse(source_path).getroot()
     _configure_robot_pedestal(root, spec)
-    _configure_robot_workspace(root, spec)
+    _configure_robot_workspace(root, spec, fixed_training=fixed_training)
+    if fixed_training and spec.uid == "panda" and scene_name != _EMPTY_SCENE:
+        _configure_fixed_panda_backdrop(root)
     active_names = set(SceneManager.body_names(scene_name))
     known_names = set(SceneManager.body_names())
     _remove_inactive_bodies(root, active_names, known_names)
@@ -527,6 +575,8 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
         # Prune them too, otherwise their unused meshes and textures would
         # still consume RAM/VRAM despite the master-model body filtering.
         include_root = ET.parse(PROJECT_ROOT / include_file).getroot()
+        if fixed_training:
+            _fixed_training_geometry(include_root)
         _remove_inactive_bodies(include_root, active_names, known_names)
         _prune_removed_body_pairs(include_root)
         _prune_object_assets(include_root)
@@ -540,9 +590,13 @@ def build_scene_xml(scene_name: str, robot_uid: str = "panda") -> tuple[Path, li
     return model_path, temporary_paths
 
 
-def load_scene_model(scene_name: str, robot_uid: str = "panda") -> mujoco.MjModel:
+def load_scene_model(scene_name: str, robot_uid: str = "panda", *,
+                     fixed_training: bool = False) -> mujoco.MjModel:
     """Compile one scene and delete its transient XML immediately afterward."""
-    model_path, temporary_paths = build_scene_xml(scene_name, robot_uid)
+    model_path, temporary_paths = (
+        build_scene_xml(scene_name, robot_uid, fixed_training=True)
+        if fixed_training else build_scene_xml(scene_name, robot_uid)
+    )
     try:
         spec = mujoco.MjSpec.from_file(str(model_path))
         add_contact_material_pairs(spec)

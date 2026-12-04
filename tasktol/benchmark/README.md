@@ -182,8 +182,9 @@ command instead of silently using a different height.
 Batch mode always uses only tasks whose metadata belongs to the selected
 robot. Without a collected dataset, the equivalent built-in catalogue contains
 25 Panda tasks and all 22 short training tasks each for xArm7 and UR5e.
-The boundary suite selects the same 22 short tasks for every robot and requires
-all of them when using a collected dataset catalogue.
+The default boundary suite requires the 22 short tasks in the dataset catalogue.
+With `--fixed-training`, it uses the 16 fixed-training tasks and their fixed
+scene profile.
 Single-task mode
 is intentionally broader. It first prefers real metadata for that robot, then
 another robot's matching metadata, and finally the built-in registration. For
@@ -213,7 +214,7 @@ the preset close event:
 uv run python benchmark_preset_handoff.py press_button 20 \
   --handoff-before-grasp 10 \
   --seed -1 \
-  --replan-steps 10 \
+  --replan-steps 5 \
   --host 127.0.0.1 \
   --port 8000 \
   --run-name v3_press_button_tol_handoff_pregrasp10 \
@@ -259,7 +260,7 @@ Useful options are:
 
 ```powershell
 uv run python benchmark_openpi.py "Blue block -> plate" 10 --seed -1 --host 127.0.0.1 --port 8000
-uv run python benchmark_openpi.py "Blue block -> plate" 10 --seed 1234 --max-steps 600 --replan-steps 10
+uv run python benchmark_openpi.py "Blue block -> plate" 10 --seed 1234 --max-steps 600 --replan-steps 5
 ```
 
 Use the same varying object/grasp cases without camera, table or lighting
@@ -305,9 +306,9 @@ The returned action is:
 
 Actions are integrated at 10 Hz. The maintained controller is the same
 single-step constrained IPOPT with a stage-relative rotation reference used by `main.py`; with tolerance disabled,
-all six Cartesian axes are Specific. The client still executes all ten actions
-in a Pi0.5 chunk before requesting the next chunk, while SQP is solved anew for
-each 10 Hz row.
+all six Cartesian axes are Specific. By default, the client executes the
+first five actions of a chunk, then requests a new chunk with the latest
+observation. SQP is solved anew for each 10 Hz row.
 
 The active single-step secondary objective has two weights: `Δq²` and
 nominal-action EMA scaling of only that
@@ -398,13 +399,13 @@ closed does the client decode the recorded main/wrist H.264 frames, combine
 them with the aligned state in `rollout.json`, and query OpenPI once per action
 chunk. Environment randomization is always disabled; the seed still selects
 the task/object layout. For example, three tasks with five paired seeds each
-and one inference every ten frames can be run with:
+and one inference every five frames can be run with:
 
 ```bash
 uv run python benchmark_offline_observations.py \
   geometry_plate_box_upright geometry_plate_ball apple_then_banana_to_tray \
   --seeds-per-task 5 \
-  --replan-steps 10 \
+  --replan-steps 5 \
   --host 127.0.0.1 \
   --port 8000
 ```

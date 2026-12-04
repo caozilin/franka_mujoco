@@ -43,6 +43,7 @@ from ..reachability.layout import (
     apply_blocks_difficulty,
     apply_training_workspace_boundary,
     default_boundary_surface_path,
+    supports_workspace_boundary,
 )
 from ..reachability.boundary_surface import WorkspaceBoundarySurface
 from ..reachability.visualization import (
@@ -67,7 +68,7 @@ from ..benchmark.metrics import MultiRateEvaluationRecorder
 from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .contact_markers import GripperTableContactMarkers
-from ..simulation.preset_runtime import PresetSimulationBackend
+from ..simulation.preset_runtime import PRESET_SCENE_SETTLE_TIME_S, PresetSimulationBackend
 from ..tolerance.state import RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.runtime import (
@@ -101,7 +102,9 @@ from ..simulation.layouts import (
 from ..simulation.loader import load_scene_model
 from ..simulation.robots import ROBOT_CHOICES, get_robot_spec
 from ..data.task_sets import (
+    EXISTING_SCENE_GROUP,
     TRAINING_TASK_GROUP,
+    fixed_training_tasks,
     runtime_scene_from_choice,
     scene_choices_for_group,
     scene_groups,
@@ -349,10 +352,16 @@ def _configure_ui_tolerance(
     )
 
 
-def run(args: argparse.Namespace) -> dict[str, str] | None:
+def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
     """Run one isolated scene and return the next scene requested by the UI."""
     robot_spec = get_robot_spec(args.robot)
-    model = load_scene_model(args.scene, robot_spec.uid)
+    fixed_training = getattr(args, "fixed_training", False)
+    if args.domain_seed is None:
+        args.domain_seed = 0 if fixed_training else -1
+    selected_seed = args.domain_seed
+    executed_seed: int | None = None
+    model = (load_scene_model(args.scene, robot_spec.uid, fixed_training=True)
+             if fixed_training else load_scene_model(args.scene, robot_spec.uid))
     wrist_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_camera")
     front_camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "front_view")
     if wrist_camera_id < 0:
@@ -400,15 +409,10 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     scene_manager = SceneManager(model, loaded_scene=args.scene)
     scene_manager.activate(data, args.scene)
     initial_custom_layout_path = getattr(args, "custom_layout", None)
+    selected_workspace_boundary = (
+        bool(getattr(args, "workspace_boundary", False)) and initial_custom_layout_path is None
+    )
     initial_custom_layout: CustomLayout | None = None
-    if initial_custom_layout_path is not None:
-        initial_custom_layout = load_custom_layout(initial_custom_layout_path)
-        apply_custom_layout(
-            scene_manager,
-            data,
-            initial_custom_layout,
-            robot=robot_spec.uid,
-        )
     object_layout_randomizer = (
         ObjectLayoutRandomizer(
             model, scene_manager,
@@ -416,7 +420,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         )
         if has_workspace else None
     )
-    preset_task = PresetTaskExecutor(model, handles)
+    if fixed_training and object_layout_randomizer is not None:
+        object_layout_randomizer.apply(data, selected_seed, fixed_training=True, robot_uid=robot_spec.uid)
+    if initial_custom_layout_path is not None:
+        initial_custom_layout = load_custom_layout(initial_custom_layout_path)
+        apply_custom_layout(
+            scene_manager, data, initial_custom_layout, robot=robot_spec.uid,
+            restore_variant=not fixed_training,
+        )
+    simulation_backend = PresetSimulationBackend(model, data, handles)
+    if fixed_training:
+        simulation_backend.settle(PRESET_SCENE_SETTLE_TIME_S)
+    preset_task = (PresetTaskExecutor(model, handles, fixed_training=True)
+                   if fixed_training else PresetTaskExecutor(model, handles))
 
     position, rotation = ee_pose(data, handles)
     target = TargetPose(position, rotation)
@@ -477,7 +493,6 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     # linearly interpolates the actuator command at every 1 kHz step.
     joint_command = robot_spec.home_q.copy()
     joint_tracker = JointReferenceTracker(robot_spec.arm_dof)
-    simulation_backend = PresetSimulationBackend(model, data, handles)
     interpolation_start = joint_command.copy()
     interpolation_goal = joint_command.copy()
     interpolation_elapsed = TELEOP_DT
@@ -511,6 +526,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         args.scene,
         args.scene_choice,
     )
+    boundary_tasks = frozenset(
+        task for task in PresetTaskExecutor.task_names(args.scene)
+        if has_workspace and supports_workspace_boundary(
+            args.scene, task, scene_manager.active_body_names,
+        )
+    )
     panel = None if args.no_gui else KeyboardPanel(
         initial_weights, camera_adjust_mode=args.camera_adjust,
         initial_scene=args.scene,
@@ -527,6 +548,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         initial_loss_profile=initial_loss_profile,
         initial_sqp_loss_weights=initial_sqp_loss_weights,
         initial_playback_scale=args.teleop_speed_scale,
+        initial_domain_seed=args.domain_seed,
+        initial_workspace_boundary=selected_workspace_boundary,
+        workspace_boundary_available=bool(boundary_tasks),
+        # The fixed Panda camera is already calibrated in the scene model.
+        initial_main_camera_offsets=(
+            (0.0, 0.0, 0.0)
+            if fixed_training and robot_spec.uid == "panda" and has_workspace else None
+        ),
+        **(dict(initial_tolerance_enabled=False)
+           if fixed_training else {}),
     )
     if panel is not None and args.auto_execute_preset:
         panel.configure_automated_run(
@@ -597,7 +628,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     previous_tolerance_context_key: tuple[object, ...] | None = None
     nominal_preparer = (
         BackgroundNominalPreparation()
-        if panel is not None and supports_nominal_selection(active_scene_name)
+        if panel is not None and supports_nominal_selection(active_scene_name) and not fixed_training
         else None
     )
     prepared_nominal = None
@@ -606,6 +637,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     nominal_busy = False
     nominal_prepare_error = None
     pending_nominal_execute = False
+    pending_fixed_seed: int | None = None
     nominal_layout_revision = 0
     requested_scene: str | None = None
     requested_scene_group: str | None = None
@@ -627,6 +659,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
     creation_mode_previous = False
     boundary_surface: WorkspaceBoundarySurface | None = None
     boundary_surface_error: str | None = None
+    boundary_placements: list[dict[str, object]] | None = None
+    boundary_placement_status: str | None = None
 
     def load_boundary_surface() -> WorkspaceBoundarySurface:
         nonlocal boundary_surface, boundary_surface_error
@@ -668,10 +702,12 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             scene_manager, data, robot=robot_spec.uid, source_seed=seed,
         )
 
-    def process_layout_commands(snapshot: object) -> None:
+    def process_layout_commands(
+        snapshot: InputSnapshot, domain_config: tuple[object, ...],
+    ) -> None:
         nonlocal creation_baseline, creation_layout, retained_custom_layout
         nonlocal creation_selected_name, creation_drag_offset
-        nonlocal previous_domain_config
+        nonlocal previous_domain_config, boundary_placements, boundary_placement_status
         commands = snapshot.layout_edit_commands
         if not commands:
             return
@@ -690,23 +726,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     creation_layout = creation_baseline
                     retained_custom_layout = creation_baseline
                     creation_selected_name = None
+                    boundary_placements = None
+                    boundary_placement_status = None
                 elif command.kind == "exit":
                     retained_custom_layout = capture_creation_layout(
                         snapshot.domain_seed,
                     )
                     creation_layout = None
                     creation_selected_name = None
-                    previous_domain_config = (
-                        snapshot.domain_seed,
-                        snapshot.domain_randomization_enabled,
-                        snapshot.boundary_unreachable_placement,
-                        (
-                            snapshot.preset_task_name
-                            if snapshot.boundary_unreachable_placement else None
-                        ),
-                        snapshot.workspace_boundary_distance_min,
-                        snapshot.workspace_boundary_distance_max,
-                    )
+                    previous_domain_config = domain_config
                 elif command.kind == "reset" and creation_baseline is not None:
                     apply_custom_layout(
                         scene_manager, data, creation_baseline,
@@ -733,23 +761,16 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     )
                     apply_custom_layout(
                         scene_manager, data, imported, robot=robot_spec.uid,
+                        restore_variant=not fixed_training,
                     )
                     reset_scene_evaluator()
                     creation_baseline = capture_creation_layout(imported.source_seed)
                     retained_custom_layout = creation_baseline
                     creation_layout = creation_baseline if snapshot.creation_mode else None
                     creation_selected_name = None
-                    previous_domain_config = (
-                        snapshot.domain_seed,
-                        snapshot.domain_randomization_enabled,
-                        snapshot.boundary_unreachable_placement,
-                        (
-                            snapshot.preset_task_name
-                            if snapshot.boundary_unreachable_placement else None
-                        ),
-                        snapshot.workspace_boundary_distance_min,
-                        snapshot.workspace_boundary_distance_max,
-                    )
+                    boundary_placements = None
+                    boundary_placement_status = None
+                    previous_domain_config = domain_config
                     panel.preset_task_status(
                         f"layout imported: {command.name}",
                     )
@@ -855,7 +876,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             "scene": args.scene,
             "scene_choice": active_scene_choice,
             "robot": robot_spec.uid,
-            "seed": args.domain_seed,
+            "seed": selected_seed,
+            "preset_episode_seed": executed_seed,
             "speed_scale": playback_speed_scale,
             "speed_scale_semantics": "wall_clock_playback_only",
             "simulation_time_s": float(data.time),
@@ -911,7 +933,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             return f"Nominal plan unavailable: {nominal_prepare_error}"
         if not preset_task.active and preset_result_status is not None:
             return preset_result_status
-        return preset_task.status
+        return boundary_placement_status or preset_task.status
 
     def render_cameras(snapshot) -> None:
         if main_renderer is None:
@@ -976,9 +998,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal teleop_accumulator, gripper_phase_accumulator, cached_snapshot, diagnostics, trajectory_previous_q, evaluation_commanded
         nonlocal active_scene_name, active_scene_choice, task_gripper_closed
         nonlocal active_phase
-        nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot
+        nonlocal previous_front_camera_config, previous_domain_config, requested_scene, requested_scene_group, requested_scene_choice, requested_robot, selected_seed
         nonlocal previous_tolerance_context_key
-        nonlocal prepared_nominal, nominal_busy, nominal_prepare_error, pending_nominal_execute
+        nonlocal prepared_nominal, nominal_busy, nominal_prepare_error, pending_nominal_execute, pending_fixed_seed, executed_seed
         nonlocal prepared_subtask
         nonlocal nominal_layout_revision
         nonlocal last_rotation_task_error, instantaneous_rotation_target
@@ -996,6 +1018,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
         nonlocal live_release_mask
         nonlocal creation_baseline, creation_layout, creation_mode_previous
         nonlocal retained_custom_layout
+        nonlocal selected_workspace_boundary, boundary_placements, boundary_placement_status
         pressed: set[str] = set()
         gripper_closed = False
         reset = False
@@ -1036,7 +1059,32 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             pressed = snapshot.pressed
             gripper_closed = snapshot.gripper_closed
             reset = snapshot.home_requested
-            reset_scene = snapshot.reset_scene_requested
+            selected_seed = snapshot.domain_seed
+            selected_workspace_boundary = snapshot.boundary_unreachable_placement
+            if (
+                snapshot.scene_name != active_scene_name
+                or snapshot.scene_choice != active_scene_choice
+            ):
+                cancel_preset("cancelled by scene change")
+                requested_scene = snapshot.scene_name
+                requested_scene_group = snapshot.scene_group
+                requested_scene_choice = snapshot.scene_choice
+                return False
+            if snapshot.robot_uid != robot_spec.uid:
+                cancel_preset("cancelled by robot change")
+                requested_robot = snapshot.robot_uid
+                return False
+            boundary_enabled = (
+                selected_workspace_boundary and snapshot.preset_task_name in boundary_tasks
+            )
+            fixed_execute = fixed_training and snapshot.execute_preset_task and not snapshot.creation_mode
+            if fixed_execute:
+                pending_fixed_seed = snapshot.domain_seed
+            initial_boundary_reset = (
+                fixed_training and boundary_enabled and previous_domain_config is None
+                and initial_custom_layout_path is None
+            )
+            reset_scene = snapshot.reset_scene_requested or fixed_execute or initial_boundary_reset
             toggled = snapshot.toggled_dofs
             active_dofs = snapshot.active_dofs
             release_context_prefix = (
@@ -1089,7 +1137,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 )
             effective_domain_seed = (
                 snapshot.domain_seed
-                if snapshot.domain_randomization_enabled else -1
+                if snapshot.domain_randomization_enabled and not fixed_training else -1
             )
             front_camera_config = (
                 effective_domain_seed,
@@ -1100,14 +1148,15 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             domain_config = (
                 snapshot.domain_seed,
                 snapshot.domain_randomization_enabled,
-                snapshot.boundary_unreachable_placement,
-                (
-                    snapshot.preset_task_name
-                    if snapshot.boundary_unreachable_placement else None
-                ),
+                boundary_enabled,
+                snapshot.preset_task_name if boundary_enabled else None,
                 snapshot.workspace_boundary_distance_min,
                 snapshot.workspace_boundary_distance_max,
             )
+            if (fixed_training and previous_domain_config is not None
+                    and domain_config[0] != previous_domain_config[0] and not snapshot.creation_mode):
+                retained_custom_layout = None
+                reset_scene = True
             if reset_scene and retained_custom_layout is not None:
                 cancel_preset("cancelled by scene reset")
                 apply_custom_layout(
@@ -1118,9 +1167,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 creation_layout = (
                     retained_custom_layout if snapshot.creation_mode else None
                 )
+                boundary_placements = None
+                boundary_placement_status = None
                 previous_domain_config = domain_config
                 panel.preset_task_status("custom layout restored")
-            elif initial_custom_layout_path is not None and previous_domain_config is None:
+            elif ((initial_custom_layout_path is not None
+                   or (fixed_training and not boundary_enabled))
+                  and previous_domain_config is None and not reset_scene):
                 # Preserve the explicitly requested reproducible layout on the
                 # first UI poll. A later seed/control change resumes the usual
                 # domain-layout path.
@@ -1135,17 +1188,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     if reset_scene
                     else "cancelled by domain change",
                 )
+                boundary_placements = None
+                boundary_placement_status = None
                 if table_randomizer is not None and object_layout_randomizer is not None:
-                    table_seed = (
-                        -1
-                        if snapshot.boundary_unreachable_placement
-                        else effective_domain_seed
-                    )
+                    table_seed = -1 if boundary_enabled else effective_domain_seed
                     randomized_table = table_randomizer.sample(table_seed)
                     model.body_pos[work_surface_id] = randomized_table.position
                     scene_manager.set_workspace_offset(data, randomized_table.offset)
-                    object_layout_randomizer.apply(data, snapshot.domain_seed)
-                    if snapshot.boundary_unreachable_placement:
+                    layout_options = (
+                        {"fixed_training": True, "robot_uid": robot_spec.uid}
+                        if fixed_training else {}
+                    )
+                    object_layout_randomizer.apply(data, snapshot.domain_seed, **layout_options)
+                    if boundary_enabled:
                         boundary_seed = (
                             0 if snapshot.domain_seed == -1
                             else snapshot.domain_seed
@@ -1166,24 +1221,23 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                     snapshot.workspace_boundary_distance_max
                                 ),
                                 map_directory=args.reachability_map_dir,
+                                fixed_training=fixed_training,
                             )
                         except (FileNotFoundError, RuntimeError, ValueError) as error:
                             object_layout_randomizer.apply(
-                                data, snapshot.domain_seed,
+                                data, snapshot.domain_seed, **layout_options,
                             )
-                            if panel is not None:
-                                panel.preset_task_status(
-                                    f"boundary placement unavailable: {error}"
-                                )
+                            boundary_placement_status = f"Boundary placement unavailable: {error}"
                         else:
-                            if panel is not None:
-                                panel.preset_task_status(
-                                    "workspace boundary active: "
-                                    f"{boundary_result['requested_strategy']}"
-                                    " -> "
-                                    f"{boundary_result['effective_strategy']}"
+                            boundary_placements = [
+                                dict(
+                                    body_names=placement["body_names"],
+                                    endpoint_m=placement["actual_endpoint_m"],
                                 )
-                    else:
+                                for placement in boundary_result["placements"]
+                            ]
+                            boundary_placement_status = "Workspace boundary active"
+                    elif not fixed_training:
                         apply_blocks_difficulty(
                             model, data, scene_manager, handles,
                             snapshot.preset_task_name,
@@ -1196,7 +1250,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     model, light_randomizer.sample(effective_domain_seed),
                 )
                 previous_domain_config = domain_config
-            process_layout_commands(snapshot)
+            process_layout_commands(snapshot, domain_config)
             front_camera_config += (
                 tuple(model.body_pos[work_surface_id]) if has_workspace else (),
             )
@@ -1238,24 +1292,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 preset_task.active or preset_evaluation_active,
             )
             panel.set_tolerance_frame_mode_locked(task_execution_locked)
-            if (
-                snapshot.scene_name != active_scene_name
-                or snapshot.scene_choice != active_scene_choice
-            ):
-                cancel_preset("cancelled by scene change")
-                requested_scene = snapshot.scene_name
-                requested_scene_group = snapshot.scene_group
-                requested_scene_choice = snapshot.scene_choice
-                return False
-            if snapshot.robot_uid != robot_spec.uid:
-                cancel_preset("cancelled by robot change")
-                requested_robot = snapshot.robot_uid
-                return False
             if reset_scene:
                 # Resolve endpoints from the reset robot pose, not the last
                 # episode's released pose. Restore the UI phase before using
                 # its limits so Post/Release cannot configure the new PRE.
                 _restore_robot_home_for_scene_reset(model, data, handles)
+                if fixed_training:
+                    simulation_backend.settle(PRESET_SCENE_SETTLE_TIME_S)
                 active_phase = ManipulationPhase.PREGRASP
                 active_subtask_index = 0
                 pregrasp_limits = panel.reset_episode_tolerance()
@@ -1273,13 +1316,21 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 cached_snapshot = None
             if nominal_preparer is not None and snapshot.layout_edit_commands:
                 nominal_layout_revision += 1
+            preview_seed = -1 if fixed_training and not snapshot.tolerance_enabled else snapshot.domain_seed
+            boundary_validation = (
+                {"workspace_boundary_placements": boundary_placements}
+                if boundary_placements is not None else {}
+            )
+            nominal_validation_options = dict(
+                ipopt_max_iterations=args.ipopt_max_iterations, **boundary_validation,
+            )
             tolerance_context_key = (
                 active_scene_name,
                 snapshot.preset_task_name,
-                snapshot.domain_seed,
+                preview_seed,
                 scene_manager.active_body_names,
                 snapshot.tolerance_enabled,
-                snapshot.boundary_unreachable_placement,
+                boundary_enabled,
                 args.ipopt_max_iterations,
                 domain_config,
                 nominal_layout_revision,
@@ -1302,7 +1353,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                 robot_uid=robot_spec.uid, scene=active_scene_name,
                                 task=snapshot.preset_task_name, seed=snapshot.domain_seed,
                                 domain_randomization_enabled=snapshot.domain_randomization_enabled,
-                                iterations=args.ipopt_max_iterations)
+                                iterations=args.ipopt_max_iterations, **boundary_validation)
                             prepared_nominal = None
                             nominal_prepare_error = None
                             pending_nominal_execute = False
@@ -1315,7 +1366,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                                 robot_uid=robot_spec.uid, scene=active_scene_name,
                                 task=snapshot.preset_task_name, seed=snapshot.domain_seed,
                                 domain_randomization_enabled=snapshot.domain_randomization_enabled,
-                                iterations=args.ipopt_max_iterations)
+                                iterations=args.ipopt_max_iterations, **boundary_validation)
                             prepared_nominal = None
                             raise PreparationPending()
                         nominal_busy = False
@@ -1323,8 +1374,9 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                         resolved_context = resolve_task_tolerance_context(
                             model, data, handles, active_scene_name,
                             snapshot.preset_task_name, current_position, current_rotation,
-                            episode_seed=snapshot.domain_seed,
-                            nominal_validation_options=dict(ipopt_max_iterations=args.ipopt_max_iterations))
+                            episode_seed=preview_seed,
+                            nominal_validation_options=nominal_validation_options,
+                            **({"fixed_training": True} if fixed_training else {}))
                 except PreparationPending:
                     pass
                 except (RuntimeError, ValueError, KeyError) as error:
@@ -1363,6 +1415,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 rebase_evaluation_reference(position, rotation)
                 trajectory_recorder.start_playback()
             execute_requested = snapshot.execute_preset_task
+            execution_seed = snapshot.domain_seed
+            if fixed_training and pending_fixed_seed is not None:
+                execute_requested = not reset_scene
+                if execute_requested:
+                    execution_seed, pending_fixed_seed = pending_fixed_seed, None
             if nominal_preparer is not None:
                 if snapshot.home_requested or any(key in pressed for key in "wasdikqejuol"):
                     nominal_preparer.cancel()
@@ -1380,7 +1437,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             robot_uid=robot_spec.uid, scene=active_scene_name,
                             task=snapshot.preset_task_name, seed=snapshot.domain_seed,
                             domain_randomization_enabled=snapshot.domain_randomization_enabled,
-                            iterations=args.ipopt_max_iterations)
+                            iterations=args.ipopt_max_iterations, **boundary_validation)
                         previous_tolerance_context_key = None
                         prepared_nominal = None
                         nominal_busy = True
@@ -1391,18 +1448,19 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                     execute_requested = False
             if execute_requested:
                 pending_nominal_execute = False
+                boundary_placement_status = None
                 current_position, current_rotation = ee_pose(data, handles)
+                panel.show_preset_seed(execution_seed)
                 try:
                     preset_task.start(
                         snapshot.preset_task_name, active_scene_name, data,
                         current_position, current_rotation,
-                        episode_seed=snapshot.domain_seed,
-                        nominal_validation_options=dict(
-                            ipopt_max_iterations=args.ipopt_max_iterations,
-                        ),
-                        domain_randomization_enabled=snapshot.domain_randomization_enabled,
+                        episode_seed=execution_seed,
+                        nominal_validation_options=nominal_validation_options,
+                        domain_randomization_enabled=effective_domain_seed != -1,
                         prepared_plan=prepared_nominal if nominal_preparer is not None else None,
                     )
+                    executed_seed = execution_seed
                     preset_evaluator = (
                         scene_evaluator
                         if active_scene_name == WHITEBOARD_SCENE
@@ -1411,6 +1469,7 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             model, data,
                         )
                     )
+                    preset_task.attach_task_evaluator(preset_evaluator)
                     preset_evaluator_frame = 0
                     preset_result_status = None
                     simulation_backend.reset_manipulation_phase()
@@ -1697,14 +1756,11 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                             tolerance_enabled=snapshot.tolerance_enabled,
                             stage_key=boundary_key,
                         )
-                    # Scripted plans are sampled at 10 Hz already. Stream one
-                    # frame per controller tick; feedback-gating each frame
-                    # can repeat it for up to 0.6 s under grasp load and turn
-                    # a nominal 0.1 s step into a visible pause.
-                    task_action = preset_task.trajectory_action()
+                    # Stream the 10 Hz plan with live feedback and any task-specific
+                    # alignment gate in the same executor used for collection.
+                    task_action = preset_task.trajectory_action(data)
                     if (
                         preset_evaluation_active
-                        and task_action is not None
                         and not preset_task.active
                     ):
                         # Keep measuring through the complete 1 kHz execution
@@ -2130,6 +2186,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 "scene_group": requested_scene_group or args.scene_group,
                 "scene_choice": requested_scene_choice or args.scene_choice,
                 "robot": requested_robot or robot_spec.uid,
+                "domain_seed": selected_seed,
+                "workspace_boundary": selected_workspace_boundary,
             }
         return None
 
@@ -2167,6 +2225,8 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
                 "scene_group": requested_scene_group or args.scene_group,
                 "scene_choice": requested_scene_choice or args.scene_choice,
                 "robot": requested_robot or robot_spec.uid,
+                "domain_seed": selected_seed,
+                "workspace_boundary": selected_workspace_boundary,
             }
         return None
 
@@ -2292,11 +2352,13 @@ def run(args: argparse.Namespace) -> dict[str, str] | None:
             "scene_group": requested_scene_group or args.scene_group,
             "scene_choice": requested_scene_choice or args.scene_choice,
             "robot": requested_robot or robot_spec.uid,
+            "domain_seed": selected_seed,
+            "workspace_boundary": selected_workspace_boundary,
         }
     return None
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(*, default_fixed_training: bool = False) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Multi-robot MuJoCo teleoperation with stage-relative SQP.",
     )
@@ -2305,7 +2367,13 @@ def parse_args() -> argparse.Namespace:
         "--auto-execute-preset", action="store_true",
         help="Queue EXECUTE on the first UI poll for reproducible diagnostics.",
     )
-    parser.add_argument("--domain-seed", type=int, default=-1)
+    parser.add_argument("--domain-seed", type=int, default=None)
+    parser.add_argument("--fixed-training", action=argparse.BooleanOptionalAction, default=None,
+                        help="use fixed assets and two-stage preset alignment; automatic in supported training scenes")
+    parser.add_argument(
+        "--workspace-boundary", action=argparse.BooleanOptionalAction, default=False,
+        help="enable workspace-boundary placement at startup for supported UI tasks (default: off)",
+    )
     parser.add_argument(
         "--custom-layout", type=Path, default=None,
         help=(
@@ -2375,4 +2443,10 @@ def parse_args() -> argparse.Namespace:
             "by nominal-action EMA; zero disables it."
         ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.fixed_training is None:
+        args.fixed_training = default_fixed_training and any(
+            args.scene_group in (scene.group, EXISTING_SCENE_GROUP) and scene.runtime_scene == args.scene
+            for scene, _ in fixed_training_tasks()
+        )
+    return args

@@ -16,6 +16,9 @@ from ..tasks.phases import PhaseClassifier, PhaseObservation
 from .robot import RobotHandles
 
 
+PRESET_SCENE_SETTLE_TIME_S = 1.0
+
+
 @dataclass(frozen=True)
 class PresetPhysicsStep:
     """State produced by one canonical simulator physics step."""

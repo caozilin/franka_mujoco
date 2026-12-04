@@ -51,6 +51,11 @@ def test_nonzero_pose_or_changed_gripper_action_is_retained() -> None:
     assert not is_empty_frame(previous, _frame(1, gripper_action=1.0))
 
 
+def test_controlled_alignment_wait_is_retained() -> None:
+    hold = dict(_frame(1), preserve_stationary=True)
+    assert retained_source_indices([_frame(0), hold, _frame(2)]) == [0, 1]
+
+
 def test_selection_uses_original_adjacent_frames_and_has_no_extra_protection() -> None:
     frames = [
         _frame(0, joint=0.0, gripper_action=-1.0),

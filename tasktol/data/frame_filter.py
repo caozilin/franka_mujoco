@@ -34,7 +34,9 @@ def is_empty_frame(previous: dict[str, Any], current: dict[str, Any]) -> bool:
     current_action = _float_vector(current["action"], field="current.action")
     if len(previous_action) != 7 or len(current_action) != 7:
         raise ValueError("actions must contain exactly seven values")
-    if any(abs(value) > POSE_ACTION_ZERO_TOLERANCE for value in current_action[:6]):
+    if current.get("preserve_stationary") or any(
+        abs(value) > POSE_ACTION_ZERO_TOLERANCE for value in current_action[:6]
+    ):
         return False
 
     previous_joints = _float_vector(

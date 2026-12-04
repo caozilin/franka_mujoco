@@ -179,11 +179,17 @@ class KeyboardPanel:
         initial_loss_profile: str = "delta_q_squared_ema_release",
         initial_sqp_loss_weights: np.ndarray | None = None,
         initial_playback_scale: float = 5.0,
+        initial_domain_seed: int = -1,
+        initial_tolerance_enabled: bool = True,
+        initial_workspace_boundary: bool = False,
+        workspace_boundary_available: bool = True,
+        initial_main_camera_offsets: tuple[float, float, float] | None = None,
     ) -> None:
         self._pressed: set[str] = set()
         self._toggled_dofs: list[int] = []
         self._toggle_evaluation = self._toggle_trajectory = self._play_trajectory = False
         self._execute_preset_task = False
+        self._execute_preset_seed: int | None = None
         self._reset_scene_requested = False
         self._layout_edit_commands: list[LayoutEditCommand] = []
         self._objective_weights = np.asarray(initial_weights, dtype=float).copy()
@@ -237,9 +243,15 @@ class KeyboardPanel:
         self.camera_pitch_offset_deg = float(
             initial_robot_spec.wrist_camera_trim_pitch_deg
         )
-        self.main_camera_x_offset = self.MAIN_CAMERA_DEFAULT_X_OFFSET_M
-        self.main_camera_z_offset = self.MAIN_CAMERA_DEFAULT_Z_OFFSET_M
-        self.main_camera_pitch_offset_deg = self.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG
+        (
+            self.main_camera_x_offset,
+            self.main_camera_z_offset,
+            self.main_camera_pitch_offset_deg,
+        ) = initial_main_camera_offsets if initial_main_camera_offsets is not None else (
+            self.MAIN_CAMERA_DEFAULT_X_OFFSET_M,
+            self.MAIN_CAMERA_DEFAULT_Z_OFFSET_M,
+            self.MAIN_CAMERA_DEFAULT_PITCH_OFFSET_DEG,
+        )
         if camera_adjust_mode not in {"none", "main", "wrist"}:
             raise ValueError(f"Unknown camera adjustment mode: {camera_adjust_mode}")
         self.camera_adjust_mode = camera_adjust_mode
@@ -259,7 +271,7 @@ class KeyboardPanel:
             ),
         )
         self._tolerance_enabled = tk.BooleanVar(
-            master=self.root, value=True,
+            master=self.root, value=initial_tolerance_enabled,
         )
         self._tolerance_frame_mode = tk.StringVar(
             master=self.root,
@@ -303,14 +315,14 @@ class KeyboardPanel:
             master=self.root,
             value=initial_tasks[0] if initial_tasks else "(no preset task)",
         )
-        self._domain_seed = tk.StringVar(master=self.root, value="-1")
-        self._domain_seed_value = -1
+        self._domain_seed = tk.StringVar(master=self.root, value=str(initial_domain_seed))
+        self._domain_seed_value = initial_domain_seed
         self._show_reachability_map = tk.BooleanVar(master=self.root, value=False)
         self._domain_randomization_enabled = tk.BooleanVar(
             master=self.root, value=False,
         )
         self._boundary_unreachable_placement = tk.BooleanVar(
-            master=self.root, value=False,
+            master=self.root, value=initial_workspace_boundary,
         )
         self._workspace_boundary_distance_min = tk.StringVar(
             master=self.root, value="1.00",
@@ -397,11 +409,13 @@ class KeyboardPanel:
         )
         self._scene_selector.pack(side="left", padx=(4, 0))
         self._scene_selector.bind("<<ComboboxSelected>>", self._on_scene_selected)
-        tk.Label(scene_controls, text="Layout seed (-1=base):", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(14, 4))
+        tk.Label(scene_controls, text="Seed (-1=nominal):", font=("Segoe UI", 9), fg="#aab7c4", bg="#24313f").pack(side="left", padx=(14, 4))
         self._domain_seed_entry = tk.Entry(scene_controls, textvariable=self._domain_seed, width=10, justify="right", font=("Consolas", 9))
         self._domain_seed_entry.pack(side="left")
         self._domain_seed_entry.bind("<KeyPress>", self._weight_entry_keypress)
-        self._domain_seed_entry.bind("<Return>", lambda _event: self.root.focus_force())
+        self._domain_seed_entry.bind("<Control-a>", self._select_seed_text)
+        self._domain_seed_entry.bind("<Return>", self._on_seed_return)
+        self._domain_seed_entry.bind("<KP_Enter>", self._on_seed_return)
         tk.Label(
             scene_controls,
             text="Simulation speed ×:",
@@ -508,6 +522,9 @@ class KeyboardPanel:
         self._preset_task_selector.bind("<<ComboboxSelected>>", lambda _event: self.root.focus_force())
         self._preset_task_button = tk.Button(controller_row, text="EXECUTE", width=8, command=self._request_preset_task)
         self._preset_task_button.pack(side="left", padx=(6, 0))
+        self._preset_seed_status = tk.StringVar(master=self.root, value="Run seed: —")
+        tk.Label(controller_row, textvariable=self._preset_seed_status,
+                 font=("Segoe UI", 8), fg="#aab7c4", bg="#18202a").pack(side="left", padx=(8, 0))
         self._preset_task_status = tk.StringVar(value="idle")
         task_status_row = tk.Frame(actions, bg="#18202a")
         task_status_row.grid(row=1, column=0, sticky="ew", pady=(3, 0))
@@ -556,6 +573,7 @@ class KeyboardPanel:
             task_status_row,
             text="Workspace boundary",
             variable=self._boundary_unreachable_placement,
+            state="normal" if workspace_boundary_available else "disabled",
             font=("Segoe UI", 8),
             fg="#f5b041",
             bg="#18202a",
@@ -1236,8 +1254,39 @@ class KeyboardPanel:
     def _on_robot_selected(self, _event: tk.Event[tk.Misc] | None = None) -> None:
         self.refresh_layout_names()
         self.root.focus_force()
+
+    def _select_seed_text(self, _event: tk.Event[tk.Misc]) -> str:
+        self._domain_seed_entry.selection_range(0, tk.END)
+        return "break"
+
+    def _commit_seed(self) -> bool:
+        try:
+            seed = int(self._domain_seed.get().strip())
+            if not -1 <= seed < (1 << 63):
+                raise ValueError
+        except ValueError:
+            self._domain_seed_entry.configure(bg="#ffd6d6")
+            return False
+        self._domain_seed_value = seed
+        self._domain_seed_entry.configure(bg="#ffffff")
+        return True
+
+    def _on_seed_return(self, _event: tk.Event[tk.Misc]) -> str:
+        if self._commit_seed():
+            self.root.focus_force()
+        return "break"
+
+    def show_preset_seed(self, seed: int) -> None:
+        self._preset_seed_status.set(f"Run seed: {seed}")
+        self.root.update_idletasks()
+
     def _request_preset_task(self) -> None:
         if self._preset_task_name.get() != "(no preset task)":
+            if not self._commit_seed():
+                self._execute_preset_task = False
+                self._execute_preset_seed = None
+                self._domain_seed_entry.focus_set()
+                return
             if not self._commit_stage_editor():
                 self._preset_task_status.set("Invalid tolerance settings: check the highlighted fields")
                 return
@@ -1245,6 +1294,7 @@ class KeyboardPanel:
                 self._creation_mode.set(False)
                 self._on_creation_mode_changed()
             self._execute_preset_task = True
+            self._execute_preset_seed = self._domain_seed_value
             self._preset_task_status.set("queued")
         self.root.focus_force()
     def _request_scene_reset(self) -> None:
@@ -1654,6 +1704,7 @@ class KeyboardPanel:
         self._teleop_speed_scale.set(f"{float(speed_scale):g}")
         self._teleop_speed_scale_value = float(speed_scale)
         self._execute_preset_task = True
+        self._execute_preset_seed = int(domain_seed)
 
     def snapshot(self) -> InputSnapshot:
         try: self.root.update_idletasks(); self.root.update()
@@ -1666,6 +1717,7 @@ class KeyboardPanel:
         trajectory, self._toggle_trajectory = self._toggle_trajectory, False
         playback, self._play_trajectory = self._play_trajectory, False
         execute_preset, self._execute_preset_task = self._execute_preset_task, False
+        execute_seed, self._execute_preset_seed = self._execute_preset_seed, None
         layout_commands, self._layout_edit_commands = (
             tuple(self._layout_edit_commands), []
         )
@@ -1684,16 +1736,8 @@ class KeyboardPanel:
                     self._sqp_loss_weights[index] = np.clip(value, 0.0, 1000.0)
             except ValueError:
                 pass
-        try:
-            seed = int(self._domain_seed.get().strip())
-            if not -1 <= seed < (1 << 63):
-                raise ValueError
-            self._domain_seed_value = seed
-            self._domain_seed_entry.configure(bg="#ffffff")
-        except ValueError:
-            # Keep the last valid pose while the user is editing an incomplete
-            # or invalid integer. A valid value takes effect on the next step.
-            self._domain_seed_entry.configure(bg="#ffd6d6")
+        self._commit_seed()
+        seed = self._domain_seed_value if execute_seed is None else execute_seed
         try:
             speed_scale = float(self._teleop_speed_scale.get().strip())
             if not np.isfinite(speed_scale) or not 0.05 <= speed_scale <= 5.0:
@@ -1730,7 +1774,7 @@ class KeyboardPanel:
         tolerance_frame = rotation_matrix(np.radians(self._stage_frame_rotvec_deg[config_stage]))
         loss_profile = self._loss_profile.get()
         robot_uid = ROBOT_UID_BY_LABEL[self._robot_label.get()]
-        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), self._tolerance_frame_mode.get(), tolerance_target_position, np.radians(self._stage_limits_deg[config_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, self._domain_seed_value, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
+        return InputSnapshot(set(self._pressed), self.closed, home, reset_scene, toggles, self.active_dofs.copy(), self.active_stage, bool(self._tolerance_enabled.get()), self._tolerance_frame_mode.get(), tolerance_target_position, np.radians(self._stage_limits_deg[config_stage].copy()), tolerance_target, tolerance_frame, capture_target_stage, capture_frame_stage, self.rotation_in_base, self._teleop_speed_scale_value, evaluation, trajectory, playback, self._objective_weights.copy(), loss_profile, self._sqp_loss_weights.copy(), robot_uid, self._scene_name.get(), self._scene_group.get(), self._scene_choice.get(), self._selected_runtime_task(), execute_preset, self.camera_x_offset, self.camera_z_offset, self.camera_pitch_offset_deg, self.main_camera_x_offset, self.main_camera_z_offset, self.main_camera_pitch_offset_deg, seed, bool(self._show_reachability_map.get()), bool(self._domain_randomization_enabled.get()), bool(self._boundary_unreachable_placement.get()), self._workspace_boundary_distance_min_value, self._workspace_boundary_distance_max_value, bool(self._creation_mode.get()), layout_commands)
 
     def preset_task_status(self, status: str) -> None:
         self._preset_task_status.set(status.removeprefix("Preset task: "))

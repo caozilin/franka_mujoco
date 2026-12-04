@@ -27,7 +27,7 @@
         </label>
       </div>
       <div class="sidebar-heading dataset-heading">
-        <span>数据与 Rollout</span><button id="refreshButton" class="icon-button" title="刷新">↻</button>
+        <span>数据与 Rollout</span><button id="refreshButton" class="icon-button" title="刷新并打开最新测评" aria-label="刷新并打开最新测评">↻</button>
       </div>
       <div id="datasetList" class="dataset-list"></div>
       <div class="sidebar-heading episode-heading"><span>Episodes</span><span id="episodeCount" class="count-badge">0</span></div>
@@ -51,7 +51,7 @@
 
       <section id="emptyState" class="empty-state">
         <div class="empty-orbit"><span></span><i></i></div>
-        <h2>正在读取数据集目录</h2>
+        <h2>正在查找回放</h2>
         <p>选择左侧 episode 后即可检查双视角视频、末端轨迹与阶段容差。</p>
       </section>
 
@@ -62,8 +62,8 @@
             <span id="syncStatus" class="status-chip">FRAME LOCK</span>
           </div>
           <div class="video-grid">
-            <figure><video id="mainVideo" preload="metadata" muted playsinline></video><figcaption>Main RGB · D435</figcaption></figure>
-            <figure><video id="wristVideo" preload="metadata" muted playsinline></video><figcaption>Wrist RGB · D435</figcaption></figure>
+            <figure><video id="mainVideo" preload="auto" muted playsinline></video><figcaption>Main RGB · D435</figcaption></figure>
+            <figure><video id="wristVideo" preload="auto" muted playsinline></video><figcaption>Wrist RGB · D435</figcaption></figure>
           </div>
           <div class="transport">
             <button id="playButton" class="play-button" aria-label="播放或暂停">▶</button>

@@ -6,12 +6,16 @@ from pathlib import Path
 import subprocess
 import threading
 
+from tasktol.config import DEFAULT_REPLAN_STEPS
+
 
 def plot(output):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import numpy as np
+    document = json.loads((output / "comparison.json").read_text())
+    replan_steps = document["replan_steps"]
     with (output / "action_comparison.csv").open() as stream:
         rows = [r for r in csv.DictReader(stream) if r["executed_prefix"] == "True"]
     t = np.array([float(r["frame_index"]) / 10 for r in rows])
@@ -19,7 +23,8 @@ def plot(output):
     for i, axis in enumerate(("dx", "dy", "dz", "rx", "ry", "rz", "gripper")):
         scale = 1000 if i < 3 else 180 / np.pi if i < 6 else 1
         axes[i].plot(t, [float(r[f"truth_{axis}"]) * scale for r in rows], label="Ground truth", color="black", lw=1.4)
-        axes[i].plot(t, [float(r[f"pred_{axis}"]) * scale for r in rows], label="9k prediction (first 10/chunk)", color="#df692b", lw=1.1)
+        axes[i].plot(t, [float(r[f"pred_{axis}"]) * scale for r in rows],
+                     label=f"9k prediction (first {replan_steps}/chunk)", color="#df692b", lw=1.1)
         for start in sorted({int(r["chunk_start"]) for r in rows}):
             axes[i].axvline(start / 10, color="gray", alpha=.15, lw=.7)
         axes[i].set_ylabel(axis + (" (mm)" if i < 3 else " (deg)" if i < 6 else ""))
@@ -30,23 +35,22 @@ def plot(output):
     fig.tight_layout()
     fig.savefig(output / "action_overlay.png", dpi=150)
     plt.close(fig)
-    document = json.loads((output / "comparison.json").read_text())
     offsets = document["by_offset"]
     fig, axes = plt.subplots(1, 3, figsize=(13, 4))
     for ax, key, label in zip(axes, ("translation_mean_mm", "rotation_mean_deg", "gripper_accuracy"), ("Mean translation error (mm)", "Mean rotation increment error (deg)", "Gripper sign accuracy")):
         ax.plot([int(k) + 1 for k in offsets], [v[key] for v in offsets.values()], "o-")
         ax.set(xlabel="Offset within predicted chunk (1-16)", ylabel=label)
-        ax.axvline(10.5, ls="--", color="gray")
+        ax.axvline(replan_steps + 0.5, ls="--", color="gray")
         ax.grid(alpha=.2)
     fig.tight_layout()
     fig.savefig(output / "horizon_errors.png", dpi=150)
     plt.close(fig)
     chunks = json.loads((output / "inferences.json").read_text())["inferences"]
-    eligible = [c for c in chunks if c["valid_truth_length"] >= 10]
+    eligible = [c for c in chunks if c["valid_truth_length"] >= replan_steps]
     def mean_error(c):
-        a, b = np.array(c["response"]["actions"])[:10], np.array(c["truth"])[:10]
+        a, b = np.array(c["response"]["actions"])[:replan_steps], np.array(c["truth"])[:replan_steps]
         return np.linalg.norm(a[:, :3] - b[:, :3], axis=1).mean()
-    transition = next((c for c in eligible if len(set(np.array(c["truth"])[:10, 6] >= 0)) > 1), eligible[0])
+    transition = next((c for c in eligible if len(set(np.array(c["truth"])[:replan_steps, 6] >= 0)) > 1), eligible[0])
     selected = [chunks[0], transition, max(eligible, key=mean_error)]
     fig, axes = plt.subplots(7, 3, figsize=(15, 13), sharex=True)
     for col, chunk in enumerate(selected):
@@ -56,7 +60,7 @@ def plot(output):
             ax = axes[i, col]
             ax.plot(np.arange(len(b)) + 1, b[:, i] * scale, "o-", ms=3, color="black", label="Ground truth")
             ax.plot(np.arange(len(a)) + 1, a[:, i] * scale, "o-", ms=3, color="#df692b", label="Prediction")
-            ax.axvline(10.5, color="gray", ls="--")
+            ax.axvline(replan_steps + 0.5, color="gray", ls="--")
             ax.grid(alpha=.2)
             if col == 0:
                 ax.set_ylabel(axis + (" (mm)" if i < 3 else " (deg)" if i < 6 else ""))
@@ -83,7 +87,7 @@ def main():
     parser.add_argument("--asset-id", default="caozilin/franka_nominal80_tolerance20_potpost001_dsp16_20261027")
     parser.add_argument("--port", type=int, default=8029)
     parser.add_argument("--sampling-seed", type=int, default=42)
-    parser.add_argument("--replan-steps", type=int, default=10)
+    parser.add_argument("--replan-steps", type=int, default=DEFAULT_REPLAN_STEPS)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     pool = ManagedOpenPIServices(OpenPIServiceConfig(

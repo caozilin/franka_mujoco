@@ -27,6 +27,12 @@ from ..tolerance_labels import DATASET_SCHEMA_VERSION, load_rotation_tolerance
 STATIC_ROOT = Path(__file__).with_name("static")
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MEDIA_NAMES = frozenset(("main_rgb.mp4", "wrist_rgb.mp4"))
+OPENPI_ANALYSIS_PREFIX = "openpi-analysis"
+RECENT_DIRECTORY_LIMIT = 4
+EPISODE_INDEX_FIELDS = (
+    "path", "seed", "frames", "success", "termination_reason", "execution_variant",
+    "trajectory_type", "trajectory_is_tolerance", "tolerance_mode",
+)
 
 _GEOMETRY_OBJECT_LABELS = {
     "Upright Box": "Upright rectangular block",
@@ -69,6 +75,37 @@ def _json_safe(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
     return value
+
+
+def _compact_index_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **entry,
+        "episodes": [
+            {key: episode[key] for key in EPISODE_INDEX_FIELDS if key in episode}
+            for episode in entry["episodes"]
+        ],
+    }
+
+
+def _recent_children(directory: Path, children: list[str]) -> list[str]:
+    candidates = []
+    for name in children:
+        try:
+            modified = (directory / name).lstat().st_mtime_ns
+        except FileNotFoundError:
+            continue
+        candidates.append((modified, name))
+    return [name for _, name in sorted(candidates, reverse=True)[:RECENT_DIRECTORY_LIMIT]]
+
+
+def _parallel_job_groups(plan: dict[str, Any]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for job in plan.get("jobs", []):
+        parts = str(job["job_id"]).split("/")
+        if len(parts) != 3 or any(part in ("", ".", "..") for part in parts):
+            raise ValueError("Invalid parallel job identity")
+        groups.setdefault((parts[0], parts[1]), []).append(job)
+    return groups
 
 
 @lru_cache(maxsize=None)
@@ -124,6 +161,7 @@ class DatasetRecord:
 class BenchmarkRecord:
     relative_path: str
     summary: dict[str, Any]
+    updated_at_unix_s: float
 
     def as_index_entry(self) -> dict[str, Any]:
         task = self.summary.get("task", {})
@@ -142,6 +180,7 @@ class BenchmarkRecord:
             "frequency_hz": self.summary.get("configuration", {}).get("frequency_hz", 10.0),
             "episode_count": len(episodes),
             "episodes": episodes,
+            "updated_at_unix_s": self.updated_at_unix_s,
             "run_status": self.summary.get("status", "unknown"),
             "tolerance_mode": self.summary.get("configuration", {}).get("tolerance_mode", "off"),
         }
@@ -158,10 +197,13 @@ class DatasetCatalog:
             workspace = (PROJECT_ROOT if self.root == datasets_root or datasets_root in self.root.parents
                          else self.root.parent)
             self.benchmark_root = workspace
-            self.benchmark_roots = (workspace / "benchmark_results", workspace / "analysis_results")
+            self.local_benchmark_roots = (workspace / "benchmark_results", workspace / "analysis_results")
+            self.openpi_analysis_root = (workspace.parent / "openpi" / "analysis").resolve()
+            self.benchmark_roots = (*self.local_benchmark_roots, self.openpi_analysis_root)
         else:
             self.benchmark_root = benchmark_root.expanduser().resolve()
-            self.benchmark_roots = (self.benchmark_root,)
+            self.local_benchmark_roots = self.benchmark_roots = (self.benchmark_root,)
+            self.openpi_analysis_root = None
         if not self.root.is_dir() and not any(path.is_dir() for path in self.benchmark_roots):
             raise FileNotFoundError(
                 "Neither dataset nor benchmark root exists: "
@@ -177,16 +219,28 @@ class DatasetCatalog:
 
     def _resolve(self, relative_path: str, source_type: str = "dataset") -> Path:
         root = self._source_root(source_type)
-        candidate = (root / unquote(relative_path)).resolve()
+        relative = Path(unquote(relative_path))
+        allowed_roots = self.local_benchmark_roots
+        if (source_type == "benchmark" and self.openpi_analysis_root is not None
+                and relative.parts[:1] == (OPENPI_ANALYSIS_PREFIX,)):
+            root = self.openpi_analysis_root
+            relative = Path(*relative.parts[1:])
+            allowed_roots = (root,)
+        candidate = (root / relative).resolve()
         if candidate != root and root not in candidate.parents:
             raise ValueError(f"Path escapes the {source_type} root")
         if source_type == "benchmark" and not any(
-            candidate == allowed or allowed in candidate.parents for allowed in self.benchmark_roots
+            candidate == allowed or allowed in candidate.parents for allowed in allowed_roots
         ):
             raise ValueError("Path escapes the allowed benchmark roots")
         return candidate
 
-    def _benchmark_documents(self):
+    def _benchmark_relative_path(self, path: Path) -> str:
+        if self.openpi_analysis_root is not None and path.is_relative_to(self.openpi_analysis_root):
+            return (Path(OPENPI_ANALYSIS_PREFIX) / path.relative_to(self.openpi_analysis_root)).as_posix()
+        return path.relative_to(self.benchmark_root).as_posix()
+
+    def _benchmark_documents(self, *, recent: bool = False):
         """Discover runs without descending into large search/episode trees."""
         excluded = {"cases", "evaluations", "search", "searches", "source_snapshot",
                     "failed_episodes", "warmup", "services", "control", "oracle_audit",
@@ -194,7 +248,7 @@ class DatasetCatalog:
         for scan_root in self.benchmark_roots:
             if not scan_root.is_dir():
                 continue
-            if not self.unified_benchmarks:
+            if not self.unified_benchmarks and not recent:
                 yield from (("legacy", path) for path in sorted(scan_root.rglob("benchmark.json")))
                 yield from (("parallel", path) for path in sorted(scan_root.rglob("plan.json"))
                             if (path.parent / "suite.json").is_file())
@@ -202,6 +256,8 @@ class DatasetCatalog:
             for current, children, files in os.walk(scan_root):
                 directory = Path(current)
                 children[:] = sorted(name for name in children if name not in excluded and not name.startswith("."))
+                if recent and directory == scan_root:
+                    children[:] = _recent_children(directory, children)
                 if "benchmark.json" in files:
                     yield "legacy", directory / "benchmark.json"
                     children[:] = []
@@ -246,38 +302,34 @@ class DatasetCatalog:
     def _benchmark_record(self, relative_path: str) -> BenchmarkRecord:
         directory = self._resolve(relative_path, "benchmark")
         summary_path = directory / "benchmark.json"
-        normalized = directory.relative_to(self.benchmark_root).as_posix()
+        normalized = self._benchmark_relative_path(directory)
         if summary_path.is_file():
-            return BenchmarkRecord(normalized, _read_json(summary_path))
-        return self._parallel_benchmark_record(directory)
-
-    def _parallel_benchmark_record(self, directory: Path) -> BenchmarkRecord:
-        """Read committed parallel jobs as one virtual per-task benchmark.
-
-        No exports, copied videos, or experimental result rewrites are needed.
-        Failed/in-progress attempts are not promoted to measured episodes.
-        """
+            return BenchmarkRecord(normalized, _read_json(summary_path), summary_path.stat().st_mtime)
         if directory.parent.parent.name != "jobs":
             raise FileNotFoundError(f"Not a TaskTol benchmark run: {directory}")
         suite_root = directory.parents[2]
         suite = _read_json(suite_root / "suite.json")
-        plan = _read_json(suite_root / "plan.json")
         if suite.get("benchmark_version") != "parallel-1.0":
             raise ValueError("Unsupported parallel benchmark schema")
-        selected = []
-        for job in plan.get("jobs", []):
-            parts = str(job["job_id"]).split("/")
-            if len(parts) != 3 or any(part in ("", ".", "..") for part in parts):
-                raise ValueError("Invalid parallel job identity")
-            if parts[:2] == [directory.parent.name, directory.name]:
-                selected.append(job)
+        plan = _read_json(suite_root / "plan.json")
+        selected = _parallel_job_groups(plan).get((directory.parent.name, directory.name), [])
         if not selected:
             raise FileNotFoundError(f"No planned parallel tasks: {directory}")
+        return self._parallel_benchmark_record(
+            directory, normalized, suite, plan.get("model", {}), selected,
+        )
+
+    def _parallel_benchmark_record(
+        self, directory: Path, relative_path: str, suite: dict[str, Any],
+        model: dict[str, Any], selected: list[dict[str, Any]],
+    ) -> BenchmarkRecord:
+        """Read committed parallel jobs as one virtual per-task benchmark."""
         episodes = []
-        policy_metadata = dict(plan.get("model", {}))
+        updated_at = 0.0
+        policy_metadata = dict(model)
         for job in selected:
             job_root = self._resolve(
-                f"{directory.relative_to(self.benchmark_root)}/{job['job_id'].split('/')[2]}",
+                f"{relative_path}/{job['job_id'].split('/')[2]}",
                 "benchmark",
             )
             result_path = job_root / "result.json"
@@ -292,7 +344,7 @@ class DatasetCatalog:
             if job_root not in episode_dir.parents:
                 raise ValueError("Parallel episode path escapes its job directory")
             # Also enforce the global benchmark confinement (including symlinks).
-            self._resolve(episode_dir.relative_to(self.benchmark_root).as_posix(), "benchmark")
+            self._resolve(self._benchmark_relative_path(episode_dir), "benchmark")
             if not all((episode_dir / name).is_file() for name in ("rollout.json", *MEDIA_NAMES)):
                 continue
             episodes.append({
@@ -300,6 +352,7 @@ class DatasetCatalog:
                 "path": episode_dir.relative_to(directory).as_posix(),
                 "environment_randomization": job["environment_randomization"],
             })
+            updated_at = max(updated_at, result_path.stat().st_mtime)
             policy_metadata = dict(record.get("metadata", policy_metadata))
         first = selected[0]
         configuration = {
@@ -318,23 +371,54 @@ class DatasetCatalog:
             "completed_episodes": len(episodes),
             "episodes": episodes,
         }
-        return BenchmarkRecord(directory.relative_to(self.benchmark_root).as_posix(), summary)
+        return BenchmarkRecord(relative_path, summary, updated_at)
 
-    def list_datasets(self) -> list[dict[str, Any]]:
+    def _dataset_manifests(self, *, recent: bool):
+        if not recent:
+            yield from sorted(self.root.rglob("manifest.json"))
+            return
+        for current, children, files in os.walk(self.root):
+            directory = Path(current)
+            if "manifest.json" in files and "task_metadata.json" in files:
+                yield directory / "manifest.json"
+                children.clear()
+                continue
+            children[:] = [name for name in children if name != "failed_episodes" and not name.startswith(".")]
+            if directory == self.root:
+                children[:] = _recent_children(directory, children)
+
+    def _dataset_index_entry(self, relative_path: str) -> dict[str, Any]:
+        record = self._record(relative_path)
+        entry = record.as_index_entry()
+        manifest_path = self.root / record.relative_path / "manifest.json"
+        entry["updated_at_unix_s"] = manifest_path.stat().st_mtime
+        return entry
+
+    def dataset_index_entry(self, relative_path: str, source_type: str) -> dict[str, Any]:
+        if source_type == "benchmark":
+            entry = self._benchmark_record(relative_path).as_index_entry()
+            if not entry["episodes"]:
+                raise FileNotFoundError(f"No committed benchmark rollouts: {relative_path}")
+        else:
+            self._source_root(source_type)
+            entry = self._dataset_index_entry(relative_path)
+        return _compact_index_entry(entry)
+
+    def list_datasets(self, *, recent: bool = False, compact: bool = False) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
-        for manifest_path in sorted(self.root.rglob("manifest.json")):
+        for manifest_path in self._dataset_manifests(recent=recent):
             if "failed_episodes" in manifest_path.parts:
                 continue
             directory = manifest_path.parent
             if not (directory / "task_metadata.json").is_file():
                 continue
             relative = directory.relative_to(self.root).as_posix()
-            records.append(self._record(relative).as_index_entry())
-        for kind, document_path in self._benchmark_documents():
+            records.append(self._dataset_index_entry(relative))
+        for kind, document_path in self._benchmark_documents(recent=recent):
             if kind == "legacy":
                 summary_path = document_path
                 directory = summary_path.parent
-                relative = directory.relative_to(self.benchmark_root).as_posix()
+                relative = self._benchmark_relative_path(directory)
                 records.append(self._benchmark_record(relative).as_index_entry())
             else:
                 plan_path = document_path
@@ -345,15 +429,26 @@ class DatasetCatalog:
                 if suite.get("benchmark_version") != "parallel-1.0":
                     continue
                 plan = _read_json(plan_path)
-                groups = {"/".join(str(job["job_id"]).split("/")[:2]) for job in plan.get("jobs", [])}
-                for group in sorted(groups):
-                    relative = (plan_path.parent / "jobs" / group).relative_to(self.benchmark_root).as_posix()
-                    records.append(self._benchmark_record(relative).as_index_entry())
+                groups = _parallel_job_groups(plan)
+                for mode, task in sorted(groups):
+                    task_directory = plan_path.parent / "jobs" / mode / task
+                    relative = self._benchmark_relative_path(task_directory)
+                    directory = self._resolve(relative, "benchmark")
+                    if directory != task_directory or (directory / "benchmark.json").is_file():
+                        # Resolve aliased tasks and legacy summaries through the normal lookup.
+                        record = self._benchmark_record(relative)
+                    else:
+                        record = self._parallel_benchmark_record(
+                            directory, relative, suite, plan.get("model", {}), groups[(mode, task)],
+                        )
+                    records.append(record.as_index_entry())
         # Preflight plans and uncommitted task groups have no playable rollout.
         # Keep their artifacts on disk, but do not publish empty menu folders.
         # Re-scanning naturally reveals a running group after its first commit.
         records = [entry for entry in records
                    if entry["source_type"] != "benchmark" or entry["episode_count"] > 0]
+        if compact:
+            return [_compact_index_entry(entry) for entry in records]
         directory_times: dict[tuple[str, str], float] = {}
         for entry in records:
             source = entry["source_type"]
@@ -706,7 +801,17 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             if parsed.path == "/api/datasets":
-                self._send_json({"datasets": self.server.catalog.list_datasets()})
+                query = parse_qs(parsed.query)
+                dataset = self._optional(query, "dataset", "")
+                view = self._optional(query, "view", "full")
+                catalog = self.server.catalog
+                if dataset:
+                    entries = [catalog.dataset_index_entry(dataset, self._optional(query, "source", "dataset"))]
+                else:
+                    if view not in {"full", "summary", "recent"}:
+                        raise ValueError(f"Unknown catalog view: {view}")
+                    entries = catalog.list_datasets(recent=view == "recent", compact=view != "full")
+                self._send_json({"datasets": entries})
                 return
             if parsed.path == "/api/dataset":
                 query = parse_qs(parsed.query)
@@ -732,6 +837,8 @@ class DatasetViewerHandler(BaseHTTPRequestHandler):
                 self._send_file(path, allow_ranges=True)
                 return
             self._send_static(parsed.path)
+        except (BrokenPipeError, ConnectionResetError):
+            return  # The browser moved to another episode or byte range.
         except (FileNotFoundError, ValueError, KeyError) as error:
             self._send_json({"error": str(error)}, status=HTTPStatus.NOT_FOUND)
         except Exception as error:  # keep malformed episodes from terminating the server

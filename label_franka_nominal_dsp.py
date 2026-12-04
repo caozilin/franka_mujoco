@@ -28,7 +28,7 @@ os.environ.setdefault('MUJOCO_GL', 'egl')
 import numpy as np
 from tasktol.data.collector import _atomic_write_json as write
 from tasktol.data.trial_io import compact_trial, read_json
-from tasktol.data.task_sets import training_tasks
+from tasktol.data.task_sets import fixed_training_tasks, training_tasks
 from tasktol.data.tolerance_labels import trajectory_sha256, write_tolerance_labels, load_rotation_tolerance
 from tasktol.counterfactual.runner import CounterfactualTrialSpec, prepare_dataset_nominal_trial, run_counterfactual_trial
 from tasktol.tolerance.context import declared_stage_rotation_masks, long_task_subtask_stage_rotation_masks
@@ -41,6 +41,7 @@ from benchmark_paper_cbo import stable_seed
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DATASET = ROOT / 'datasets/franka_100_nominal'
 DEFAULT_OUTPUT = ROOT / 'analysis_results/franka_50_nominal_dsp_joint32_20261026'
+FIXED_CLEARANCE_ALLOWANCE_M = 0.0001
 METRICS = ('mean_joint_velocity_rad_s', 'mean_joint_acceleration_rad_s2',
            'mean_manipulability', 'minimum_sigma_min_velocity_normalized')
 
@@ -61,8 +62,9 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def registry():
-    return {t.task_id: (s, t) for s, t in training_tasks()}
+def registry(fixed_training=False):
+    tasks = fixed_training_tasks() if fixed_training else training_tasks()
+    return {t.task_id: (s, t) for s, t in tasks}
 
 
 def split_recorded_subtasks(document, semantic_count):
@@ -114,12 +116,17 @@ def variant_index(scene, document, preferred=None):
 
 def base_spec(job, document):
     from tasktol.tasks.catalog import pot_lid_task_variant_index
-    scene, task = registry()[job['task']]
+    fixed = job.get('fixed_training', False)
+    scene, task = registry(fixed)[job['task']]
     routing = document['episode']['domain_randomization']['seed_routing']
+    if fixed and (document['episode']['robot_uid'] != job['robot_uid']
+                  or document['episode']['domain_randomization'].get('fixed_training') is not True
+                  or document['episode']['seed'] != job['seed']):
+        raise ValueError('Recorded episode does not match the fixed-training job')
     return CounterfactualTrialSpec(scene=scene.runtime_scene, task=task.runtime_task,
-        robot_uid='panda', seed=job['seed'], environment_seed=routing['environment_seed'],
+        robot_uid=job.get('robot_uid', 'panda'), seed=job['seed'], environment_seed=routing['environment_seed'],
         environment_randomization_probability=routing['environment_randomization_probability'],
-        scene_variant_index=variant_index(scene.runtime_scene, document,
+        scene_variant_index=None if fixed else variant_index(scene.runtime_scene, document,
             pot_lid_task_variant_index(task.runtime_task)),
         angle_deg=0, maximum_frames=10000, execution_mode='kinematic',
         controller_mode='sqp_release', sqp_loss_profile='delta_q_squared_only',
@@ -155,7 +162,27 @@ def verify_base(job):
             raise ValueError(f'Immutable base file changed: {job["episode"]}/{name}')
 
 
-def prepare_manifest(dataset, output, extra):
+def fixed_training_collection_plan(dataset, robot_uid):
+    from collect_dataset import curated_collection_plan
+
+    tasks = []
+    source_manifests = {}
+    for job in curated_collection_plan(50, robot_uid=robot_uid, output_root=dataset, fixed_training=True):
+        path = job.output_dir / 'manifest.json'
+        manifest = read(path)
+        failed_path = job.output_dir / 'failed_episodes' / 'manifest.json'
+        failed = read(failed_path)['failures'] if failed_path.exists() else []
+        seeds = [e['seed'] for e in [*manifest['episodes'], *failed]]
+        if (manifest['last_operation']['status'] != 'complete' or len(manifest['episodes']) != 50
+                or len(set(seeds)) != len(seeds) or min(seeds) < 0):
+            raise ValueError(f'50 unique successful seeds are required in {job.output_dir}')
+        relative = job.output_dir.relative_to(dataset).as_posix()
+        tasks.append(dict(task=job.task.task_id, relative_path=relative))
+        source_manifests[relative] = dict(accepted=sha(path), failed=sha(failed_path) if failed else None)
+    return dict(tasks=tasks, task_manifests=source_manifests)
+
+
+def prepare_manifest(dataset, output, extra, fixed_training_robot=None):
     path = output / 'manifest.json'
     settings = dict(extra=extra, label_policy=SEARCH_SOLUTION_LABEL_POLICY,
         profile='dsp', fit_maxiter=100, sobol_points=1024, restarts=8, optimizer_maxiter=100,
@@ -163,20 +190,29 @@ def prepare_manifest(dataset, output, extra):
         objective='full-subtask mean joint velocity', domain='authored signed directions, continuous [0,30] degrees',
         nominal='exact stored actions/finger observations; no replanning',
         terminal_return='clamp observed trailing index to last semantic subtask, matching backend')
+    if fixed_training_robot is not None:
+        settings['fixed_training_robot'] = fixed_training_robot
+        settings['fixed_clearance_allowance_m'] = FIXED_CLEARANCE_ALLOWANCE_M
     if path.exists():
         result = read(path)
         if result['dataset'] != str(dataset) or result['settings'] != settings:
             raise ValueError('Changed dataset or search settings')
         verify_code(result, output)
+        if fixed_training_robot is not None:
+            plan = fixed_training_collection_plan(dataset, fixed_training_robot)
+            if result['collection_plan_sha256'] != digest(plan):
+                raise ValueError('Fixed-training source manifests changed')
         return result
-    plan = read(dataset / 'collection_plan.json')
+    fixed = fixed_training_robot is not None
+    plan = (fixed_training_collection_plan(dataset, fixed_training_robot) if fixed
+            else read(dataset / 'collection_plan.json'))
     jobs = []
     for task in plan['tasks']:
         directory = dataset / task['relative_path']
         entries = read(directory / 'manifest.json')['episodes']
-        if len(entries) != 50:
+        if not fixed and len(entries) != 50:
             raise ValueError(f'Expected exactly 50 successful episodes for {task["task"]}')
-        scene, registration = registry()[task['task']]
+        _, registration = registry(fixed)[task['task']]
         descriptors = long_task_subtask_stage_rotation_masks(registration.runtime_task)
         for e in entries:
             episode = directory / e['path']
@@ -184,24 +220,37 @@ def prepare_manifest(dataset, output, extra):
             jobs.append(dict(task=task['task'], seed=e['seed'], episode=str(episode.resolve()),
                 episode_index=e['episode_index'], semantic_count=max(1, len(descriptors)),
                 relative_case=f'{task["task"]}/{e["path"]}',
+                **(dict(fixed_training=True, robot_uid=fixed_training_robot) if fixed else {}),
                 files_sha256={n: sha(episode / n) for n in
                     ('trajectory.json', 'main_rgb.mp4', 'wrist_rgb.mp4')}))
-    if len(jobs) != 1250 or len(plan['tasks']) != 25:
+    if not fixed and (len(jobs) != 1250 or len(plan['tasks']) != 25):
         raise ValueError('Require the full 25-task, 1250-episode dataset')
     # Round-robin tasks exposes task-specific issues early and avoids a long
     # sequence of hard cases being postponed until the end of the night.
     jobs.sort(key=lambda j: (j['episode_index'], j['task']))
     result = dict(dataset=str(dataset), settings=settings, jobs=jobs,
         created_utc=datetime.now(timezone.utc).isoformat(),
-        collection_plan_sha256=sha(dataset / 'collection_plan.json'),
+        collection_plan_sha256=digest(plan) if fixed else sha(dataset / 'collection_plan.json'),
         code_sha256={str(p.relative_to(ROOT)): sha(p) for p in source_files()})
     output.mkdir(parents=True, exist_ok=True)
     write(path, result)
     return read(path)
 
 
-def feedback(result, clearance_m=.005, clearance_strict=False, clearance_policy=None):
+def feedback(result, clearance_m=.005, clearance_strict=False, clearance_policy=None,
+             *, fixed_clearance=None):
     row = result_outcome(result)
+    if fixed_clearance is not None:
+        minimum = fixed_clearance['threshold_m']
+        complete = row['trajectory_complete']
+        margin = row['minimum_clearance_m'] - minimum if complete and minimum is not None else None
+        qualified = bool(complete and (margin is None or margin >= 0.0))
+        row.update(success=qualified, clearance_pass=qualified if complete else None,
+                   clearance_margin_m=margin,
+                   velocity_rad_s=row['observed_velocity_rad_s'] if qualified else None)
+        if complete:
+            row['reason'] = 'kinematic_success' if qualified else 'below_nominal_clearance'
+        return row
     if clearance_policy is not None:
         from tasktol.tolerance.clearance_policy import relative_feedback
         return relative_feedback(row, result, clearance_policy)
@@ -217,6 +266,8 @@ def feedback(result, clearance_m=.005, clearance_strict=False, clearance_policy=
 
 def case_settings(job, manifest, output):
     settings = dict(manifest['settings'])
+    if job.get('fixed_training'):
+        return settings
     if job['task'] == 'wipe_whiteboard':
         policy_path = Path(output)/'constraint_policy.json'
         policy = read(policy_path)
@@ -230,7 +281,7 @@ def case_settings(job, manifest, output):
 
 
 def evaluate(folder, spec, prepared, frames, point, identity, clearance_m=.005, clearance_strict=False,
-             *, clearance_policy=None, zero_result=None):
+             *, clearance_policy=None, zero_result=None, fixed_clearance=None):
     path = folder / 'evaluations' / digest(point) / 'trial.json'
     provenance = dict(identity=identity, point=point, spec=asdict(spec))
     if clearance_policy is not None:
@@ -249,7 +300,7 @@ def evaluate(folder, spec, prepared, frames, point, identity, clearance_m=.005, 
         else:
             result = run_counterfactual_trial(spec, prepared_nominal=prepared,
                 dataset_nominal_frames=frames).as_dict()
-        row = feedback(result, clearance_m, clearance_strict, clearance_policy)
+        row = feedback(result, clearance_m, clearance_strict, clearance_policy, fixed_clearance=fixed_clearance)
         row.update(actual_pre_caps_deg=point[:6], actual_post_caps_deg=point[6:])
         raw = dict(identity_sha256=expected, point=point, row=row,
                    result=result, seconds=time.monotonic()-start)
@@ -270,10 +321,12 @@ def search_maximum_caps(masks, settings):
     return maximum.tolist()
 
 
-def search_subtask(folder, spec, frames, descriptor, settings, identity, *, preflight=False, prepared_nominal=None):
+def search_subtask(folder, spec, frames, descriptor, settings, identity, *,
+                   preflight=False, prepared_nominal=None, fixed_training=False):
     from literature_botorch_search import LiteratureJointSearch
     folder.mkdir(parents=True, exist_ok=True)
-    prepared = prepared_nominal if prepared_nominal is not None else prepare_dataset_nominal_trial(spec, frames)
+    prepared = (prepared_nominal if prepared_nominal is not None else
+                prepare_dataset_nominal_trial(spec, frames, fixed_training=fixed_training))
     if prepared_nominal is None:
         expected = identity['source_environment']
         if (set(prepared.metadata['active_scene_bodies']) != set(expected['active_scene_bodies'])
@@ -290,6 +343,30 @@ def search_subtask(folder, spec, frames, descriptor, settings, identity, *, pref
     identity = digest(dict(parent=identity, frames=frames, spec=asdict(spec), masks=masks,
                            settings=settings, design=design))
     policy = settings.get('clearance_policy')
+    fixed_clearance = zero_result = None
+    if fixed_training:
+        fixed_clearance = dict(baseline_minimum_m=None, threshold_m=None)
+        if spec.task != 'Wipe the whiteboard':
+            zero_spec = stage_caps(spec, [0.0] * 12, masks)
+            baseline_path = folder / 'zero_tolerance_baseline.json'
+            if baseline_path.exists():
+                baseline = read(baseline_path)
+                if baseline['identity_sha256'] != identity:
+                    raise ValueError('Nominal clearance baseline input changed')
+                zero_result = baseline['result']
+            else:
+                zero_result = run_counterfactual_trial(
+                    zero_spec, prepared_nominal=prepared, dataset_nominal_frames=frames).as_dict()
+                write(baseline_path, dict(identity_sha256=identity, result=zero_result))
+                zero_result = read(baseline_path)['result']
+            baseline_minimum = result_outcome(zero_result)['minimum_clearance_m']
+            if baseline_minimum is None:
+                raise ValueError('Zero-tolerance replay did not complete the nominal trajectory')
+            allowance = settings['fixed_clearance_allowance_m']
+            fixed_clearance = dict(baseline_minimum_m=baseline_minimum,
+                                   threshold_m=min(.005, baseline_minimum) - allowance,
+                                   allowance_m=allowance, baseline_sha256=sha(baseline_path))
+
     def query(point):
         extra_options = {}
         if policy is not None:
@@ -298,12 +375,17 @@ def search_subtask(folder, spec, frames, descriptor, settings, identity, *, pref
                 raise ValueError('Frozen zero baseline trial changed')
             extra_options = dict(clearance_policy=policy,
                 zero_result=read(baseline_path)['result'] if not any(point) else None)
+        elif fixed_clearance is not None:
+            extra_options = dict(fixed_clearance=fixed_clearance,
+                                 zero_result=zero_result if not any(point) else None)
         return evaluate(folder, stage_caps(spec, point, masks), prepared, frames, point, identity,
             settings['clearance_m'], settings.get('clearance_strict', False), **extra_options)
     if preflight:
         probes = [query(point)[0] for point in design['initial_caps_deg'][:2]]
         report = dict(identity_sha256=identity, design=design, probes=probes,
                       nominal_frames=len(frames), domain_randomization=prepared.metadata)
+        if fixed_clearance is not None:
+            report['fixed_clearance'] = fixed_clearance
         write(folder / 'preflight.json', report)
         return report
     initial, initial_times = [], []
@@ -315,12 +397,19 @@ def search_subtask(folder, spec, frames, descriptor, settings, identity, *, pref
     saved = read(checkpoint) if checkpoint.exists() else None
     if saved and saved['identity_sha256'] != identity:
         raise ValueError('Search checkpoint input identity changed')
+    clearance_threshold = 0.0 if fixed_clearance is not None else settings['clearance_m']
+    search_options = {}
+    if fixed_clearance is not None:
+        search_options['constraint_metric'] = (None if fixed_clearance['threshold_m'] is None
+                                               else 'clearance_margin_m')
+    elif policy is not None:
+        search_options['constraint_metric'] = 'clearance_margin_m'
     search = LiteratureJointSearch(maximum, settings['search_seed'], initial,
         state=saved['state'] if saved else None, profile='dsp', fit_maxiter=settings['fit_maxiter'],
         sobol_points=settings['sobol_points'], restarts=settings['restarts'],
-        optimizer_maxiter=settings['optimizer_maxiter'], clearance_m=settings['clearance_m'],
+        optimizer_maxiter=settings['optimizer_maxiter'], clearance_m=clearance_threshold,
         clearance_strict=settings.get('clearance_strict', False),
-        **({'constraint_metric': 'clearance_margin_m'} if policy is not None else {}))
+        **search_options)
     timings = saved['timings'] if saved else initial_times
     while len(search.state['observations']) < len(initial)+settings['extra']:
         point = search.ask()
@@ -347,6 +436,8 @@ def search_subtask(folder, spec, frames, descriptor, settings, identity, *, pref
         report['clearance_policy'] = policy
         report['zero_baseline_trial'] = settings['zero_baseline_trial']
         report['zero_baseline_trial_sha256'] = settings['zero_baseline_trial_sha256']
+    if fixed_clearance is not None:
+        report['fixed_clearance'] = fixed_clearance
     write(folder / 'annotation.json', report)
     return report
 
@@ -378,7 +469,8 @@ def run_case(job, manifest, output, preflight=False):
             identity = dict(job=job, semantic_index=i, aliases=aliases,
                             source_environment=document['episode']['domain_randomization'])
             report = search_subtask(root / f'subtask_{i:02d}', spec, frames,
-                descriptors[i][1] if descriptors else None, settings, identity, preflight=preflight)
+                descriptors[i][1] if descriptors else None, settings, identity, preflight=preflight,
+                fixed_training=job.get('fixed_training', False))
             annotations.append(report)
             write(root / 'status.json', dict(semantic_subtasks=job['semantic_count'],
                 subtasks_done=len(annotations), task=job['task'], seed=job['seed'], pid=os.getpid()))
@@ -399,7 +491,9 @@ def run_case(job, manifest, output, preflight=False):
             trajectory_sha256=job['files_sha256']['trajectory.json'], observed_to_semantic_subtask=aliases,
             selected_trials=[dict(path=a['best']['raw_trial_path'], sha256=a['best']['raw_trial_sha256'])
                              for a in annotations], additional_queries_per_subtask=manifest['settings']['extra'])
-        if job['task'] == 'wipe_whiteboard':
+        if job.get('fixed_training'):
+            source['clearance_policy'] = [a['fixed_clearance'] for a in annotations]
+        elif job['task'] == 'wipe_whiteboard':
             source['clearance_policy'] = dict(minimum_m=0., comparison='>',
                 constraint_policy_sha256=sha(Path(output)/'constraint_policy.json'))
         label_path = Path(job['episode']) / 'tolerance_labels.json'
@@ -464,6 +558,14 @@ def audit_all(output, manifest):
         for i in range(job['semantic_count']):
             folder = root/f'subtask_{i:02d}'
             annotation, checkpoint = read(folder/'annotation.json'), read(folder/'checkpoint.json')
+            fixed_clearance = annotation.get('fixed_clearance')
+            if fixed_clearance is not None and fixed_clearance['threshold_m'] is not None:
+                baseline_path = folder / 'zero_tolerance_baseline.json'
+                baseline = result_outcome(read(baseline_path)['result'])['minimum_clearance_m']
+                if (fixed_clearance['baseline_sha256'] != sha(baseline_path)
+                        or fixed_clearance['baseline_minimum_m'] != baseline
+                        or fixed_clearance['threshold_m'] != min(.005, baseline) - FIXED_CLEARANCE_ALLOWANCE_M):
+                    raise ValueError('Changed fixed-training clearance threshold or nominal baseline')
             rows = annotation['observations']
             ninit = annotation['design']['unique_initial_count']
             if (annotation['additional_queries'] != manifest['settings']['extra']
@@ -478,7 +580,8 @@ def audit_all(output, manifest):
                     raise ValueError('Changed raw history or query order')
                 raw = read(row['raw_trial_path'])
                 policy = case_settings(job, manifest, output)
-                expected = feedback(raw['result'], policy['clearance_m'], policy.get('clearance_strict', False))
+                expected = feedback(raw['result'], policy['clearance_m'], policy.get('clearance_strict', False),
+                                    fixed_clearance=fixed_clearance)
                 if any(row[key] != value for key, value in expected.items()):
                     raise ValueError('Observation differs from full-trajectory feedback')
                 if raw['point'] != row['actual_pre_caps_deg']+row['actual_post_caps_deg']:
@@ -489,9 +592,11 @@ def audit_all(output, manifest):
             for step, diagnostic in enumerate(checkpoint['state']['diagnostics']):
                 n = ninit+step
                 complete = [r['index'] for r in rows[:n] if r['trajectory_complete']]
+                clearance_indices = ([] if fixed_clearance is not None and fixed_clearance['threshold_m'] is None
+                                     else complete)
                 if (diagnostic['after_queries'] != n
                         or diagnostic['objective_indices'] != complete
-                        or diagnostic['clearance_indices'] != complete
+                        or diagnostic['clearance_indices'] != clearance_indices
                         or diagnostic['solver_indices'] != list(range(n))):
                     raise ValueError('GP used future data or wrong failure information')
             feasible = [r for r in rows if r['success']]
@@ -511,7 +616,7 @@ def audit_all(output, manifest):
         verified_subtask_searches=subtask_count, verified_queries=query_count,
         manifest_sha256=sha(output/'manifest.json'),
         checks=['base SHA256', 'full query budgets and initial design', 'raw feedback SHA256',
-                'no future training data', '5mm acceptance except authorized whiteboard contact-only rule', 'minimum feasible velocity',
+                'no future training data', 'clearance acceptance per manifest', 'minimum feasible velocity',
                 'selected search caps, not release peaks', 'row-aligned labels'])
     write(output/'completion_audit.json', result)
     return result
@@ -522,6 +627,9 @@ def main():
     parser.add_argument('--dataset', type=Path, default=DEFAULT_DATASET)
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument('--workers', type=int, default=8)
+    from tasktol.simulation.robots import ROBOT_CHOICES
+    parser.add_argument('--fixed-training-robot', choices=ROBOT_CHOICES,
+                        help='Read a 16-task, 50-seed nominal fixed-training collection')
     parser.add_argument('--extra', type=int, default=32)
     parser.add_argument('--run-first', type=int)
     parser.add_argument('--preflight', action='store_true', help='Zero/full initial boxes for one episode of every task; no labels')
@@ -535,7 +643,7 @@ def main():
         for lock_path in (dataset/'.collection.lock', output/'.annotation.lock'):
             handle = stack.enter_context(lock_path.open('a+'))
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        manifest = prepare_manifest(dataset, output, args.extra)
+        manifest = prepare_manifest(dataset, output, args.extra, args.fixed_training_robot)
         start = time.monotonic()
         if args.audit_only:
             audit_all(output, manifest)

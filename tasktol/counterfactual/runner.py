@@ -59,6 +59,7 @@ from ..simulation.robot import (
     configure_gripper,
     ee_pose,
     find_handles,
+    gripper_mechanism_qpos_ids,
     set_gripper_fully_open,
     set_home,
 )
@@ -125,7 +126,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # reused by the current controller.
 # Action EMA is sampled in the advanced nominal pose's tolerance axes.
 # Former pre-action-axis trajectories must not be reused for this objective.
-COUNTERFACTUAL_CACHE_VERSION = 85
+COUNTERFACTUAL_CACHE_VERSION = 86
 
 
 @dataclass(frozen=True)
@@ -566,6 +567,7 @@ def _setup_trial(
     *,
     kinematic_only: bool = False,
     frozen_nominal_frames: tuple[TaskFrame, ...] | None = None,
+    fixed_training: bool = False,
 ) -> tuple[
     mujoco.MjModel,
     mujoco.MjData,
@@ -575,7 +577,7 @@ def _setup_trial(
     dict[str, Any],
 ]:
     robot = get_robot_spec(spec.robot_uid)
-    model = load_scene_model(spec.scene, spec.robot_uid)
+    model = load_scene_model(spec.scene, spec.robot_uid, **({"fixed_training": True} if fixed_training else {}))
     configure_contact_solver(model, DEFAULT_MAX_PHYSICS_TIMESTEP)
     handles = find_handles(model, robot)
     configure_gripper(
@@ -622,6 +624,7 @@ def _setup_trial(
             else custom_layout.variant_index if custom_layout is not None
             else pot_lid_task_variant_index(spec.task)
         ),
+        **({"fixed_training": True, "robot_uid": spec.robot_uid} if fixed_training else {}),
     )
     boundary_layout = None
     if spec.workspace_boundary:
@@ -635,6 +638,7 @@ def _setup_trial(
             spec.seed,
             distance_factor_lower=spec.workspace_boundary_distance_min,
             distance_factor_upper=spec.workspace_boundary_distance_max,
+            fixed_training=fixed_training,
             map_directory=(
                 None
                 if spec.workspace_boundary_map_directory is None
@@ -754,6 +758,8 @@ def _setup_trial(
         executor.active = True
         plan = build_counterfactual_plan(executor.frames, spec.stage, spec.axis, 0.0)
         environment["nominal_source"] = "immutable recorded dataset"
+        if fixed_training:
+            environment["fixed_training"] = True
         return model, data, handles, plan, executor, environment
     try:
         executor.start(
@@ -829,6 +835,7 @@ def _setup_trial(
 def prepare_dataset_nominal_trial(
     spec: CounterfactualTrialSpec,
     dataset_nominal_frames: tuple[dict[str, Any], ...],
+    *, fixed_training: bool = False,
 ) -> PreparedNominalTrial:
     """Prepare a seeded scene once for the existing stored-reference backend.
 
@@ -840,13 +847,16 @@ def prepare_dataset_nominal_trial(
             or spec.angle_deg != 0 or any(spec.pregrasp_rotation_vector_deg)
             or any(spec.postgrasp_rotation_vector_deg)):
         raise ValueError("Dataset preparation requires unperturbed kinematic references")
+    if fixed_training and (spec.environment_seed != -1 or spec.environment_randomization_probability
+                           or spec.scene_variant_index is not None or spec.workspace_boundary):
+        raise ValueError("Fixed training replay requires the nominal environment and fixed variant")
     frames = tuple(TaskFrame(
         np.asarray(f["nominal_target_pose"]["position_m"], dtype=float),
         rotation_matrix(np.asarray(f["nominal_target_pose"]["rotation_vector_base_rad"], dtype=float)),
         bool(f["action"][6] > 0), str(f["phase"]),
     ) for f in dataset_nominal_frames)
     model, data, _, _, _, metadata = _setup_trial(
-        spec, kinematic_only=True, frozen_nominal_frames=frames,
+        spec, kinematic_only=True, frozen_nominal_frames=frames, fixed_training=fixed_training,
     )
     return PreparedNominalTrial(model, data, spec.robot_uid, frames, metadata)
 
@@ -1151,6 +1161,13 @@ def _run_kinematic_only_trial(
         _body_subtree_ids(model, int(model.jnt_bodyid[joint_id]))
         for joint_id in handles.finger_joint_ids
     ))
+    mechanism_qpos = None
+    if environment.get("fixed_training") and dataset_nominal_frames and spec.robot_uid != "panda":
+        mechanism_qpos = gripper_mechanism_qpos_ids(model, handles)
+        # All links in this rigidly mounted finger mechanism are replayed at
+        # their recorded coordinates. Internal contacts cannot be changed by
+        # the arm's rotational tolerance. Continue checking arm/tool contacts.
+        gripper_bodies = _body_subtree_ids(model, model.body(handles.spec.wrist_camera_mount).id)
     table_names = ("work_surface",) if stored_context is None else stored_context.table_body_names
     table_bodies = set()
     for name in table_names:
@@ -1199,6 +1216,13 @@ def _run_kinematic_only_trial(
         lower = model.jnt_range[handles.finger_joint_ids, 0]
         upper = model.jnt_range[handles.finger_joint_ids, 1]
         if dataset_nominal_frames:
+            if mechanism_qpos is not None:
+                raw = np.asarray(dataset_nominal_frames[frame_index]["gripper_state"][
+                    "mechanism_joint_positions"], dtype=float)
+                if raw.shape != mechanism_qpos.shape or not np.isfinite(raw).all():
+                    raise ValueError("Invalid recorded finger mechanism coordinates")
+                data.qpos[mechanism_qpos] = raw
+                return
             physical = np.asarray(
                 dataset_nominal_frames[frame_index]["gripper_state"][
                     "finger_positions_m"

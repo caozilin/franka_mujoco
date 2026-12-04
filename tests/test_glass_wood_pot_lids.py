@@ -117,10 +117,14 @@ def test_compact_visual_contact_geometry_and_grasp_reference_are_consistent():
     np.testing.assert_allclose(model.site("teleop_pot_lift_lid_grasp_site").pos, (0., 0., BRIDGE_BAR_CENTER_Z))
     import trimesh
     visual_mesh = trimesh.load(ROOT / "wood_bridge_base_refined.obj", force="mesh", process=False)
-    assert np.ptp(visual_mesh.vertices[:, 0]) == pytest.approx(.04048)
-    assert np.ptp(visual_mesh.vertices[:, 1]) == pytest.approx(.04048)
-    assert np.ptp(visual_mesh.vertices[:, 2]) == pytest.approx(.00517)
-    assert np.max(np.asarray(bridge().vertices)[:, 2]) == pytest.approx(.0302)
+    enlargement = 1.5 ** (1. / 3.)
+    assert np.ptp(visual_mesh.vertices[:, 0]) == pytest.approx(.04048 * enlargement)
+    assert np.ptp(visual_mesh.vertices[:, 1]) == pytest.approx(.04048 * enlargement)
+    assert np.ptp(visual_mesh.vertices[:, 2]) == pytest.approx(.00517 * enlargement)
+    assert np.max(np.asarray(bridge().vertices)[:, 2]) == pytest.approx(
+        BRIDGE_MOUNT_Z + (.0302 - BRIDGE_MOUNT_Z) * enlargement)
+    # The graspable solid bar must gain 50% volume along with the visuals.
+    assert np.prod(collision.size / (.0132, .00352, .00352)) == pytest.approx(1.5)
     base_collision = model.geom("teleop_pot_lift_lid_handle_base")
     base_visual = model.geom("teleop_pot_lift_lid_handle_base_visual")
     assert base_collision.type[0] == mujoco.mjtGeom.mjGEOM_MESH

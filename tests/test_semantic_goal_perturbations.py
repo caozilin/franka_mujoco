@@ -11,7 +11,9 @@ from tasktol.simulation.loader import load_scene_model
 from tasktol.simulation.randomization.objects import ObjectLayoutRandomizer
 from tasktol.simulation.robot import ee_pose, find_handles, set_home
 from tasktol.simulation.scenes import SceneManager
-from tasktol.tasks.catalog import BALL_PLATE_THEN_BLOCK_PAPER_TASK, BLOCK_TO_PLATE_TASK
+from tasktol.tasks.catalog import (
+    BALL_PLATE_THEN_BLOCK_PAPER_TASK, BLOCK_TO_PLATE_TASK, PRESS_BUTTON_TASK, ROTATE_KNOB_TASK,
+)
 from tasktol.tasks.planning.perturbations import (
     EpisodePerturbations, grasp_height_floor, perturb_task_frames, strict_placement,
 )
@@ -83,9 +85,81 @@ def _plan(grasp_yaw=0.0, place_yaw=0.0, destination="plate"):
 
 
 def _perturb(frames, noise, **kwargs):
+    task = kwargs.pop("task", "block -> plate")
     return perturb_task_frames(frames, np.array((0.4, 0., 0.9)), np.diag((1., -1., -1.)),
-                               noise, task="block -> plate", subtask_index=0,
+                               noise, task=task, subtask_index=0,
                                grasp_floor=lambda rotation: 0.749, **kwargs)
+
+
+def test_fixed_training_preserves_small_contact_noise_with_tighter_targets():
+    frames = _plan(grasp_yaw=0.4, place_yaw=0.3, destination="narrow box")
+    noise = EpisodePerturbations(0)
+    result = _perturb(frames, noise, fixed_training=True)
+    grasp_xyz = result[29].position - frames[29].position
+    release_xyz = result[-1].position - frames[-1].position
+    np.testing.assert_array_less(np.abs(grasp_xyz), [.001, .001, .0005])
+    np.testing.assert_array_less(np.abs(release_xyz), [.0004, .0004, .0005])
+    assert np.linalg.norm(grasp_xyz) > 0
+    assert np.linalg.norm(release_xyz) > 0
+    for index in (29, -1):
+        angular_error = rotation_vector(result[index].rotation @ frames[index].rotation.T)
+        assert 0 < np.linalg.norm(angular_error) < math.radians(0.5)
+
+
+def test_fixed_cylinder_grasp_stratifies_along_its_axis():
+    frames = _plan(destination="narrow box")
+    axial_key = "subtask/0/pregrasp/axial"
+    lateral_key = "subtask/0/pregrasp/lateral"
+    axis = np.array([3., 4.]) / 5.
+    lateral_axis = np.array([-axis[1], axis[0]])
+    axial_draws = []
+    for seed in range(100):
+        noise = EpisodePerturbations(seed)
+        result = _perturb(frames, noise, fixed_training=True, grasp_axis_xy=axis)
+        offset = result[29].position - frames[29].position
+        axial, lateral = noise.samples[axial_key], noise.samples[lateral_key]
+        assert offset[:2] @ axis == pytest.approx(axial)
+        assert offset[:2] @ lateral_axis == pytest.approx(lateral)
+        assert abs(lateral) < .0005
+        assert abs(axial) < .0015
+        assert abs(offset[2]) < .0005
+        assert axial == EpisodePerturbations(seed).sample_axial_grasp(axial_key)
+        axial_draws.append(axial)
+    tail = np.abs(np.array(axial_draws).reshape(-1, 10)) > .0005
+    np.testing.assert_array_equal(tail.sum(axis=1), np.ones(10))
+    assert min(axial_draws) < -.001 and max(axial_draws) > .001
+
+
+def test_fixed_free_release_scales_axis_noise_and_caps_downward_travel():
+    noise = EpisodePerturbations(0)
+    frames = _plan()
+    result = _perturb(frames, noise, fixed_training=True)
+    expected = EpisodePerturbations(0)
+    delta = result[-1].position - frames[-1].position
+    assert delta[0] == pytest.approx(expected.sample("subtask/0/placement/x", .002))
+    assert delta[1] == pytest.approx(expected.sample("subtask/0/placement/y", .002))
+    assert delta[2] == pytest.approx(expected.sample("subtask/0/placement/z", .0025, lower=-.0005))
+
+
+@pytest.mark.parametrize("task", [PRESS_BUTTON_TASK, ROTATE_KNOB_TASK])
+def test_fixed_device_endpoints_use_the_precise_position_band(task):
+    from dataclasses import replace
+
+    frames = _plan(grasp_yaw=.4)[:40]
+    if task == PRESS_BUTTON_TASK:
+        frames[-4:] = [replace(f, phase="Press button") for f in frames[-4:]]
+    else:
+        final = frames[-1]
+        frames.extend(replace(final, phase="Rotate knob clockwise 90 degrees",
+                              rotation=rotation_matrix(np.array([0., 0., -angle])) @ final.rotation)
+                      for angle in np.linspace(.1, math.pi/2, 30))
+    noise = EpisodePerturbations(3)
+    result = _perturb(frames, noise, task=task, fixed_training=True)
+    delta = result[-1].position - frames[-1].position
+    np.testing.assert_array_less(np.abs(delta), [.0004, .0004, .0005])
+    assert np.linalg.norm(delta) > 0
+    if task == ROTATE_KNOB_TASK:
+        assert abs(noise.samples["subtask/0/pregrasp/axial"]) > .001
 
 
 def test_whiteboard_contact_height_is_independent_of_lift_height_noise():
