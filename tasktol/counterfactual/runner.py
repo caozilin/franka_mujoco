@@ -89,7 +89,7 @@ from ..tolerance.runtime import (
     rebase_rotation_subtask,
     solve_stage_relative_target,
 )
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import ACTION_DAMPING_MODES, DEFAULT_ACTION_DAMPING_MODE, RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.metrics import StageRotationReleaseRecorder
 from .intervention import (
@@ -126,7 +126,7 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # reused by the current controller.
 # Action EMA is sampled in the advanced nominal pose's tolerance axes.
 # Former pre-action-axis trajectories must not be reused for this objective.
-COUNTERFACTUAL_CACHE_VERSION = 86
+COUNTERFACTUAL_CACHE_VERSION = 87
 
 
 @dataclass(frozen=True)
@@ -204,7 +204,7 @@ class CounterfactualTrialSpec:
         tuple[tuple[float, float, float], tuple[float, float, float]], ...
     ] = ()
     sqp_loss_profile: str = "delta_q_squared_conditioning_safeguard"
-    # (delta-q squared, secondary objective, nominal-action EMA release).
+    # (delta-q squared, secondary objective, nominal-action release damping).
     sqp_loss_weights: tuple[float, float, float] = (1.0, 0.0, DEFAULT_EMA_RELEASE_LOSS_WEIGHT)
     sqp_squared_acceleration_weight: float = 0.0
     # A/B soft protection on normalized sigma. These are configuration defaults,
@@ -223,6 +223,11 @@ class CounterfactualTrialSpec:
     # Explicit legacy/reference switch. Default UI and offline selection share
     # the same nominal candidate table; selection never depends on tolerance.
     nominal_plan_selection_enabled: bool = True
+    action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
+
+    def __post_init__(self) -> None:
+        if self.action_damping_mode not in ACTION_DAMPING_MODES:
+            raise ValueError(f"Unknown action damping mode: {self.action_damping_mode!r}")
 
 
 @dataclass(frozen=True)
@@ -1125,6 +1130,7 @@ def _run_kinematic_only_trial(
     first = resolved_subtask(0).pregrasp
     first_target_rotation, first_tolerance_frame = stage_rotations(first)
     tolerance = RotationalToleranceState(
+        action_damping_mode=spec.action_damping_mode,
         target=first_target_rotation,
         frame=first_tolerance_frame,
         limits=0.5 * (initial_negative[0] + initial_positive[0]),
@@ -2137,6 +2143,7 @@ def run_counterfactual_trial(
                 initial_negative[0] + initial_positive[0]
             )
             rotational_tolerance = RotationalToleranceState(
+                action_damping_mode=spec.action_damping_mode,
                 target=resolved_tolerance.pregrasp.target_rotation,
                 frame=resolved_tolerance.pregrasp.tolerance_frame,
                 limits=pre_limits,

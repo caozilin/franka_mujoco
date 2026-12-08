@@ -32,6 +32,54 @@ from tasktol.tolerance.state import RotationalToleranceState
 MASKS = tuple(itertools.product((False, True), repeat=3))
 
 
+def test_leaky_envelope_uses_absolute_axis_actions_and_caps_before_decay():
+    state = RotationalToleranceState(
+        ranged=np.ones(3, dtype=bool),
+        frame=rotation_matrix(np.radians((0., 0., 90.))),
+    )
+    # Exercise a rotated X axis, idle noise on Y, and independent Z.
+    command = np.radians((.225, .020, 0.))
+    for i in range(120):
+        state.update_intent(state.frame @ ((-1) ** i * command), .1)
+    assert state.action_damping_activation == pytest.approx((.4465196793, 0., 0.))
+    assert state.task(0).ema_nominal_action == state.action_damping_activation[0]
+    assert state.nominal_action_ema[0] == 0.0
+
+    state.update_intent(state.frame @ np.radians((4.5, 0., 0.)), .1)
+    assert state.action_damping_activation[0] == 1.0
+    state.update_intent(state.frame @ np.radians((-4.5, 0., 0.)), .1)
+    assert state.action_damping_activation[0] == 1.0
+    state.update_intent(np.zeros(3), .1)
+    normalized = (3.0 * .85 - .20) / (3.00 - .20)
+    assert state.action_damping_activation[0] == pytest.approx(normalized**2 * (3 - 2 * normalized))
+    for _ in range(16):
+        state.update_intent(np.zeros(3), .1)
+    assert state.action_damping_activation[0] == 0.0
+
+
+def test_leaky_envelope_resets_on_phase_and_semantic_changes():
+    state = RotationalToleranceState(action_damping_mode="leaky-envelope")
+    target = np.eye(3)
+    limits = np.radians((0., 0., 30.))
+    command = np.radians((0., 0., 4.5))
+    state.configure_stage(0, target, target, limits, stage_key=("task", 0))
+    state.update_intent(command, .1)
+    state.configure_stage(0, target, target, limits, stage_key=("task", 0))
+    assert state.action_damping_activation[2] == 1.
+    state.configure_stage(0, target, target, limits, stage_key=("task", 1))
+    assert state.action_damping_activation[2] == 0.
+    state.update_intent(command, .1)
+    state.active_stage = 1
+    assert state.action_damping_activation[2] == 0.
+    state.update_intent(np.zeros(3), .1)
+    state.active_stage = 0
+    state.update_intent(np.zeros(3), .1)
+    assert state.action_damping_activation[2] == 0.
+    state.update_intent(command, .1)
+    state.reset_intent()
+    assert state.action_damping_activation[2] == 0.
+
+
 def _cycle(release, nominal, mask, frame=None):
     return release.prepare_cycle(
         nominal, np.eye(3) if frame is None else frame, np.array(mask),
@@ -131,10 +179,11 @@ def test_moving_chart_projects_strict_axes_without_resetting_stage(mask):
     np.testing.assert_array_equal(step.upper_limits, np.radians(np.array(mask) * 30.))
 
 
-def _capture_runtime(nominal, action, mode, future_actions=()):
+def _capture_runtime(nominal, action, mode, future_actions=(), *, action_damping_mode="ema"):
     frame = box_tolerance_frame(nominal)
     tolerance = RotationalToleranceState(
         frame=frame, raw_tolerance_frame=frame, ranged=np.ones(3, dtype=bool),
+        action_damping_mode=action_damping_mode,
     )
     release = RotationReleaseState()
     release.begin_stage('pre', optimized_rotation=nominal, nominal_rotation=nominal)
@@ -179,18 +228,23 @@ def test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss(mode):
 
 
 @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))
-def test_every_preview_knot_uses_post_action_axes_without_advancing_live_ema(mode):
+@pytest.mark.parametrize('action_damping_mode', ('ema', 'leaky-envelope'))
+def test_every_preview_knot_uses_post_action_axes_without_advancing_live_activation(mode, action_damping_mode):
     nominal = rotation_matrix(np.radians((80., 0., 0.)))
     current_action = np.radians((0., 4.5, 0.))
     future = tuple(np.r_[np.zeros(3), np.radians(a), -1.] for a in (
         (1., 0., 4.), (0., -3., 1.), (2., 1., -2.),
     ))
-    tolerance, captured = _capture_runtime(nominal, current_action, mode, future)
-    oracle = RotationalToleranceState(frame=box_tolerance_frame(nominal))
+    tolerance, captured = _capture_runtime(
+        nominal, current_action, mode, future, action_damping_mode=action_damping_mode,
+    )
+    oracle = RotationalToleranceState(
+        frame=box_tolerance_frame(nominal), action_damping_mode=action_damping_mode,
+    )
     tasks = captured['options']['horizon_tasks']
     steps = captured['options']['horizon_release_steps']
     targets = captured['options']['horizon_targets']
-    first_ema = None
+    first_activation = None
     for i, action in enumerate((current_action, *(a[3:6] for a in future))):
         nominal = rotation_matrix(action) @ nominal
         if mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL:
@@ -200,11 +254,11 @@ def test_every_preview_knot_uses_post_action_axes_without_advancing_live_ema(mod
         np.testing.assert_allclose(steps[i].tolerance_frame, oracle.frame, atol=1e-12)
         np.testing.assert_allclose(
             [task.ema_nominal_action for task in tasks[i][3:]],
-            oracle.nominal_action_ema, atol=1e-12,
+            oracle.action_damping_activation, atol=1e-12,
         )
         if i == 0:
-            first_ema = oracle.nominal_action_ema.copy()
-    np.testing.assert_allclose(tolerance.nominal_action_ema, first_ema, atol=1e-12)
+            first_activation = oracle.action_damping_activation
+    np.testing.assert_allclose(tolerance.action_damping_activation, first_activation, atol=1e-12)
 
 
 @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))

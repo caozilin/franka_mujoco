@@ -69,7 +69,7 @@ from .recording import TrajectoryRecorder
 from .recording import IDLE_JOINT_MOVEMENT_THRESHOLD_RAD
 from .contact_markers import GripperTableContactMarkers
 from ..simulation.preset_runtime import PRESET_SCENE_SETTLE_TIME_S, PresetSimulationBackend
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import ACTION_DAMPING_MODES, DEFAULT_ACTION_DAMPING_MODE, RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from ..tolerance.runtime import (
     advance_reference_pose,
@@ -443,6 +443,7 @@ def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
     # captured independently in the UI.
     rotational_tolerance = RotationalToleranceState(
         target=home_rotation, frame=home_rotation,
+        action_damping_mode=args.action_damping,
     )
     ipopt_time_budget = (
         1.0e6 if args.ipopt_max_time <= 0.0 else args.ipopt_max_time
@@ -1990,7 +1991,7 @@ def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
                     rotation_tasks,
                 )
                 live_nominal_action_ema = (
-                    rotational_tolerance.nominal_action_ema
+                    rotational_tolerance.action_damping_activation
                 )
                 # The release controller owns the rotational command in every
                 # phase.  A zero mask means all axes are strict for this
@@ -2430,17 +2431,21 @@ def parse_args(*, default_fixed_training: bool = False) -> argparse.Namespace:
         choices=("delta-q-squared-ema-release",),
         default="delta-q-squared-ema-release",
         help=(
-            "Maintained single-step loss: Δq² + EMA release."
+            "Maintained single-step loss: Δq² + release damping."
         ),
     )
     parser.add_argument("--sqp-motion-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-weight", type=float, default=1.0)
     parser.add_argument("--sqp-sigma-min-length-scale", type=float, default=1.0, choices=(1.0,), help="Deprecated compatibility option; sigma_min uses fixed velocity-capability normalization")
     parser.add_argument(
+        "--action-damping", choices=ACTION_DAMPING_MODES, default=DEFAULT_ACTION_DAMPING_MODE,
+        help="nominal-action activation for incremental rotation release (default: %(default)s)",
+    )
+    parser.add_argument(
         "--sqp-ema-release-loss-weight", type=float, default=DEFAULT_EMA_RELEASE_LOSS_WEIGHT,
         help=(
             "Weight of the per-axis current-cycle extra-release cost scaled "
-            "by nominal-action EMA; zero disables it."
+            "by the selected nominal-action activation; zero disables it."
         ),
     )
     args = parser.parse_args()

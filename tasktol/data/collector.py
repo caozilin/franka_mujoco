@@ -66,7 +66,7 @@ from ..tasks.planning.perturbations import fixed_training_profile_revision
 from ..tolerance.runtime import advance_reference_pose, rebase_rotation_subtask, solve_stage_relative_target
 from ..tolerance.context import resolve_planned_subtask_tolerances
 from ..tolerance.release_state import RotationReleaseState
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import ACTION_DAMPING_MODES, DEFAULT_ACTION_DAMPING_MODE, RotationalToleranceState
 from ..tolerance.metrics import StageRotationReleaseRecorder
 from ..tasks.phases import ManipulationPhase
 from ..simulation.loader import load_scene_model
@@ -200,8 +200,11 @@ class CollectionConfig:
     custom_layout_path: Path | None = None
     fixed_training: bool = False
     solver_fk_actions: bool = False
+    action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
 
     def __post_init__(self) -> None:
+        if self.action_damping_mode not in ACTION_DAMPING_MODES:
+            raise ValueError(f"Unknown action damping mode: {self.action_damping_mode!r}")
         get_robot_spec(self.robot_uid)
         if self.solver_fk_actions and self.subtask_rotation_tolerance_rad is None:
             raise ValueError("Solver FK actions require the tolerance controller")
@@ -666,6 +669,8 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
                 "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid)}
                if config.fixed_training else {}),
             "maximum_frames_per_episode": config.maximum_frames,
+            **({"action_damping_mode": config.action_damping_mode}
+               if config.subtask_rotation_tolerance_rad is not None else {}),
             "minimum_object_clearance_m": config.object_clearance_m,
             "nominal_seed": -1 if config.sequential_seed_start is None else None,
             "random_seed_type": ("unique unsigned 32-bit integer"
@@ -982,7 +987,8 @@ def _collect_episode(
         tolerance = RotationalToleranceState(target=first.target_rotation,
             frame=first.tolerance_frame,
             negative_limits=np.asarray(tolerance_caps[0][0])[0::2],
-            positive_limits=np.asarray(tolerance_caps[0][0])[1::2])
+            positive_limits=np.asarray(tolerance_caps[0][0])[1::2],
+            action_damping_mode=config.action_damping_mode)
         release_state = RotationReleaseState(rotation_for_joint=lambda q:
             ik.kinematics.evaluate(q, include_manipulability=False,
                                   include_link_points=False).rotation)
@@ -1341,6 +1347,7 @@ def _collect_episode(
     if tolerance is not None:
         payload['episode']['tolerance_execution'] = dict(enabled=True,
             tolerance_frame_mode='realtime_nominal',
+            action_damping_mode=tolerance.action_damping_mode,
             subtask_rotation_tolerance_rad=tolerance_caps,
             state='actual pre-action physics observation', action='preset nominal Cartesian increment before tolerance solve',
             successor_planning='live accepted released orientation at every semantic boundary',
@@ -1462,6 +1469,8 @@ def collect_batch(
             raise RuntimeError("Append target has no task_metadata.json")
         if task_metadata_path.exists():
             existing_metadata = json.loads(task_metadata_path.read_text(encoding="utf-8"))
+            if config.subtask_rotation_tolerance_rad is not None:
+                existing_metadata["collection"].setdefault("action_damping_mode", "ema")
             if existing_metadata != metadata:
                 raise ValueError("Append configuration differs from task_metadata.json")
     _atomic_write_json(task_metadata_path, metadata)

@@ -94,6 +94,8 @@ def _atomic_json(path: Path, value):
 
 def _config_from_dict(value):
     value = dict(value)
+    # Old managed plans omitted the damping mode and used EMA.
+    value.setdefault("action_damping_mode", "ema")
     for key in ("dataset_root", "output_root", "reachability_map_dir"):
         if value.get(key) is not None:
             value[key] = Path(value[key])
@@ -170,6 +172,9 @@ def build_parallel_plan(config: OpenPIBenchmarkConfig, parallel: ParallelBenchma
                     workspace_boundary=parallel.series == "workspace_boundary",
                 )
                 options = _jsonable(asdict(condition))
+                if condition.action_damping_mode == "ema":
+                    # Keep existing default-EMA plans resumable.
+                    options.pop("action_damping_mode")
                 # Runtime resources do not affect immutable experimental identity.
                 for key in ("host", "port", "api_key", "output_root", "run_name", "model_name"):
                     options.pop(key, None)

@@ -205,12 +205,13 @@ def solve_stage_relative_target(
         # Constraint installation, objective metadata, and the returned mask
         # must all describe the same final box, including temporarily relaxed
         # axes whose newest prediction was exactly zero.
+        activation = tolerance.action_damping_activation
         rotation_tasks = tuple(
             replace(
                 rotation_tasks[axis], kind=TaskKind.FLAT_RANGE,
                 lower=float(release_step.effective_lower_limits[axis]),
                 upper=float(release_step.effective_upper_limits[axis]),
-                ema_nominal_action=float(tolerance.nominal_action_ema[axis]),
+                ema_nominal_action=float(activation[axis]),
             ) if release_mask[axis] else AxisTask(TaskKind.SPECIFIC, goal=0.)
             for axis in range(3)
         )

@@ -18,6 +18,8 @@ import time
 
 import numpy as np
 
+from ..tolerance.state import ACTION_DAMPING_MODES, DEFAULT_ACTION_DAMPING_MODE
+
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -37,6 +39,7 @@ def run_replay(
     reference_mode="source_goals",
     initialization_mode="source_context",
     reference_actions_path: Path | None = None,
+    action_damping_mode=DEFAULT_ACTION_DAMPING_MODE,
 ):
     output.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("MUJOCO_GL", "egl")
@@ -111,6 +114,7 @@ def run_replay(
         hold_steps=hold_steps,
         kp=kp,
         joint_control_mode=joint_control_mode,
+        action_damping_mode=action_damping_mode,
     )
     source_root = Path(__file__).resolve().parents[2]
     report["implementation_sha256"] = {
@@ -124,6 +128,7 @@ def run_replay(
             source_root / "tasktol/control/ipopt/controller.py",
             source_root / "tasktol/control/task_space/kinematics.py",
             source_root / "tasktol/tolerance/runtime.py",
+            source_root / "tasktol/tolerance/state.py",
             source_root / "tasktol/benchmark/libero_replay_state.py",
         ]
     }
@@ -157,7 +162,9 @@ def run_replay(
             report["initialization"] = dict(mode="snapshot_only", reset_rng_matches_source=False)
         else:
             raise ValueError("Unknown initialization mode")
-        session = LiberoTaskTolSession(env, kp=kp, joint_control_mode=joint_control_mode)
+        session = LiberoTaskTolSession(
+            env, kp=kp, joint_control_mode=joint_control_mode, action_damping_mode=action_damping_mode,
+        )
         relabelled = None
         if reference_mode == "relabelled_actions":
             from .libero_reference_actions import load_reference_actions, verify_reference_anchor
@@ -351,6 +358,8 @@ def main():
     parser.add_argument("--initialization-mode", choices=("source_context", "snapshot_only"), default="source_context")
     parser.add_argument("--hold-steps", type=int, default=0)
     parser.add_argument("--tolerance-deg", type=float, default=None)
+    parser.add_argument("--action-damping", dest="action_damping_mode", choices=ACTION_DAMPING_MODES,
+                        default=DEFAULT_ACTION_DAMPING_MODE)
     args = parser.parse_args()
     if args.tolerance_deg is not None and not 0 <= args.tolerance_deg <= 30:
         parser.error("diagnostic tolerance must be between 0 and 30 degrees")

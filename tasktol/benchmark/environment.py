@@ -96,6 +96,8 @@ from ..tolerance.prediction import (
     ground_truth_tolerance_bounds_rad,
 )
 from ..tolerance.state import (
+    ACTION_DAMPING_MODES,
+    DEFAULT_ACTION_DAMPING_MODE,
     ORIENTATION_REFERENCE_STAGE_RELATIVE,
     RotationalToleranceState,
 )
@@ -190,8 +192,11 @@ class BenchmarkEnvironmentConfig:
     so3_preprocessor: SO3PreprocessorSettings | None = None
     tolerance_prediction_ema_alpha: float = 0.25
     evaluator_factory: Callable[[mujoco.MjModel, mujoco.MjData], Any] | None = None
+    action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
 
     def __post_init__(self) -> None:
+        if self.action_damping_mode not in ACTION_DAMPING_MODES:
+            raise ValueError(f"Unknown action damping mode: {self.action_damping_mode!r}")
         if not 0.0 < self.tolerance_prediction_ema_alpha <= 1.0:
             raise ValueError('Tolerance prediction EMA alpha must be in (0, 1]')
         if self.so3_preprocessor is not None:
@@ -516,6 +521,7 @@ class MuJoCoVLABenchmarkEnvironment:
         ):
             self._rotational_tolerance = RotationalToleranceState(
                 tolerance_prediction_ema_alpha=self.config.tolerance_prediction_ema_alpha,
+                action_damping_mode=self.config.action_damping_mode,
             )
         self.target = TargetPose(position.copy(), rotation.copy())
         self._instantaneous_rotation_target = rotation.copy()
@@ -1043,6 +1049,8 @@ class MuJoCoVLABenchmarkEnvironment:
             "release_axes": np.asarray(release_mask, dtype=bool).tolist(),
             "intent_preference": state.intent_preference.tolist(),
             "nominal_action_ema": state.nominal_action_ema.tolist(),
+            "action_damping_mode": state.action_damping_mode,
+            "action_damping_activation": state.action_damping_activation.tolist(),
         }
 
     def _make_observation(self) -> dict[str, Any]:
@@ -1462,6 +1470,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 "optimizer_backend": "ipopt",
                 "tolerance_mode": self.config.tolerance_mode,
                 "tolerance_prediction_ema_alpha": self.config.tolerance_prediction_ema_alpha,
+                "action_damping_mode": self.config.action_damping_mode,
                 "so3_preprocessor": (
                     None if self.config.so3_preprocessor is None
                     else asdict(self.config.so3_preprocessor)

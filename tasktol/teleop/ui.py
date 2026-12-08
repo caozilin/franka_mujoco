@@ -159,7 +159,7 @@ class KeyboardPanel:
         ("actual_1khz", "Raw actual 1 kHz", "#ec7063"),
     )
     LOSS_CHOICES = {
-        "Δq² + EMA release": "delta_q_squared_ema_release",
+        "Δq² + release damping": "delta_q_squared_ema_release",
     }
     TOLERANCE_FRAME_MODE_LABELS = {
         "Stage-end frame": TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
@@ -731,7 +731,7 @@ class KeyboardPanel:
         ]
         self._sqp_loss_weight_entries = []
         for label, variable in zip(
-            ("Δq²", "EMA release"),
+            ("Δq²", "Release damping"),
             self._sqp_loss_weight_vars,
             strict=True,
         ):
@@ -750,7 +750,7 @@ class KeyboardPanel:
         self._update_loss_profile_widget_state()
         self._nominal_action_ema = np.full(3, np.nan)
         self._ema_release_state = tk.StringVar(
-            value="EMA  Rx --  Ry --  Rz --",
+            value="Damping  Rx --  Ry --  Rz --",
         )
         tk.Label(
             loss_weights_row,
@@ -1840,7 +1840,7 @@ class KeyboardPanel:
             dtype=float,
         )
         if live_ema.shape != (3,):
-            raise ValueError("EMA display requires Rx/Ry/Rz values.")
+            raise ValueError("Damping display requires Rx/Ry/Rz values.")
         self._nominal_action_ema = live_ema.copy()
         ema_fields = "  ".join(
             f"{axis} {value:.3f}" if np.isfinite(value) else f"{axis} --"
@@ -1848,7 +1848,7 @@ class KeyboardPanel:
                 ("Rx", "Ry", "Rz"), live_ema, strict=True,
             )
         )
-        self._ema_release_state.set(f"EMA  {ema_fields}")
+        self._ema_release_state.set(f"Damping  {ema_fields}")
         self._telemetry_rotvec_rad = continuous_rotation_vector(rotation, self._telemetry_rotvec_rad)
         rotvec_deg = np.degrees(self._telemetry_rotvec_rad)
         joint_fields = [f"q{i + 1}: {value:+7.2f} deg" for i, value in enumerate(q_deg)]

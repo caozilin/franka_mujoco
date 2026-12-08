@@ -18,17 +18,20 @@ from tasktol.tolerance.so3_preprocessor import SO3PreprocessorSettings
 
 
 @pytest.mark.parametrize('correction', ['ema', 'ema-tsr'])
-def test_cli_routes_tolerance_settings_to_production_runner(monkeypatch, correction):
+@pytest.mark.parametrize('mode_args, expected_mode', [((), 'leaky-envelope'), (('--action-damping', 'ema'), 'ema')])
+def test_cli_routes_tolerance_settings_to_production_runner(monkeypatch, correction, mode_args, expected_mode):
     monkeypatch.setattr(sys, 'argv', [
         'benchmark_openpi.py', 'geometry_plate_box_upright', '1',
         '--tolerance', 'policy', '--tolerance-correction', correction,
         '--tolerance-ema-alpha', '0.4', '--tsr-max-step-deg', '6',
+        *mode_args,
     ])
     configs = []
     monkeypatch.setattr(benchmark_openpi, 'run_openpi_benchmark', configs.append)
     benchmark_openpi.main()
     config, = configs
     assert config.tolerance_prediction_ema_alpha == .4
+    assert config.action_damping_mode == expected_mode
     if correction == 'ema':
         assert config.so3_preprocessor is None
     else:

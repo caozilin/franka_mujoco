@@ -186,6 +186,19 @@ def test_one_to_seven_cards_do_not_change_episode_plan(tmp_path, gpus):
     ]
 
 
+def test_action_damping_mode_is_part_of_managed_plan_identity(tmp_path):
+    from tasktol.benchmark.openpi_parallel import _config_from_dict
+
+    config = benchmark(tmp_path)
+    options = ParallelBenchmarkConfig(services())
+    original = build_parallel_plan(replace(config, action_damping_mode="ema"), options)
+    envelope = build_parallel_plan(config, options)
+    assert original["fingerprint"] != envelope["fingerprint"]
+    assert "action_damping_mode" not in original["jobs"][0]["config"]
+    assert _config_from_dict(original["jobs"][0]["config"]).action_damping_mode == "ema"
+    assert _config_from_dict(envelope["jobs"][0]["config"]).action_damping_mode == "leaky-envelope"
+
+
 @pytest.mark.parametrize("gpus", [(), tuple(range(8)), (0, 0), (-1,), (1.5,)])
 def test_invalid_gpu_selection(gpus):
     with pytest.raises(ValueError):

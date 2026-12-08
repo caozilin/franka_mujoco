@@ -40,7 +40,7 @@ def _load_trials(path: Path) -> list[dict[str, Any]]:
 
 
 def _spec(payload: dict[str, Any]) -> CounterfactualTrialSpec:
-    return CounterfactualTrialSpec(**payload["spec"])
+    return CounterfactualTrialSpec(**{"action_damping_mode": "ema", **payload["spec"]})
 
 
 def _vector(spec: CounterfactualTrialSpec) -> np.ndarray:
@@ -443,7 +443,7 @@ def select_replay_cases(
                         category="sqp_rollout",
                         label="full_task_bilateral_sqp",
                         expected_success=expected_success,
-                        spec=CounterfactualTrialSpec(**selected["spec"]),
+                        spec=_spec(selected),
                         source="sqp_rollout_panel",
                     ))
         return cases, unavailable
@@ -489,7 +489,7 @@ def select_replay_cases(
                         category="hybrid_joint",
                         label=label.replace(" ", "_"),
                         expected_success=expected_success,
-                        spec=CounterfactualTrialSpec(**selected["spec"]),
+                        spec=_spec(selected),
                         source="hybrid_validation_panel",
                     ))
         return cases, unavailable

@@ -23,6 +23,7 @@ from tasktol.tolerance.oracle import (
 )
 from tasktol.simulation.robots import ROBOT_CHOICES
 from tasktol.tolerance.so3_preprocessor import SO3PreprocessorSettings
+from tasktol.tolerance.state import ACTION_DAMPING_MODES, DEFAULT_ACTION_DAMPING_MODE
 
 
 TOLERANCE_CLI_MODES = {
@@ -155,6 +156,10 @@ def parse_args() -> argparse.Namespace:
         help="stage-local tolerance EMA coefficient in (0,1]; 1 disables averaging",
     )
     parser.add_argument(
+        "--action-damping", choices=ACTION_DAMPING_MODES, default=DEFAULT_ACTION_DAMPING_MODE,
+        help="nominal-action activation for incremental rotation release (default: %(default)s)",
+    )
+    parser.add_argument(
         "--tolerance-correction", choices=("ema", "ema-tsr"), default="ema",
         help="EMA alone (default), or EMA followed by the shared TSR scalar correction",
     )
@@ -280,6 +285,7 @@ def main() -> None:
             next((v for v in args.tolerances if v != 'off'), 'off') if args.managed else args.tolerance
         ],
         tolerance_prediction_ema_alpha=args.tolerance_ema_alpha,
+        action_damping_mode=args.action_damping,
         so3_preprocessor=(
             SO3PreprocessorSettings(
                 recovery_strategy="tsr_scalar",

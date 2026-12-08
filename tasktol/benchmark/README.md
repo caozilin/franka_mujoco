@@ -54,6 +54,18 @@ Pre/Post rather than bypassing the EMA. Grasp/Release remain strict. The
 gravity-aligned tolerance frame is constructed from the current integrated
 nominal orientation without frame smoothing.
 
+The clipped leaky integrator (`--action-damping leaky-envelope`) is the default
+in the UI, OpenPI benchmark, LIBERO client and replay, counterfactual searches,
+and tolerance collection. Select `--action-damping ema` in the UI or benchmark
+CLIs to reproduce legacy activation. This option
+is independent of the tolerance-bound EMA. At 10 Hz, the envelope uses decay
+0.85, clips the per-axis accumulated magnitude at 3.00 degrees, and maps
+the interval from 0.20 to 3.00 degrees to [0, 1] via cubic smoothstep.
+The envelope resets on episode, phase, and semantic subtask boundaries.
+Both modes multiply the same incremental release cost and use the same
+maximum weight. The rollout records the selected mode and each axis's
+activation as `action_damping_mode` and `action_damping_activation`.
+
 To follow EMA with the existing motion generator's TSR scalar correction,
 add `--tolerance-correction ema-tsr`. Both modes use the shared
 `solve_stage_relative_target` and `PresetSimulationBackend`. TSR uses the

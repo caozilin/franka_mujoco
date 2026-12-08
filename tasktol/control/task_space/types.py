@@ -35,10 +35,9 @@ class AxisTask:
     # Every optimizer combines it with ``preference_weight`` (the filtered
     # memory) so a newly-started VLA command is never delayed by the filter.
     instantaneous_activity: float = 0.0
-    # Stage-local EMA magnitude of the most recent nominal rotational action.
-    # This is normalized to [0, 1] by RotationalToleranceState and scales the
-    # optional loss on this cycle's additional tolerance release. It is
-    # independent from the filtered intent preference above.
+    # Stage-local nominal-action damping activation, normalized to [0, 1].
+    # The historical EMA field also carries leaky-envelope activation.
+    # It only scales this cycle's incremental tolerance-release loss.
     ema_nominal_action: float = 0.0
     # Optional absolute pose-error bounds shared by every optimizer backend.
     absolute_lower: float | None = None

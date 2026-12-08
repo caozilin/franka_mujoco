@@ -40,6 +40,11 @@ _CONFIDENCE_RELEASE_S = 0.80
 _ACTIVITY_LOW = 0.05 * _NOMINAL_ACTION_STEP_RAD
 _ACTIVITY_HIGH = 0.35 * _NOMINAL_ACTION_STEP_RAD
 _INSTANT_PREFERENCE_FLOOR = 0.15
+ACTION_DAMPING_MODES = ("ema", "leaky-envelope")
+DEFAULT_ACTION_DAMPING_MODE = "leaky-envelope"
+_ENVELOPE_DECAY = 0.85
+_ENVELOPE_LOW_RAD = np.radians(0.20)
+_ENVELOPE_HIGH_RAD = np.radians(3.00)
 
 
 ORIENTATION_REFERENCE_STAGE_RELATIVE = "stage_relative_release"
@@ -50,7 +55,7 @@ ORIENTATION_REFERENCE_MODES = frozenset((
 
 @dataclass
 class RotationalToleranceState:
-    """Per-cycle rotational tolerance descriptor with stage-local EMA."""
+    """Per-cycle rotational tolerance descriptor and stage-local action history."""
 
     limits: np.ndarray = field(default_factory=lambda: DEFAULT_ROTATION_TOLERANCE_RAD.copy())
     negative_limits: np.ndarray | None = None
@@ -63,11 +68,14 @@ class RotationalToleranceState:
     raw_positive_limits: np.ndarray = field(init=False)
     tolerance_prediction_ema_alpha: float = 0.25
     active_stage: int = 0
+    action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
     _intent_signed: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_magnitude: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_confidence: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _instant_activity: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _instant_action: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
+    _action_envelope: np.ndarray = field(default_factory=lambda: np.zeros(3), init=False, repr=False)
+    _action_envelope_stage: int | None = field(default=None, init=False, repr=False)
     _frame_ema: ToleranceFrameEMA = field(init=False, repr=False)
     _limits_ema: ToleranceLimitsEMA = field(init=False, repr=False)
     _descriptor_stage_key: Hashable | None = field(
@@ -76,6 +84,8 @@ class RotationalToleranceState:
     _signed_limits_are_custom: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.action_damping_mode not in ACTION_DAMPING_MODES:
+            raise ValueError(f"Unknown action damping mode: {self.action_damping_mode!r}")
         self.limits = np.asarray(self.limits, dtype=float).copy()
         self._signed_limits_are_custom = bool(
             self.negative_limits is not None or self.positive_limits is not None
@@ -197,6 +207,7 @@ class RotationalToleranceState:
         stage_changed = key != self._descriptor_stage_key
         self._descriptor_stage_key = key
         if stage_changed:
+            self._action_envelope.fill(0.0)
             self._intent_signed[stage] = 0.0
             self._intent_magnitude[stage] = 0.0
             self._intent_confidence[stage] = 0.0
@@ -280,7 +291,20 @@ class RotationalToleranceState:
             _ACTIVITY_HIGH,
         ).copy()
 
+    @property
+    def action_damping_activation(self) -> np.ndarray:
+        """Normalized per-axis multiplier of the incremental release loss."""
+        if self.action_damping_mode == "ema":
+            return self.nominal_action_ema
+        if self._action_envelope_stage != self.active_stage:
+            return np.zeros(3)
+        return self._smoothstep(
+            self._action_envelope, _ENVELOPE_LOW_RAD, _ENVELOPE_HIGH_RAD,
+        )
+
     def reset_intent(self) -> None:
+        self._action_envelope.fill(0.0)
+        self._action_envelope_stage = None
         self._intent_signed.fill(0.0)
         self._intent_magnitude.fill(0.0)
         self._intent_confidence.fill(0.0)
@@ -309,6 +333,17 @@ class RotationalToleranceState:
         if action.shape != (3,) or dt <= 0.0:
             raise ValueError("Rotation intent requires a 3-vector and positive dt.")
         action_tolerance = self.frame.T @ action
+        if self.action_damping_mode == "leaky-envelope":
+            if self._action_envelope_stage != self.active_stage:
+                self._action_envelope.fill(0.0)
+                self._action_envelope_stage = self.active_stage
+            # Each executed action supplies one increment. The decay and
+            # thresholds are calibrated for the standard 10 Hz command rate.
+            np.minimum(
+                _ENVELOPE_DECAY * self._action_envelope + np.abs(action_tolerance),
+                _ENVELOPE_HIGH_RAD,
+                out=self._action_envelope,
+            )
 
         signal_alpha = 1.0 - np.exp(-dt / _SIGNAL_TIME_CONSTANT_S)
         for stage in range(ROTATION_STAGE_COUNT):
@@ -369,7 +404,7 @@ class RotationalToleranceState:
                 preference_goal=0.0,
                 preference_weight=preference_weight,
                 instantaneous_activity=instantaneous_activity,
-                ema_nominal_action=float(self.nominal_action_ema[axis]),
+                ema_nominal_action=float(self.action_damping_activation[axis]),
             )
         return AxisTask(TaskKind.SPECIFIC, goal=0.0)
 

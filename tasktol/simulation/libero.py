@@ -16,7 +16,7 @@ from ..control.pose import TargetPose
 from ..control.task_space.objective import ObjectiveSettings
 from ..geometry import rotation_vector
 from ..tolerance.runtime import advance_reference_pose, solve_stage_relative_target, rebase_rotation_subtask
-from ..tolerance.state import RotationalToleranceState
+from ..tolerance.state import DEFAULT_ACTION_DAMPING_MODE, RotationalToleranceState
 from ..tolerance.release_state import RotationReleaseState
 from .robot import RobotHandles, ee_pose, find_handles
 from .robots import PANDA
@@ -54,7 +54,9 @@ class LiberoTaskTolSession:
     followed by -1=open/+1=close. They are not normalized OSC commands.
     """
 
-    def __init__(self, env, *, kp=None, solver_settings=None, joint_control_mode="native"):
+    def __init__(self, env, *, kp=None, solver_settings=None, joint_control_mode="native",
+                 action_damping_mode=DEFAULT_ACTION_DAMPING_MODE):
+        self.tolerance = RotationalToleranceState(action_damping_mode=action_damping_mode)
         if joint_control_mode not in ("native", "osc_inertia_matched", "osc_task_joint_null"):
             raise ValueError("Unknown joint control mode")
         self.joint_control_mode = joint_control_mode
@@ -101,7 +103,6 @@ class LiberoTaskTolSession:
         position, rotation = ee_pose(self.data, self.handles)
         self.target = TargetPose(position.copy(), rotation.copy())
         self.frame_index = 0
-        self.tolerance = RotationalToleranceState()
         self.release = RotationReleaseState(
             rotation_for_joint=lambda q: self.ik.kinematics.evaluate(
                 q, include_manipulability=False, include_link_points=False

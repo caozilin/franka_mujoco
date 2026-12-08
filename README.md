@@ -35,7 +35,7 @@ motion cannot tilt tool Y out of the horizontal plane.
 Every mixed-mask constraint is evaluated in one chart about
 `R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`. Each action first advances the
 nominal pose; that pose determines the current frozen tolerance frame. The
-action is then sampled for its per-axis EMA in these same axes used by the
+action is then sampled per axis for damping activation in the same axes used by the
 constraints and incremental-release loss. A Specific coordinate equals zero.
 A tolerant coordinate stays inside
 the EMA-filtered directional box. Rotation of the tolerance frame never
@@ -66,9 +66,11 @@ The main UI uses the maintained single-step IPOPT controller with the current
 stage-relative rotation-release reference. It directly optimizes joint angles
 under hard Cartesian, tolerance, and joint-limit constraints. Its active
 secondary objective has exactly two tunable weights: `Δq²` (joint motion) and
-`EMA release` (default `10`), which scales the ordinary squared L2 loss
+`Release damping` (default `10`), which scales the ordinary squared L2 loss
 `sum_i e_i * r_i²` on that frame's extra tolerance release, with `r_i` in
-radians and `e_i` the existing nominal-action EMA signal. There is no Groove
+radians and `e_i` the normalized nominal-action activation. The default
+is a clipped leaky integrator. Launch with
+`uv run python main.py --action-damping ema` to reproduce the previous activation. There is no Groove
 transform, factor of 60, or factor of 1/2 in this term. Acceleration and jerk
 are evaluation metrics only, not optimization losses. The whole-stage
 Block optimizer is available for presets via `--preset-horizon 10`: one solve
@@ -91,7 +93,7 @@ installation is unavailable.
 Optimizer FK scratch queries use MuJoCo's minimal `mj_kinematics` +
 `mj_comPos` pipeline, with private reusable Jacobian buffers. Published
 conditioning diagnostics reuse one metric evaluation. These changes preserve
-the objective (including EMA release), constraints, and solver settings;
+the objective (including release damping), constraints, and solver settings;
 physics and contact evaluation continue through the shared execution backend.
 The [single-step optimization validation](experiment_records/2026-10-24_ipopt_single_step_optimization/results_zh.md)
 records numerical checks and paired training-task closed-loop rollouts with

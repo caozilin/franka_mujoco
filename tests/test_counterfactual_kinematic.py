@@ -23,14 +23,18 @@ from tasktol.simulation.layouts import capture_custom_layout, save_custom_layout
 from tasktol.simulation.scenes import SceneManager
 
 
-def test_kinematic_counterfactual_has_no_task_interaction() -> None:
+@pytest.mark.parametrize("action_damping_mode", ("ema", "leaky-envelope"))
+def test_kinematic_counterfactual_has_no_task_interaction(action_damping_mode) -> None:
+    observed_modes = []
     result = run_counterfactual_trial(CounterfactualTrialSpec(
         scene="Geometry Plate - Upright Box",
         task="Blue block -> plate",
         execution_mode="kinematic",
         angle_deg=0,
         maximum_frames=8,
-    ))
+        action_damping_mode=action_damping_mode,
+    ), kinematic_step_observer=lambda context: observed_modes.append(context.tolerance.action_damping_mode))
+    assert observed_modes == [action_damping_mode] * 8
     assert result.success
     assert result.evaluation["backend"] == "kinematic_collision_checked"
     assert result.evaluation["physics_steps"] == 0

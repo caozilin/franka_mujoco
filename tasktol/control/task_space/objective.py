@@ -74,7 +74,7 @@ class ObjectiveSettings:
     release_loss_gain: float = 0.95
     release_loss_power: float = 2.0
     # Squared L2 cost on this cycle's extra tolerance release in radians,
-    # scaled by the recent nominal-action EMA per axis. Zero disables it.
+    # scaled by the selected nominal-action activation per axis. Zero disables it.
     ema_release_loss_weight: float = 0.0
     # Optional SVD extension; legacy presets remain unchanged.
     sigma_min_weight: float = 0.0
@@ -365,9 +365,9 @@ class TaskObjective:
         value: float,
         task: AxisTask,
     ) -> tuple[float, float]:
-        """Return EMA-weighted squared release and its scalar derivative."""
-        ema = float(np.clip(task.ema_nominal_action, 0.0, 1.0))
-        return ema * value * value, 2.0 * ema * value
+        """Return action-weighted squared release and its scalar derivative."""
+        activation = float(np.clip(task.ema_nominal_action, 0.0, 1.0))
+        return activation * value * value, 2.0 * activation * value
 
     def _uses_dynamic_tolerance_penalty(
         self,

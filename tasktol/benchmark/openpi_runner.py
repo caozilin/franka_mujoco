@@ -32,7 +32,11 @@ from ..tolerance.oracle import (
     TOLERANCE_MODE_OFF,
     TOLERANCE_MODE_POLICY_PREDICTED,
 )
-from ..tolerance.state import ORIENTATION_REFERENCE_STAGE_RELATIVE
+from ..tolerance.state import (
+    ACTION_DAMPING_MODES,
+    DEFAULT_ACTION_DAMPING_MODE,
+    ORIENTATION_REFERENCE_STAGE_RELATIVE,
+)
 from ..tolerance.so3_preprocessor import SO3PreprocessorSettings
 from ..simulation.robots import get_robot_spec
 from ..reachability.layout import (
@@ -124,8 +128,11 @@ class OpenPIBenchmarkConfig:
     workspace_boundary_distance_max: float = WORKSPACE_BOUNDARY_DISTANCE_MAX
     run_name: str | None = None
     model_name: str | None = None
+    action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
 
     def __post_init__(self) -> None:
+        if self.action_damping_mode not in ACTION_DAMPING_MODES:
+            raise ValueError(f"Unknown action damping mode: {self.action_damping_mode!r}")
         if not 0.0 < self.tolerance_prediction_ema_alpha <= 1.0:
             raise ValueError('Tolerance prediction EMA alpha must be in (0, 1]')
         if self.so3_preprocessor is not None and self.tolerance_mode == TOLERANCE_MODE_OFF:
@@ -184,6 +191,7 @@ def _tolerance_processing(config: OpenPIBenchmarkConfig) -> dict[str, Any]:
     return {
         "ema_alpha": config.tolerance_prediction_ema_alpha,
         "ema_reset": "episode_and_subtask_phase",
+        "action_damping_mode": config.action_damping_mode,
         "so3_preprocessor": (
             None if config.so3_preprocessor is None else asdict(config.so3_preprocessor)
         ),
@@ -474,6 +482,7 @@ def run_openpi_episode(
         height=task.height,
         tolerance_mode=config.tolerance_mode,
         tolerance_prediction_ema_alpha=config.tolerance_prediction_ema_alpha,
+        action_damping_mode=config.action_damping_mode,
         so3_preprocessor=config.so3_preprocessor,
         dataset_task_id=task.directory.name,
         scene_variant_index=config.scene_variant_index,
