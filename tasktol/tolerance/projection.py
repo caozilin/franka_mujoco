@@ -7,6 +7,8 @@ import numpy as np
 from ..geometry import (
     rotation_from_tolerance_coordinates,
     rotation_tolerance_coordinates,
+    stage_tolerance_coordinates,
+    stage_tolerance_rotation,
 )
 
 
@@ -15,6 +17,9 @@ def constraint_consistent_release_loss_reference(
     carried_rotation: np.ndarray,
     tolerance_frame: np.ndarray,
     ranged_axes: np.ndarray,
+    *,
+    phase: object | None = None,
+    beta_rad: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Project a physical carry pose only to define incremental-loss zero.
 
@@ -34,14 +39,20 @@ def constraint_consistent_release_loss_reference(
     ):
         raise ValueError("Invalid release-loss projection state")
 
-    carried_coordinates = rotation_tolerance_coordinates(
-        carried, reference, frame,
-    )
+    if phase is None:
+        carried_coordinates = rotation_tolerance_coordinates(carried, reference, frame)
+    else:
+        carried_coordinates = stage_tolerance_coordinates(
+            carried, reference, frame, phase=phase, beta_rad=beta_rad,
+        )
     projected_coordinates = np.zeros(3, dtype=float)
     projected_coordinates[ranged] = carried_coordinates[ranged]
 
-    projected = rotation_from_tolerance_coordinates(
-        reference, frame, projected_coordinates,
+    projected = (
+        rotation_from_tolerance_coordinates(reference, frame, projected_coordinates)
+        if phase is None else stage_tolerance_rotation(
+            reference, frame, projected_coordinates, phase=phase, beta_rad=beta_rad,
+        )
     )
     return projected, projected_coordinates.copy()
 

@@ -31,6 +31,7 @@ from ..task_space.types import (
 )
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
+    stage_tolerance_coordinate_jacobian,
 )
 from ...simulation.robot import RobotHandles
 from ...tolerance.release_state import (
@@ -152,7 +153,10 @@ def rotation_release_error_and_jacobian(
     reference = step.stage_reference_rotation()
     angular_world = state.rotation @ state.jacobian[3:]
     error = step.stage_relative_coordinates(state.rotation)
-    jacobian = nominal_rotation_coordinate_jacobian(
+    jacobian = stage_tolerance_coordinate_jacobian(
+        state.rotation, reference, step.tolerance_frame, angular_world,
+        phase=step.phase, beta_rad=step.beta_rad,
+    ) if step.phase is not None else nominal_rotation_coordinate_jacobian(
         state.rotation, reference, angular_world, step.tolerance_frame,
     )
     return error, jacobian

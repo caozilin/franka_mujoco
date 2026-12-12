@@ -7,99 +7,20 @@ import math
 import mujoco
 import numpy as np
 
-from ...config import TELEOP_DT, WHITEBOARD_POINTS_PER_STROKE, WHITEBOARD_STROKES
+from ...config import WHITEBOARD_POINTS_PER_STROKE, WHITEBOARD_STROKES
 from ...geometry import axis_angle_matrix, rotation_vector
 from ...simulation.robot import RobotHandles
-from ..evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
 from .pick_place import (
     append_blended_motion, append_dwell, gripper_close_dwell_ticks,
     gripper_preclose_dwell_ticks, gripper_vertical_envelope,
 )
-from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskAction, TaskFrame
+from .types import PREGRASP_CLEARANCE_M, MotionLimits, TaskFrame
 
 WIPE_COMPRESSION_DEPTH_M = 0.002
 WIPE_COMPRESSION_JITTER_M = 0.0
 WIPE_LINEAR_SPEED_M_S = 0.045
 WIPE_PRESS_PHASE = "Press cloth onto whiteboard"
 WIPE_PHASE = "Wipe whiteboard"
-WIPE_LOWERING_PHASE = "Wipe whiteboard while lowering"
-WIPE_RETURN_PHASE = "Return to erase remaining marks"
-_WIPE_CORRECTION_DELAY = 2
-_WIPE_DESCENT_PER_TICK_M = 0.020 * TELEOP_DT
-_WIPE_MAX_EXTRA_DESCENT_M = 0.010
-
-
-class WhiteboardWipeFeedback:
-    """Adjust the nominal swipe using ink observations from the shared evaluator."""
-
-    def __init__(
-        self, evaluator: WipeWhiteboardEvaluator, actions: list[TaskAction],
-        hover_m: float,
-    ) -> None:
-        self.evaluator = evaluator
-        press = [i for i, action in enumerate(actions) if action.phase == WIPE_PRESS_PHASE]
-        self.press_start = press[0]
-        # Retiming can put recovery frames in the middle of the press.
-        self.press_end = press[-1]
-        self.swipe = tuple(action for action in actions if action.phase == WIPE_PHASE)
-        self.offset_m = 0.0
-        self.hover_offset_m = hover_m + WIPE_COMPRESSION_DEPTH_M
-        self.lower_at: int | None = None
-        self.stop_at: int | None = None
-        self.ink_count = len(evaluator.remaining)
-        self.return_pending = True
-        self.events: dict[str, float | int] = {"initial_hover_m": hover_m}
-
-    def step(self, index: int, action: TaskAction, data: mujoco.MjData) -> TaskAction:
-        previous_offset = self.offset_m
-        phase = action.phase
-        if self.press_start <= index <= self.press_end:
-            progress = (index - self.press_start + 1) / (self.press_end - self.press_start + 1)
-            self.offset_m = progress * self.hover_offset_m
-        elif phase == WIPE_PHASE:
-            remaining = len(self.evaluator.remaining)
-            if self.stop_at is None and remaining < self.ink_count:
-                self.events["first_erasure_frame"] = index
-                # A low hover may already erase ink. Delay stopping only if
-                # downward correction has actually started.
-                self.stop_at = (
-                    index + _WIPE_CORRECTION_DELAY
-                    if "descent_start_frame" in self.events else index
-                )
-            if (self.lower_at is None and self.stop_at is None
-                    and self.evaluator.cloth_over_remaining_ink(data)):
-                self.events["missed_ink_frame"] = index
-                self.lower_at = index + _WIPE_CORRECTION_DELAY
-            if self.lower_at is not None and index >= self.lower_at:
-                if self.stop_at is not None and index >= self.stop_at:
-                    if "descent_start_frame" in self.events:
-                        self.events.setdefault("descent_stop_frame", index)
-                elif self.offset_m > -_WIPE_MAX_EXTRA_DESCENT_M:
-                    self.events.setdefault("descent_start_frame", index)
-                    self.offset_m = max(
-                        -_WIPE_MAX_EXTRA_DESCENT_M, self.offset_m - _WIPE_DESCENT_PER_TICK_M,
-                    )
-                    phase = WIPE_LOWERING_PHASE
-            self.ink_count = remaining
-        if self.offset_m == previous_offset:
-            return action
-        value = action.value.copy()
-        value[2] += self.offset_m - previous_offset
-        return TaskAction(value, phase, action.status)
-
-    def return_actions(self, index: int) -> list[TaskAction]:
-        self.return_pending = False
-        self.events["first_pass_marks_remaining"] = len(self.evaluator.remaining)
-        if not self.evaluator.remaining:
-            return []
-        self.events["return_start_frame"] = index
-        actions = []
-        for action in reversed(self.swipe):
-            value = np.zeros(7)
-            value[:2] = -action.value[:2]
-            value[6] = 1.0
-            actions.append(TaskAction(value, WIPE_RETURN_PHASE, "Preset task: returning to remaining ink"))
-        return actions
 
 
 def _append_horizontal_turn(

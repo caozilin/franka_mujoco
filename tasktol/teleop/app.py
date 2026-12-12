@@ -59,6 +59,7 @@ from ..geometry import (
     rotation_vector,
 )
 from ..simulation.robot import RobotHandles, configure_contact_solver, configure_gripper, ee_pose, find_handles, scaled_gripper_control_step, set_gripper_fully_open, set_home
+from ..tasks.evaluation.adjust_bottle import AdjustBottleEvaluator, BOTTLE_TERMINAL_SETTLE_S
 from ..tasks.planning.presets import PresetTaskExecutor
 from ..tasks.planning.nominal_candidates import supports_nominal_selection, nominal_candidate_definitions
 from .ui import InputSnapshot, KeyboardPanel
@@ -1470,7 +1471,6 @@ def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
                             model, data,
                         )
                     )
-                    preset_task.attach_task_evaluator(preset_evaluator)
                     preset_evaluator_frame = 0
                     preset_result_status = None
                     simulation_backend.reset_manipulation_phase()
@@ -1767,6 +1767,9 @@ def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
                         # Keep measuring through the complete 1 kHz execution
                         # of the last 10 Hz waypoint before freezing results.
                         preset_evaluation_remaining_s = TELEOP_DT
+                        if (isinstance(preset_evaluator, AdjustBottleEvaluator)
+                                and task_action is not None and not task_action.gripper_closed):
+                            preset_evaluation_remaining_s += BOTTLE_TERMINAL_SETTLE_S
                 replay_step = None if task_action is not None else trajectory_recorder.next_step()
                 if task_action is not None:
                     gripper_closed = task_action.gripper_closed
@@ -2115,6 +2118,7 @@ def run(args: argparse.Namespace) -> dict[str, str | int | bool] | None:
                     live_release_mask,
                     -rotational_tolerance.negative_limits,
                     rotational_tolerance.positive_limits,
+                    phase=active_phase,
                 )
                 release_candidate = release_state.candidate(
                     joint_target,

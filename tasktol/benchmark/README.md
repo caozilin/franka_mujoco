@@ -356,8 +356,9 @@ Every seven-dimensional action row remains paired with six directional
 constructs the gravity-aligned frame from the current action-integrated nominal
 EE orientation. The six tolerance values are clipped independently to
 `[0, 30 deg]` and filtered with the stage-local Euclidean EMA. They
-bound fixed-axis XYZ/RPY coordinates in the stage tolerance frame, composed as
-`Rz(yaw) @ Ry(pitch) @ Rx(roll)`; they are not rotation-vector components.
+bound phase-dependent coordinates in the stage tolerance frame. Pre-grasp uses
+APP `Rz(xi_z) @ Rx(xi_x) @ Rref @ Ry_body(xi_y)` and Post-grasp uses EXEC
+`Rz(xi_z) @ Ry(xi_y) @ Rx(xi_x) @ Rref`; they are not rotation-vector components.
 Grasp and Release remain zero-tolerance Specific stages. The
 same runtime phase classifier, intent EMA, one-/two-sided boundary construction,
 transition bias, constrained IPOPT objective, and receding optimized target used by

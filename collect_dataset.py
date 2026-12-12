@@ -369,7 +369,7 @@ def _weighted_job_progress(
         if collection.get("fixed_training", False) != fixed_training:
             raise ValueError(f"Collection profile does not match existing dataset: {job.output_dir}")
         revision = collection.get("fixed_training_profile_revision")
-        if fixed_training and revision != fixed_training_profile_revision(job.task.runtime_task, robot_uid=job.robot_uid):
+        if fixed_training and revision != fixed_training_profile_revision(job.task.runtime_task, robot_uid=job.robot_uid, scene=job.scene.runtime_scene):
             raise ValueError(
                 f"Fixed training profile revision differs; use a new output directory: {job.output_dir}"
             )

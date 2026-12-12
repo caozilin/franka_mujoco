@@ -396,8 +396,9 @@ Pre/Post labels are assigned by `subtask_index` and the row's actual `phase`;
 Grasp/Release always resolve to zero. Missing labels are unknown rather than
 zero. `load_rotation_tolerance` returns row-aligned `[N,6]` targets in radians,
 ordered `[Rx-, Rx+, Ry-, Ry+, Rz-, Rz+]`. The reference is constructed from the
-current action-integrated nominal pose, with fixed-axis XYZ/RPY coordinates
-composed as `Rz(yaw) @ Ry(pitch) @ Rx(roll)`.
+current action-integrated nominal pose. Pre-grasp uses the APP Z-X-Y chart
+(`Rz(xi_z) @ Rx(xi_x) @ Rref @ Ry_body(xi_y)`); Post-grasp uses fixed-axis
+XYZ/RPY (`Rz(xi_z) @ Ry(xi_y) @ Rx(xi_x) @ Rref`).
 The canonical tolerance solve defaults to this real-time nominal frame for
 both collection and search, matching the UI default. Legacy stage-endpoint
 experiments must request `tolerance_frame_mode="stage_endpoint"` explicitly.

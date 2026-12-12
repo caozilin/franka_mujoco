@@ -111,15 +111,9 @@ def nominal_selection_score(observation, policy=None):
     return math.log(max(travel, floor)) + weight * (rotation / scale) ** power
 
 
-def rank_nominal_observations(observations, policy=None, *, minimum_placement_turn_deg=0.0):
+def rank_nominal_observations(observations, policy=None):
     """Fixed candidate order breaks exact score ties deterministically."""
     feasible = [i for i, observation in enumerate(observations) if observation['feasible']]
-    if minimum_placement_turn_deg:
-        # Prefer an equivalent release orientation with enough room to retain
-        # the sampled error as part of a single-direction approach.
-        enough_turn = [i for i in feasible
-                       if (observations[i].get('placement_rotation_deg') or 0.0) >= minimum_placement_turn_deg]
-        feasible = enough_turn or feasible
     return min(feasible, key=lambda i: (nominal_selection_score(observations[i], policy), i), default=None)
 
 
@@ -147,7 +141,8 @@ def selection_identity(*, scene, task, robot_uid, episode_seed, candidates,
     identity["preset_timing_revision"] = PRESET_TIMING_REVISION
     if fixed_training:
         from ..tasks.planning.perturbations import fixed_training_profile_revision
-        identity["fixed_training_profile_revision"] = fixed_training_profile_revision(task, robot_uid=robot_uid)
+        identity["fixed_training_profile_revision"] = fixed_training_profile_revision(task, robot_uid=robot_uid, scene=scene)
+        identity["screen_large_entry_yaw"] = False
     if scene == "Whiteboard":
         from ..tasks.planning.wipe_whiteboard import (
             WIPE_COMPRESSION_DEPTH_M, WIPE_COMPRESSION_JITTER_M,
@@ -158,10 +153,13 @@ def selection_identity(*, scene, task, robot_uid, episode_seed, candidates,
             compression_jitter_m=WIPE_COMPRESSION_JITTER_M,
             compensate_grasp_height=True, hold_contact_height_during_wipe=True)
     from ..tasks.catalog import (
+        ADJUST_BOTTLE_TASK,
         OPEN_CYLINDRICAL_POT_LID_TASK, CLOSE_CYLINDRICAL_POT_LID_TASK,
         ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK,
         POT_LID_TASKS,
     )
+    if task == ADJUST_BOTTLE_TASK:
+        identity["bottle_approach"] = "cartesian"
     if task in (OPEN_CYLINDRICAL_POT_LID_TASK, CLOSE_CYLINDRICAL_POT_LID_TASK,
                 ROUND_HANDLE_POT_PEAR_SEQUENCE_TASK):
         identity["round_pot_model_sha256"] = hashlib.sha256(
@@ -481,9 +479,6 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
     boundary_placements = options.get("workspace_boundary_placements")
     if boundary_placements is not None:
         identity["workspace_boundary_placements"] = boundary_placements
-    minimum_placement_turn = (planning_conditions or {}).get("minimum_placement_turn_deg", 0.0)
-    if minimum_placement_turn:
-        identity["minimum_placement_turn_deg"] = minimum_placement_turn
     key = digest(identity)
     path = selection_cache_path(identity)
     started = time.monotonic()
@@ -528,7 +523,7 @@ def select_nominal_candidate(model, data, handles, *, scene, task, episode_seed,
             _screen_pass(entry, path, model, data, handles, scene=scene, task=task,
                 episode_seed=episode_seed, candidates=candidates, build_candidate=build_candidate,
                 settings=settings, workers=workers, built=built)
-            best = rank_nominal_observations(entry['observations'], minimum_placement_turn_deg=minimum_placement_turn)
+            best = rank_nominal_observations(entry['observations'])
             reason = "feasible_joint_travel_plus_rotation"
             if best is None:
                 best = rank_reference_rotations(entry['observations'])

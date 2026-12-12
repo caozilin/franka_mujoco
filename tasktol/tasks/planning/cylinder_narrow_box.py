@@ -92,12 +92,14 @@ class PlaceCylinderInNarrowBox:
         object_prefix: str = "narrow_box_cylinder_",
         box_prefix: str = "narrow_box_",
         object_label: str = "cylinder",
+        fixed_training: bool = False,
     ) -> None:
         self.model = model
         self.handles = handles
         self.object_prefix = object_prefix
         self.box_prefix = box_prefix
         self.object_label = object_label
+        self.fixed_training = fixed_training
 
     def horizontal_object_axis(self, data: mujoco.MjData) -> np.ndarray:
         object_name, _, _ = _active_pair(self.model, self.object_prefix, self.box_prefix)
@@ -260,6 +262,7 @@ class PlaceCylinderInNarrowBox:
         cylinder_geom_name = f"{cylinder_name}_geom"
         selector = PlaceBlockOnPaper(
             self.model, self.handles, object_label=self.object_label,
+            fixed_training=self.fixed_training,
         )
         picks = selector._lying_pick_candidates(
             data,
@@ -290,13 +293,14 @@ class PlaceCylinderInNarrowBox:
 class PlaceBoxInNarrowBox(PlaceCylinderInNarrowBox):
     """Plan placement of a lying rectangular block in its matched narrow box."""
 
-    def __init__(self, model: mujoco.MjModel, handles: RobotHandles) -> None:
+    def __init__(self, model: mujoco.MjModel, handles: RobotHandles, *, fixed_training: bool = False) -> None:
         super().__init__(
             model,
             handles,
             object_prefix="narrow_box_block_",
             box_prefix="block_narrow_box_",
             object_label="rectangular block",
+            fixed_training=fixed_training,
         )
 
 

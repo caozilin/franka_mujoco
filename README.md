@@ -7,13 +7,15 @@ teleoperation, task-tolerance annotation, constrained IPOPT control, reproducibl
 demonstration collection, and policy benchmarking.
 
 Task tolerance is an end-effector orientation offset from a VLA nominal target,
-expressed as fixed-axis XYZ/RPY coordinates in an annotated stage-fixed
-tolerance frame, that does not change task success. For coordinates
-`[roll, pitch, yaw]`, rotations are applied about fixed X, then Y, then Z, so
-the composed offset is `Rz(yaw) @ Ry(pitch) @ Rx(roll)`. This convention is
-used only for tolerance values, masks, and bounds; ordinary pose/state storage
-and base-frame incremental actions remain rotation vectors. Pick-and-place
-subtasks use four canonical phases:
+expressed in a gravity-aligned stage tolerance frame. The allowed orientation
+set keeps the nominal position fixed and uses a phase-specific rotation chart.
+During `pregrasp` (APP), X and Z are spatial axes and Y is a body rotation about
+the nominal parallel-gripper closing axis; during `postgrasp` (EXEC), the
+existing fixed-axis XYZ/RPY chart is used. Ordinary pose/state storage and
+base-frame incremental actions remain rotation vectors. A vertical nominal
+closing axis temporarily enables strict orientation protection because the APP
+chart has no stable horizontal reference. Pick-and-place subtasks use four
+canonical phases:
 
 - `pregrasp`: stable open state before grasp;
 - `grasp`: closing/contact-establishment process;

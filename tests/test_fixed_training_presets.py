@@ -57,28 +57,35 @@ def test_grasp_descent_respects_object_specific_jaw_gap(diameter, expected):
     np.testing.assert_array_equal(shaped[-1].position, frames[-1].position)
 
 
-@pytest.mark.parametrize("task_key", ["block", "cylinder"])
-def test_narrow_box_large_entry_yaw_is_limited_to_one_seed_per_ten(task_key):
-    tails = {}
-    for phase in ("grasp", "placement"):
-        degrees = np.degrees([
-            EpisodePerturbations(seed).sample_block_entry_yaw(phase, task_key=task_key) for seed in range(100)
-        ])
-        tail = degrees >= 10.0
-        np.testing.assert_array_equal(tail.reshape(-1, 10).sum(axis=1), np.ones(10))
-        assert np.all(np.max(degrees.reshape(-1, 50), axis=1) >= 28.0)
-        assert np.max(degrees[tail]) < 30.0
-        assert np.max(degrees[~tail]) <= 9.5
-        assert np.all(degrees >= 0)
-        tails[phase] = tail
-    assert np.any(tails["grasp"] & ~tails["placement"])
-    assert np.any(tails["placement"] & ~tails["grasp"])
+def test_entry_yaw_cohort_draws_five_from_eligible_turns_only(monkeypatch):
+    from tasktol.tasks.planning.perturbations import select_entry_yaw_cohort
+
+    angles = {seed: float(seed + 10) for seed in range(50)}
+    selected = select_entry_yaw_cohort(angles, "test/placement")
+    assert len(set(selected)) == 5
+    assert all(angles[seed] > 30.0 for seed in selected)
+    assert selected == select_entry_yaw_cohort(angles, "test/placement")
+    assert select_entry_yaw_cohort({0: 30.0, 1: 35.0}, "test/placement") == [1]
+    monkeypatch.setattr("tasktol.tasks.planning.perturbations.entry_yaw_cohorts",
+                        lambda: {"test": {"placement": selected + [20]}})
+    for seed, angle in angles.items():
+        yaw = EpisodePerturbations(seed).sample_block_entry_yaw(
+            "placement", nominal_turn_rad=np.radians(angle), cohort_key="test",
+        )
+        assert (np.degrees(yaw) >= 10.0) == (seed in selected)
+    largest = EpisodePerturbations(selected[0]).sample_block_entry_yaw(
+        "placement", nominal_turn_rad=np.radians(angles[selected[0]]), cohort_key="test",
+    )
+    assert 28 <= np.degrees(largest) < 30
 
 
 @pytest.mark.parametrize("seed,blocked_by,timeout", [
     (0, "xy", False), (0, "yaw", False), (0, "height", False), (0, "xy", True), (27, "yaw", False),
 ])
 def test_panda_block_corrects_above_block_and_gates_final_descent(monkeypatch, seed, blocked_by, timeout):
+    if seed == 27:
+        monkeypatch.setattr(EpisodePerturbations, 'sample_block_entry_yaw',
+                            lambda *args, **kwargs: np.radians(29.0))
     scene = BOX_TO_NARROW_BOX_SCENE
     model = load_scene_model(scene, fixed_training=True)
     data = mujoco.MjData(model)
@@ -181,6 +188,10 @@ def test_panda_block_corrects_above_block_and_gates_final_descent(monkeypatch, s
 
 
 def test_panda_block_exec_recovery_turns_while_descending_and_holds_before_rim(monkeypatch):
+    original_sample = EpisodePerturbations.sample_block_entry_yaw
+    monkeypatch.setattr(EpisodePerturbations, 'sample_block_entry_yaw',
+                        lambda self, phase, **kwargs: np.radians(29.0) if phase == 'placement'
+                        else original_sample(self, phase, **kwargs))
     scene = BOX_TO_NARROW_BOX_SCENE
     model = load_scene_model(scene, fixed_training=True)
     data = mujoco.MjData(model)
@@ -309,9 +320,14 @@ def test_fixed_panda_bottle_waits_for_grasp_alignment(scene, monkeypatch):
     manager = SceneManager(model, loaded_scene=scene)
     ObjectLayoutRandomizer(model, manager).apply(data, 0, fixed_training=True)
     executor = PresetTaskExecutor(model, handles, fixed_training=True)
-    executor.start(ADJUST_BOTTLE_TASK, scene, data, *ee_pose(data, handles),
+    position, rotation = ee_pose(data, handles)
+    executor.start(ADJUST_BOTTLE_TASK, scene, data, position, rotation,
                    episode_seed=0, nominal_selection_enabled=False)
 
+    first_close = next(i for i, frame in enumerate(executor.frames) if frame.gripper_closed)
+    assert first_close > 0
+    assert all(frame.rotation[2, 2] <= rotation[2, 2] + 1e-12
+               for frame in executor.frames[:first_close])
     adjustment = executor.fine_adjustment
     assert adjustment.alignment_wait_budget == GRASP_ALIGNMENT_WAIT_TICKS
     index, = adjustment._block_alignment_checks
@@ -342,8 +358,8 @@ def test_fixed_panda_bottle_waits_for_grasp_alignment(scene, monkeypatch):
 
 @pytest.mark.parametrize("robot_uid", ROBOT_CHOICES)
 def test_all_fixed_training_collectors_use_the_recovery_profile_revision(robot_uid):
-    assert fixed_training_profile_revision(ADJUST_BOTTLE_TASK, robot_uid=robot_uid) == 19
-    assert fixed_training_profile_revision(CYLINDER_TO_NARROW_BOX_TASK, robot_uid=robot_uid) == 18
+    assert fixed_training_profile_revision(ADJUST_BOTTLE_TASK, robot_uid=robot_uid) == 21
+    assert fixed_training_profile_revision(CYLINDER_TO_NARROW_BOX_TASK, robot_uid=robot_uid) == 20
 
 
 @pytest.mark.parametrize("task_id", [

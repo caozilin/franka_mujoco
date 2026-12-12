@@ -1,4 +1,4 @@
-"""CPU candidate search and RRTConnect planning for Adjust Bottle."""
+"""CPU candidate search and Cartesian planning for Adjust Bottle."""
 
 from __future__ import annotations
 
@@ -37,11 +37,7 @@ _PREGRASP_CLEARANCE_M = PREGRASP_CLEARANCE_M
 _LIFT_CLEARANCE_M = 0.115
 _TURN_CLEARANCE_M = 0.140
 _TABLE_EDGE_MARGIN_M = 0.035
-_RRT_TOP_K = 24
-_RRT_STEP_RAD = 0.12
-_RRT_EDGE_RESOLUTION_RAD = 0.045
-_RRT_MAX_ITERATIONS = 320
-_TRAJECTORY_MAX_JOINT_STEP_RAD = 0.035
+_JOINT_EDGE_RESOLUTION_RAD = 0.045
 _GRASP_EE_ROTATION_MAX_RAD = math.radians(100.0)
 _BOTTLE_TRANSFER_SPEED_M_S = 0.100
 _BOTTLE_LOWER_HANDOFF_SPEED_M_S = 0.045
@@ -131,7 +127,6 @@ class _PlacementCandidate:
 @dataclass(frozen=True)
 class _PlannedCandidate:
     candidate: _PlacementCandidate
-    approach_path: tuple[np.ndarray, ...]
     pregrasp_cost: float
     postgrasp_cost: float
     cost: float
@@ -227,7 +222,7 @@ def _table_geometry(
 
 
 class _CpuMotionPlanner:
-    """Side-effect-free IK, collision checks, and bidirectional RRTConnect."""
+    """Side-effect-free IK and collision checks for candidate poses."""
 
     def __init__(
         self,
@@ -318,14 +313,6 @@ class _CpuMotionPlanner:
             self.data.qpos[self.bottle_qpos_slice.start + 3:
                            self.bottle_qpos_slice.stop] = quaternion
             mujoco.mj_forward(self.model, self.data)
-
-    def fk(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        self._set_q(q)
-        return (
-            self.data.site_xpos[self.handles.ee_site_id].copy(),
-            self.data.site_xmat[self.handles.ee_site_id]
-            .reshape(3, 3).copy(),
-        )
 
     def configuration_valid(
         self,
@@ -456,7 +443,7 @@ class _CpuMotionPlanner:
     ) -> bool:
         count = max(1, int(math.ceil(
             float(np.max(np.abs(goal - start)))
-            / _RRT_EDGE_RESOLUTION_RAD
+            / _JOINT_EDGE_RESOLUTION_RAD
         )))
         return all(
             self.configuration_valid(
@@ -471,142 +458,6 @@ class _CpuMotionPlanner:
             )
             for index in range(1, count + 1)
         )
-
-    @staticmethod
-    def _trace(
-        nodes: list[np.ndarray],
-        parents: list[int],
-        index: int,
-    ) -> list[np.ndarray]:
-        path: list[np.ndarray] = []
-        while index >= 0:
-            path.append(nodes[index])
-            index = parents[index]
-        path.reverse()
-        return path
-
-    def rrt_connect(
-        self,
-        start: np.ndarray,
-        goal: np.ndarray,
-        rng: np.random.Generator,
-        *,
-        ignore_bottle: bool,
-        carried: bool,
-    ) -> tuple[np.ndarray, ...] | None:
-        if self.edge_valid(
-            start,
-            goal,
-            ignore_bottle=ignore_bottle,
-            carried=carried,
-        ):
-            return tuple(self._resample_path((start, goal)))
-
-        nodes_a = [start.copy()]
-        parents_a = [-1]
-        nodes_b = [goal.copy()]
-        parents_b = [-1]
-        a_from_start = True
-
-        def extend(
-            nodes: list[np.ndarray],
-            parents: list[int],
-            target: np.ndarray,
-        ) -> tuple[int | None, bool]:
-            distances = [float(np.linalg.norm(node - target)) for node in nodes]
-            nearest_index = int(np.argmin(distances))
-            nearest = nodes[nearest_index]
-            distance = distances[nearest_index]
-            if distance <= 1e-12:
-                return nearest_index, True
-            candidate = nearest + (target - nearest) * min(
-                1.0, _RRT_STEP_RAD / distance,
-            )
-            if not self.edge_valid(
-                nearest,
-                candidate,
-                ignore_bottle=ignore_bottle,
-                carried=carried,
-            ):
-                return None, False
-            nodes.append(candidate)
-            parents.append(nearest_index)
-            return len(nodes) - 1, distance <= _RRT_STEP_RAD
-
-        for iteration in range(_RRT_MAX_ITERATIONS):
-            if iteration % 5 == 0:
-                sample = nodes_b[0]
-            else:
-                sample = rng.uniform(
-                    self.handles.joint_lower,
-                    self.handles.joint_upper,
-                )
-            index_a, _ = extend(nodes_a, parents_a, sample)
-            if index_a is not None:
-                target = nodes_a[index_a]
-                index_b: int | None = None
-                reached = False
-                while True:
-                    index_b, reached = extend(nodes_b, parents_b, target)
-                    if index_b is None or reached:
-                        break
-                if reached and index_b is not None:
-                    path_a = self._trace(nodes_a, parents_a, index_a)
-                    path_b = self._trace(nodes_b, parents_b, index_b)
-                    if a_from_start:
-                        joined = path_a + list(reversed(path_b[:-1]))
-                    else:
-                        joined = path_b + list(reversed(path_a[:-1]))
-                    return tuple(self._shortcut_and_resample(
-                        joined,
-                        rng,
-                        ignore_bottle=ignore_bottle,
-                        carried=carried,
-                    ))
-            nodes_a, nodes_b = nodes_b, nodes_a
-            parents_a, parents_b = parents_b, parents_a
-            a_from_start = not a_from_start
-        return None
-
-    @staticmethod
-    def _resample_path(path: tuple[np.ndarray, ...] | list[np.ndarray]) -> list[np.ndarray]:
-        result = [np.asarray(path[0], dtype=float).copy()]
-        for raw_goal in path[1:]:
-            start = result[-1]
-            goal = np.asarray(raw_goal, dtype=float)
-            count = max(1, int(math.ceil(
-                float(np.max(np.abs(goal - start)))
-                / _TRAJECTORY_MAX_JOINT_STEP_RAD
-            )))
-            result.extend(
-                start + (goal - start) * (index / count)
-                for index in range(1, count + 1)
-            )
-        return result
-
-    def _shortcut_and_resample(
-        self,
-        path: list[np.ndarray],
-        rng: np.random.Generator,
-        *,
-        ignore_bottle: bool,
-        carried: bool,
-    ) -> list[np.ndarray]:
-        shortened = [node.copy() for node in path]
-        for _ in range(40):
-            if len(shortened) <= 2:
-                break
-            first, second = sorted(rng.integers(0, len(shortened), 2))
-            if second <= first + 1:
-                continue
-            if self.edge_valid(
-                shortened[first],
-                shortened[second],
-                ignore_bottle=ignore_bottle,
-                carried=carried,
-            ):
-                shortened[first + 1:second] = []
-        return self._resample_path(shortened)
 
 
 class StandFallenBottle:
@@ -989,32 +840,20 @@ class StandFallenBottle:
         candidates.sort(key=lambda item: (item.prescore, item.serial))
         return candidates, sampled
 
-    def _select_rrt_candidate(
+    def _score_candidates(
         self,
-        planner: _CpuMotionPlanner,
         current_q: np.ndarray,
         candidates: list[_PlacementCandidate],
-    ) -> tuple[tuple[_PlannedCandidate, ...], int]:
-        solved: list[_PlannedCandidate] = []
-        attempted = min(_RRT_TOP_K, len(candidates))
-        for candidate in candidates[:_RRT_TOP_K]:
-            planner.set_carried_transform(
-                candidate.branch.body_rotation_in_gripper,
-                candidate.branch.body_offset_in_gripper,
-            )
-            rng = np.random.Generator(np.random.PCG64(
-                0xAD0B071E + candidate.serial,
-            ))
-            approach = planner.rrt_connect(
+    ) -> tuple[_PlannedCandidate, ...]:
+        scored = []
+        for candidate in candidates:
+            # Key-pose joint costs order the candidates. The shared kinematic
+            # rollout validates the Cartesian reference between those poses.
+            pregrasp_path = (
                 current_q,
                 candidate.branch.pregrasp_ik.q,
-                rng,
-                ignore_bottle=False,
-                carried=False,
+                candidate.branch.grasp_ik.q,
             )
-            if approach is None:
-                continue
-            pregrasp_path = (*approach, candidate.branch.grasp_ik.q)
             postgrasp_path = (
                 candidate.branch.grasp_ik.q,
                 candidate.branch.lifted_ik.q,
@@ -1023,47 +862,35 @@ class StandFallenBottle:
             )
             pregrasp_cost = self._path_cost(pregrasp_path)
             postgrasp_cost = self._path_cost(postgrasp_path)
-            cost = pregrasp_cost + postgrasp_cost
-            solved.append(_PlannedCandidate(
+            scored.append(_PlannedCandidate(
                 candidate,
-                approach,
                 pregrasp_cost,
                 postgrasp_cost,
-                cost,
+                pregrasp_cost + postgrasp_cost,
             ))
-        if not solved:
-            raise RuntimeError(
-                "CPU RRTConnect found no collision-free Adjust Bottle path",
-            )
-        solved.sort(key=lambda item: (
-            item.pregrasp_cost,
-            item.postgrasp_cost,
-            item.candidate.serial,
-        ))
-        if os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_SELECTION"):
-            print(
-                "Adjust Bottle stage cost debug: "
-                f"candidates={[(int(item.candidate.serial), int(item.candidate.branch.index), float(item.pregrasp_cost), float(item.postgrasp_cost)) for item in solved]} "
-                f"stage_ranked_serial={int(solved[0].candidate.serial)} "
-                f"start_q_deg={np.degrees(current_q).round(3).tolist()}"
-            )
-        return tuple(solved), attempted
+        return tuple(scored)
 
     def _build_frames(
         self,
         selected: _PlannedCandidate,
-        planner: _CpuMotionPlanner,
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
         limits: MotionLimits,
     ) -> tuple[TaskFrame, ...]:
         """Expand one CPU candidate into the exact Cartesian frame sequence."""
         candidate = selected.candidate
         frames: list[TaskFrame] = []
-        self._append_joint_path(
+        append_blended_motion(
             frames,
-            planner,
-            selected.approach_path,
+            current_position,
+            current_rotation,
+            candidate.branch.pregrasp_position,
+            candidate.branch.grasp_rotation,
             False,
-            "CPU RRTConnect approach",
+            "Move above bottle",
+            limits,
+            start_speed_m_s=0.0,
+            end_speed_m_s=0.0,
         )
         precision_limits = MotionLimits(
             linear_speed_m_s=min(limits.linear_speed_m_s, 0.045),
@@ -1210,8 +1037,9 @@ class StandFallenBottle:
     def _select_kinematically_feasible_candidate(
         self,
         data: mujoco.MjData,
-        planner: _CpuMotionPlanner,
         planned: tuple[_PlannedCandidate, ...],
+        current_position: np.ndarray,
+        current_rotation: np.ndarray,
         limits: MotionLimits,
     ) -> tuple[
         _PlannedCandidate,
@@ -1221,7 +1049,7 @@ class StandFallenBottle:
         """Try stage-cost-ranked candidates until optimizer rollout passes."""
         attempts: list[dict[str, object]] = []
         for item in planned:
-            frames = self._build_frames(item, planner, limits)
+            frames = self._build_frames(item, current_position, current_rotation, limits)
             passed, reason, frame_count = self._kinematic_closed_loop_rollout(
                 data,
                 frames,
@@ -1240,23 +1068,6 @@ class StandFallenBottle:
             "All Adjust Bottle candidates failed optimizer kinematic rollout: "
             f"{attempts}",
         )
-
-    @staticmethod
-    def _append_joint_path(
-        frames: list[TaskFrame],
-        planner: _CpuMotionPlanner,
-        path: tuple[np.ndarray, ...],
-        gripper_closed: bool,
-        phase: str,
-    ) -> None:
-        for q in path[1:]:
-            position, rotation = planner.fk(q)
-            frames.append(TaskFrame(
-                position,
-                rotation,
-                gripper_closed,
-                phase,
-            ))
 
     @staticmethod
     def _append_transfer_and_turn(
@@ -1473,12 +1284,7 @@ class StandFallenBottle:
         )
         if not candidates:
             raise infeasible("No placement candidate passed CPU filters")
-        try:
-            planned, rrt_attempted = self._select_rrt_candidate(planner, current_q, candidates)
-        except RuntimeError as error:
-            if str(error) != "CPU RRTConnect found no collision-free Adjust Bottle path":
-                raise
-            raise infeasible(str(error)) from error
+        planned = self._score_candidates(current_q, candidates)
         forced_branch_env = os.environ.get("FRANKA_DEBUG_ADJUST_BOTTLE_BRANCH")
         if forced_branch_env is not None:
             try:
@@ -1525,13 +1331,14 @@ class StandFallenBottle:
             # Shared nominal table screens the exact perturbed reference.
             # No task-local rollout or redundant validation of this template.
             selected = planned[0]
-            frames_tuple = self._build_frames(selected, planner, limits)
+            frames_tuple = self._build_frames(selected, current_position, current_rotation, limits)
             kinematic_attempts = []
         else:
             selected, frames_tuple, kinematic_attempts = self._select_kinematically_feasible_candidate(
                 data,
-                planner,
                 planned,
+                current_position,
+                current_rotation,
                 limits,
             )
         candidate = selected.candidate
@@ -1574,7 +1381,6 @@ class StandFallenBottle:
                 for item in candidates
             ],
             "candidate_prescore": [item.prescore for item in candidates],
-            "rrt_candidates_attempted": rrt_attempted,
             "planned_candidate_serials": [
                 int(item.candidate.serial) for item in planned
             ],

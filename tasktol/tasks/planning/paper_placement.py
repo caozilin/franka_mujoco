@@ -51,10 +51,12 @@ class PlaceBlockOnPaper:
         handles: RobotHandles,
         *,
         object_label: str = "block",
+        fixed_training: bool = False,
     ) -> None:
         self.model = model
         self.handles = handles
         self.object_label = str(object_label)
+        self.fixed_training = fixed_training
 
     def _active_object(self) -> str:
         active: list[str] = []
@@ -117,10 +119,13 @@ class PlaceBlockOnPaper:
         # The xArm7 and UR5e finger envelopes extend substantially farther
         # below the EE site than Panda's.  A midpoint grasp on a lying
         # cylinder can therefore put the open/closing pad through the table.
-        if not upright and self.handles.spec.uid in ("xarm7", "ur5e"):
+        if not upright and self.fixed_training and self.handles.spec.uid == "panda":
+            gripper_offset_z = 0.0
+        elif not upright and self.handles.spec.uid in ("xarm7", "ur5e"):
             gripper_offset_z = envelope.safe_tabletop_center_offset(
                 radius,
                 height_bias_m=grasp_height_bias,
+                preferred_center_offset_m=0.0 if self.fixed_training else None,
             )
         else:
             gripper_offset_z = None

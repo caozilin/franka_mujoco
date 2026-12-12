@@ -157,6 +157,7 @@ class BlockSQPIK:
                 strict=True,
             ),
         ):
+            release_step = None if rotation_release_steps is None else rotation_release_steps[knot]
             target_rotation = (
                 target.rotation
                 if reference is None
@@ -166,6 +167,8 @@ class BlockSQPIK:
                     target.rotation,
                 )
             )
+            if release_step is not None:
+                target_rotation = release_step.stage_reference_rotation()
             error = self.kinematics.pose_error(
                 state, target.position, target_rotation, frame,
             )
@@ -175,7 +178,6 @@ class BlockSQPIK:
                 )
                 if jacobian else None
             )
-            release_step = None if rotation_release_steps is None else rotation_release_steps[knot]
             if release_step is not None:
                 from ..ipopt.controller import rotation_release_error_and_jacobian
                 error[3:], rotation_jacobian = rotation_release_error_and_jacobian(

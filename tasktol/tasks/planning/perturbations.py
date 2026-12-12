@@ -5,13 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import hashlib
+import json
 import math
+from functools import cache
+from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from ...geometry import rotation_matrix, rotation_vector
 from ...simulation.robot import RobotHandles, ee_pose
+from ...simulation.scenes import (
+    GEOMETRY_PLATE_CYLINDER_LYING_SCENE, GEOMETRY_REGION_BOX_LYING_SCENE,
+    GEOMETRY_REGION_BOX_UPRIGHT_SCENE, GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+    GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+)
 from ..catalog import ADJUST_BOTTLE_TASK, CYLINDER_TO_NARROW_BOX_TASK, PRESS_BUTTON_TASK, ROTATE_KNOB_TASK
 from ..subtasks import identify_pick_place_subtasks
 from .types import TaskFrame
@@ -19,19 +27,41 @@ from .wipe_whiteboard import WIPE_COMPRESSION_JITTER_M
 
 
 FIXED_TRAINING_PROFILE_REVISION = 17
-_CYLINDER_BOX_PROFILE_REVISION = 18
-_BOTTLE_PROFILE_REVISION = 19
+_BOTTLE_PROFILE_REVISION = 21
+_CENTERED_CYLINDER_AND_REGION_PROFILE_REVISION = 20
 _CENTERED_GRASP_SIGMA_M = 0.00025
 _AXIAL_TAIL_MAX_M = 0.0015
 _AXIAL_STRATUM_SIZE = 10
 _PRECISE_XY_SIGMA_M = 0.0002
 _PRECISE_Z_SIGMA_M = 0.00025
 _FREE_RELEASE_SCALE = 10
+_MIN_LARGE_ENTRY_NOMINAL_TURN_RAD = math.radians(30.0)
 
 
-def fixed_training_profile_revision(task: str, *, robot_uid: str = "panda") -> int:
-    if task == CYLINDER_TO_NARROW_BOX_TASK:
-        return _CYLINDER_BOX_PROFILE_REVISION
+@cache
+def entry_yaw_cohorts() -> dict:
+    path = Path(__file__).with_name("entry_yaw_cohorts.json")
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def select_entry_yaw_cohort(angles_deg: dict[int, float], key: str, count: int = 5) -> list[int]:
+    """Draw without replacement, favoring greater nominal yaw travel."""
+    eligible = sorted(seed for seed, angle in angles_deg.items() if angle > 30.0)
+    if not eligible:
+        return []
+    weights = np.array([angles_deg[seed] - 30.0 for seed in eligible])
+    rng = EpisodePerturbations._rng(0, f"{key}/cohort")
+    return [int(seed) for seed in rng.choice(eligible, size=min(count, len(eligible)), replace=False,
+                                             p=weights / weights.sum())]
+
+
+def fixed_training_profile_revision(task: str, *, robot_uid: str = "panda", scene: str | None = None) -> int:
+    if task == CYLINDER_TO_NARROW_BOX_TASK or scene in (
+        GEOMETRY_PLATE_CYLINDER_LYING_SCENE, GEOMETRY_REGION_BOX_LYING_SCENE,
+        GEOMETRY_REGION_BOX_UPRIGHT_SCENE, GEOMETRY_REGION_CYLINDER_LYING_SCENE,
+        GEOMETRY_REGION_CYLINDER_UPRIGHT_SCENE,
+    ):
+        return _CENTERED_CYLINDER_AND_REGION_PROFILE_REVISION
     if task == ADJUST_BOTTLE_TASK:
         return _BOTTLE_PROFILE_REVISION
     return FIXED_TRAINING_PROFILE_REVISION
@@ -47,6 +77,7 @@ class EpisodePerturbations:
 
     seed: int
     samples: dict[str, float] = field(default_factory=dict)
+    screening_entry_yaw: bool = False
 
     @staticmethod
     def _rng(seed: int, key: str) -> np.random.Generator:
@@ -94,40 +125,33 @@ class EpisodePerturbations:
         self.samples[key] = value
         return value
 
-    def sample_block_entry_yaw(self, phase: str, *, task_key: str = "block") -> float:
-        """Sample one large entry per ten attempted seeds independently by phase."""
+    def sample_block_entry_yaw(self, phase: str, *, task_key: str = "block",
+                               nominal_turn_rad: float, cohort_key: str = "") -> float:
+        """Keep the large-entry draw independent of discrete pose selection."""
         key = f"approach/{phase}/{task_key}_yaw/entry_rad"
         if key in self.samples or self.seed < 0:
             return self.samples.get(key, 0.0)
-        group, slot = divmod(self.seed, 10)
-        if slot != self._rng(group, f"{key}/stratum").integers(10):
+        self.samples[f"{key}/nominal_turn_deg"] = math.degrees(nominal_turn_rad)
+        selected = entry_yaw_cohorts().get(cohort_key, {}).get(phase)
+        eligible = nominal_turn_rad > _MIN_LARGE_ENTRY_NOMINAL_TURN_RAD + 1e-12
+        if selected is not None and 0 <= self.seed < 50:
+            large = self.seed in selected
+            extreme = bool(selected) and self.seed == selected[0]
+        else:
+            probability = 0.30 * float(np.clip(
+                (nominal_turn_rad - _MIN_LARGE_ENTRY_NOMINAL_TURN_RAD) / math.radians(60.0), 0.0, 1.0,
+            ))
+            large = self._rng(self.seed, f"{key}/large").random() < probability
+            extreme = self._rng(self.seed, f"{key}/extreme").random() < 0.2
+        if self.screening_entry_yaw or not eligible or not large:
             value = abs(self.sample(key, math.radians(4.75)))
             self.samples[key] = value
             return value
-        cohort, stratum = divmod(group, 5)
-        extreme_stratum = self._rng(cohort, f"{key}/extreme").integers(5)
-        lower_deg = 28.0 if stratum == extreme_stratum else 10.0
+        lower_deg = 28.0 if extreme else 10.0
         magnitude_deg = self._rng(self.seed, key).uniform(lower_deg, 30.0)
         value = math.radians(magnitude_deg)
         self.samples[key] = value
         return value
-
-    def whiteboard_hover(self) -> float | None:
-        """Select one correction episode in each group of five seeded layouts."""
-        if self.seed < 0:
-            return None
-        key = "whiteboard/initial_hover_m"
-        group, slot = divmod(self.seed, 5)
-        if slot != self._rng(group, f"{key}/stratum").integers(5):
-            return None
-        if key not in self.samples:
-            cohort, index = divmod(group, 10)
-            height_bin = int(self._rng(cohort, f"{key}/height").permutation(10)[index])
-            self.samples[key] = float(self._rng(self.seed, key).uniform(
-                height_bin * 0.002, (height_bin + 1) * 0.002,
-            ))
-        return self.samples[key]
-
 
 def strict_placement(task: str, phase: str) -> bool:
     """Classify each destination, including mixed multi-subtask episodes."""

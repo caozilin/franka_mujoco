@@ -12,7 +12,7 @@ import numpy as np
 from ..control.ipopt import IpoptIK
 from ..control.pose import TargetPose
 from ..control.task_space.types import AxisTask, TaskKind
-from ..geometry import rotation_matrix
+from ..geometry import app_valid_x_bounds, rotation_matrix, tolerance_frame_from_gravity
 from .frame import (
     TOLERANCE_FRAME_MODE_REALTIME_NOMINAL,
     TOLERANCE_FRAME_MODE_STAGE_ENDPOINT,
@@ -174,9 +174,17 @@ def solve_stage_relative_target(
             target.rotation,
             tolerance.raw_tolerance_frame,
         )
+    approach_degenerate = False
+    if tolerance.active_stage == 0:
+        _, _, approach_degenerate = tolerance_frame_from_gravity(target.rotation)
     rotation_tasks, release_mask = configure_rotation_axis_tasks(
         tolerance, (controller,),
     )
+    if approach_degenerate:
+        release_mask[:] = False
+        rotation_tasks = tuple(AxisTask(TaskKind.SPECIFIC, goal=0.0) for _ in range(3))
+        for axis, task in enumerate(rotation_tasks):
+            controller.set_axis_task(axis + 3, task)
     active_dofs[:3] = True
     active_dofs[3:] = ~release_mask
     use_governor = (
@@ -189,8 +197,18 @@ def solve_stage_relative_target(
         release_state.maximum_release_coordinate_step_rad is not None
         or release_state.so3_preprocessor.limits_source == 'raw'
     )
-    negative = tolerance.raw_negative_limits if use_raw_limits else tolerance.negative_limits
-    positive = tolerance.raw_positive_limits if use_raw_limits else tolerance.positive_limits
+    negative = (tolerance.raw_negative_limits if use_raw_limits else tolerance.negative_limits).copy()
+    positive = (tolerance.raw_positive_limits if use_raw_limits else tolerance.positive_limits).copy()
+    if tolerance.active_stage == 0:
+        _, beta, degenerate = tolerance_frame_from_gravity(target.rotation)
+        if degenerate:
+            negative[:] = 0.0
+            positive[:] = 0.0
+        else:
+            epsilon = np.arcsin(1.0e-8)
+            lower_x, upper_x = app_valid_x_bounds(beta, epsilon)
+            negative[0] = min(negative[0], -lower_x)
+            positive[0] = min(positive[0], upper_x)
     release_step = release_state.prepare_cycle(
         target.rotation,
         tolerance.frame,
@@ -198,6 +216,7 @@ def solve_stage_relative_target(
         -negative,
         positive,
         allow_boundary_governor=tolerance.active_stage not in STRICT_ROTATION_STAGES,
+        phase=tolerance.active_stage,
     )
     release_mask = release_step.mask.copy()
     active_dofs[3:] = ~release_mask
@@ -239,6 +258,7 @@ def solve_stage_relative_target(
             steps.append(release_state.prepare_cycle(
                 rotation, frame, mask, -preview_tolerance.negative_limits,
                 preview_tolerance.positive_limits,
+                phase=preview_tolerance.active_stage,
             ))
         solve_options = dict(
             horizon_targets=tuple(targets), horizon_tasks=tuple(tasks),

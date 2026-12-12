@@ -64,6 +64,7 @@ from ..simulation.robot import (
 from ..simulation.scenes import SceneManager
 from ..simulation.contact_materials import model_contact_revision
 from ..tasks import create_task_evaluator
+from ..tasks.evaluation.wipe_whiteboard import BENCHMARK_WHITEBOARD_WIPE_GAP_M
 from ..tasks.evaluation.predicates import RobotTableClearanceRecorder
 from ..tasks.catalog import pot_lid_task_variant_index
 from ..tasks.phases import ManipulationPhase
@@ -507,6 +508,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 robot_table_clearance_m=(
                     self.config.robot_table_clearance_failure_m
                 ),
+                whiteboard_wipe_gap_m=BENCHMARK_WHITEBOARD_WIPE_GAP_M,
             )
         if self.config.record_robot_table_clearance:
             self.robot_table_clearance = RobotTableClearanceRecorder(model)
@@ -1015,8 +1017,11 @@ class MuJoCoVLABenchmarkEnvironment:
             ),
             "active_stage": state.active_stage,
             "phase": phase.key,
-            "rotation_coordinate_convention": "fixed_axis_xyz_rpy",
-            "rotation_composition": "Rz(yaw) @ Ry(pitch) @ Rx(roll)",
+            "rotation_coordinate_convention": "phase_dependent_app_zxy_exec_xyz",
+            "rotation_composition": (
+                "APP: Rz(xi_z) @ Rx(xi_x) @ Rref @ Ry_body(xi_y); "
+                "EXEC: Rz(xi_z) @ Ry(xi_y) @ Rx(xi_x) @ Rref"
+            ),
             "ranged_axes": np.asarray(release_mask, dtype=bool).tolist(),
             "stage_target_rotation_matrix": state.target.tolist(),
             "raw_tolerance_frame": state.raw_tolerance_frame.tolist(),
@@ -1477,10 +1482,11 @@ class MuJoCoVLABenchmarkEnvironment:
                 ),
                 "tolerance_frame_mode": self.config.tolerance_frame_mode,
                 "rotation_tolerance_coordinate_convention": (
-                    "fixed_axis_xyz_rpy"
+                    "phase_dependent_app_zxy_exec_xyz"
                 ),
                 "rotation_tolerance_composition": (
-                    "Rz(yaw) @ Ry(pitch) @ Rx(roll)"
+                    "APP: Rz(xi_z) @ Rx(xi_x) @ Rref @ Ry_body(xi_y); "
+                    "EXEC: Rz(xi_z) @ Ry(xi_y) @ Rx(xi_x) @ Rref"
                 ),
                 "ground_truth_tolerance_source": (
                     "hard_coded_v1_tolerance_summary_v2"

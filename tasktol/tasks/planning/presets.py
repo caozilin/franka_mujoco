@@ -85,8 +85,7 @@ from .fruit_receptacles import PlaceFruit, PlaceFruitSequence
 from .ball_paper_sequence import PlaceBallThenBlockOnPaper
 from .paper_placement import PlaceBlockOnPaper
 from .rotate_knob import RotateKnobClockwise
-from ..evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
-from .wipe_whiteboard import WhiteboardWipeFeedback, WipeWhiteboard
+from .wipe_whiteboard import WipeWhiteboard
 from .color_block_stack import StackColoredBlocks
 from .pick_place import (
     PickBox,
@@ -259,7 +258,6 @@ class PresetTaskExecutor:
         self.handles = handles
         self.fixed_training = fixed_training
         self.fine_adjustment: FineAdjustment | None = None
-        self.whiteboard_feedback: WhiteboardWipeFeedback | None = None
         self.gripper_envelope = gripper_vertical_envelope(model, handles)
         self.frames: list[TaskFrame] = []
         self.actions: list[TaskAction] = []
@@ -288,7 +286,6 @@ class PresetTaskExecutor:
 
     def cancel(self, reason: str = "cancelled") -> None:
         self.fine_adjustment = None
-        self.whiteboard_feedback = None
         self.frames.clear()
         self.actions.clear()
         self.index = 0
@@ -319,6 +316,7 @@ class PresetTaskExecutor:
         nominal_cache_only: bool = False,
         prepared_plan: PreparedTaskPlan | None = None,
         _nominal_candidate_index: int | None = None,
+        _screen_nominal_candidate: bool = False,
     ) -> None:
         if task_name not in self.TASKS_BY_SCENE.get(scene_name, ()):
             raise ValueError("The selected preset task is not available in this scene.")
@@ -333,34 +331,24 @@ class PresetTaskExecutor:
             if candidates:
                 from ...simulation.nominal_plan_table import select_nominal_candidate
 
-                placement_turn = 0.0
-                if self.fixed_training and task_name in (BOX_TO_NARROW_BOX_TASK, CYLINDER_TO_NARROW_BOX_TASK, PLACE_OBJECT_ON_PAPER_TASK):
-                    task_key = {BOX_TO_NARROW_BOX_TASK: "block", CYLINDER_TO_NARROW_BOX_TASK: "cylinder"}.get(
-                        task_name, scene_name.casefold().replace(" ", "_"),
-                    )
-                    entry_yaw = EpisodePerturbations(episode_seed).sample_block_entry_yaw("placement", task_key=task_key)
-                    if entry_yaw >= math.radians(10.0):
-                        placement_turn = math.degrees(entry_yaw) / 0.9
-
-                def build_candidate(index):
+                def build_candidate(index, *, screening=True):
                     self.start(task_name, scene_name, data, current_position, current_rotation,
                         episode_seed=episode_seed, nominal_selection_enabled=False,
                         nominal_validation_options=nominal_validation_options,
                         domain_randomization_enabled=domain_randomization_enabled,
-                        _nominal_candidate_index=index)
+                        _nominal_candidate_index=index, _screen_nominal_candidate=screening and self.fixed_training)
                     return dict(frames=tuple(self.frames), perturbations=dict(self.perturbations.samples))
 
                 selected_index, table = select_nominal_candidate(
                     self.model, data, self.handles, scene=scene_name, task=task_name,
                     episode_seed=episode_seed, candidates=candidates, build_candidate=build_candidate,
                     planning_conditions=dict(motion_limits=asdict(self._LIMITS), subtask_index=0,
-                        **({"fixed_training": True} if self.fixed_training else {}),
-                        **({"minimum_placement_turn_deg": placement_turn} if placement_turn else {})),
+                        **({"fixed_training": True} if self.fixed_training else {})),
                     options=nominal_validation_options,
                     domain_randomization_enabled=domain_randomization_enabled,
                     cache_only=nominal_cache_only)
                 try:
-                    build_candidate(selected_index)
+                    build_candidate(selected_index, screening=False)
                 except PlanningInfeasibleError as error:
                     error.context["nominal_plan_table"] = table
                     raise
@@ -370,8 +358,8 @@ class PresetTaskExecutor:
                 return
         self.last_planning_stats = {}
         self.perturbations = EpisodePerturbations(episode_seed)
+        self.perturbations.screening_entry_yaw = _screen_nominal_candidate
         self.fine_adjustment = None
-        self.whiteboard_feedback = None
         self._perturbation_task = task_name
         mujoco.mj_forward(self.model, data)
         self._grasp_floor = (
@@ -514,7 +502,7 @@ class PresetTaskExecutor:
                 if task_name == CYLINDER_TO_NARROW_BOX_TASK
                 else PlaceBoxInNarrowBox
             )
-            planner = planner_type(self.model, self.handles)
+            planner = planner_type(self.model, self.handles, fixed_training=self.fixed_training)
             self.frames = list(planner.plan(
                 data,
                 current_position,
@@ -591,6 +579,7 @@ class PresetTaskExecutor:
             paper_planner = PlaceBlockOnPaper(
                 self.model,
                 self.handles,
+                fixed_training=self.fixed_training,
             )
             self.frames = list(paper_planner.plan(
                 data, current_position, current_rotation, motion_limits,
@@ -822,6 +811,7 @@ class PresetTaskExecutor:
                 )
                 selector = PlaceBlockOnPaper(
                     self.model, self.handles, object_label=object_kind,
+                    fixed_training=self.fixed_training,
                 )
                 picks = selector._lying_pick_candidates(
                     data,
@@ -974,7 +964,10 @@ class PresetTaskExecutor:
             append_dwell(self.frames, retreat, released.rotation, False, "Settle in tray", 8)
         if nominal_frames is not None and self.handles is not None:
             self.fine_adjustment = FineAdjustment(
-                adjustment_gates(nominal_frames[:len(self.frames)]),
+                adjustment_gates(
+                    nominal_frames[:len(self.frames)],
+                    grasp_yaw_only=self._perturbation_task == ADJUST_BOTTLE_TASK,
+                ),
                 self.perturbations, self.frames, self.handles,
                 unperturbed_grasp_frames=nominal_frames,
             )
@@ -1188,25 +1181,10 @@ class PresetTaskExecutor:
             frame.gripper_closed, self.status,
         )
 
-    def attach_task_evaluator(self, evaluator: object) -> None:
-        """Bind the live observations used by the seeded whiteboard expert."""
-        if not self.fixed_training or not isinstance(evaluator, WipeWhiteboardEvaluator):
-            return
-        hover_m = self.perturbations.whiteboard_hover()
-        if hover_m is not None:
-            self.whiteboard_feedback = WhiteboardWipeFeedback(evaluator, self.actions, hover_m)
-            self.last_planning_stats["whiteboard_recovery"] = self.whiteboard_feedback.events
-
     def trajectory_action(self, data: mujoco.MjData | None = None) -> TaskAction | None:
         """Return one 10 Hz 6+1 action from the preset and its live feedback."""
         if not self.active or not self.actions:
             return None
-        feedback = self.whiteboard_feedback
-        if self.index >= len(self.actions) and feedback is not None and feedback.return_pending:
-            self.actions.extend(feedback.return_actions(self.index))
-            if self.index >= len(self.actions):
-                self.active = False
-                self.status = "Preset task: completed"
         if self.index >= len(self.actions):
             return None
         action = self.actions[self.index]
@@ -1219,15 +1197,11 @@ class PresetTaskExecutor:
                                else f"Preset task: stopped before descent ({timeout_phase} alignment timeout)")
                 return TaskAction(hold.value, hold.phase, self.status)
             action = self.fine_adjustment.step(self.model, data, self.index, action)
-        if data is not None and feedback is not None:
-            action = feedback.step(self.index, action, data)
         self.index += 1
         self._last_gripper_closed = action.gripper_closed
         if self.index >= len(self.actions):
             if self._pending_subtask_planners:
                 self.status = "Preset task: waiting to plan next subtask"
-            elif feedback is not None and feedback.return_pending:
-                self.status = "Preset task: checking remaining ink"
             else:
                 self.active = False
                 self.status = "Preset task: completed"
@@ -1270,9 +1244,7 @@ class PresetTaskExecutor:
         last_closed = self._last_gripper_closed
         preview: list[TaskAction] = []
         for _ in range(limit):
-            if index >= len(self.actions) or (
-                self.whiteboard_feedback is not None and index >= self.whiteboard_feedback.press_start
-            ):
+            if index >= len(self.actions):
                 break
             if index == 0:
                 action = self.actions[index]

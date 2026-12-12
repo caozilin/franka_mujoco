@@ -11,10 +11,26 @@ from ..geometry import (
     rotation_tolerance_coordinates,
     stage_relative_rotation_coordinates,
     stage_reference_rotation,
+    stage_tolerance_coordinates,
+    stage_tolerance_coordinate_jacobian,
+    tolerance_frame_from_gravity,
 )
 from .projection import constraint_consistent_release_loss_reference
 from .boundary_governor import govern_coordinate_box
 from .so3_preprocessor import SO3PreprocessorSettings, SO3BoxResult, preprocess_so3_box
+
+
+def _is_approach_phase(phase: object | None) -> bool:
+    if phase is None:
+        return False
+    key = str(getattr(phase, "key", phase)).casefold()
+    return key in {"app", "approach", "pregrasp", "0"}
+
+
+def _phase_from_stage_key(stage_key: object | None) -> object | None:
+    if isinstance(stage_key, (tuple, list)) and stage_key:
+        return stage_key[0]
+    return stage_key
 
 
 @dataclass(frozen=True)
@@ -38,6 +54,8 @@ class RotationReleaseStep:
     so3_result: SO3BoxResult | None = None
     previous_accepted_rotation: np.ndarray | None = None
     nominal_reference_step_rad: float | None = None
+    phase: object | None = None
+    beta_rad: float | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -67,6 +85,8 @@ class RotationReleaseStep:
             object.__setattr__(self, 'previous_accepted_rotation', rotation)
 
     def stage_reference_rotation(self) -> np.ndarray:
+        if _is_approach_phase(self.phase):
+            return self.nominal_rotation.copy()
         return stage_reference_rotation(
             self.stage_handoff_rotation,
             self.stage_handoff_nominal_rotation,
@@ -75,6 +95,14 @@ class RotationReleaseStep:
 
     def stage_relative_coordinates(self, rotation: np.ndarray) -> np.ndarray:
         """Return total stage release used only for hard admissibility."""
+        if self.phase is not None:
+            return stage_tolerance_coordinates(
+                rotation,
+                self.stage_reference_rotation(),
+                self.tolerance_frame,
+                phase=self.phase,
+                beta_rad=self.beta_rad,
+            )
         return stage_relative_rotation_coordinates(
             rotation,
             self.nominal_rotation,
@@ -87,6 +115,14 @@ class RotationReleaseStep:
         self, rotation: np.ndarray,
     ) -> np.ndarray:
         """Return this cycle's additional release relative to frozen R_loss."""
+        if self.phase is not None:
+            return stage_tolerance_coordinates(
+                rotation,
+                self.release_loss_reference_rotation,
+                self.tolerance_frame,
+                phase=self.phase,
+                beta_rad=self.beta_rad,
+            )
         return rotation_tolerance_coordinates(
             rotation,
             self.release_loss_reference_rotation,
@@ -140,6 +176,8 @@ class RotationReleaseState:
     # Opt-in single-step prediction experiment; None preserves authored boxes.
     maximum_release_coordinate_step_rad: float | None = None
     so3_preprocessor: SO3PreprocessorSettings | None = None
+    phase: object | None = None
+    beta_rad: float | None = None
     # Whole-rollout zero-tolerance policy, never inferred from one strict
     # ENG/DIS frame or a temporarily contracted prediction.
     inherit_stage_offset: bool = True
@@ -170,6 +208,8 @@ class RotationReleaseState:
         self.accepted_nominal_rotation = np.eye(3)
         self._accepted_step = None
         self._coordinate_governor_mask = None
+        self.phase = None
+        self.beta_rad = None
 
     def begin_stage(
         self,
@@ -178,6 +218,7 @@ class RotationReleaseState:
         optimized_rotation: np.ndarray,
         nominal_rotation: np.ndarray,
         rotation_for_joint: Callable[[np.ndarray], np.ndarray] | None = None,
+        phase: object | None = None,
     ) -> None:
         """Capture one physical/nominal handoff within a subtask.
 
@@ -200,6 +241,12 @@ class RotationReleaseState:
         self.stage_handoff_nominal_rotation = nominal.copy()
         self.accepted_rotation = optimized.copy()
         self.accepted_nominal_rotation = nominal.copy()
+        self.phase = _phase_from_stage_key(stage_key) if phase is None else phase
+        self.beta_rad = None
+        if self.phase is not None and _is_approach_phase(self.phase):
+            _, beta, degenerate = tolerance_frame_from_gravity(nominal)
+            if not degenerate:
+                self.beta_rad = beta
         self._accepted_step = None
         self._coordinate_governor_mask = None
         if rotation_for_joint is not None:
@@ -221,6 +268,8 @@ class RotationReleaseState:
         self.accepted_nominal_rotation = anchor.copy()
         self._accepted_step = None
         self._coordinate_governor_mask = None
+        self.phase = None
+        self.beta_rad = None
 
     def prepare_cycle(
         self,
@@ -231,6 +280,7 @@ class RotationReleaseState:
         upper_limits: np.ndarray,
         *,
         allow_boundary_governor: bool = True,
+        phase: object | None = None,
     ) -> RotationReleaseStep:
         """Freeze the current spatial release and effective hard box."""
         nominal = np.asarray(nominal_rotation, dtype=float)
@@ -246,15 +296,29 @@ class RotationReleaseState:
             raise ValueError("Nominal-only stage reference requires zero tolerance throughout the rollout")
         if np.any(lower > 0.0) or np.any(upper < 0.0) or np.any(lower > upper):
             raise ValueError("Release limits must satisfy lower <= 0 <= upper")
-        accepted_reference = stage_reference_rotation(
+        active_phase = self.phase if phase is None else phase
+        if active_phase is None:
+            active_phase = _phase_from_stage_key(self.stage_key)
+        beta_rad = self.beta_rad
+        if active_phase is not None and _is_approach_phase(active_phase):
+            _, beta, degenerate = tolerance_frame_from_gravity(nominal)
+            if degenerate:
+                # A zero release mask is enforced by the runtime; retaining a
+                # stable beta keeps diagnostics defined for strict cycles.
+                beta_rad = None
+            else:
+                beta_rad = beta
+        accepted_reference = self._reference_for_phase(
             self.stage_handoff_rotation,
             self.stage_handoff_nominal_rotation,
             self.accepted_nominal_rotation,
+            active_phase,
         )
-        current_reference = stage_reference_rotation(
+        current_reference = self._reference_for_phase(
             self.stage_handoff_rotation,
             self.stage_handoff_nominal_rotation,
             nominal,
+            active_phase,
         )
         # The project defines release as the left/spatial residual
         # D = R_actual @ R_reference.T.  Carry D unchanged while nominal
@@ -264,20 +328,21 @@ class RotationReleaseState:
         )
         carried_rotation = accepted_spatial_release @ current_reference
         loss_reference, _ = constraint_consistent_release_loss_reference(
-            current_reference,
-            carried_rotation,
-            frame,
-            ranged,
+            current_reference, carried_rotation, frame, ranged,
+            phase=active_phase, beta_rad=beta_rad,
         )
         # Re-express the transported physical release in this cycle's frozen
         # tolerance chart; fixed-XYZ coordinates are never carried as state.
-        effective_box_baseline_error = stage_relative_rotation_coordinates(
-            carried_rotation,
-            nominal,
-            self.stage_handoff_rotation,
-            self.stage_handoff_nominal_rotation,
-            frame,
-        )
+        if active_phase is not None:
+            effective_box_baseline_error = stage_tolerance_coordinates(
+                carried_rotation, current_reference, frame,
+                phase=active_phase, beta_rad=beta_rad,
+            )
+        else:
+            effective_box_baseline_error = stage_relative_rotation_coordinates(
+                carried_rotation, nominal, self.stage_handoff_rotation,
+                self.stage_handoff_nominal_rotation, frame,
+            )
         # Without the opt-in prediction governor, a rotating chart can mix an
         # accepted large Ry release into a tightly bounded Rx. That changes
         # the required correction, not the hard box.
@@ -335,6 +400,7 @@ class RotationReleaseState:
             ranged = eligible & (effective_lower < effective_upper)
             loss_reference, _ = constraint_consistent_release_loss_reference(
                 current_reference, carried_rotation, frame, ranged,
+                phase=active_phase, beta_rad=beta_rad,
             )
         so3_result = None
         nominal_step = None
@@ -360,6 +426,7 @@ class RotationReleaseState:
             # eligibility, even if a numeric prediction temporarily becomes zero.
             loss_reference, _ = constraint_consistent_release_loss_reference(
                 current_reference, carried_rotation, frame, eligible,
+                phase=active_phase, beta_rad=beta_rad,
             )
             nominal_step = rotation_distance(current_reference, accepted_reference)
         return RotationReleaseStep(
@@ -382,7 +449,15 @@ class RotationReleaseState:
             so3_result=so3_result,
             previous_accepted_rotation=self.accepted_rotation.copy() if so3_result is not None else None,
             nominal_reference_step_rad=nominal_step,
+            phase=active_phase,
+            beta_rad=beta_rad,
         )
+
+    @staticmethod
+    def _reference_for_phase(handoff, handoff_nominal, nominal, phase):
+        if _is_approach_phase(phase):
+            return np.asarray(nominal, dtype=float).copy()
+        return stage_reference_rotation(handoff, handoff_nominal, nominal)
 
     def candidate(
         self,

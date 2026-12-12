@@ -1191,6 +1191,10 @@ def _run_kinematic_only_trial(
         }
         for _ in range(len(masks))
     ]
+    stage_final_release = [
+        {stage: np.zeros(3) for stage in COUNTERFACTUAL_STAGES}
+        for _ in range(len(masks))
+    ]
     sample_counts = [
         {stage: 0 for stage in COUNTERFACTUAL_STAGES}
         for _ in range(len(masks))
@@ -1504,6 +1508,7 @@ def _run_kinematic_only_trial(
             stage_extrema["positive"] = np.maximum(
                 stage_extrema["positive"], np.maximum(release, 0.0),
             )
+            stage_final_release[subtask_index][stage] = release.copy()
             sample_counts[subtask_index][stage] += 1
             rotation_release_recorder.sample(
                 subtask_index,stage,
@@ -1559,6 +1564,16 @@ def _run_kinematic_only_trial(
         "hard_failure_reasons": reported_failures,
         "hard_failure_details": failure_details,
         "sqp_subtask_stage_release_extrema_deg": release_extrema,
+        "sqp_subtask_stage_final_release_deg": [
+            {
+                "subtask_index": index,
+                **{
+                    stage: np.degrees(values).tolist()
+                    for stage, values in stages.items()
+                },
+            }
+            for index, stages in enumerate(stage_final_release)
+        ],
         "sqp_subtask_stage_release_sample_counts": [
             {"subtask_index": index, **counts}
             for index, counts in enumerate(sample_counts)

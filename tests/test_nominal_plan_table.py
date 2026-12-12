@@ -293,13 +293,11 @@ def observation(travel, angle, feasible=True):
     return dict(feasible=feasible, total_joint_travel_rad=travel, total_rotation_deg=angle)
 
 
-def test_exec_yaw_tail_prefers_enough_turn_among_feasible_release_orientations():
+def test_short_feasible_release_orientation_keeps_its_nominal_rank():
     short = dict(observation(1.0, 10.0), placement_rotation_deg=5.0)
     long = dict(observation(2.0, 175.0), placement_rotation_deg=170.0)
     infeasible = dict(observation(None, None, False), placement_rotation_deg=175.0)
     assert rank_nominal_observations([short, long, infeasible]) == 0
-    assert rank_nominal_observations([short, long, infeasible], minimum_placement_turn_deg=33.0) == 1
-    assert rank_nominal_observations([short, infeasible], minimum_placement_turn_deg=33.0) == 0
 
 
 def test_rotation_penalty_rejects_large_rotation_for_small_gain_but_keeps_good_tradeoff():

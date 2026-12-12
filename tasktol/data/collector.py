@@ -23,6 +23,7 @@ from ..control.task_space.objective import ObjectiveSettings
 from ..tasks import create_task_evaluator, registered_tasks
 from ..simulation.cameras import set_wrist_camera_calibration
 from ..simulation.preset_runtime import PRESET_SCENE_SETTLE_TIME_S, PresetSimulationBackend
+from ..tasks.evaluation.adjust_bottle import BOTTLE_TERMINAL_SETTLE_S
 from ..simulation.randomization.camera import FrontCameraRandomizer, focus_on_world_x, tabletop_corners
 from ..config import (
     DEFAULT_FINGER_SLIDE_FRICTION,
@@ -666,7 +667,7 @@ def _task_metadata(config: CollectionConfig, instruction_file: str) -> dict[str,
         },
         "collection": {
             **({"fixed_training": True,
-                "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid)}
+                "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid, scene=config.scene)}
                if config.fixed_training else {}),
             "maximum_frames_per_episode": config.maximum_frames,
             **({"action_damping_mode": config.action_damping_mode}
@@ -832,6 +833,7 @@ def _collect_episode(
     progress: Callable[[int, int, int], None] | None = None,
     *,
     render_videos: bool = True,
+    release_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     episode_dir = _episode_directory(config.output_dir, episode_index, seed)
     if episode_dir.exists():
@@ -951,15 +953,13 @@ def _collect_episode(
     executor.start(config.task, config.scene, data, position, rotation,
         episode_seed=seed,
         domain_randomization_enabled=seed_routing.environment_seed != -1)
-    executor.attach_task_evaluator(evaluator)
     # A long task may legitimately contain several complete pick-place cycles.
     # Never truncate a generated expert plan merely because the legacy
     # single-cycle default frame budget is shorter than that plan.
     episode_frame_limit = max(
         config.maximum_frames,
         len(executor.frames) + int(np.ceil(GRIPPER_TRAVEL_TIME / TELEOP_DT)) + 2
-        + (executor.fine_adjustment.alignment_wait_budget if executor.fine_adjustment else 0)
-        + (len(executor.whiteboard_feedback.swipe) if executor.whiteboard_feedback else 0),
+        + (executor.fine_adjustment.alignment_wait_budget if executor.fine_adjustment else 0),
     )
     target = TargetPose(position.copy(), rotation.copy())
     previous_solver_pose = TargetPose(position.copy(), rotation.copy())
@@ -1097,6 +1097,7 @@ def _collect_episode(
             phase_observation = simulation_backend.observe_manipulation_phase(
                 gripper_closed, preset_subtask_index=executor.subtask_index,
             )
+            observed_release = None
             if tolerance is None:
                 joint_target, diagnostics = ik.solve(data, target, active_dofs)
             else:
@@ -1105,6 +1106,9 @@ def _collect_episode(
                     event = 'close_command' if gripper_closed else 'open_command'
                     key = (min(executor.subtask_index, len(tolerance_caps) - 1), stage)
                     record_key_release(key, actual_rotation, frame_index, event)
+                    if release_observer is not None:
+                        release_observer(dict(kind="event", frame=frame_index,
+                                              subtask=key[0], stage=stage, event=event))
                 phase_key = (phase_observation.phase.key, phase_observation.subtask_index)
                 if phase_key != active_tolerance_key:
                     semantic_index = min(phase_observation.subtask_index, len(tolerance_caps)-1)
@@ -1131,6 +1135,8 @@ def _collect_episode(
                     last_release_samples[key] = (
                         release_step, release_step.stage_relative_coordinates(release_state.accepted_rotation),
                     )
+                    if release_observer is not None:
+                        observed_release = (key, *last_release_samples[key])
             phase = phase_observation.phase.key
             nominal_rotvec = continuous_rotation_vector(
                 target.rotation, previous_nominal_rotvec,
@@ -1225,6 +1231,15 @@ def _collect_episode(
             )
             joint_command = interval.joint_command
             gripper_ctrl = interval.gripper_ctrl
+            if observed_release is not None:
+                key, step, accepted = observed_release
+                measured_rotation = ee_pose(data, handles)[1]
+                release_observer(dict(
+                    kind="sample", frame=frame_index, subtask=key[0], stage=key[1],
+                    beta_rad=step.beta_rad,
+                    actual_deg=_json_array(np.degrees(step.stage_relative_coordinates(measured_rotation))),
+                    accepted_deg=_json_array(np.degrees(accepted)),
+                ))
             if progress is not None:
                 plan_total = len(executor.frames)
                 plan_current = plan_total if not executor.active else min(executor.index + 1, plan_total)
@@ -1268,6 +1283,28 @@ def _collect_episode(
         else None
     )
     evaluation = evaluator.result(not executor.active, timed_out)
+    if (evaluation['termination_reason'] == 'bottle_not_on_table'
+            and not gripper_closed and not tolerance_solver_failed):
+        initial = evaluation['final_conditions']
+        start_time = float(data.time)
+        maximum_ticks = int(round(BOTTLE_TERMINAL_SETTLE_S / TELEOP_DT))
+        for tick in range(maximum_ticks):
+            interval = simulation_backend.run_control_interval(
+                tracker=joint_tracker, joint_command=joint_command, joint_target=joint_target,
+                gripper_ctrl=gripper_ctrl, gripper_closed=False, gripper_speed=gripper_speed,
+                speed_scale=1.0, physics_steps=physics_steps, evaluator=evaluator,
+                frame_index=len(frames) + tick,
+            )
+            joint_command, gripper_ctrl = interval.joint_command, interval.gripper_ctrl
+            evaluation = evaluator.result(True)
+            if evaluation['success'] or interval.aborted:
+                break
+        evaluation['post_action_observation'] = dict(
+            recorded_action_end_reason='bottle_not_on_table', recorded_action_end_conditions=initial,
+            observation_only=True, commanded_rows_added=0, sampled_ticks=tick + 1,
+            maximum_ticks=maximum_ticks, seconds=float(data.time) - start_time,
+            low_level_reference='hold_final_joint_target_and_complete_recorded_gripper_command',
+        )
     if tolerance_solver_failed:
         evaluation = dict(evaluation, success=False, termination_reason='optimizer_infeasible')
     if executor.fine_adjustment and executor.fine_adjustment.alignment_timeout_phase:
@@ -1298,7 +1335,7 @@ def _collect_episode(
             "domain_randomization": {
                 "seed_routing": dict(seed_routing.as_dict(), object_layout_seed=layout_seed),
                 **({"fixed_training": True,
-                    "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid)}
+                    "fixed_training_profile_revision": fixed_training_profile_revision(config.task, robot_uid=config.robot_uid, scene=config.scene)}
                    if config.fixed_training else {}),
                 **({"fine_adjustment_events": executor.fine_adjustment.events}
                    if executor.fine_adjustment is not None else {}),

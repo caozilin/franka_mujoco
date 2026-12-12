@@ -109,7 +109,9 @@ task/
 [Rx negative, Rx positive, Ry negative, Ry positive, Rz negative, Rz positive]
 ```
 
-坐标约定为固定轴 XYZ/RPY，旋转组合为 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`。
+坐标图按阶段定义：Pre-grasp 使用 APP 的 Z-X-Y（Y 为名义夹爪闭合轴本体旋转），
+Post-grasp 使用固定轴 XYZ/RPY，分别对应 `Rz(xi_z) @ Rx(xi_x) @ Rref @ Ry_body(xi_y)`
+和 `Rz(xi_z) @ Ry(xi_y) @ Rx(xi_x) @ Rref`。
 参考系由当前名义目标实时构造（`reference="realtime_nominal"`），标签文件
 不保存该坐标系的编码、旋转向量或矩阵。
 

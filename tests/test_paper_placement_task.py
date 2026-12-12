@@ -5,6 +5,7 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from tasktol.counterfactual.runner import (
     CounterfactualTrialSpec,
@@ -25,9 +26,11 @@ from tasktol.simulation.scenes import (
     SceneManager,
 )
 from tasktol.tasks.catalog import CUBE_TO_PLATE_TASK, PLACE_OBJECT_ON_PAPER_TASK
+from tasktol.tasks.planning.paper_placement import PlaceBlockOnPaper
 from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
+from tasktol.tasks.planning.types import MotionLimits
 from tasktol.tasks.planning.presets import PresetTaskExecutor
-from tasktol.tasks.registry import registered_tasks
+from tasktol.tasks.registry import create_task_evaluator, registered_tasks
 
 
 SCENE = "Paper Placement"
@@ -201,6 +204,78 @@ def test_scene_registers_one_generic_object_task() -> None:
         PLACE_OBJECT_ON_PAPER_TASK,
     )
     assert (SCENE, PLACE_OBJECT_ON_PAPER_TASK) in set(registered_tasks())
+
+
+def test_fixed_panda_lying_cylinder_grasp_is_at_axis_height() -> None:
+    scene = GEOMETRY_REGION_CYLINDER_LYING_SCENE
+    model = load_scene_model(scene, "panda", fixed_training=True)
+    data = mujoco.MjData(model)
+    handles = find_handles(model, get_robot_spec("panda"))
+    set_home(model, data, handles)
+    manager = SceneManager(model, loaded_scene=scene)
+    ObjectLayoutRandomizer(model, manager).apply(data, 3, fixed_training=True)
+    body, geom = "paper_object_cylinder_large", "paper_object_cylinder_large_geom"
+    planner = PlaceBlockOnPaper(model, handles, fixed_training=True)
+    pick = planner._pick_cylinder(data, body, geom, *ee_pose(data, handles), MotionLimits(), upright=False)
+    np.testing.assert_allclose(pick.grasp_position, data.geom_xpos[model.geom(geom).id], atol=1e-12)
+    np.testing.assert_allclose(2 * model.geom("paper_decal_cylinder_large_geom").size[:2], (0.115, 0.075))
+
+
+def test_fixed_upright_box_target_is_15mm_wider_than_footprint() -> None:
+    model = load_scene_model(GEOMETRY_REGION_BOX_UPRIGHT_SCENE, "panda", fixed_training=True)
+    box = model.geom("paper_object_box_large_upright_geom").size[:2]
+    decal = model.geom("paper_decal_box_large_upright_geom").size[:2]
+    np.testing.assert_allclose(2 * (decal - box), (0.015, 0.015))
+
+
+@pytest.mark.parametrize(
+    ("yaw_deg", "roll_deg", "offset_xy_m", "aligned", "inside"),
+    (
+        (0, 0, (0, 0), True, True),
+        (9, 60, (0, 0), True, True),
+        (11, 0, (0, 0), False, False),
+        (90, 0, (0, 0), False, False),
+        (180, 0, (0, 0), True, True),
+        (0, 0, (0.0079, 0), True, True),
+        (0, 0, (0.0081, 0), True, False),
+        (0, 0, (0, -0.0081), True, False),
+        (9.6425, 0, (-0.02376, -0.01415), True, False),
+        (0, 0, (0.070, 0), True, False),
+    ),
+)
+def test_lying_cylinder_paper_success_requires_alignment_and_footprint_inside(
+    yaw_deg, roll_deg, offset_xy_m, aligned, inside,
+) -> None:
+    scene = GEOMETRY_REGION_CYLINDER_LYING_SCENE
+    model = load_scene_model(scene, "panda", fixed_training=True)
+    data = mujoco.MjData(model)
+    manager = SceneManager(model, loaded_scene=scene)
+    ObjectLayoutRandomizer(model, manager).apply(data, 3, fixed_training=True, robot_uid="panda")
+    evaluator = create_task_evaluator(scene, PLACE_OBJECT_ON_PAPER_TASK, model, data)
+
+    decal_rotation = data.geom_xmat[evaluator.decal_geom].reshape(3, 3)
+    rotation = (
+        Rotation.from_matrix(decal_rotation)
+        * Rotation.from_euler("z", yaw_deg, degrees=True)
+        * Rotation.from_euler("y", 90, degrees=True)
+        * Rotation.from_euler("z", roll_deg, degrees=True)
+    )
+    position = data.geom_xpos[evaluator.decal_geom].copy()
+    position += decal_rotation[:, :2] @ offset_xy_m
+    table_geom = int(model.body_geomadr[evaluator.table_body])
+    position[2] = data.geom_xpos[table_geom, 2] + model.geom_size[table_geom, 2]
+    position[2] += model.geom_size[evaluator.cube_geom, 0]
+    manager.set_layout_pose(data, evaluator.cube_name, position, np.roll(rotation.as_quat(), 1))
+    mujoco.mj_forward(model, data)
+
+    evaluator.observe_frame(data, gripper_closed=False)
+    result = evaluator.result(executor_finished=True)
+    conditions = result["final_conditions"]
+    assert conditions["valid_height"] is True
+    assert result["success"] is (aligned and inside)
+    assert conditions["inside_paper_region"] is inside
+    assert conditions["cylinder_axis_aligned"] is aligned
+    assert conditions["cylinder_axis_error_deg"] == pytest.approx(min(yaw_deg, 180 - yaw_deg), abs=1e-6)
 
 
 @pytest.mark.parametrize(

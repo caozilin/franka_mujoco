@@ -27,13 +27,13 @@ from tasktol.tasks.catalog import WIPE_WHITEBOARD_TASK
 from tasktol.tasks.evaluation.wipe_whiteboard import WipeWhiteboardEvaluator
 from tasktol.tasks.planning.presets import PresetTaskExecutor
 from tasktol.tasks.planning.wipe_whiteboard import (
-    WhiteboardWipeFeedback, WipeWhiteboard, WIPE_LOWERING_PHASE, WIPE_PHASE, WIPE_PRESS_PHASE,
-    WIPE_RETURN_PHASE, _append_horizontal_turn, _choose_wipe_rotation,
+    WipeWhiteboard, WIPE_PHASE, WIPE_PRESS_PHASE,
+    _append_horizontal_turn, _choose_wipe_rotation,
 )
 from tasktol.geometry import axis_angle_matrix, rotation_vector
-from tasktol.tasks.planning.types import MotionLimits, TaskAction
+from tasktol.tasks.planning.types import MotionLimits
 from tasktol.tasks.planning.pick_place import gripper_vertical_envelope
-from tasktol.tasks.planning.perturbations import EpisodePerturbations, grasp_height_floor
+from tasktol.tasks.planning.perturbations import grasp_height_floor
 from tasktol.tasks.registry import create_task_evaluator
 
 SCENE = "Whiteboard"
@@ -247,6 +247,34 @@ def test_ink_disappears_only_after_real_cloth_board_contact():
     assert model.geom_rgba[next(iter(set(evaluator.marks) - evaluator.remaining)), 3] == 0.0
     manager.activate(data, SCENE)
     assert all(model.geom_rgba[geom_id, 3] == 1.0 for geom_id in evaluator.marks)
+
+
+@pytest.mark.parametrize(("gap_m", "erases"), ((0.009, True), (0.010, True), (0.0101, False)))
+def test_benchmark_wipe_erases_within_ten_mm_without_contact(gap_m, erases):
+    model, data, _ = setup_scene()
+    evaluator = create_task_evaluator(SCENE, WIPE_WHITEBOARD_TASK, model, data,
+                                      whiteboard_wipe_gap_m=0.010)
+    eraser = model.body("board_eraser")
+    address = int(model.jnt_qposadr[int(eraser.jntadr[0])])
+    board = evaluator.board_geom
+    mark = evaluator.marks[0]
+    data.qpos[address:address + 3] = data.geom_xpos[mark]
+    data.qpos[address + 3:address + 7] = (1.0, 0.0, 0.0, 0.0)
+    mujoco.mj_forward(model, data)
+    cloth = evaluator.cloth_geoms[0]
+    cloth_bottom = data.geom_xpos[cloth, 2] - model.geom_size[cloth, 2]
+    board_top = data.geom_xpos[board, 2] + model.geom_size[board, 2]
+    data.qpos[address + 2] += board_top + gap_m - cloth_bottom
+    mujoco.mj_forward(model, data)
+    evaluator.observe_contacts(data, 0, 0.0)
+    assert mark in evaluator.remaining
+
+    data.qpos[address + 1] += 0.004
+    mujoco.mj_forward(model, data)
+    evaluator.observe_contacts(data, 1, 0.1)
+    assert not evaluator.contact_observed
+    assert (mark not in evaluator.remaining) is erases
+    assert (evaluator.marks[-1] in evaluator.remaining)
 
 
 def test_eraser_cloth_absorbs_board_press_without_rebounding():
@@ -477,58 +505,7 @@ def test_seeded_wipe_target_stays_near_initial_heading_without_detours():
         assert travel_angle <= math.radians(135) + 1e-9, seed
 
 
-def test_whiteboard_hover_uses_one_seed_per_five_and_covers_the_height_range():
-    assert EpisodePerturbations(-1).whiteboard_hover() is None
-    samples = [EpisodePerturbations(seed).whiteboard_hover() for seed in range(50)]
-    for i in range(0, 50, 5):
-        assert sum(value is not None for value in samples[i:i + 5]) == 1
-    heights = [value for value in samples if value is not None]
-    assert sorted(int(value / 0.002) for value in heights) == list(range(10))
-    assert samples == [EpisodePerturbations(seed).whiteboard_hover() for seed in range(50)]
-
-
-def test_whiteboard_feedback_waits_two_ticks_at_both_edges_and_reverses(monkeypatch):
-    model, data, _ = setup_scene()
-    evaluator = WipeWhiteboardEvaluator(model, data)
-    monkeypatch.setattr(evaluator, "cloth_over_remaining_ink", lambda _: True)
-    press = TaskAction(np.array((0., 0., -0.004, 0., 0., 0., 1.)), WIPE_PRESS_PHASE, "")
-    sweep = TaskAction(np.array((0., 0.004, 0., 0., 0., 0., 1.)), WIPE_PHASE, "")
-    feedback = WhiteboardWipeFeedback(evaluator, [press] * 10 + [sweep] * 10, 0.015)
-    descent = [feedback.step(index, press, data).value[2] for index in range(10)]
-    assert sum(descent) == pytest.approx(-0.04 + 0.017)
-    commands = []
-    for index in range(10, 20):
-        if index == 15:
-            evaluator.remaining.pop()
-        commands.append(feedback.step(index, sweep, data))
-    assert feedback.events["missed_ink_frame"] == 10
-    assert feedback.events["descent_start_frame"] == 12
-    assert feedback.events["first_erasure_frame"] == 15
-    assert feedback.events["descent_stop_frame"] == 17
-    np.testing.assert_allclose([action.value[2] for action in commands],
-                               (0., 0., -.002, -.002, -.002, -.002, -.002, 0., 0., 0.))
-    assert all(action.value[1] == sweep.value[1] for action in commands)
-    assert commands[2].phase == WIPE_LOWERING_PHASE
-    reverse = feedback.return_actions(20)
-    assert len(reverse) == 10
-    assert all(action.phase == WIPE_RETURN_PHASE for action in reverse)
-    np.testing.assert_allclose(reverse[0].value, (0., -0.004, 0., 0., 0., 0., 1.))
-
-
-def test_whiteboard_hover_spans_recovery_frames_inside_the_press():
-    model, data, _ = setup_scene()
-    evaluator = WipeWhiteboardEvaluator(model, data)
-    value = np.array((0., 0., -0.004, 0., 0., 0., 1.))
-    press = TaskAction(value, WIPE_PRESS_PHASE, "")
-    approach = TaskAction(value, "Recover while approaching contact", "")
-    actions = [press, approach, approach, press]
-    feedback = WhiteboardWipeFeedback(evaluator, actions, 0.018)
-    z = [feedback.step(i, action, data).value[2] for i, action in enumerate(actions)]
-    np.testing.assert_allclose(z, [0.001] * len(actions))
-    assert feedback.offset_m == pytest.approx(0.020)
-
-
-def test_fixed_training_whiteboard_recovers_and_records_the_return_pass(tmp_path, monkeypatch):
+def test_fixed_training_whiteboard_presses_before_the_first_swipe(tmp_path, monkeypatch):
     monkeypatch.setenv("TASKTOL_NOMINAL_PLAN_TABLE_ROOT", str(tmp_path / "nominal"))
     monkeypatch.setenv("TASKTOL_NOMINAL_CANDIDATE_WORKERS", "1")
     config = CollectionConfig(
@@ -539,13 +516,12 @@ def test_fixed_training_whiteboard_recovers_and_records_the_return_pass(tmp_path
     assert result["success"]
     with (tmp_path / result["path"] / "trajectory.json").open() as source:
         trajectory = json.load(source)
-    feedback = trajectory["episode"]["preset_planning"]["whiteboard_recovery"]
-    assert feedback["initial_hover_m"] > 0.018
-    assert feedback["descent_start_frame"] == feedback["missed_ink_frame"] + 2
-    assert feedback["descent_stop_frame"] == feedback["first_erasure_frame"] + 2
-    assert feedback["first_pass_marks_remaining"] > 0
-    assert any(frame["preset_phase"] == WIPE_RETURN_PHASE for frame in trajectory["trajectory"])
-    assert trajectory["episode"]["result"]["final_conditions"]["marks_remaining_by_stroke"] == [0, 0]
+    episode = trajectory["episode"]
+    phases = [frame["preset_phase"] for frame in trajectory["trajectory"]]
+    assert "whiteboard_recovery" not in episode["preset_planning"]
+    assert "whiteboard/initial_hover_m" not in episode["domain_randomization"]["semantic_goal_perturbations"]
+    assert phases.index(WIPE_PRESS_PHASE) < phases.index(WIPE_PHASE)
+    assert episode["result"]["final_conditions"]["marks_remaining_by_stroke"] == [0, 0]
 
 
 def test_randomized_eraser_keeps_contact_through_full_stroke(tmp_path):

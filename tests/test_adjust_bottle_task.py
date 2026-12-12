@@ -84,7 +84,7 @@ def test_optimizer_kinematic_selection_falls_back_to_next_candidate(
     monkeypatch.setattr(
         planner,
         "_build_frames",
-        lambda item, _cpu, _limits: (SimpleNamespace(serial=item.candidate.serial),),
+        lambda item, _position, _rotation, _limits: (SimpleNamespace(serial=item.candidate.serial),),
     )
 
     def rollout(_data, frames):
@@ -94,8 +94,9 @@ def test_optimizer_kinematic_selection_falls_back_to_next_candidate(
     monkeypatch.setattr(planner, "_kinematic_closed_loop_rollout", rollout)
     selected, _, attempts = planner._select_kinematically_feasible_candidate(
         None,
-        None,
         candidates,
+        np.zeros(3),
+        np.eye(3),
         MotionLimits(),
     )
     assert selected.candidate.serial == 1
@@ -208,7 +209,7 @@ def run_episode(
         for frame in executor.frames
     )
     assert any(
-        frame.phase == "CPU RRTConnect approach"
+        frame.phase == "Move above bottle"
         for frame in executor.frames
     )
     assert any(
@@ -404,7 +405,7 @@ def run_episode(
     return result
 
 
-def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
+def test_cpu_candidate_search_and_cartesian_approach() -> None:
     np.testing.assert_allclose(
         np.degrees(_FINAL_BASE_YAWS_RAD), (-90.0, 90.0),
     )
@@ -439,10 +440,7 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         2 * stats["reachable_grasp_branches"]
     )
     assert stats["filtered_candidates"] > 0
-    assert stats["rrt_candidates_attempted"] == min(
-        24,
-        stats["filtered_candidates"],
-    )
+    assert len(stats["planned_candidate_serials"]) == stats["filtered_candidates"]
     assert np.isfinite(stats["selected_cost"])
     assert stats["planned_pregrasp_costs"]
     assert stats["planned_postgrasp_costs"]
@@ -466,13 +464,16 @@ def test_cpu_candidate_search_and_rrtconnect_plan() -> None:
         (0.39, 0.0),
         atol=1e-6,
     )
-    assert any(frame.phase == "CPU RRTConnect approach" for frame in frames)
-    pregrasp = next(frame for frame in reversed(frames)
-                    if frame.phase == "CPU RRTConnect approach")
+    approach = [frame for frame in frames if frame.phase == "Move above bottle"]
+    assert approach
+    # Approach may correct the initial tilt while turning in yaw, but must
+    # never increase the angle away from the downward grasp direction.
+    assert all(frame.rotation[2, 2] <= rotation[2, 2] + 1e-12 for frame in approach)
+    pregrasp = approach[-1]
+    np.testing.assert_allclose(pregrasp.rotation[:, 2], (0.0, 0.0, -1.0), atol=1e-12)
     grasp = next(frame for frame in reversed(frames)
                  if frame.phase == "Descend to fixed bottle grasp")
     assert np.isclose(pregrasp.position[2] - grasp.position[2], 0.05)
-    assert not any(frame.phase == "CPU RRTConnect transfer" for frame in frames)
     lift_frames = [
         frame for frame in frames
         if frame.phase == "Lift bottle without rotation"
@@ -600,7 +601,7 @@ def test_rectangular_bottle_seed_prefers_low_rotation_grasp_branch() -> None:
     assert stats["nominal_plan_table"]["candidate_count"] == 4
     assert stats["nominal_plan_table"]["feasible_candidates"] >= 1
     assert stats["selected_grasp_ee_rotation_deg"] <= 100.0
-    assert stats["rrt_candidates_attempted"] > 0
+    assert stats["planned_candidate_serials"]
 
 
 def test_execution_avoids_robot_bottle_collision() -> None:

@@ -1,4 +1,4 @@
-"""Privileged evaluation for placing one cube inside its paper decal."""
+"""Privileged evaluation for placing an object in its white target area."""
 
 from __future__ import annotations
 
@@ -14,6 +14,10 @@ from .predicates import (
     is_blocking_collision,
     speeds_within_limits,
 )
+
+
+_PAPER_EDGE_ALLOWANCE_M = 0.0005
+_LYING_CYLINDER_AXIS_TOLERANCE_DEG = 10.0
 
 
 def _required_id(
@@ -74,7 +78,7 @@ def _object_world_points(
 
 
 class PaperPlacementEvaluator:
-    """Require the complete cube footprint to lie within the white square."""
+    """Check placement in the decal, including alignment for lying cylinders."""
 
     def __init__(
         self,
@@ -209,9 +213,33 @@ class PaperPlacementEvaluator:
         ) @ decal_rotation
         decal_half = self.model.geom_size[self.decal_geom, :2]
         maximum_xy = np.max(np.abs(local_corners[:, :2]), axis=0)
+        lying_cylinder = self.object_kind == "cylinder" and not self.upright
         inside = bool(np.all(
-            np.abs(object_center_local[:2]) <= decal_half + 0.0005,
+            np.abs(object_center_local[:2]) <= decal_half + _PAPER_EDGE_ALLOWANCE_M,
         ))
+        orientation_conditions = {}
+        aligned = True
+        if lying_cylinder:
+            cylinder_axis = data.geom_xmat[self.cube_geom].reshape(3, 3)[:, 2]
+            axis_projection = np.clip(cylinder_axis @ decal_rotation[:, :2], -1.0, 1.0)
+            radius, half_length = self.model.geom_size[self.cube_geom, :2]
+            # Project the two cap centers and add the projected radius in each
+            # direction to get the exact silhouette extents in the decal frame.
+            projected_half = (
+                half_length * np.abs(axis_projection)
+                + radius * np.sqrt(1.0 - np.square(axis_projection))
+            )
+            maximum_xy = np.abs(object_center_local[:2]) + projected_half
+            inside = bool(np.all(maximum_xy <= decal_half + _PAPER_EDGE_ALLOWANCE_M))
+            # The decal extends along local X. Either end of the cylinder can
+            # face along that axis, and roll about its own axis is immaterial.
+            axis_error_deg = float(np.degrees(np.arccos(abs(axis_projection[0]))))
+            aligned = axis_error_deg <= _LYING_CYLINDER_AXIS_TOLERANCE_DEG
+            orientation_conditions = {
+                "cylinder_axis_aligned": aligned,
+                "cylinder_axis_error_deg": axis_error_deg,
+                "cylinder_axis_tolerance_deg": _LYING_CYLINDER_AXIS_TOLERANCE_DEG,
+            }
 
         table_geom = int(self.model.body_geomadr[self.table_body])
         table_top = float(
@@ -220,7 +248,7 @@ class PaperPlacementEvaluator:
         )
         cube_bottom = float(np.min(corners[:, 2]))
         valid_height = table_top - 0.003 <= cube_bottom <= table_top + 0.010
-        placed = inside and valid_height
+        placed = inside and valid_height and aligned
         self._success = bool(placed and not is_blocking_collision(self.collision))
         self._subgoals["placed"] = self._success
         self._last_conditions = {
@@ -234,6 +262,7 @@ class PaperPlacementEvaluator:
             "paper_half_y_m": float(decal_half[1]),
             "cube_bottom_z_m": cube_bottom,
             "table_top_z_m": table_top,
+            **orientation_conditions,
         }
 
     def result(

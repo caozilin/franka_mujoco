@@ -158,7 +158,9 @@ def _rotation_axes(frames: list[TaskFrame], start: int, stop: int) -> np.ndarray
     return travel > math.radians(0.5)
 
 
-def adjustment_gates(nominal: list[TaskFrame]) -> dict[int, AdjustmentGate]:
+def adjustment_gates(
+    nominal: list[TaskFrame], *, grasp_yaw_only: bool = False,
+) -> dict[int, AdjustmentGate]:
     gates = {}
     spans = identify_pick_place_subtasks(nominal)
 
@@ -195,8 +197,13 @@ def adjustment_gates(nominal: list[TaskFrame]) -> dict[int, AdjustmentGate]:
     for span in spans:
         descent = _first_descent(nominal, 0, span.pregrasp_index)
         if descent:
+            axes = _rotation_axes(nominal, 0, span.pregrasp_index)
+            if grasp_yaw_only:
+                # The approach may correct existing tilt as it moves. That
+                # correction does not authorize new roll or pitch noise.
+                axes[:2] = False
             add(AdjustmentGate(
-                descent, "grasp", _rotation_axes(nominal, 0, span.pregrasp_index),
+                descent, "grasp", axes,
             ), 1, span.pregrasp_index)
         release = span.postgrasp_index + 1
         if release < len(nominal):
@@ -529,6 +536,7 @@ class FineAdjustment:
         """Use the same recovery profile where the nominal path has room to align."""
         if self.samples.seed < 0:
             return
+        self._entry_yaw_cohort_key = f"{self.handles.spec.uid}/{scene}/{task}"
         if task in (BOX_TO_NARROW_BOX_TASK, CYLINDER_TO_NARROW_BOX_TASK):
             self.align_block_approaches(shaped, model, data, fingertip_offset_m,
                                         initial_position, initial_rotation, limits,
@@ -553,7 +561,7 @@ class FineAdjustment:
             first = 0 if phase == "grasp" else gate.start
             bottle_grasp = task == ADJUST_BOTTLE_TASK and phase == "grasp"
             if bottle_grasp:
-                # Keep the screened RRT path to the bottle's staging pose.
+                # Begin the bottle's final alignment on the descent segment.
                 first = next((i for i in range(gate.target) if shaped[i].phase.startswith("Descend ")), first)
             if phase == "contact":
                 # Button closure is a configuration change before pressing.
@@ -619,7 +627,14 @@ class FineAdjustment:
         yaw_key = f"approach/{gate.phase}/{task_key}_yaw"
         yaw_enabled = bool(gate.rotation_axes[2]) if yaw_enabled is None else yaw_enabled
         if yaw_enabled:
-            magnitude = min(0.9 * abs(initial_yaw), self.samples.sample_block_entry_yaw(gate.phase, task_key=task_key))
+            nominal_start = (self.unperturbed_grasp_frames[first_index - 1].rotation
+                             if first_index else initial_rotation)
+            nominal_goal = self.unperturbed_grasp_frames[gate.target].rotation
+            nominal_yaw = abs(_block_yaw(nominal_start, nominal_goal))
+            magnitude = min(0.9 * abs(initial_yaw), self.samples.sample_block_entry_yaw(
+                gate.phase, task_key=task_key, nominal_turn_rad=nominal_yaw,
+                cohort_key=getattr(self, "_entry_yaw_cohort_key", ""),
+            ))
             entry_yaw = math.copysign(magnitude, initial_yaw)
             self.samples.samples[f"{yaw_key}/reachable_entry_rad"] = entry_yaw
             low_yaw_limit = math.radians(1.45) + self.samples.sample(

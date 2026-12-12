@@ -210,9 +210,9 @@ def test_fixed_training_ui_restores_seeded_layout_when_boundary_is_off(
     np.testing.assert_allclose(positions[0], positions[2], atol=0.001)
 
 
-def test_fixed_training_ui_runs_whiteboard_contact_recovery(monkeypatch, tmp_path):
+def test_fixed_training_ui_runs_whiteboard_contact_before_swipe(monkeypatch, tmp_path):
     from tasktol.tasks.planning.presets import PresetTaskExecutor
-    from tasktol.tasks.planning.wipe_whiteboard import WIPE_RETURN_PHASE
+    from tasktol.tasks.planning.wipe_whiteboard import WIPE_PHASE, WIPE_PRESS_PHASE
 
     class WhiteboardPanel(_DisplayPanel):
         def reset_episode_tolerance(self):
@@ -223,15 +223,12 @@ def test_fixed_training_ui_runs_whiteboard_contact_recovery(monkeypatch, tmp_pat
             return replace(super().snapshot(), domain_seed=self.initial["initial_domain_seed"])
 
     original = PresetTaskExecutor.trajectory_action
-    events = {}
-    return_actions = []
+    phases = []
 
     def observe(executor, data=None):
         action = original(executor, data)
-        if executor.whiteboard_feedback is not None:
-            events.update(executor.whiteboard_feedback.events)
-        if action is not None and action.phase == WIPE_RETURN_PHASE:
-            return_actions.append(action)
+        if action is not None:
+            phases.append(action.phase)
         return action
 
     monkeypatch.setattr(app, "KeyboardPanel", WhiteboardPanel)
@@ -245,10 +242,7 @@ def test_fixed_training_ui_runs_whiteboard_contact_recovery(monkeypatch, tmp_pat
     ])
     app.run(app.parse_args())
     assert json.loads(output.read_text())["preset_status"] == "success"
-    assert events["descent_start_frame"] == events["missed_ink_frame"] + 2
-    assert events["descent_stop_frame"] == events["first_erasure_frame"] + 2
-    assert events["first_pass_marks_remaining"] > 0
-    assert return_actions
+    assert phases.index(WIPE_PRESS_PHASE) < phases.index(WIPE_PHASE)
 
 
 @pytest.mark.parametrize("tolerance", (False, True))

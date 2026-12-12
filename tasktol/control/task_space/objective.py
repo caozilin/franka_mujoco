@@ -8,6 +8,7 @@ import numpy as np
 from ..pose import TargetPose
 from ...geometry import (
     nominal_rotation_coordinate_jacobian,
+    stage_tolerance_coordinate_jacobian,
     rotation_tolerance_coordinates,
 )
 
@@ -802,10 +803,19 @@ class TaskObjective:
                 state.rotation,
                 )
             )
-            incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
-                state.rotation, reference, angular_world,
-                self.rotation_release_step.tolerance_frame,
-            )
+            if self.rotation_release_step.phase is not None:
+                incremental_release_jacobian = stage_tolerance_coordinate_jacobian(
+                    state.rotation, reference,
+                    self.rotation_release_step.tolerance_frame,
+                    angular_world,
+                    phase=self.rotation_release_step.phase,
+                    beta_rad=self.rotation_release_step.beta_rad,
+                )
+            else:
+                incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
+                    state.rotation, reference, angular_world,
+                    self.rotation_release_step.tolerance_frame,
+                )
         pose_jacobian = (
             self.kinematics.pose_error_jacobian(
                 state, self.target.rotation, self.tolerance_rotation,

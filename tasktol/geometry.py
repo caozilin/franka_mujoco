@@ -150,6 +150,139 @@ def fixed_xyz_rotation_angles(rotation: np.ndarray) -> np.ndarray:
     return np.array((roll, pitch, yaw))
 
 
+def tolerance_frame_from_gravity(
+    nominal_rotation: np.ndarray,
+    *,
+    gravity_axis: np.ndarray | None = None,
+    degeneracy_epsilon: float = 1.0e-8,
+) -> tuple[np.ndarray, float, bool]:
+    """Build the gravity-aligned tolerance frame and closure-axis tilt.
+
+    ``nominal_rotation[:, 1]`` is the parallel-gripper closing direction.
+    The returned frame has horizontal Y along its projection and Z along the
+    supplied upward/gravity-opposite world axis.  The boolean reports the
+    vertical-axis degeneracy for strict-pose protection.
+    """
+    nominal = np.asarray(nominal_rotation, dtype=float)
+    if nominal.shape != (3, 3) or not np.all(np.isfinite(nominal)):
+        raise ValueError("Nominal rotation must be a finite 3x3 matrix")
+    z_axis = np.array((0.0, 0.0, 1.0)) if gravity_axis is None else np.asarray(gravity_axis, dtype=float)
+    if z_axis.shape != (3,) or not np.all(np.isfinite(z_axis)):
+        raise ValueError("Gravity axis must be a finite three-vector")
+    z_norm = float(np.linalg.norm(z_axis))
+    if z_norm <= 0.0:
+        raise ValueError("Gravity axis must be non-zero")
+    z_axis = z_axis / z_norm
+    closing = nominal[:, 1]
+    horizontal = closing - z_axis * float(z_axis @ closing)
+    h = float(np.linalg.norm(horizontal))
+    if h < float(degeneracy_epsilon):
+        return np.eye(3), float(np.arctan2(z_axis @ closing, h)), True
+    y_axis = horizontal / h
+    x_axis = np.cross(y_axis, z_axis)
+    x_axis /= np.linalg.norm(x_axis)
+    return np.column_stack((x_axis, y_axis, z_axis)), float(np.arctan2(z_axis @ closing, h)), False
+
+
+def app_valid_x_bounds(beta_rad: float, epsilon: float = 1.0e-8) -> tuple[float, float]:
+    """Return the nonsingular APP X interval containing zero when possible."""
+    beta = float(beta_rad)
+    margin = float(epsilon)
+    if not np.isfinite(beta) or not np.isfinite(margin) or margin <= 0.0:
+        raise ValueError("APP singularity parameters must be finite and positive")
+    return (-np.pi / 2.0 + margin - beta, np.pi / 2.0 - margin - beta)
+
+
+def stage_tolerance_rotation(
+    reference_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+    coordinates: np.ndarray,
+    *,
+    phase: object = "exec",
+    beta_rad: float | None = None,
+) -> np.ndarray:
+    """Map stage tolerance coordinates to an absolute EE orientation.
+
+    EXEC uses the existing extrinsic XYZ chart. APP uses the Z-X-Y chart in
+    the specification: X/Z are spatial axes and Y is the nominal gripper
+    closing axis (a body rotation).  ``reference_rotation`` is the stage
+    reference from the handoff rule.
+    """
+    reference = np.asarray(reference_rotation, dtype=float)
+    frame = np.asarray(tolerance_frame, dtype=float)
+    values = np.asarray(coordinates, dtype=float)
+    if reference.shape != (3, 3) or frame.shape != (3, 3) or values.shape != (3,):
+        raise ValueError("Stage rotation mapping requires a 3x3, 3x3, and 3-vector")
+    rx = axis_angle_matrix(frame[:, 0], float(values[0]))
+    rz = axis_angle_matrix(frame[:, 2], float(values[2]))
+    if str(getattr(phase, "key", phase)).casefold() in {"app", "approach", "pregrasp", "0"}:
+        # APP's Y axis is the actual nominal closing axis. Right multiplication
+        # preserves that axis while X/Z remain spatial rotations.
+        ry_body = rotation_matrix(np.array((0.0, float(values[1]), 0.0)))
+        return rz @ rx @ reference @ ry_body
+    ry = axis_angle_matrix(frame[:, 1], float(values[1]))
+    return rz @ ry @ rx @ reference
+
+
+def stage_tolerance_coordinates(
+    actual_rotation: np.ndarray,
+    reference_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+    *,
+    phase: object = "exec",
+    beta_rad: float | None = None,
+    epsilon: float = 1.0e-8,
+) -> np.ndarray:
+    """Extract stage coordinates using the phase-specific inverse chart."""
+    actual = np.asarray(actual_rotation, dtype=float)
+    reference = np.asarray(reference_rotation, dtype=float)
+    frame = np.asarray(tolerance_frame, dtype=float)
+    if any(value.shape != (3, 3) for value in (actual, reference, frame)):
+        raise ValueError("Stage coordinate extraction requires three 3x3 rotations")
+    phase_key = str(getattr(phase, "key", phase)).casefold()
+    q = frame.T @ actual @ reference.T @ frame
+    if phase_key not in {"app", "approach", "pregrasp", "0"}:
+        return fixed_xyz_rotation_angles(q)
+    if beta_rad is None:
+        _, beta_rad, degenerate = tolerance_frame_from_gravity(reference)
+        if degenerate:
+            raise ValueError("APP tolerance coordinates are undefined for a vertical closing axis")
+    # Q ~= Rz(z) Rx(beta+x) Ry(y); move the nominal tilt into the chart.
+    transformed = q @ fixed_xyz_rotation_matrix(np.array((float(beta_rad), 0.0, 0.0)))
+    sx = float(np.clip(transformed[2, 1], -1.0, 1.0))
+    x = float(np.arcsin(sx) - beta_rad)
+    y = float(np.arctan2(-transformed[2, 0], transformed[2, 2]))
+    z = float(np.arctan2(-transformed[0, 1], transformed[1, 1]))
+    return np.array((x, y, z))
+
+
+def stage_tolerance_coordinate_jacobian(
+    actual_rotation: np.ndarray,
+    reference_rotation: np.ndarray,
+    tolerance_frame: np.ndarray,
+    angular_world_jacobian: np.ndarray,
+    *,
+    phase: object = "exec",
+    beta_rad: float | None = None,
+) -> np.ndarray:
+    """Numerically differentiate the selected chart in world angular rates."""
+    angular = np.asarray(angular_world_jacobian, dtype=float)
+    if angular.ndim != 2 or angular.shape[0] != 3:
+        raise ValueError("Angular Jacobian must have shape (3, N)")
+    base = np.asarray(actual_rotation, dtype=float)
+    result = np.empty((3, angular.shape[1]), dtype=float)
+    step = 1.0e-7
+    for column in range(angular.shape[1]):
+        direction = angular[:, column]
+        plus = rotation_matrix(step * direction) @ base
+        minus = rotation_matrix(-step * direction) @ base
+        result[:, column] = (
+            stage_tolerance_coordinates(plus, reference_rotation, tolerance_frame, phase=phase, beta_rad=beta_rad)
+            - stage_tolerance_coordinates(minus, reference_rotation, tolerance_frame, phase=phase, beta_rad=beta_rad)
+        ) / (2.0 * step)
+    return result
+
+
 def rotation_tolerance_coordinates(
     actual: np.ndarray,
     target: np.ndarray,

@@ -379,6 +379,64 @@ def test_evaluator_accepts_partial_insertion_without_floor_contact() -> None:
     assert result["final_conditions"]["insertion_depth_m"] >= 0.005
 
 
+@pytest.mark.parametrize(
+    ("floor_weight_fraction", "robot_weight_fraction", "finger_count", "already_opened",
+     "closed", "success"),
+    [
+        (1.5, -0.5, 1, False, False, True),
+        (0.0, 0.0, 1, False, False, False),
+        (1.0, 0.3, 1, False, False, False),
+        (1.0, 0.0, 2, False, False, False),
+        (1.0, 0.0, 1, True, True, False),
+        (1.0, 0.0, 0, True, True, True),
+        (1.0, 0.0, 0, False, True, False),
+    ],
+)
+def test_evaluator_accepts_single_pad_lift_and_verifies_support_on_release(
+    monkeypatch, floor_weight_fraction, robot_weight_fraction, finger_count, already_opened,
+    closed, success,
+) -> None:
+    model, data, _, _ = _activated(2)
+    evaluator = create_task_evaluator(SCENE, TASK, model, data)
+    joint_id = int(model.body_jntadr[evaluator.cylinder_body])
+    qpos_id = int(model.jnt_qposadr[joint_id])
+    monkeypatch.setattr(evaluator.contacts, "finger_target_contacts", lambda _: {1})
+
+    data.qpos[qpos_id + 2] += 0.06
+    mujoco.mj_forward(model, data)
+    evaluator.observe_frame(data, True)
+    assert not evaluator.result(False)["subgoals"]["grasped"]
+    evaluator.observe_frame(data, True)
+    assert evaluator.result(False)["subgoals"]["grasped"]
+    if already_opened:
+        evaluator.observe_frame(data, False)
+
+    box_position = data.xpos[evaluator.box_body]
+    box_rotation = data.xmat[evaluator.box_body].reshape(3, 3)
+    cylinder_rotation = box_rotation[:, [2, 1, 0]].copy()
+    cylinder_rotation[:, 0] *= -1
+    data.qpos[qpos_id:qpos_id + 3] = box_position + (0, 0, 0.037)
+    mujoco.mju_mat2Quat(
+        data.qpos[qpos_id + 3:qpos_id + 7], cylinder_rotation.ravel(),
+    )
+    mujoco.mj_forward(model, data)
+    weight_n = float(model.body_mass[evaluator.cylinder_body] * abs(model.opt.gravity[2]))
+    monkeypatch.setattr(
+        evaluator, "_placement_contacts",
+        lambda _: (
+            True, bool(finger_count), floor_weight_fraction * weight_n,
+            robot_weight_fraction * weight_n,
+        ),
+    )
+    monkeypatch.setattr(
+        evaluator.contacts, "finger_target_contacts",
+        lambda _: set(range(finger_count)),
+    )
+    for _ in range(5):
+        evaluator.observe_frame(data, closed)
+    assert evaluator.success is success, evaluator.result(True)
+
+
 @pytest.mark.parametrize("variant_index", range(3))
 def test_each_matched_size_completes_the_shared_physics_backend(
     variant_index: int,

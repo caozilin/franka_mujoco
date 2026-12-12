@@ -10,6 +10,9 @@ import numpy as np
 from .predicates import PickPlaceContactMonitor, is_blocking_collision
 
 
+BOTTLE_TERMINAL_SETTLE_S = 1.0
+
+
 def _required_id(
     model: mujoco.MjModel,
     object_type: mujoco.mjtObj,

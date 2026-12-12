@@ -18,6 +18,7 @@ from .predicates import (
 _BOX_HEIGHT_M = 0.052
 _BOX_FLOOR_TOP_M = 0.007
 _MIN_INSERTION_DEPTH_M = 0.005
+_LIFT_HEIGHT_M = 0.030
 
 
 def _required_id(
@@ -105,6 +106,7 @@ class CylinderNarrowBoxEvaluator:
         object_prefix: str = "narrow_box_cylinder_",
         box_prefix: str = "narrow_box_",
         object_label: str = "cylinder",
+        contact_based_cylinder_evaluation: bool = True,
     ) -> None:
         if stable_frames <= 0:
             raise ValueError("stable_frames must be positive")
@@ -122,6 +124,13 @@ class CylinderNarrowBoxEvaluator:
         )
         self.box_body = _required_id(
             model, mujoco.mjtObj.mjOBJ_BODY, self.box_name,
+        )
+        self._floor_geom = (
+            _required_id(model, mujoco.mjtObj.mjOBJ_GEOM, f"{self.box_name}_bottom")
+            if contact_based_cylinder_evaluation else None
+        )
+        self._weight_n = float(
+            model.body_mass[self.cylinder_body] * abs(model.opt.gravity[2])
         )
         self.interior_site = _required_id(
             model, mujoco.mjtObj.mjOBJ_SITE,
@@ -157,6 +166,8 @@ class CylinderNarrowBoxEvaluator:
         self.angular_speed_limit_rad_s = float(angular_speed_limit_rad_s)
         self._ever_grasped = False
         self._ever_lifted = False
+        self._single_finger_lift_frames = 0
+        self._opening_requested_after_lift = False
         self._stable_count = 0
         self._success = False
         self._subgoals = {
@@ -189,18 +200,42 @@ class CylinderNarrowBoxEvaluator:
             self._ever_grasped = True
             self._subgoals["grasped"] = True
 
-    def _support_contact(self, data: mujoco.MjData) -> bool:
+    def _placement_contacts(
+        self, data: mujoco.MjData,
+    ) -> tuple[bool, bool, float, float]:
+        """Report box and robot contact, plus floor and robot vertical loads."""
+        support_contact = robot_contact = False
+        floor_load_n = robot_load_n = 0.0
+        force = np.empty(6)
         for contact_index in range(data.ncon):
             contact = data.contact[contact_index]
             if float(contact.dist) > 0.001:
                 continue
-            bodies = {
-                int(self.model.geom_bodyid[int(contact.geom1)]),
-                int(self.model.geom_bodyid[int(contact.geom2)]),
-            }
-            if self.cylinder_body in bodies and self.box_body in bodies:
-                return True
-        return False
+            geom1, geom2 = int(contact.geom1), int(contact.geom2)
+            body1, body2 = (
+                int(self.model.geom_bodyid[geom1]),
+                int(self.model.geom_bodyid[geom2]),
+            )
+            if self.cylinder_body == body1:
+                other_geom, other_body, sign = geom2, body2, -1
+            elif self.cylinder_body == body2:
+                other_geom, other_body, sign = geom1, body1, 1
+            else:
+                continue
+            support_contact |= other_body == self.box_body
+            if self._floor_geom is None or float(contact.dist) > 1e-6:
+                continue
+            is_floor = other_geom == self._floor_geom
+            is_robot = other_body in self.contacts.robot_bodies
+            robot_contact |= is_robot
+            if is_floor or is_robot:
+                mujoco.mj_contactForce(self.model, data, contact_index, force)
+                vertical_load_n = sign * float(contact.frame[2::3] @ force[:3])
+                if is_floor:
+                    floor_load_n += vertical_load_n
+                else:
+                    robot_load_n += vertical_load_n
+        return support_contact, robot_contact, floor_load_n, robot_load_n
 
     def observe_frame(
         self,
@@ -210,7 +245,10 @@ class CylinderNarrowBoxEvaluator:
         time_s: float = 0.0,
     ) -> None:
         del frame_index, time_s
-        if float(data.geom_xpos[self.cylinder_geom, 2]) >= self.initial_z + 0.030:
+        elevated = (
+            float(data.geom_xpos[self.cylinder_geom, 2]) >= self.initial_z + _LIFT_HEIGHT_M
+        )
+        if elevated:
             self._ever_lifted = True
             self._subgoals["lifted"] = True
 
@@ -262,9 +300,41 @@ class CylinderNarrowBoxEvaluator:
             <= _BOX_FLOOR_TOP_M + 0.008
         )
         center_below_rim = cylinder_center_z <= _BOX_HEIGHT_M + 0.002
-        support_contact = self._support_contact(data)
+        support_contact, robot_contact, floor_load_n, robot_load_n = (
+            self._placement_contacts(data)
+        )
         finger_contacts = self.contacts.finger_target_contacts(data)
         released = not gripper_closed and not finger_contacts
+        if self._floor_geom is not None:
+            # A single pad against the palm can carry the cylinder. Require
+            # sustained contact in the air while closing to establish this lift.
+            single_finger_lift = bool(
+                elevated and gripper_closed and finger_contacts and not support_contact
+            )
+            self._single_finger_lift_frames = (
+                self._single_finger_lift_frames + 1 if single_finger_lift else 0
+            )
+            if self._single_finger_lift_frames >= 2:
+                self._ever_grasped = True
+                self._subgoals["grasped"] = True
+            if self._ever_grasped and self._ever_lifted and not gripper_closed:
+                self._opening_requested_after_lift = True
+            floor_supports_weight = floor_load_n >= 0.9 * self._weight_n
+            # An open command can leave a pad brushing or pressing down on the
+            # object. Count release only if the floor bears the weight and the
+            # robot supplies no material upward support or two-finger grip.
+            detached = not robot_contact and not finger_contacts
+            floor_supported_contact = (
+                floor_supports_weight and len(finger_contacts) < 2
+                and robot_load_n <= 0.1 * self._weight_n
+            )
+            released_on_floor = (
+                self._opening_requested_after_lift and detached and floor_supports_weight
+            )
+            released = (
+                (not gripper_closed and (detached or floor_supported_contact))
+                or released_on_floor
+            )
         linear_speed, angular_speed = body_free_joint_speeds(
             self.model, data, self.cylinder_body,
         )
@@ -314,6 +384,12 @@ class CylinderNarrowBoxEvaluator:
             "linear_speed_m_s": linear_speed,
             "angular_speed_rad_s": angular_speed,
         }
+        if self._floor_geom is not None:
+            self._last_conditions.update(
+                finger_contact_count=len(finger_contacts),
+                box_floor_vertical_load_n=floor_load_n,
+                robot_vertical_load_n=robot_load_n,
+            )
 
     def result(
         self,
@@ -362,6 +438,7 @@ class BoxNarrowBoxEvaluator(CylinderNarrowBoxEvaluator):
             object_prefix="narrow_box_block_",
             box_prefix="block_narrow_box_",
             object_label="rectangular block",
+            contact_based_cylinder_evaluation=False,
             **kwargs,
         )
 

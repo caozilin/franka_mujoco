@@ -47,6 +47,9 @@ def test_kinematic_counterfactual_has_no_task_interaction(action_damping_mode) -
         "actual_geometry_contact_distance_m <= 0"
     )
     assert result.domain_randomization["execution_mode"] == "kinematic"
+    final_release = result.evaluation["sqp_subtask_stage_final_release_deg"]
+    assert final_release == [dict(subtask_index=0, pregrasp=[0.0, 0.0, 0.0],
+                                  postgrasp=[0.0, 0.0, 0.0])]
     angular=result.evaluation['sqp_rotation_release']
     assert angular['whole_episode_release_deg'] is None  # Only an 8-frame prefix.
     assert angular['subtasks'][0]['pregrasp']['samples']==8

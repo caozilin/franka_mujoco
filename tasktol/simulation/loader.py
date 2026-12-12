@@ -509,8 +509,10 @@ def _fixed_training_geometry(root: ET.Element) -> None:
         "paper_object_box_large_geom": "0.030 0.030 0.050",
         "paper_object_box_large_upright_geom": "0.030 0.030 0.050",
         "narrow_box_block_large_geom": "0.030 0.030 0.050",
-        "paper_decal_cylinder_large_geom": "0.055 0.035 0.0001",
-        "paper_decal_box_large_upright_geom": "0.035 0.035 0.0001",
+        "paper_decal_cylinder_large_geom": "0.0575 0.0375 0.0001",
+        "paper_decal_cylinder_large_upright_geom": "0.0375 0.0375 0.0001",
+        "paper_decal_box_large_geom": "0.0575 0.0375 0.0001",
+        "paper_decal_box_large_upright_geom": "0.0375 0.0375 0.0001",
         "board_eraser_plastic": "0.020 0.050 0.015",
     }
     for geom in root.iter("geom"):

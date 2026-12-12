@@ -783,7 +783,7 @@ class KeyboardPanel:
         tolerance_panel = tk.Frame(telemetry, bg="#24313f")
         tolerance_panel.grid(row=3, column=0, columnspan=2, sticky="w", pady=(3, 0))
         self.rotation_tolerance_state = tk.StringVar(
-            value="Tolerance XYZ/RPY uses fixed stage axes: Rz(yaw) Ry(pitch) Rx(roll)",
+            value="Tolerance chart: APP ZXY (body Y), EXEC XYZ/RPY",
         )
         tk.Label(
             tolerance_panel,
