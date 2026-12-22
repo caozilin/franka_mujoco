@@ -149,6 +149,9 @@ file is bound to the base trajectory by SHA-256 and can be populated through
 `annotate_dataset_tolerance.py` or the Bayesian-result adapter. See the
 [dataset format](tasktol/data/DATASET_FORMAT_ZH.md) for the two-step interface.
 
+For Panda 16×50, use the [canonical robust tolerance labeling workflow](docs/robust_tolerance_postprocess.md)
+to turn a completed 16-step CBO archive into a verified label overlay.
+
 See [tasktol/data/README.md](tasktol/data/README.md) for the current schema.
 
 ## OpenPI policy benchmark
@@ -258,9 +261,7 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## 标准评估指标
 
-速度目标的贝叶斯容差标注统一使用 `speed_best_feasible_search_caps_v1`：按整段速度选择已观测的最优合格容差盒（完整求解、通过原验收及5mm净空），直接将**搜索选中的 PRE/POST 各正负方向上限**作为训练标签。保留连续值，不取整、不裁剪到实际释放峰值，也不自动扩到30°。例如搜索上限20°、实际仅释放10°，标注仍为20°；搜索上限30°、实际未释放，标注仍为30°。
-
-标签文件的 `pre_caps_deg` / `post_caps_deg` 与 `search_pre_caps_deg` / `search_post_caps_deg` 均为所选容差盒的执行上限；`actual_pre_release_peaks_deg` / `actual_post_release_peaks_deg` 及 `subtask_release_peaks_deg` 仅作实际释放诊断。训练数据导出使用 `subtask_tolerance_labels_deg`，长任务每段子任务分别搜索和关联。该规则不改变搜索、最优点选择或执行后端，也不追加裁剪验证。旧实验记录及旧标签策略不自动覆盖。
+Panda 16×50 的正式容差标注流程是 **16 步标准 CBO、±5° CC-GP 选解、中心核验、按 0.01° 实际释放余量合并拉满及可选的一次复验**。标准 CBO 的速度最优观测保留在搜索清单中，正式监督值由后处理确认后写入独立目录。标签里的六维 PRE/POST 数值表示各方向的容差上限。实际释放峰值单独记录，用于识别待拉满的方向。入口、验收门槛和归档说明见[鲁棒容差标注流程](docs/robust_tolerance_postprocess.md)。
 
 控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 经速度能力归一化后的最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
 

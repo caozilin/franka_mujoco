@@ -1,6 +1,13 @@
 # Offline dataset collection
 
-## Franka 80 nominal + 20 tolerance mixture
+## Panda 16×50 robust tolerance labels
+
+The [canonical labeling workflow](../../docs/robust_tolerance_postprocess.md)
+uses `label_franka_nominal_dsp.py --extra 16` for standard CBO and
+`label_franka_robust_postprocess.py` to publish a separate, verified label overlay.
+Saved Panda training placements are included in the postprocessing manifest.
+
+## Historical Franka 80 nominal + 20 tolerance mixture
 
 ```bash
 uv run python build_franka_mixed20.py --workers 10

@@ -75,6 +75,7 @@ class BoTorchJointSearch:
     """
     kernel_description = 'ARD Matern5/2 + scale; Gamma(3,6) lengths; Gamma(2,.15) variance'
     fit_description = 'cold deterministic per-query; no input warping or MCMC'
+    objective_fields = ('observed_velocity_rad_s', 'velocity_rad_s')
 
     def make_kernel(self, dimensions):
         return kernel(dimensions)
@@ -116,11 +117,14 @@ class BoTorchJointSearch:
             self.configuration['constraint_metric'] = self.constraint_metric
         if self.clearance_strict:
             self.configuration['clearance_comparison'] = '>'
+        _, qualified_objective = self.objective_fields
+        if self.objective_fields != BoTorchJointSearch.objective_fields:
+            self.configuration['objective_fields'] = list(self.objective_fields)
         initial = [dict(deepcopy(r), index=i, query_index=i) for i, r in enumerate(history)]
         if not initial:
             raise ValueError('Need at least one initial observation')
         self._validate_rows(initial)
-        qualified = [r['velocity_rad_s'] for r in initial if r['success']]
+        qualified = [r[qualified_objective] for r in initial if r['success']]
         distances = [r[self.constraint_metric]*1000 for r in initial if r['trajectory_complete']
                      and self.constraint_metric is not None]
         vstd = float(np.std(qualified)) if qualified else 0.
@@ -150,6 +154,7 @@ class BoTorchJointSearch:
 
     def _validate_rows(self, rows):
         points = []
+        observed_objective, qualified_objective = self.objective_fields
         for r in rows:
             x = np.asarray(self.coordinates(r), float)
             if x.shape != (12,) or not np.isfinite(x).all() or np.any(x < 0) or np.any(x > self.maximum):
@@ -159,7 +164,7 @@ class BoTorchJointSearch:
             if r['solver_pass'] is not complete:
                 raise ValueError('Solver label must mean complete admissible kinematics')
             if complete:
-                v = r['observed_velocity_rad_s']
+                v = r[observed_objective]
                 c = r.get(self.constraint_metric) if self.constraint_metric is not None else 0.
                 if self.constraint_metric == 'clearance_margin_m' and (r.get('minimum_clearance_m') is None
                         or not np.isfinite(r['minimum_clearance_m'])):
@@ -168,10 +173,10 @@ class BoTorchJointSearch:
                     c > self.clearance_m if self.clearance_strict else c >= self.clearance_m))
                 if (v is None or c is None or not np.isfinite([v, c]).all() or v < 0
                         or r['other_pass'] is not True or r['success'] != qualifies
-                        or r['velocity_rad_s'] != (v if qualifies else None)):
+                        or r[qualified_objective] != (v if qualifies else None)):
                     raise ValueError('Invalid complete objective/clearance feedback')
             elif (r['success'] or any(r.get(k) is not None for k in (
-                    'observed_velocity_rad_s', 'minimum_clearance_m', 'clearance_margin_m', 'velocity_rad_s'))):
+                    observed_objective, 'minimum_clearance_m', 'clearance_margin_m', qualified_objective))):
                 raise ValueError('Do not fabricate incomplete objective/clearance')
         if len(set(map(tuple, points))) != len(points):
             raise ValueError('Duplicate physical observations')
@@ -181,6 +186,7 @@ class BoTorchJointSearch:
 
     def _fit(self):
         rows = self.state['observations']
+        observed_objective, qualified_objective = self.objective_fields
         complete = [r for r in rows if r['trajectory_complete']]
         anchor = self.state['normalization']
         self.fit_diagnostics = {}
@@ -205,7 +211,7 @@ class BoTorchJointSearch:
             fit(ExactMarginalLogLikelihood(gp.likelihood, gp), name)
             gp.eval()
             return gp
-        objective = regression([(r['observed_velocity_rad_s']-anchor['velocity_offset'])/anchor['velocity_scale'] for r in complete], 'objective')
+        objective = regression([(r[observed_objective]-anchor['velocity_offset'])/anchor['velocity_scale'] for r in complete], 'objective')
         clearance = (regression([(r[self.constraint_metric]*1000-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
                                  for r in complete], 'clearance') if self.constraint_metric is not None else None)
         x = self._unit(rows)
@@ -215,7 +221,7 @@ class BoTorchJointSearch:
             inducing_points=x.clone(), learn_inducing_points=False).double()
         fit(VariationalELBO(solver.likelihood, solver.model, num_data=len(rows)), 'solver')
         solver.eval()
-        feasible = [r['velocity_rad_s'] for r in rows if r['success']]
+        feasible = [r[qualified_objective] for r in rows if r['success']]
         target = (min(feasible)-anchor['velocity_offset'])/anchor['velocity_scale'] if feasible else None
         threshold = ((1000*self.clearance_m-anchor['clearance_offset_mm'])/anchor['clearance_scale_mm']
                      if self.constraint_metric is not None else None)

@@ -118,6 +118,14 @@ adds no high-frequency SVD work to the physics feedback loop and is not an
 optimization loss. The geometric metric diagnostic additionally reports its
 per-seed paired change between strict and tolerance conditions.
 
+Robot–table clearance uses the collision geometries. For an invalid MuJoCo
+distance, the recorder can recover exact separation from the tabletop's top face
+when a lowest collision-mesh or box vertex projects inside that face and the
+robot geometry lies above it. Other invalid pairs contribute a conservative
+bound from the world-space bounding boxes. The minimum and optional per-frame
+samples expose `distance_kind` to identify geometric fallbacks. The recorder
+also counts invalid queries and both fallback types.
+
 ## Planned extension points
 
 - Counterfactual annotation operates independently per episode seed. It

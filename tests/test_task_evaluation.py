@@ -252,6 +252,48 @@ def test_clearance_rejects_zero_distance_and_zero_witnesses_for_separated_geoms(
     assert recorder._invalid_pair_queries > 0
 
 
+def test_clearance_recovers_invalid_mesh_distance_from_top_face() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <asset><mesh name="finger" vertex="0 0 0 .02 0 0 0 .02 0 0 0 .02"/></asset>
+          <worldbody>
+            <body name="link0" pos="0 0 .054"><geom type="mesh" mesh="finger"/></body>
+            <body name="work_surface"><geom type="box" pos="0 0 -.05" size="1 1 .05"/></body>
+          </worldbody>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    recorder = RobotTableClearanceRecorder(model)
+
+    def contradictory_distance(model, data, robot, table, limit, fromto):
+        fromto[:] = [0.0, 0.0, 0.13, 0.0, 0.0, 0.0]
+        return 0.0
+
+    with patch.object(mujoco, "mj_geomDistance", side_effect=contradictory_distance):
+        actual = recorder.sample(data, phase="postgrasp", frame_index=98)
+    assert np.isclose(actual, 0.054)
+    assert recorder.summary()["minimum"]["distance_kind"] == "tabletop_face"
+    assert recorder.summary()["tabletop_face_fallbacks"] == 1
+
+
+def test_clearance_outside_top_face_reports_a_conservative_bound() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody>
+          <body name="link0" pos="1.03 0 .05"><geom type="box" size=".01 .01 .01"/></body>
+          <body name="work_surface"><geom type="box" pos="0 0 -.05" size="1 1 .05"/></body>
+        </worldbody></mujoco>
+    """)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    recorder = RobotTableClearanceRecorder(model)
+    with patch.object(mujoco, "mj_geomDistance", return_value=float("nan")):
+        actual = recorder.sample(data, phase="postgrasp", frame_index=98)
+    assert np.isclose(actual, np.hypot(.02, .04))
+    assert recorder.summary()["minimum"]["distance_kind"] == "aabb_lower_bound"
+    assert recorder.summary()["aabb_bound_fallbacks"] == 1
+
+
 def test_ball_uses_high_friction_without_stability_requirement() -> None:
     model = load_scene_model("Blocks")
     evaluator = BallToPlateEvaluator(model)

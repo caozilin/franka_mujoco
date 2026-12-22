@@ -30,6 +30,7 @@
   ```
 
 - MuJoCo、数据集和 GUI 相关测试可能需要对应的本地资源或显示环境；无法运行时，在结果中明确说明原因。
+- Panda 16×50 的正式鲁棒容差标注以 `docs/robust_tolerance_postprocess.md` 为准，标准 CBO 用 `label_franka_nominal_dsp.py --extra 16`，后处理用 `label_franka_robust_postprocess.py`。历史实验目录用于查阅归档结果。
 
 ## 修改原则
 

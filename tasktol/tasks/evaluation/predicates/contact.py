@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import product
+
 import mujoco
 import numpy as np
 
@@ -10,6 +12,7 @@ from ..types import CollisionEvent
 
 TABLE_COLLISION_CATEGORY = "robot_table_collision"
 ROBOT_TABLE_CLEARANCE_M = 0.005
+_BOX_VERTEX_SIGNS = np.asarray(list(product((-1.0, 1.0), repeat=3)))
 
 
 def is_blocking_collision(collision: CollisionEvent | None) -> bool:
@@ -257,6 +260,9 @@ class RobotTableClearanceRecorder:
         self._minimum: dict[str, object] | None = None
         self._fromto = np.empty(6, dtype=float)
         self._invalid_pair_queries = 0
+        self._tabletop_face_fallbacks = 0
+        self._aabb_bound_fallbacks = 0
+        self._last_distance_kind = "mujoco"
 
     def _name(self, object_type: mujoco.mjtObj, object_id: int) -> str:
         return (
@@ -275,7 +281,8 @@ class RobotTableClearanceRecorder:
         minimum_pair = (robot_geom, table_geom)
         self._values.append(minimum)
         if self._samples is not None:
-            self._samples.append(dict(frame_index=int(frame_index), phase=str(phase), distance_m=float(minimum)))
+            self._samples.append(dict(frame_index=int(frame_index), phase=str(phase),
+                                      distance_m=float(minimum), distance_kind=self._last_distance_kind))
         self._phase_values.setdefault(str(phase), []).append(minimum)
         if self._minimum is None or minimum < float(self._minimum["distance_m"]):
             robot_body = int(self.model.geom_bodyid[robot_geom])
@@ -285,6 +292,7 @@ class RobotTableClearanceRecorder:
                 "phase": str(phase),
                 "frame_index": int(frame_index),
                 "time_s": float(data.time),
+                "distance_kind": self._last_distance_kind,
                 "robot_body": self._name(
                     mujoco.mjtObj.mjOBJ_BODY, robot_body,
                 ),
@@ -300,9 +308,39 @@ class RobotTableClearanceRecorder:
             }
         return minimum
 
+    def _tabletop_face_distance(
+        self, data: mujoco.MjData, robot_geom: int, table_geom: int,
+    ) -> float | None:
+        """Compute exact separation when a lowest vertex projects onto the top face."""
+        model = self.model
+        if model.geom_type[table_geom] != mujoco.mjtGeom.mjGEOM_BOX:
+            return None
+        robot_type = model.geom_type[robot_geom]
+        if robot_type == mujoco.mjtGeom.mjGEOM_MESH:
+            mesh = int(model.geom_dataid[robot_geom])
+            start = int(model.mesh_vertadr[mesh])
+            vertices = model.mesh_vert[start:start + int(model.mesh_vertnum[mesh])]
+        elif robot_type == mujoco.mjtGeom.mjGEOM_BOX:
+            vertices = _BOX_VERTEX_SIGNS * model.geom_size[robot_geom]
+        else:
+            return None
+        robot_rotation = data.geom_xmat[robot_geom].reshape(3, 3)
+        table_rotation = data.geom_xmat[table_geom].reshape(3, 3)
+        table_local = (vertices @ robot_rotation.T
+                       + (data.geom_xpos[robot_geom] - data.geom_xpos[table_geom])) @ table_rotation
+        half_size = model.geom_size[table_geom]
+        lowest = float(table_local[:, 2].min())
+        distance = lowest - half_size[2]
+        if distance < 0.0:
+            return None
+        on_top = np.all(np.abs(table_local[:, :2]) <= half_size[:2], axis=1)
+        if np.any(on_top & (table_local[:, 2] == lowest)):
+            return float(distance)
+        return None
+
     def minimum(self, data: mujoco.MjData) -> tuple[float, int, int]:
-        """Return the valid minimum distance and responsible geometry pair."""
-        minimum = self.distance_limit_m
+        """Return the minimum measured distance or conservative bound and its pair."""
+        minimum = float("inf")
         minimum_pair: tuple[int, int] | None = None
         # Each local geom AABB contains the complete collision geometry. Its
         # transformed world AABB gives a conservative separation lower bound,
@@ -316,6 +354,7 @@ class RobotTableClearanceRecorder:
             world_bounds[geom] = (center - extent, center + extent)
         for robot_geom in self.robot_geoms:
             for table_geom in self.table_geoms:
+                self._fromto.fill(np.nan)
                 distance = float(mujoco.mj_geomDistance(
                     self.model,
                     data,
@@ -331,27 +370,38 @@ class RobotTableClearanceRecorder:
                 table_min, table_max = world_bounds[table_geom]
                 gap = np.maximum(np.maximum(robot_min-table_max, table_min-robot_max), 0.0)
                 lower_bound = float(np.linalg.norm(gap))
+                kind = "mujoco"
                 if (
                     not np.isfinite(distance)
                     or not np.all(np.isfinite(self._fromto))
                     or (lower_bound > 1.0e-7 and distance < lower_bound - 1.0e-7)
+                    or (distance >= 0.0 and not np.isclose(
+                        segment_length, distance, atol=1.0e-7, rtol=1.0e-6,
+                    ))
                 ):
+                    # A contradictory witness cannot establish either a
+                    # contact or that this pair is farther than the minimum.
                     self._invalid_pair_queries += 1
-                    continue
-                # Some tiny box pairs in MuJoCo return a zero scalar while
-                # leaving a clearly nonzero closest-point segment.  Such a
-                # pair did not produce a valid distance and must not masquerade
-                # as tabletop contact. Genuine separation has |segment|=d.
-                # Both zero is not sufficient: the AABB check above must also
-                # permit touching (regression: upright cylinder seed 63).
-                if distance >= 0.0 and not np.isclose(
-                    segment_length, distance, atol=1.0e-7, rtol=1.0e-6,
-                ):
-                    self._invalid_pair_queries += 1
-                    continue
+                    exact = self._tabletop_face_distance(data, robot_geom, table_geom)
+                    if exact is not None:
+                        distance = exact
+                        kind = "tabletop_face"
+                        self._tabletop_face_fallbacks += 1
+                    else:
+                        # For overlapping AABBs, the least axial shift
+                        # separating the boxes upper-bounds penetration depth.
+                        if lower_bound == 0.0:
+                            lower_bound = -float(np.minimum(robot_max-table_min, table_max-robot_min).min())
+                        distance = lower_bound
+                        kind = "aabb_lower_bound"
+                        self._aabb_bound_fallbacks += 1
+                if distance >= self.distance_limit_m:
+                    distance = self.distance_limit_m
+                    kind = "distance_limit"
                 if distance < minimum:
                     minimum = distance
                     minimum_pair = (robot_geom, table_geom)
+                    self._last_distance_kind = kind
         if minimum_pair is None:
             raise RuntimeError("No robot-table geometry pair returned a valid distance")
         return minimum, minimum_pair[0], minimum_pair[1]
@@ -379,6 +429,8 @@ class RobotTableClearanceRecorder:
             "robot_geom_count": len(self.robot_geoms),
             "table_geom_count": len(self.table_geoms),
             "invalid_pair_queries": self._invalid_pair_queries,
+            "tabletop_face_fallbacks": self._tabletop_face_fallbacks,
+            "aabb_bound_fallbacks": self._aabb_bound_fallbacks,
         }
 
 

@@ -126,7 +126,8 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # reused by the current controller.
 # Action EMA is sampled in the advanced nominal pose's tolerance axes.
 # Former pre-action-axis trajectories must not be reused for this objective.
-COUNTERFACTUAL_CACHE_VERSION = 87
+# Clearance now retains invalid distance pairs via geometric fallbacks.
+COUNTERFACTUAL_CACHE_VERSION = 88
 
 
 @dataclass(frozen=True)
