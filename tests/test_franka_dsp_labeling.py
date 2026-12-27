@@ -9,6 +9,19 @@ import pytest
 import label_franka_nominal_dsp as job
 
 
+@pytest.mark.parametrize("options, expected", [
+    ([], 32),
+    (["--fixed-training-robot", "panda"], 16),
+    (["--fixed-training-robot", "panda", "--extra", "7"], 7),
+])
+def test_default_search_budget(tmp_path, options, expected):
+    argv = ["label", "--dataset", str(tmp_path), "--output", str(tmp_path / "out"), *options]
+    with patch("sys.argv", argv), patch.object(job, "prepare_manifest", side_effect=StopIteration) as prepare:
+        with pytest.raises(StopIteration):
+            job.main()
+    assert prepare.call_args.args[2] == expected
+
+
 def test_terminal_return_is_not_an_extra_semantic_search():
     frames = [dict(subtask_index=i, phase=p) for i, p in
               [(0, 'pregrasp'), (0, 'postgrasp'), (1, 'pregrasp'),

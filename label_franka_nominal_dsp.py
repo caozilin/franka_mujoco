@@ -630,11 +630,13 @@ def main():
     from tasktol.simulation.robots import ROBOT_CHOICES
     parser.add_argument('--fixed-training-robot', choices=ROBOT_CHOICES,
                         help='Read a 16-task, 50-seed nominal fixed-training collection')
-    parser.add_argument('--extra', type=int, default=32)
+    parser.add_argument('--extra', type=int, help='CBO steps after initialization (Panda fixed training: 16, otherwise: 32)')
     parser.add_argument('--run-first', type=int)
     parser.add_argument('--preflight', action='store_true', help='Zero/full initial boxes for one episode of every task; no labels')
     parser.add_argument('--audit-only', action='store_true')
     args = parser.parse_args()
+    if args.extra is None:
+        args.extra = 16 if args.fixed_training_robot == 'panda' else 32
     if args.workers < 1 or args.extra < 1:
         parser.error('Require positive workers and additional budget')
     dataset, output = args.dataset.resolve(), args.output.resolve()

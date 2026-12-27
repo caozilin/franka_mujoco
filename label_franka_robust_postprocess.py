@@ -1,4 +1,4 @@
-"""Run paper Stage 1–3 on completed Panda CBO archives and publish a label overlay."""
+"""Verify a 5-degree CC-GP reference and publish performance-first sparse labels."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -37,7 +37,10 @@ def verified_trial(row):
     path = Path(row["raw_trial_path"])
     if sha(path) != row["raw_trial_sha256"]:
         raise ValueError(f"Raw trial changed: {path}")
-    raw = read(path)["result"]
+    record = read(path)
+    if record["point"] != robust.caps(row):
+        raise ValueError(f"Raw trial coordinates do not match the observation: {path}")
+    raw = record["result"]
     if raw["spec"]["execution_mode"] != "kinematic" or raw["evaluation"]["physics_steps"] != 0:
         raise ValueError(f"Expected a kinematic trial: {path}")
     return raw
@@ -94,7 +97,8 @@ def custom_inputs(job, folder, search_path):
     archived_raw = verified_trial(checkpoint["observations"][0])
     # Verify the old CBO actually evaluated this saved pose/variant.
     archived_layout = Path(archived_raw["spec"]["custom_layout_path"])
-    if sha(archived_layout) != job["layout_sha256"]:
+    if (sha(archived_layout) != job["layout_sha256"]
+            or archived_raw["spec"]["scene_variant_index"] != job["variant_index"]):
         raise ValueError("Custom CBO source layout does not match the current saved placement")
     spec = replace(spec, sqp_stage_rotation_masks=masks)
     return checkpoint, spec, PreparedNominalTrial(model, data, spec.robot_uid, frames, metadata), None, {"0": 0}
@@ -104,7 +108,7 @@ def publish(job, output, folder, aliases, result):
     if result["accepted"] is None:
         return
     values = np.radians(result["caps_deg"]).tolist()
-    source = dict(method="5 degree CC-GP with release slack normalization",
+    source = dict(method=robust.METHOD,
                   result_path=str(folder/"result.json"), result_sha256=sha(folder/"result.json"),
                   status=result["status"])
     if "layout_name" in job:
@@ -141,6 +145,8 @@ def run_job(job, output):
     path = folder/"result.json"
     if path.exists():
         result = read(path)
+        if result.get("method") != robust.METHOD or result.get("job") != job:
+            raise ValueError(f"Result belongs to a different labeling protocol or job: {path}")
         publish(job, output, folder, result["aliases"], result)
     else:
         with patch("mujoco.mj_step", side_effect=AssertionError("Kinematic annotation only")), \
@@ -160,7 +166,9 @@ def run_job(job, output):
         freeze(path, result)
         publish(job, output, folder, aliases, result)
     return {"case": str(folder.relative_to(output)), "status": result["status"],
-            "verified": result["accepted"] is not None}
+            "verified": result["accepted"] is not None, "reliability": result["reliability"],
+            "tightened_axes": result["axes"], "travel_excess_rad": result.get("travel_excess_rad"),
+            "replays": len(result["replays"])}
 
 
 def recorded_jobs(manifest_path, limit):
@@ -208,8 +216,12 @@ def main():
                            search_sha256=sha(path) if path.exists() else None))
     jobs = recorded + custom[:args.limit]
     freeze(output/"manifest.json", dict(archive=str(archive_manifest), archive_sha256=sha(archive_manifest),
+           method=robust.METHOD, radius_deg=robust.RADIUS, target=robust.TARGET,
+           clearance_m=robust.CLEARANCE, clearance_drop_mm=robust.CLEARANCE_DROP_MM,
+           relative_travel_goal=robust.RELATIVE_TRAVEL,
            jobs=jobs, code_sha256={name:sha(ROOT/name) for name in (
                "label_franka_robust_postprocess.py", "robust_tolerance_postprocess.py",
+               "sparse_tolerance_selection.py",
                "botorch_joint_search.py", "literature_botorch_search.py", "label_franka_nominal_dsp.py",
                "tasktol/counterfactual/runner.py", "tasktol/tasks/evaluation/predicates/contact.py",
            )}))

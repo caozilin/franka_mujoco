@@ -152,7 +152,7 @@ Pre/Post 尚无标签时，默认读取报错；`require_labels=False` 返回 `N
 ## 对接贝叶斯搜索结果
 
 Panda 16×50 的正式标注由[鲁棒容差标注流程](../../docs/robust_tolerance_postprocess.md)
-完成，最终标签来自核验后的鲁棒中心或合并拉满结果。本节描述直接导入搜索
+完成，稀疏选解按行程超额、收紧方向数和实测行程依次比较已核验的安全中心。本节描述直接导入搜索
 observation 的通用接口，其标签来源可通过 `source.label_policy` 区分。
 
 `write_bayesian_tolerance_labels(...)` 接收现有搜索模块的已选 observation。

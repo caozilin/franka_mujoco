@@ -261,7 +261,7 @@ Clicking any time-series chart seeks both videos to the corresponding frame.
 
 ## 标准评估指标
 
-Panda 16×50 的正式容差标注流程是 **16 步标准 CBO、±5° CC-GP 选解、中心核验、按 0.01° 实际释放余量合并拉满及可选的一次复验**。标准 CBO 的速度最优观测保留在搜索清单中，正式监督值由后处理确认后写入独立目录。标签里的六维 PRE/POST 数值表示各方向的容差上限。实际释放峰值单独记录，用于识别待拉满的方向。入口、验收门槛和归档说明见[鲁棒容差标注流程](docs/robust_tolerance_postprocess.md)。
+Panda 16×50 默认进行 **16 步标准 CBO、±5° CC-GP 鲁棒参考选解与核验、固定行程目标下的稀疏选解**。每个新中心核验后固定核参数更新后验。最终标签从已核验的安全候选中按行程超额、收紧方向数和实测行程依次选取。标准 CBO 的速度最优观测保留在清单中，监督值单独写入标签覆盖目录。入口与判据见[鲁棒容差标注流程](docs/robust_tolerance_postprocess.md)。
 
 控制器与轨迹对比首先展示四项：**速度、加速度、mY、σmin**，统一采用完整 10 Hz 优化命令轨迹。速度与加速度为关节向量 L2 范数的有效差分均值；mY 为平均 Yoshikawa 可操作度；σmin 为完整 Jacobian 经速度能力归一化后的最小奇异值的全轨迹最小值。定义、单位和结果字段见[指标约定](tasktol/benchmark/README.md#四个标准指标)。
 

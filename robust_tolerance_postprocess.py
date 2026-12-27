@@ -1,8 +1,15 @@
 """Chance-constrained selection and verification for completed CBO histories."""
+from copy import deepcopy
 import math
+
+from botorch.models import SingleTaskGP, SingleTaskVariationalGP
+from botorch.optim.fit import fit_gpytorch_mll_scipy
+from gpytorch.likelihoods import BernoulliLikelihood
+from gpytorch.mlls import VariationalELBO
 import numpy as np
 import torch
 from scipy.optimize import minimize
+from scipy.special import log_ndtr as normal_log_cdf
 from torch.quasirandom import SobolEngine
 from torch.special import log_ndtr
 
@@ -10,22 +17,18 @@ from benchmark_paper_cbo import stable_seed
 from literature_botorch_search import LiteratureJointSearch
 from tasktol.counterfactual.runner import COUNTERFACTUAL_CACHE_VERSION
 
-TARGET, RADIUS, CLEARANCE = .95, 5., .005
-RELEASE_MARGIN_DEG, CLEARANCE_DROP_M, RELATIVE_TRAVEL = .01, .00001, .001
+from sparse_tolerance_selection import (
+    CLEARANCE, CLEARANCE_DROP_MM, RELATIVE_TRAVEL, TARGET, ZERO,
+    Center, SparseSelection, caps, passes, project,
+)
+
+METHOD = "ccgp5_fixed_goal_sparse_v1"
+RADIUS = 5.
 RAY_FACTORS = (.75, .85, .92)
 
 
 class TravelPosteriorSearch(LiteratureJointSearch):
     objective_fields = ("observed_joint_travel_rad", "qualified_joint_travel_rad")
-
-
-def caps(row):
-    return list(row["actual_pre_caps_deg"] + row["actual_post_caps_deg"])
-
-
-def passes(row):
-    clearance = row["minimum_clearance_m"]
-    return bool(row["solver_pass"] and clearance is not None and clearance >= CLEARANCE)
 
 
 class ProjectedPosterior:
@@ -58,12 +61,146 @@ class ProjectedPosterior:
         failure = torch.logaddexp(log_ndtr(-z_solver), log_ndtr(z_solver)+log_ndtr(-z_clearance))
         return failure.reshape(len(points), -1).logsumexp(-1) - math.log(len(self.offsets))
 
+    def score(self, point):
+        return float(scores(self, self.unit([point]))[1][0])
 
-def scores(posterior, points):
+    def condition(self, center):
+        """Append one exact observation without relearning the CBO hyperparameters."""
+        models = self.search.models
+        x = self.unit([center.point])
+
+        def fixed(module):
+            return deepcopy(module).requires_grad_(False)
+
+        if center.row["solver_pass"]:
+            for name, value, prefix in (("objective", center.travel, "velocity"),
+                                        ("clearance", center.clearance_mm, "clearance")):
+                gp = models[name]
+                suffix = "_mm" if name == "clearance" else ""
+                y = ((value - self.norm[f"{prefix}_offset{suffix}"])
+                     / self.norm[f"{prefix}_scale{suffix}"])
+                inputs = torch.cat([gp.train_inputs[0], x])
+                targets = torch.cat([gp.train_targets.flatten(), x.new_tensor([y])])[:, None]
+                models[name] = SingleTaskGP(
+                    inputs, targets, train_Yvar=torch.full_like(targets, 1e-6),
+                    covar_module=fixed(gp.covar_module), mean_module=fixed(gp.mean_module),
+                    outcome_transform=None).double().eval()
+
+        # All outcomes (including incomplete paths) inform the probit model.
+        # Its inducing locations are fixed observations. Only q(u) is learned.
+        gp = models["solver"].model
+        inputs = torch.cat([gp.train_inputs[0], x])
+        targets = torch.cat([gp.train_targets.flatten(), x.new_tensor([float(center.row["solver_pass"])])])[:, None]
+        cfg = self.search.configuration
+        seed = stable_seed(cfg["seed"], "step3_B_variational_update", len(targets))
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            updated = SingleTaskVariationalGP(
+                inputs, targets, likelihood=BernoulliLikelihood(),
+                mean_module=fixed(gp.mean_module), covar_module=fixed(gp.covar_module),
+                inducing_points=inputs.clone(), learn_inducing_points=False).double()
+            elbo = VariationalELBO(updated.likelihood, updated.model, num_data=len(inputs))
+            if any(p.requires_grad and "variational_distribution" not in name
+                   for name, p in elbo.named_parameters()):
+                raise RuntimeError("Unexpected trainable GP hyperparameter")
+            fit = fit_gpytorch_mll_scipy(elbo, options={"maxiter": cfg["fit_maxiter"], "ftol": 1.e-9})
+            if fit.status.name not in ("SUCCESS", "STOPPED") or not math.isfinite(fit.fval):
+                raise RuntimeError(f"Failed to condition feasibility GP: {fit}")
+            models["solver"] = updated.eval()
+        return dict(seed=seed, iterations=int(fit.step), status=fit.status.name, loss=float(fit.fval),
+                    classifier_samples=len(inputs), regression_samples=len(models["objective"].train_targets))
+
+    @torch.no_grad()
+    def order_scores(self, points, clearance_floor_mm, travel_limit):
+        """Log probability of meeting the center targets, for ordering only."""
+        x = self.unit(points)
+        mu, sigma = self.travel(x)
+        c = self.search.models["clearance"].posterior(x[:, None])
+        v = self.search.models["solver"].posterior(x[:, None])
+        mm = c.mean.flatten() * self.norm["clearance_scale_mm"] + self.norm["clearance_offset_mm"]
+        sc = c.variance.flatten().clamp_min(1e-18).sqrt() * self.norm["clearance_scale_mm"]
+        z = v.mean.flatten() / torch.sqrt(1 + v.variance.flatten().clamp_min(0))
+        log_q = (normal_log_cdf(z.numpy()) + normal_log_cdf(((mm-clearance_floor_mm)/sc).numpy())
+                 + normal_log_cdf(((travel_limit-mu)/sigma).numpy()))
+        if not np.isfinite(log_q).all():
+            raise ValueError("Invalid center ordering probabilities")
+        return list(zip(log_q.tolist(), mu.tolist()))
+
+    def propose(self, free, reference, upper, history, visited, score, log):
+        """Optimize only the free centers, retaining joint noise on every active axis."""
+        sub = RestrictedPosterior(self, free)
+        maximum = np.asarray(upper)[list(free)]
+
+        def normalize(x):
+            return tuple((np.asarray(x)[list(free)] / maximum).tolist())
+
+        def expand(x):
+            point = list(upper)
+            for axis, value in zip(free, np.asarray(x)*maximum):
+                point[axis] = float(value)
+            return tuple(point)
+
+        start = normalize(reference)
+        pool = sorted({start, (0.,)*len(free), (1.,)*len(free)} | {normalize(x) for x in history})
+        mu, safe = scores(sub, pool, batch_size=3)
+        order = sorted(range(len(pool)), key=lambda i: (
+            safe[i] < TARGET, mu[i] if safe[i] >= TARGET else -safe[i], pool[i]))
+        starts = []
+        for i in order:
+            if all(np.max(np.abs(np.subtract(pool[i], x))) > .05 for x in starts):
+                starts.append(pool[i])
+            if len(starts) == 2:
+                break
+        if start not in starts:
+            starts.append(start)
+        routes = []
+        for z in starts:
+            route, _, _ = refine(sub, np.asarray(z), "SLSQP")
+            routes.append(route)
+            if route["status"] != 0 or route["endpoint_reliability"] < TARGET:
+                routes.append(refine(sub, np.asarray(z), "COBYLA")[0])
+        points = {expand(p) for p in sub.candidates.union(pool)}
+        points.update(project(x, upper, free) for x in history | {reference})
+        points = sorted(points.difference(visited))
+        log.update(starts=starts, routes=routes, candidate_count=len(points))
+        if not points:
+            return None
+        mu, safe = scores(self, self.unit(points), batch_size=3)
+        log["peak"] = float(max(safe))
+        for i in sorted(range(len(points)), key=lambda i: (mu[i], -safe[i], points[i])):
+            # The batch prefilter tolerates roundoff. The singleton test is strict.
+            if safe[i] >= TARGET-1e-12 and score(points[i]) >= TARGET:
+                log["predicted_travel_rad"] = float(mu[i])
+                return points[i]
+        return None
+
+
+class RestrictedPosterior:
+    """Lift a normalized subspace to the existing joint GP without losing gradients."""
+
+    def __init__(self, model, free):
+        self.model = model
+        self.indices = torch.tensor([list(model.active).index(i) for i in free], dtype=torch.long)
+        self.norm = model.norm
+        self.candidates = set()
+
+    def lift(self, z):
+        return z.new_ones((len(z), len(self.model.active))).index_copy(1, self.indices, z)
+
+    def travel(self, z):
+        if len(z) == 1:
+            self.candidates.add(tuple(z.detach()[0].tolist()))
+        return self.model.travel(self.lift(z))
+
+    def log_failure(self, z):
+        return self.model.log_failure(self.lift(z))
+
+
+def scores(posterior, points, *, batch_size=24):
     with torch.no_grad():
         points = torch.as_tensor(points, dtype=torch.double)
         means = posterior.travel(points)[0].numpy()
-        failure = torch.cat([posterior.log_failure(part) for part in points.split(24)]).numpy()
+        failure = torch.cat([posterior.log_failure(part) for part in points.split(batch_size)]).numpy()
     if not np.isfinite(means).all() or not np.isfinite(failure).all():
         raise ValueError("Nonfinite CC-GP posterior")
     return means, -np.expm1(failure)
@@ -187,89 +324,78 @@ def travel(raw):
     return raw["trajectory_kinematics"]["total_joint_travel_rad"]
 
 
-def postprocess(checkpoint, read_trial, replay):
-    """Refit the three posteriors on frozen CBO observations and verify the label."""
+def fit_posterior(checkpoint, history):
     config = checkpoint["configuration"]
-    maximum = config["maximum"]
-    initial_count = checkpoint["initial_queries"]
+    options = {key: config[key] for key in ("fit_maxiter", "sobol_points", "restarts", "optimizer_maxiter")}
+    args = (config["maximum"], config["seed"], history[:checkpoint["initial_queries"]])
+    model = TravelPosteriorSearch(*args, **options)
+    model.state.update(observations=history, diagnostics=checkpoint["diagnostics"])
+    model = TravelPosteriorSearch(*args, state=model.state, **options)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(stable_seed(config["seed"], "botorch_fit", len(history)))
+        model._fit()
+    # Keep the seed namespace of the published CC-GP reference.
+    seed = stable_seed(config["seed"], "ccgp_slack_pull_train_v1")
+    return ProjectedPosterior(model, seed), seed
+
+
+def postprocess(checkpoint, read_trial, replay):
+    """Fit on the CBO archive, verify a reference and search for a sparse label."""
+    maximum = checkpoint["configuration"]["maximum"]
     observations = checkpoint["observations"]
-    if any(maximum) and len(observations) != initial_count + 16:
+    if any(maximum) and len(observations) != checkpoint["initial_queries"] + 16:
         raise ValueError("CC-GP requires initialization and exactly 16 CBO queries")
-    history, verified = [], []
+    history, cache, replays = [], {}, []
     for row in observations:
         raw = read_trial(row)
         value = travel(raw) if row["trajectory_complete"] else None
-        safe = passes(row)
-        current = dict(row, success=safe, observed_joint_travel_rad=value,
-                       qualified_joint_travel_rad=value if safe else None)
-        history.append(current)
-        if safe and raw.get("counterfactual_cache_version") == COUNTERFACTUAL_CACHE_VERSION:
-            verified.append(current)
+        center = Center(row, value)
+        history.append(dict(row, success=passes(row), observed_joint_travel_rad=value,
+                            qualified_joint_travel_rad=value if passes(row) else None))
+        if raw.get("counterfactual_cache_version") == COUNTERFACTUAL_CACHE_VERSION:
+            cache[center.point] = center
+
+    def measure(point, stage):
+        if len(point) != 12 or not all(0 <= x <= u for x, u in zip(point, maximum, strict=True)):
+            raise ValueError("Center outside semantic bounds")
+        if point not in cache:
+            row, raw = replay(list(point), stage)
+            if raw.get("counterfactual_cache_version") != COUNTERFACTUAL_CACHE_VERSION:
+                raise ValueError("Center replay uses an obsolete backend")
+            center = Center(row, travel(raw) if row["solver_pass"] else None)
+            if point != center.point:
+                raise ValueError("Wrong replay coordinates")
+            cache[point] = center
+            replays.append(dict(stage=stage, point=point))
+        return cache[point]
 
     selection = dict(caps_deg=None)
-    posterior = None
-    if any(maximum) and any(row["trajectory_complete"] for row in history):
-        options = {key:config[key] for key in ("fit_maxiter", "sobol_points", "restarts", "optimizer_maxiter")}
-        args = (maximum, config["seed"], history[:initial_count])
-        model = TravelPosteriorSearch(*args, **options)
-        model.state.update(observations=history, diagnostics=checkpoint["diagnostics"])
-        model = TravelPosteriorSearch(*args, state=model.state, **options)
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(stable_seed(config["seed"], "botorch_fit", len(history)))
-            model._fit()
-        seed = stable_seed(config["seed"], "ccgp_slack_pull_train_v1")
-        posterior = ProjectedPosterior(model, seed)
-        selection = select(posterior, [row for row in history if row["success"]],
-                           stable_seed(seed, "restart_screen"))
+    reference = None
+    feasible = [r for r in history if passes(r)]
+    if not any(maximum):
+        status = "no_open_axes"
+    elif not feasible:
+        status = "no_feasible_history"
+    else:
+        posterior, seed = fit_posterior(checkpoint, history)
+        selection = select(posterior, feasible, stable_seed(seed, "restart_screen"))
         selection["sobol_seed"] = seed
-    result = verify_and_pull(maximum, selection, verified, replay,
-                             lambda points: scores(posterior, posterior.unit(points))[1])
-    return dict(result, selection=selection, maximum_caps_deg=maximum)
+        status = "zero_no_95"
+        if selection["caps_deg"] is not None:
+            point = tuple(selection["caps_deg"])
+            if posterior.score(point) >= TARGET:
+                reference = measure(point, "stage2")
+                status = "reference_failed"
 
+    if reference and passes(reference.row):
+        result = SparseSelection(posterior, maximum, history, reference, measure).run()
+    else:
+        # This is an entry fallback, not a GP-qualified sparse solution.
+        baseline = measure(ZERO, "strict")
+        ok = passes(baseline.row)
+        result = dict(status=status if ok else status+"_unverified",
+                      accepted=baseline.row if ok else None, caps_deg=list(ZERO) if ok else None,
+                      stage3=None, reliability=None, axes=None)
 
-def verify_and_pull(maximum, selection, verified_history, replay, score_history):
-    """Use the supplied shared-backend replay callback at most once per stage."""
-    zero = [0.] * 12
-    original = selection.get("caps_deg")
-    if original is None:
-        baseline = next((row for row in verified_history if caps(row) == zero), None)
-        status = "no_open_axes" if not any(maximum) else "zero_no_95"
-        if baseline is None:
-            status += "_unverified"
-        return dict(status=status,
-                    caps_deg=zero, accepted=baseline, stage2=None, stage3=None, axes=[])
-
-    measured, raw = replay(original, "stage2")
-    if not passes(measured):
-        fallback = None
-        if verified_history:
-            reliability = np.asarray(score_history([caps(row) for row in verified_history]))
-            good = np.flatnonzero(reliability >= TARGET)
-            index = (min(good, key=lambda i: (verified_history[i]["qualified_joint_travel_rad"], i))
-                     if len(good) else int(np.argmax(reliability)))
-            fallback = verified_history[index]
-        return dict(status="historical_fallback" if fallback is not None else "no_verified_fallback",
-                    caps_deg=caps(fallback) if fallback is not None else None,
-                    accepted=fallback, stage2=measured, stage3=None, axes=[])
-
-    release = maximum_release(raw)
-    point, upper = np.asarray(original), np.asarray(maximum)
-    axes = np.flatnonzero((upper > point) & (point - np.asarray(release, dtype=float) > RELEASE_MARGIN_DEG))
-    result = dict(status="no_slack_axes", caps_deg=list(original), accepted=measured,
-                  stage2=measured, stage3=None, axes=axes.tolist(), release_deg=release)
-    if not len(axes):
-        return result
-
-    pulled = point.copy()
-    pulled[axes] = upper[axes]
-    trial, raw_trial = replay(pulled.tolist(), "stage3")
-    result.update(stage3=trial, status="pull_failed_safety")
-    if not passes(trial):
-        return result
-    clearance_drop = measured["minimum_clearance_m"]-trial["minimum_clearance_m"]
-    old_travel, new_travel = travel(raw), travel(raw_trial)
-    result.update(clearance_drop_m=clearance_drop, travel_delta_rad=new_travel-old_travel,
-                  status="pull_failed_regression")
-    if clearance_drop <= CLEARANCE_DROP_M and new_travel <= (1+RELATIVE_TRAVEL)*old_travel:
-        result.update(status="adopted", accepted=trial, caps_deg=pulled.tolist())
-    return result
+    return dict(result, method=METHOD, stage2=reference.row if reference else None,
+                selection=selection, maximum_caps_deg=maximum, replays=replays)
