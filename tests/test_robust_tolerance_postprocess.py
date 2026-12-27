@@ -22,17 +22,15 @@ def center(x, travel=10., clearance=.01, solver=True):
 
 
 class Posterior:
-    def __init__(self, reliability=lambda x, version: .99, candidates=None):
-        self.version = 0
+    def __init__(self, reliability=lambda x: .99, candidates=None):
         self.reliability = reliability
         self.candidates = candidates or {}
 
     def condition(self, trial):
-        self.version += 1
-        return dict(solver=trial.row["solver_pass"])
+        pytest.fail("Center observations must not change the frozen posterior")
 
     def score(self, x):
-        return self.reliability(x, self.version)
+        return self.reliability(x)
 
     def order_scores(self, points, floor, limit):
         return [(0., 10.) for x in points]
@@ -60,7 +58,7 @@ def test_full_open_at_budget_needs_no_additional_probes():
     result, calls = search(center(point(0, 30)), u, {u: center(u, 10.01, .0099)})
     assert result["caps_deg"] == list(u)
     assert result["axes"] == [] and result["travel_excess_rad"] == 0.
-    assert result["stage3"]["updates"] == 1 and calls == [u]
+    assert result["stage3"]["updates"] == 0 and calls == [u]
 
 
 def test_joint_refinement_then_reverse_deletion_and_dedup():
@@ -71,7 +69,8 @@ def test_joint_refinement_then_reverse_deletion_and_dedup():
     assert result["stage3"]["order"] == [0, 1]
     assert result["caps_deg"] == list(y) and result["axes"] == [1]
     assert calls == [u, x, y]
-    assert result["stage3"]["updates"] == 3
+    assert result["stage3"]["updates"] == 0
+    assert [t["eligible"] for t in result["stage3"]["trace"]] == [True, False, False, True]
     assert result["stage3"]["visits"][-1]["free"] == ()
 
 
@@ -83,32 +82,58 @@ def test_absolute_and_relative_clearance_are_mandatory(clearance):
     assert result["caps_deg"] == list(r)
 
 
-def test_new_observation_can_disqualify_reference_without_moving_goal():
+def test_over_budget_center_keeps_reference_without_strict_replay():
     ref, u = center(point(2)), point(30)
-    x = point(4)
-    gp = Posterior(lambda p, v: .949 if p == ref.point and v else .95, {(0,): x})
-    trials = {u: center(u, 11.), x: center(x, 10.2), ZERO: center(ZERO, 14.)}
-    result, calls = search(ref, u, trials, gp)
-    assert calls == [u, x, ZERO]
-    assert result["status"] == "minimum_excess"
-    assert result["caps_deg"] == list(x) and result["reliability"] == .95
-    assert result["travel_excess_rad"] == pytest.approx(.19)
+    result, calls = search(ref, u, {u: center(u, 10.010001)}, Posterior(lambda x: .95))
+    assert calls == [u] and result["status"] == "selected"
+    assert result["caps_deg"] == list(ref.point) and result["reliability"] == .95
+    assert result["travel_excess_rad"] == 0.
     assert result["stage3"]["travel_limit_rad"] == pytest.approx(10.01)
+    assert not result["stage3"]["centers"][-1]["eligible"]
 
 
-def test_no_reliable_center_does_not_publish_even_verified_zero():
-    ref, u = center(point(2)), point(30)
-    gp = Posterior(lambda p, v: .2 if v else .99)
-    result, _ = search(ref, u, {u: center(u), ZERO: center(ZERO)}, gp)
-    assert result["status"] == "no_verified_label"
-    assert result["caps_deg"] is result["accepted"] is None
+def test_failed_centers_and_known_misses_keep_the_verified_reference():
+    ref, u = center(point(2, 3)), point(30, 30)
+    x, y = point(2, 30), point(30, 3)
+    trials = {u: center(u, 9.), x: center(x, solver=False)}
+    gp = Posterior(lambda p: .949 if p in (u, y) else .95)
+    result, calls = search(ref, u, trials, gp)
+    assert calls == [u, x]
+    assert result["caps_deg"] == list(ref.point)
+    assert [v["decision"] for v in result["stage3"]["visits"]] == [
+        "known_miss", "check", "reuse", "known_miss", "no_proposal"]
 
 
-def test_strict_can_beat_slow_candidate_but_must_be_eligible():
-    ref, u = center(point(2)), point(30)
-    gp = Posterior(lambda p, v: .949 if p == ref.point and v else .97)
-    result, _ = search(ref, u, {u: center(u, 16), ZERO: center(ZERO, 11)}, gp)
-    assert result["status"] == "zero_fallback" and result["axes"] == [0]
+def test_zero_reference_is_a_regular_solution_and_bad_reference_is_rejected():
+    u = point(30)
+    result, calls = search(center(ZERO), u, {u: center(u, 11.)})
+    assert calls == [u] and result["caps_deg"] == list(ZERO)
+    assert result["status"] == "selected"
+    with pytest.raises(ValueError, match="reliable reference"):
+        search(center(ZERO), u, {u: center(u)}, Posterior(lambda x: .94))
+
+
+@pytest.mark.parametrize("safe,solver,expected", [
+    (.949, True, "zero_no_95"), (.95, False, "reference_failed"), (.95, True, "selected"),
+])
+def test_freeze_before_reference_and_fallback_only_at_entry(monkeypatch, safe, solver, expected):
+    u, r = point(30), point(2)
+    row = center(ZERO).row
+    cp = dict(configuration={"maximum": list(u)}, observations=[row]*17, initial_queries=1)
+    raw = dict(counterfactual_cache_version=robust.COUNTERFACTUAL_CACHE_VERSION,
+               trajectory_kinematics={"total_joint_travel_rad": 10.})
+    gp = Posterior(lambda x: safe if x == r else .94)
+    fit = Mock(return_value=(gp, 42))
+    monkeypatch.setattr(robust, "fit_posterior", fit)
+    monkeypatch.setattr(robust, "select", lambda *_: dict(caps_deg=list(r), reliability=safe))
+    replay = Mock(side_effect=lambda x, stage: (center(x, solver=solver).row, raw))
+    result = robust.postprocess(cp, lambda _: raw, replay)
+    fit.assert_called_once()
+    assert result["method"] == "ccgp5_frozen_sparse_v1" and result["status"] == expected
+    assert result["caps_deg"] == list(r if expected == "selected" else ZERO)
+    assert (result["stage3"] is None) == (expected != "selected")
+    assert [v["stage"] for v in result["replays"]] == {
+        "zero_no_95": [], "reference_failed": ["stage2"], "selected": ["stage2", "full"]}[expected]
 
 
 def test_no_open_directions_and_versioned_reuse():
@@ -168,7 +193,7 @@ def test_failed_strict_baseline_cannot_supply_a_label():
     replay.assert_not_called()
 
 
-def test_fixed_gp_parameters_and_censored_feedback():
+def test_diagnostic_conditioning_preserves_gp_parameters_and_censors_incomplete_travel():
     history = []
     for i, x in enumerate([ZERO, point(30), point(5), point(10)]):
         c = center(x, 10.-i*.5, .01-i*.001)
@@ -193,6 +218,30 @@ def test_fixed_gp_parameters_and_censored_feedback():
     assert all(torch.equal(v, parameters()[k]) for k, v in pars.items())
     assert models["solver"].model.train_targets[-2:].tolist() == [1., 0.]
     assert 0 <= model.score(point(10)) <= 1
+
+
+def test_three_start_joint_solve_reserves_reference_and_retunes_both_axes():
+    class Quadratic(robust.ProjectedPosterior):
+        def __init__(self):
+            self.active = [0, 1, 2]
+            self.maximum = torch.full((3,), 30., dtype=torch.double)
+            self.norm = {"velocity_scale": 1., "velocity_offset": 0.}
+
+        def travel(self, points):
+            error = points - points.new_tensor([.2, .4, 1.])
+            return error.square().sum(dim=1), None
+
+        def log_failure(self, points):
+            return points.sum(dim=1)*0. - 4.
+
+    gp = Quadratic()
+    u, r = point(30, 30, 30), point(24, 21, 10)
+    history = {point(3, 6), point(3.3, 6), point(9, 15)}
+    log = {}
+    x = gp.propose((0, 1), r, u, history, {r, u}, gp.score, log)
+    assert log["starts"] == [(.3, .5), (.11, .2), (.8, .7)]
+    assert len(log["routes"]) == robust.SUBSPACE_MAX_STARTS == 3
+    assert x == pytest.approx(point(6, 12, 30))
 
 
 def test_restricted_posterior_keeps_all_noise_dimensions():

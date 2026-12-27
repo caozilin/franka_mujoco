@@ -1,4 +1,4 @@
-"""Select a sparse label from verified centers with a fixed travel goal.
+"""Select a sparse label under a frozen joint posterior and hard center budgets.
 
 The support search only proposes which coordinates may be below their upper
 bounds. The posterior always models the full joint APP / EXEC vector.
@@ -56,7 +56,7 @@ class Center:
 
 
 class SparseSelection:
-    """Forward support growth and reverse deletion using the same verification rule."""
+    """Grow and prune the support while retaining the verified reference."""
 
     def __init__(self, posterior, upper, history, reference, measure):
         self.gp = posterior
@@ -66,11 +66,9 @@ class SparseSelection:
         self.axes = support(reference.point, upper)
         self.limit = reference.travel + RELATIVE_TRAVEL * reference.travel
         self.floor = max(1000 * CLEARANCE, reference.clearance_mm - CLEARANCE_DROP_MM)
-        self.seen = {tuple(caps(r)) for r in history}
         self.starts = {tuple(caps(r)) for r in history if passes(r)}
         self.centers = {}
         self.scores = {}
-        self.version = 0
         self.attempted = set()
         self.trace = []
         self.visits = []
@@ -87,49 +85,37 @@ class SparseSelection:
     def eligible(self, point):
         center = self.centers[point]
         return (passes(center.row) and center.clearance_mm >= self.floor
-                and self.score(point) >= TARGET)
+                and center.travel <= self.limit and self.score(point) >= TARGET)
 
     def rank(self, point):
         travel = self.centers[point].travel
-        return (max(0., travel - self.limit), len(support(point, self.upper)),
-                travel, -self.score(point), point)
+        return (len(support(point, self.upper)), travel, -self.score(point), point)
 
     def record(self, point, stage):
         if point in self.centers:
             return
-        before = self.score(point)
-        if stage in ("forward", "reverse") and before < TARGET:
+        reliability = self.score(point)
+        if stage in ("forward", "reverse") and reliability < TARGET:
             raise ValueError("Proposed center failed full-space reliability check")
         center = self.reference if stage == "reference" else self.measure(point, stage)
         if center.point != point:
             raise ValueError("Kinematic center differs from requested input")
         self.centers[point] = center
+        # Feasible observations can seed later solves. They never condition
+        # the CBO posterior or invalidate its cached scores.
         if passes(center.row):
             self.starts.add(point)
-        update = None
-        if point not in self.seen:
-            update = self.gp.condition(center)
-            self.version += 1
-            self.seen.add(point)
-            self.scores.clear()
-        # Old centers may lose or recover eligibility as the posterior changes.
-        self.trace.append(dict(stage=stage, point=point, version=self.version, update=update,
-                               before=before, after=self.score(point),
-                               reference_score=self.score(self.reference.point),
-                               in_budget=[p for p in self.centers if self.in_budget(p)]))
+        self.trace.append(dict(stage=stage, point=point, reliability=reliability,
+                               eligible=self.eligible(point)))
 
-    def in_budget(self, point):
-        return self.eligible(point) and self.centers[point].travel <= self.limit
-
-    def best(self, free, *, strict=False):
+    def best(self, free):
         def allowed(point):
-            axes = set(support(point, self.upper))
-            return (axes < free if strict else axes <= free) and self.in_budget(point)
+            return set(support(point, self.upper)) <= free and self.eligible(point)
         return min(filter(allowed, self.centers), key=self.rank, default=None)
 
     def visit(self, free, stage):
-        key = (tuple(sorted(free)), self.version)
-        log = dict(stage=stage, free=key[0], version=self.version)
+        key = tuple(sorted(free))
+        log = dict(stage=stage, free=key)
         self.visits.append(log)
         if not free:
             self.record(self.upper, "full")
@@ -139,7 +125,7 @@ class SparseSelection:
             log["decision"] = "known_miss"
         else:
             self.attempted.add(key)
-            proposed = self.gp.propose(key[0], self.reference.point, self.upper,
+            proposed = self.gp.propose(key, self.reference.point, self.upper,
                                        self.starts, self.centers, self.score, log)
             if proposed is None:
                 log["decision"] = "no_proposal"
@@ -165,16 +151,15 @@ class SparseSelection:
             choice = self.visit(free, "forward")
             self.visits[-1].update(axis=axis, indices=indices, log_probability_and_travel=scores)
 
+        # With all reference directions free the reference itself is eligible.
         if choice is None:
-            return
+            raise RuntimeError("Lost the verified reference under the frozen posterior")
         free = set(support(choice, self.upper))
         while free:
             for axis in reversed(self.order):
                 if axis not in free:
                     continue
-                self.visit(free - {axis}, "reverse")
-                # A new observation can also revive an older, smaller support.
-                smaller = self.best(free, strict=True)
+                smaller = self.visit(free - {axis}, "reverse")
                 if smaller is not None:
                     free = set(support(smaller, self.upper))
                     self.visits[-1]["reduced_to"] = sorted(free)
@@ -184,26 +169,17 @@ class SparseSelection:
 
     def run(self):
         self.record(self.reference.point, "reference")
+        if not self.eligible(self.reference.point):
+            raise ValueError("Sparse selection requires a verified, reliable reference")
         self.explore()
-        # Keep the original goal during search. A lone slow candidate must
-        # never be able to set its own stopping threshold.
-        if not any(self.in_budget(p) for p in self.centers):
-            self.record(ZERO, "strict")
-        final = min(filter(self.eligible, self.centers), key=self.rank, default=None)
-        winner = self.centers.get(final)
-        status = "no_verified_label"
-        if winner is not None:
-            status = "selected" if self.in_budget(final) else "minimum_excess"
-            if final == ZERO and self.reference.point != ZERO:
-                status = "zero_fallback"
+        final = self.best(set(self.axes))
+        winner = self.centers[final]
         return dict(
-            status=status, accepted=winner.row if winner else None,
-            caps_deg=list(final) if winner else None, reliability=self.score(final) if winner else None,
-            axes=list(support(final, self.upper)) if winner else None,
-            travel_delta_rad=winner.travel-self.reference.travel if winner else None,
-            travel_excess_rad=self.rank(final)[0] if winner else None,
-            clearance_drop_m=(self.reference.clearance_mm-winner.clearance_mm)/1000 if winner else None,
+            status="selected", accepted=winner.row, caps_deg=list(final), reliability=self.score(final),
+            axes=list(support(final, self.upper)), travel_delta_rad=winner.travel-self.reference.travel,
+            travel_excess_rad=max(0., winner.travel-self.limit),
+            clearance_drop_m=(self.reference.clearance_mm-winner.clearance_mm)/1000,
             stage3=dict(travel_limit_rad=self.limit, clearance_floor_mm=self.floor,
-                        updates=self.version, order=self.order, visits=self.visits, trace=self.trace,
+                        updates=0, order=self.order, visits=self.visits, trace=self.trace,
                         centers=[dict(row=v.row, travel_rad=v.travel, reliability=self.score(p),
                                       eligible=self.eligible(p)) for p, v in self.centers.items()]))

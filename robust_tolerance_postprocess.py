@@ -22,7 +22,8 @@ from sparse_tolerance_selection import (
     Center, SparseSelection, caps, passes, project,
 )
 
-METHOD = "ccgp5_fixed_goal_sparse_v1"
+METHOD = "ccgp5_frozen_sparse_v1"
+SUBSPACE_MAX_STARTS = 3
 RADIUS = 5.
 RAY_FACTORS = (.75, .85, .92)
 
@@ -65,7 +66,7 @@ class ProjectedPosterior:
         return float(scores(self, self.unit([point]))[1][0])
 
     def condition(self, center):
-        """Append one exact observation without relearning the CBO hyperparameters."""
+        """Mutating diagnostic for posterior comparisons only. Labeling never calls this."""
         models = self.search.models
         x = self.unit([center.point])
 
@@ -149,7 +150,8 @@ class ProjectedPosterior:
         for i in order:
             if all(np.max(np.abs(np.subtract(pool[i], x))) > .05 for x in starts):
                 starts.append(pool[i])
-            if len(starts) == 2:
+            # Reserve the last slot for the projected reference, unless already chosen.
+            if len(starts) == SUBSPACE_MAX_STARTS - 1:
                 break
         if start not in starts:
             starts.append(start)
@@ -340,7 +342,7 @@ def fit_posterior(checkpoint, history):
 
 
 def postprocess(checkpoint, read_trial, replay):
-    """Fit on the CBO archive, verify a reference and search for a sparse label."""
+    """Fit once on CBO history and use the same posterior for reference and sparse selection."""
     maximum = checkpoint["configuration"]["maximum"]
     observations = checkpoint["observations"]
     if any(maximum) and len(observations) != checkpoint["initial_queries"] + 16:

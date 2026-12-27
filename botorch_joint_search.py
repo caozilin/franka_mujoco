@@ -118,7 +118,9 @@ class BoTorchJointSearch:
         if self.clearance_strict:
             self.configuration['clearance_comparison'] = '>'
         _, qualified_objective = self.objective_fields
-        if self.objective_fields != BoTorchJointSearch.objective_fields:
+        # The benchmark can replace the module-level factory. Compare travel
+        # overrides to the defining class's velocity fields in every context.
+        if self.objective_fields != __class__.objective_fields:
             self.configuration['objective_fields'] = list(self.objective_fields)
         initial = [dict(deepcopy(r), index=i, query_index=i) for i, r in enumerate(history)]
         if not initial:

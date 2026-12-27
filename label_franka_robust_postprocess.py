@@ -1,4 +1,4 @@
-"""Verify a 5-degree CC-GP reference and publish performance-first sparse labels."""
+"""Publish sparse labels using a frozen 5-degree CC-GP and up to three subspace starts."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -217,6 +217,7 @@ def main():
     jobs = recorded + custom[:args.limit]
     freeze(output/"manifest.json", dict(archive=str(archive_manifest), archive_sha256=sha(archive_manifest),
            method=robust.METHOD, radius_deg=robust.RADIUS, target=robust.TARGET,
+           posterior="frozen_after_cbo", subspace_max_starts=robust.SUBSPACE_MAX_STARTS,
            clearance_m=robust.CLEARANCE, clearance_drop_mm=robust.CLEARANCE_DROP_MM,
            relative_travel_goal=robust.RELATIVE_TRAVEL,
            jobs=jobs, code_sha256={name:sha(ROOT/name) for name in (
