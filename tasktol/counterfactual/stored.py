@@ -5,7 +5,7 @@ execute through counterfactual.runner.run_counterfactual_trial.
 """
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -32,6 +32,7 @@ class StoredKinematicContext:
     initial_position: np.ndarray
     initial_rotation: np.ndarray
     subtasks: tuple[StoredSubtaskReference, ...]
+    clearance_recorder_factory: Callable[..., Any] | None = None
 
     def __post_init__(self):
         if not np.isfinite(self.control_dt_s) or self.control_dt_s <= 0:

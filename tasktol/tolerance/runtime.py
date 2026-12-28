@@ -62,7 +62,7 @@ def advance_reference_pose(
         tolerance.frame = cycle_tolerance_frame(
             tolerance_frame_mode, advanced_rotation, tolerance.frame,
         )
-        tolerance.update_intent(rotation_action, float(dt))
+        tolerance.update_intent(rotation_action, float(dt), nominal_rotation=advanced_rotation)
     else:
         delta = rotation_matrix(rotation_action)
         advanced_rotation = delta @ rotation_array
@@ -190,6 +190,7 @@ def solve_stage_relative_target(
     use_governor = (
         (release_state.maximum_release_coordinate_step_rad is not None or release_state.so3_preprocessor is not None)
         and tolerance.active_stage not in STRICT_ROTATION_STAGES
+        and not approach_degenerate
     )
     # Preserve raw-box experiments, while the VLA path applies stage-local
     # EMA before TSR recovery through this same solver.
@@ -215,7 +216,7 @@ def solve_stage_relative_target(
         release_mask,
         -negative,
         positive,
-        allow_boundary_governor=tolerance.active_stage not in STRICT_ROTATION_STAGES,
+        allow_boundary_governor=use_governor,
         phase=tolerance.active_stage,
     )
     release_mask = release_step.mask.copy()

@@ -29,10 +29,6 @@ from ..task_space.types import (
     resolve_axis_tasks,
     validate_axis_task,
 )
-from ...geometry import (
-    nominal_rotation_coordinate_jacobian,
-    stage_tolerance_coordinate_jacobian,
-)
 from ...simulation.robot import RobotHandles
 from ...tolerance.release_state import (
     RotationReleaseCandidate,
@@ -146,19 +142,10 @@ def rotation_release_error_and_jacobian(
     state,
     step: RotationReleaseStep,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return total stage-relative coordinates and their analytic Jacobian.
-
-    The maintained IPOPT backend uses this stage-relative chart.
-    """
-    reference = step.stage_reference_rotation()
+    """Return the same stage chart and derivative used by the objective."""
     angular_world = state.rotation @ state.jacobian[3:]
     error = step.stage_relative_coordinates(state.rotation)
-    jacobian = stage_tolerance_coordinate_jacobian(
-        state.rotation, reference, step.tolerance_frame, angular_world,
-        phase=step.phase, beta_rad=step.beta_rad,
-    ) if step.phase is not None else nominal_rotation_coordinate_jacobian(
-        state.rotation, reference, angular_world, step.tolerance_frame,
-    )
+    jacobian = step.coordinate_jacobian(state.rotation, angular_world)
     return error, jacobian
 
 

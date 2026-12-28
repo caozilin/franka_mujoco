@@ -322,6 +322,8 @@ class RotationalToleranceState:
         self,
         rotation_action: np.ndarray,
         dt: float,
+        *,
+        nominal_rotation: np.ndarray | None = None,
     ) -> None:
         """Sample a base-frame nominal increment in this cycle's frozen axes.
 
@@ -333,6 +335,25 @@ class RotationalToleranceState:
         if action.shape != (3,) or dt <= 0.0:
             raise ValueError("Rotation intent requires a 3-vector and positive dt.")
         action_tolerance = self.frame.T @ action
+        # APP uses the actual closing direction as its second axis. Solve
+        # [e_x, F.T @ r_y, e_z] c = F.T @ action before taking magnitudes.
+        # A frozen endpoint heading can also give r_y a local X component.
+        nominal = self.target if nominal_rotation is None else nominal_rotation
+        if self.active_stage in STRICT_ROTATION_STAGES or abs(nominal[2, 1]) >= 0.98:
+            self.reset_intent()
+            return
+        if self.active_stage == PREGRASP_STAGE:
+            if nominal_rotation is None:
+                # Direct callers supply an already aligned stage frame.
+                closing = np.array((0., np.linalg.norm(nominal[:2, 1]), nominal[2, 1]))
+            else:
+                closing = self.frame.T @ nominal[:, 1]
+            if abs(closing[1]) < 1.e-8:
+                self.reset_intent()
+                return
+            spin = action_tolerance[1] / closing[1]
+            action_tolerance -= spin * closing
+            action_tolerance[1] = spin
         if self.action_damping_mode == "leaky-envelope":
             if self._action_envelope_stage != self.active_stage:
                 self._action_envelope.fill(0.0)

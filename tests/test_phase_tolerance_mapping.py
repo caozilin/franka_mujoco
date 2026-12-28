@@ -79,3 +79,23 @@ def test_app_release_snapshot_uses_nominal_stage_reference():
     np.testing.assert_allclose(
         step.stage_relative_coordinates(optimized), (0.0, 0.2, 0.0), atol=1.0e-10,
     )
+
+
+def test_app_nominal_motion_preserves_body_spin_and_closing_direction():
+    release = RotationReleaseState()
+    spin = rotation_matrix(np.radians((0., 20., 0.)))
+    release.begin_stage("app", optimized_rotation=spin, nominal_rotation=np.eye(3))
+    advanced = rotation_matrix(np.radians((4.5, 0., 0.)))
+    frame, _, _ = tolerance_frame_from_gravity(advanced)
+    step = release.prepare_cycle(advanced, frame, np.ones(3, bool), -np.ones(3), np.ones(3))
+    np.testing.assert_allclose(step.carried_rotation[:, 1], advanced[:, 1], atol=1e-12)
+    np.testing.assert_allclose(step.release_loss_baseline, np.radians((0., 20., 0.)), atol=1e-12)
+
+
+def test_vertical_app_strict_cycle_has_finite_zero_residual():
+    vertical = rotation_matrix(np.array((np.pi / 2, 0., 0.)))
+    release = RotationReleaseState()
+    release.begin_stage("app", optimized_rotation=vertical, nominal_rotation=vertical)
+    step = release.prepare_cycle(vertical, np.eye(3), np.zeros(3, bool), np.zeros(3), np.zeros(3))
+    np.testing.assert_allclose(step.incremental_release_coordinates(vertical), 0., atol=1e-12)
+    assert np.all(np.isfinite(step.coordinate_jacobian(vertical, np.eye(3))))

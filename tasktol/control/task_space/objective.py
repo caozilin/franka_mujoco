@@ -6,11 +6,6 @@ from functools import lru_cache
 import numpy as np
 
 from ..pose import TargetPose
-from ...geometry import (
-    nominal_rotation_coordinate_jacobian,
-    stage_tolerance_coordinate_jacobian,
-    rotation_tolerance_coordinates,
-)
 
 from .kinematics import PandaKinematics
 from .singularity import sigma_min_loss_and_derivative, validate_sigma_min_loss
@@ -336,13 +331,8 @@ class TaskObjective:
     ) -> tuple[float, float, float]:
         """Return this-frame extra-release loss and its live proportion.
 
-        ``value`` is already the candidate's physical SO(3) displacement from
-        the frozen release-loss reference. It penalizes only extra tolerance
-        released by the current SQP waypoint, not accumulated stage release.
-        At
-        activity=1 and W=1 this is exactly the same groove loss and derivative
-        as a Specific rotational task. Lower activity scales that same loss
-        down without filtering or weakening the nominal VLA action itself.
+        ``value`` is the signed change from the projected carry coordinate
+        on this axis in the frozen stage chart.
         """
         activity = float(np.clip(max(
             task.instantaneous_activity,
@@ -794,28 +784,12 @@ class TaskObjective:
         incremental_release = None
         incremental_release_jacobian = None
         if self.rotation_release_step is not None:
-            reference = (
-                self.rotation_release_step.release_loss_reference_rotation
-            )
-            angular_world = state.rotation @ state.jacobian[3:]
-            incremental_release = (
-                self.rotation_release_step.incremental_release_coordinates(
+            incremental_release = self.rotation_release_step.incremental_release_coordinates(
                 state.rotation,
-                )
             )
-            if self.rotation_release_step.phase is not None:
-                incremental_release_jacobian = stage_tolerance_coordinate_jacobian(
-                    state.rotation, reference,
-                    self.rotation_release_step.tolerance_frame,
-                    angular_world,
-                    phase=self.rotation_release_step.phase,
-                    beta_rad=self.rotation_release_step.beta_rad,
-                )
-            else:
-                incremental_release_jacobian = nominal_rotation_coordinate_jacobian(
-                    state.rotation, reference, angular_world,
-                    self.rotation_release_step.tolerance_frame,
-                )
+            incremental_release_jacobian = self.rotation_release_step.coordinate_jacobian(
+                state.rotation, state.rotation @ state.jacobian[3:],
+            )
         pose_jacobian = (
             self.kinematics.pose_error_jacobian(
                 state, self.target.rotation, self.tolerance_rotation,

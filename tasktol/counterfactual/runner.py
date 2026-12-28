@@ -127,7 +127,8 @@ _COUNTERFACTUAL_SQP_SETTINGS = IpoptSettings(
 # Action EMA is sampled in the advanced nominal pose's tolerance axes.
 # Former pre-action-axis trajectories must not be reused for this objective.
 # Clearance now retains invalid distance pairs via geometric fallbacks.
-COUNTERFACTUAL_CACHE_VERSION = 88
+# Stage-axis action intensity, nominal left transport and clipped coordinate damping.
+COUNTERFACTUAL_CACHE_VERSION = 89
 
 
 @dataclass(frozen=True)
@@ -1202,10 +1203,13 @@ def _run_kinematic_only_trial(
     ]
     rotation_release_recorder = StageRotationReleaseRecorder(len(masks))
     recorder = _TrajectoryRecorder(initial_q=q, control_dt_s=control_dt)
+    clearance_factory = RobotTableClearanceRecorder
+    if stored_context is not None and stored_context.clearance_recorder_factory is not None:
+        clearance_factory = stored_context.clearance_recorder_factory
     clearance_recorder = (
-        RobotTableClearanceRecorder(model, robot_root_name=handles.spec.base_body,
-                                    table_body_name=table_names[0],
-                                    record_samples=spec.kinematic_record_clearance_samples)
+        clearance_factory(model, robot_root_name=handles.spec.base_body,
+                          table_body_name=table_names[0],
+                          record_samples=spec.kinematic_record_clearance_samples)
         if spec.kinematic_record_robot_table_clearance else None
     )
     hard_failures: list[str] = []

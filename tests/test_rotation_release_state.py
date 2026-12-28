@@ -169,7 +169,7 @@ def test_effective_box_uses_carried_release_baseline(
     state.commit(accepted_rotation, first)
 
     current_nominal = rotation_matrix(
-        np.radians(np.array((0.0, 20.0, 0.0))),
+        np.radians(np.array((20.0, 0.0, 0.0))),
     )
     step = state.prepare_cycle(
         current_nominal,
@@ -270,7 +270,7 @@ def test_carried_overrun_can_hold_or_move_inward_but_not_worsen(
     )
 
 
-def test_dynamic_frame_reexpresses_the_same_carried_physical_release() -> None:
+def test_dynamic_frame_reexpresses_the_transported_release() -> None:
     state = _state(np.eye(3), np.eye(3))
     first = state.prepare_cycle(
         np.eye(3), np.eye(3), np.ones(3, dtype=bool),
@@ -300,7 +300,9 @@ def test_dynamic_frame_reexpresses_the_same_carried_physical_release() -> None:
         carried_release, np.eye(3), np.eye(3),
     )
 
-    np.testing.assert_allclose(carried_release, accepted_release, atol=1e-12)
+    np.testing.assert_allclose(
+        carried_release, current_nominal @ accepted_release @ current_nominal.T, atol=1e-12,
+    )
     np.testing.assert_allclose(
         step.effective_box_baseline_error, expected, atol=1e-12,
     )
@@ -316,11 +318,27 @@ def test_rotating_chart_cannot_relax_rx_when_ry_is_released() -> None:
     first = state.prepare_cycle(np.eye(3), np.eye(3), mask, -limits, limits)
     state.commit(fixed_xyz_rotation_matrix(np.radians((0.0, 20.0, 0.0))), first)
     rotated_frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
-    step = state.prepare_cycle(rotated_frame, rotated_frame, mask, -limits, limits)
+    step = state.prepare_cycle(np.eye(3), rotated_frame, mask, -limits, limits)
 
     assert abs(step.effective_box_baseline_error[0]) > limits[0]
     np.testing.assert_allclose(step.effective_lower_limits, -limits)
     np.testing.assert_allclose(step.effective_upper_limits, limits)
+
+
+def test_bounds_only_hard_box_does_not_expand_after_contraction():
+    state = _state(np.eye(3), np.eye(3))
+    state.allow_bound_contraction_recovery = False
+    mask = np.array((True, False, False))
+    old_limits = np.array((0.4, 0.0, 0.0))
+    new_limits = np.array((0.1, 0.0, 0.0))
+    first = state.prepare_cycle(np.eye(3), np.eye(3), mask, -old_limits, old_limits)
+    state.commit(rotation_matrix(np.array((0.3, 0.0, 0.0))), first)
+
+    step = state.prepare_cycle(np.eye(3), np.eye(3), mask, -new_limits, new_limits)
+
+    assert step.effective_box_baseline_error[0] > new_limits[0]
+    np.testing.assert_array_equal(step.effective_lower_limits, -new_limits)
+    np.testing.assert_array_equal(step.effective_upper_limits, new_limits)
 
 
 def test_roundoff_in_unchanged_bounds_does_not_count_as_a_contraction() -> None:
@@ -333,7 +351,7 @@ def test_roundoff_in_unchanged_bounds_does_not_count_as_a_contraction() -> None:
     state.commit(fixed_xyz_rotation_matrix(np.radians((0.0, 20.0, 0.0))), first)
     rounded_limits = np.nextafter(limits, 0.0)
     frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
-    step = state.prepare_cycle(frame, frame, mask, -rounded_limits, rounded_limits)
+    step = state.prepare_cycle(np.eye(3), frame, mask, -rounded_limits, rounded_limits)
     assert abs(step.effective_box_baseline_error[0]) > limits[0]
     np.testing.assert_allclose(step.effective_lower_limits, -rounded_limits)
     np.testing.assert_allclose(step.effective_upper_limits, rounded_limits)
@@ -356,7 +374,7 @@ def test_contracted_box_recovery_cannot_grow_from_chart_motion(sign) -> None:
     rotated_frame = rotation_matrix(np.radians((0.0, 0.0, 10.0)))
     # Continued EMA contraction must not reset the recovery envelope outward.
     tighter_limits = np.radians((0.5, 30.0, 0.0))
-    next_step = state.prepare_cycle(rotated_frame, rotated_frame, mask, -tighter_limits, tighter_limits)
+    next_step = state.prepare_cycle(np.eye(3), rotated_frame, mask, -tighter_limits, tighter_limits)
     assert next_step.effective_lower_limits[0] >= contracted.effective_lower_limits[0]
     assert next_step.effective_upper_limits[0] <= contracted.effective_upper_limits[0]
 
@@ -478,7 +496,7 @@ def test_carrying_existing_release_with_nominal_motion_has_zero_cycle_loss() -> 
     )
 
 
-def test_noncommuting_reference_motion_preserves_spatial_release() -> None:
+def test_noncommuting_reference_motion_preserves_body_release() -> None:
     state = _state(np.eye(3), np.eye(3))
     frame = rotation_matrix(np.radians(np.array((7.0, -11.0, 5.0))))
     mask = np.ones(3, dtype=bool)
@@ -498,22 +516,11 @@ def test_noncommuting_reference_motion_preserves_spatial_release() -> None:
     step = state.prepare_cycle(
         current_nominal, frame, mask, lower, upper,
     )
-    accepted_reference = (
-        state.accepted_nominal_rotation
-        @ state.stage_handoff_nominal_rotation.T
-        @ state.stage_handoff_rotation
-    )
-    previous_release = accepted_rotation @ accepted_reference.T
-    current_reference = step.stage_reference_rotation()
-    carried_release = step.carried_rotation @ current_reference.T
-
+    expected = current_nominal @ accepted_rotation
+    np.testing.assert_allclose(step.carried_rotation, expected, atol=1e-12)
+    assert not np.allclose(step.carried_rotation, accepted_rotation @ current_nominal)
     np.testing.assert_allclose(
-        carried_release, previous_release, atol=1e-12,
-    )
-    np.testing.assert_allclose(
-        step.stage_relative_coordinates(step.carried_rotation),
-        accepted_step.stage_relative_coordinates(accepted_rotation),
-        atol=1e-12,
+        step.release_loss_baseline, step.stage_relative_coordinates(expected), atol=1e-12,
     )
     np.testing.assert_allclose(
         step.release_loss_reference_rotation,

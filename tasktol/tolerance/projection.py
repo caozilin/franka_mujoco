@@ -20,12 +20,12 @@ def constraint_consistent_release_loss_reference(
     *,
     phase: object | None = None,
     beta_rad: float | None = None,
+    effective_limits: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Project a physical carry pose only to define incremental-loss zero.
 
-    Tolerant coordinates are retained and Specific coordinates are zeroed in
-    the current frozen chart.  This stateless operation deliberately has no
-    tolerance-bound inputs and never changes a joint-space solution.
+    Lock strict axes at zero and clip open axes to the final effective box.
+    Omitting the limits requests only a strict-axis projection.
     """
     reference = np.asarray(stage_reference_rotation, dtype=float)
     carried = np.asarray(carried_rotation, dtype=float)
@@ -45,6 +45,9 @@ def constraint_consistent_release_loss_reference(
         carried_coordinates = stage_tolerance_coordinates(
             carried, reference, frame, phase=phase, beta_rad=beta_rad,
         )
+    if effective_limits is not None:
+        lower, upper = effective_limits
+        carried_coordinates = np.clip(carried_coordinates, lower, upper)
     projected_coordinates = np.zeros(3, dtype=float)
     projected_coordinates[ranged] = carried_coordinates[ranged]
 

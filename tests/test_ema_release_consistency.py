@@ -120,7 +120,8 @@ def test_existing_release_has_zero_ema_cost_for_every_mask(mask, weight):
     nominal = rotation_matrix(np.radians((0., 4.5, 0.)))
     step = _cycle(release, nominal, mask)
     coordinates = step.stage_relative_coordinates(step.carried_rotation)
-    np.testing.assert_allclose(coordinates, np.radians((15., -10., 8.)) * mask, atol=1e-12)
+    np.testing.assert_allclose(step.carried_rotation, nominal @ release.accepted_rotation, atol=1e-12)
+    np.testing.assert_allclose(step.release_loss_baseline, np.where(mask, coordinates, 0.), atol=1e-12)
     cost = _objective(step, (.2, .7, 1.), weight).evaluate(rotation_vector(step.carried_rotation))
     assert cost == pytest.approx(0., abs=1e-25)
 
@@ -130,7 +131,7 @@ def test_extra_release_cost_matches_weighted_axis_definition(mask):
     step = _cycle(_released(mask), np.eye(3), mask)
     delta = np.radians((1., -2., .5)) * mask
     candidate = rotation_from_tolerance_coordinates(
-        step.release_loss_reference_rotation, step.tolerance_frame, delta,
+        step.stage_reference_rotation(), step.tolerance_frame, step.release_loss_baseline + delta,
     )
     signals = np.array((.2, .7, 1.))
     cost, parts = _objective(step, signals, 10.).evaluate(rotation_vector(candidate), include_breakdown=True)
@@ -211,16 +212,18 @@ def _capture_runtime(nominal, action, mode, future_actions=(), *, action_damping
 
 @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))
 def test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss(mode):
-    nominal = rotation_matrix(np.radians((80., 0., 0.)))
+    nominal = rotation_matrix(np.radians((60., 0., 0.)))
     action = np.radians((0., 4.5, 0.))
     tolerance, captured = _capture_runtime(nominal, action, mode)
-    expected_sample = captured['step'].tolerance_frame.T @ action
+    frame = captured['step'].tolerance_frame
+    advanced = rotation_matrix(action) @ nominal
+    expected_sample = np.linalg.solve(np.column_stack((frame[:, 0], advanced[:, 1], frame[:, 2])), action)
     np.testing.assert_allclose(
         tolerance._instant_action[tolerance.active_stage], expected_sample, atol=1e-12,
         err_msg='Nominal action was sampled in different axes from the release loss',
     )
     oracle = RotationalToleranceState(frame=captured['step'].tolerance_frame)
-    oracle.update_intent(action, .1)
+    oracle.update_intent(action, .1, nominal_rotation=advanced)
     np.testing.assert_allclose(
         [task.ema_nominal_action for task in captured['tasks'][3:]], oracle.nominal_action_ema,
         atol=1e-12,
@@ -230,7 +233,7 @@ def test_runtime_samples_nominal_action_in_the_same_axes_as_release_loss(mode):
 @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))
 @pytest.mark.parametrize('action_damping_mode', ('ema', 'leaky-envelope'))
 def test_every_preview_knot_uses_post_action_axes_without_advancing_live_activation(mode, action_damping_mode):
-    nominal = rotation_matrix(np.radians((80., 0., 0.)))
+    nominal = rotation_matrix(np.radians((60., 0., 0.)))
     current_action = np.radians((0., 4.5, 0.))
     future = tuple(np.r_[np.zeros(3), np.radians(a), -1.] for a in (
         (1., 0., 4.), (0., -3., 1.), (2., 1., -2.),
@@ -249,7 +252,7 @@ def test_every_preview_knot_uses_post_action_axes_without_advancing_live_activat
         nominal = rotation_matrix(action) @ nominal
         if mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL:
             oracle.frame = box_tolerance_frame(nominal)
-        oracle.update_intent(action, .1)
+        oracle.update_intent(action, .1, nominal_rotation=nominal)
         np.testing.assert_allclose(targets[i].rotation, nominal, atol=1e-12)
         np.testing.assert_allclose(steps[i].tolerance_frame, oracle.frame, atol=1e-12)
         np.testing.assert_allclose(
@@ -264,7 +267,7 @@ def test_every_preview_knot_uses_post_action_axes_without_advancing_live_activat
 @pytest.mark.parametrize('mode', (TOLERANCE_FRAME_MODE_STAGE_ENDPOINT, TOLERANCE_FRAME_MODE_REALTIME_NOMINAL))
 def test_ui_action_samples_the_same_cycle_axes_as_shared_runtime(mode):
     from tasktol.teleop.app import _apply_target_action
-    nominal = rotation_matrix(np.radians((80., 0., 0.)))
+    nominal = rotation_matrix(np.radians((60., 0., 0.)))
     target = TargetPose(np.zeros(3), nominal.copy())
     tolerance = RotationalToleranceState(frame=box_tolerance_frame(nominal))
     action = np.r_[np.zeros(3), np.radians((0., 4.5, 0.))]
@@ -273,7 +276,8 @@ def test_ui_action_samples_the_same_cycle_axes_as_shared_runtime(mode):
     )
     frame = box_tolerance_frame(target.rotation) if mode == TOLERANCE_FRAME_MODE_REALTIME_NOMINAL else box_tolerance_frame(nominal)
     np.testing.assert_allclose(tolerance.frame, frame, atol=1e-12)
-    np.testing.assert_allclose(tolerance._instant_action[0], frame.T @ action[3:6], atol=1e-12)
+    basis = np.column_stack((frame[:, 0], target.rotation[:, 1], frame[:, 2]))
+    np.testing.assert_allclose(basis @ tolerance._instant_action[0], action[3:6], atol=1e-12)
 
 
 @pytest.mark.parametrize('weight', (0., 10.))
@@ -332,3 +336,75 @@ def test_stage_switch_resets_ema_and_preserves_boundary_pose():
         release.begin_stage(phase, optimized_rotation=boundary, nominal_rotation=np.eye(3))
         step = _cycle(release, np.eye(3), (phase == 2, False, False))
         np.testing.assert_allclose(step.stage_reference_rotation(), boundary, atol=1e-12)
+
+
+@pytest.mark.parametrize("tilt", (-30., 30.))
+def test_app_spin_does_not_activate_yaw_and_exec_keeps_orthogonal_components(tilt):
+    nominal = rotation_matrix(np.radians((tilt, 0., 0.)))
+    spin = nominal[:, 1] * np.radians(4.)
+    state = RotationalToleranceState()
+    advance_reference_pose(np.zeros(3), nominal, np.r_[np.zeros(3), spin], tolerance=state, dt=.1)
+    np.testing.assert_allclose(state._instant_action[0], np.radians((0., 4., 0.)), atol=1e-12)
+    np.testing.assert_allclose(state.action_damping_activation, (0., 1., 0.))
+    state.active_stage = 2
+    state.update_intent(spin, .1, nominal_rotation=nominal)
+    np.testing.assert_allclose(state._instant_action[2], spin, atol=1e-12)
+    assert state.action_damping_activation[2] > 0.
+    state.update_intent(spin, .1, nominal_rotation=rotation_matrix(np.radians((80., 0., 0.))))
+    np.testing.assert_array_equal(state.action_damping_activation, np.zeros(3))
+
+
+@pytest.mark.parametrize("phase", ("app", "exec"))
+def test_chart_difference_has_no_spurious_y_damping(phase):
+    release = RotationReleaseState()
+    release.begin_stage(phase, optimized_rotation=np.eye(3), nominal_rotation=np.eye(3))
+    mask = np.ones(3, bool)
+    release.commit(rotation_matrix(np.radians((0., 0., 20.))), _cycle(release, np.eye(3), mask))
+    step = _cycle(release, np.eye(3), mask)
+    q = np.radians((10., 0., 0.))
+    np.testing.assert_allclose(
+        step.incremental_release_coordinates(rotation_matrix(q)), np.radians((10., 0., -20.)), atol=1e-12,
+    )
+    assert _objective(step, (0., 1., 0.), 10.).evaluate(q) == pytest.approx(0., abs=1e-25)
+
+
+@pytest.mark.parametrize("recover, expected", [(False, -10.), (True, -20.)])
+def test_damping_clips_to_final_asymmetric_box_after_recovery(recover, expected):
+    release = RotationReleaseState(allow_bound_contraction_recovery=recover)
+    release.begin_stage("exec", optimized_rotation=np.eye(3), nominal_rotation=np.eye(3))
+    mask = np.array((False, False, True))
+    release.commit(rotation_matrix(np.radians((0., 0., -20.))), _cycle(release, np.eye(3), mask))
+    step = release.prepare_cycle(
+        np.eye(3), np.eye(3), mask, np.radians((0., 0., -10.)), np.radians((0., 0., 3.)),
+    )
+    assert not step.release_loss_baseline.flags.writeable
+    np.testing.assert_allclose(step.effective_box_baseline_error, np.radians((0., 0., -20.)))
+    np.testing.assert_allclose(step.release_loss_baseline, np.radians((0., 0., expected)))
+    assert _objective(step, (1., 1., 1.), 10.).evaluate(np.radians((0., 0., expected))) < 1e-24
+
+
+@pytest.mark.parametrize("phase", ("app", "exec"))
+def test_nonzero_carry_objective_gradient_matches_finite_differences(phase):
+    from tasktol.geometry import stage_tolerance_rotation
+
+    model = load_scene_model('Blocks', 'panda')
+    data = mujoco.MjData(model)
+    handles = find_handles(model)
+    set_home(model, data, handles)
+    controller = IpoptIK(model, handles)
+    q = data.qpos[handles.qpos_ids].copy()
+    _, nominal = ee_pose(data, handles)
+    frame = box_tolerance_frame(nominal)
+    release = RotationReleaseState()
+    release.begin_stage(phase, optimized_rotation=nominal, nominal_rotation=nominal)
+    mask = np.ones(3, bool)
+    accepted = stage_tolerance_rotation(nominal, frame, np.radians((4., -7., 20.)), phase=phase)
+    release.commit(accepted, _cycle(release, nominal, mask, frame))
+    step = _cycle(release, nominal, mask, frame)
+    objective = _objective(step, (.2, .5, .9), 10.)
+    objective.kinematics = controller.kinematics
+    objective.motion = MotionState(q, q, q)
+    gradient = objective.gradient(q, 1e-7, handles.joint_lower, handles.joint_upper)
+    numerical = [(objective.evaluate(q + h) - objective.evaluate(q - h)) / 2e-6
+                 for h in 1e-6 * np.eye(len(q))]
+    np.testing.assert_allclose(gradient, numerical, atol=1e-7, rtol=1e-6)

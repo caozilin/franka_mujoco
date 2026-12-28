@@ -244,10 +244,10 @@ def test_coordinate_strict_axis_conflict_never_unlocks_it():
 
 
 def test_shared_solver_rejects_frame_crosstalk_that_conflicts_with_strict_axis():
-    data, handles, controller, target, tolerance, state, physical = _robot_problem(
-        release_deg=(0., 30., 0.), eligible=(False, True, False),
-    )
-    target.rotation = rotation_matrix(np.radians((0., 0., 20.))) @ target.rotation
+    # Left transport preserves a pure body spin. Tilt an existing spatial
+    # yaw instead so the transported residual conflicts with a locked axis.
+    data, handles, controller, target, tolerance, state, physical = _robot_problem()
+    target.rotation = rotation_matrix(np.radians((20., 0., 0.))) @ target.rotation
     _, diagnostics, _, mask, step = solve_stage_relative_target(
         controller, data, target, tolerance, state, np.ones(6, dtype=bool),
         tolerance_frame_mode='realtime_nominal',
@@ -255,7 +255,7 @@ def test_shared_solver_rejects_frame_crosstalk_that_conflicts_with_strict_axis()
     strict = ~step.governor_mask
     assert np.max(np.abs(np.degrees(step.effective_box_baseline_error[strict]))) > 4.5
     assert not diagnostics.feasible
-    assert not mask[0] and not mask[2]
+    assert not mask[0] and not mask[1]
     np.testing.assert_array_equal(step.effective_lower_limits[strict], 0.)
     np.testing.assert_array_equal(step.effective_upper_limits[strict], 0.)
     np.testing.assert_array_equal(state.accepted_rotation, physical)
