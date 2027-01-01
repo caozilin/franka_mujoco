@@ -120,31 +120,71 @@ vm.runInThisContext(source.slice(0, source.indexOf('$("#playButton").addEventLis
   };
   location.href = 'http://localhost/';
   await loadDatasets();
-  assert.deepEqual(requests.splice(0), ['/api/datasets?view=recent']);
+  assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
   assert.equal(state.dataset, latest);
   assert.equal(state.episode.path, 'rollout');
   assert.deepEqual(datasetFolders().map(folder => folder.name), [
     'benchmark:old_parent/jobs/off', 'benchmark:new_parent/jobs/tolerance', 'dataset:mixed/panda',
   ]);
   assert.deepEqual(document.querySelector('#folderSelect').children.map(group => group.label), [
-    'Rollouts', 'Datasets', undefined,
+    'Rollouts', 'Datasets',
   ]);
-  assert.equal(document.querySelector('#folderSelect').children.at(-1).value, 'history');
   assert.deepEqual(state.datasets.filter(item => folderForDataset(item) === state.folder).map(item => item.relative_path), [
     'old_parent/jobs/off/task_b', 'old_parent/jobs/off/task_a',
   ]);
 
+  const immediateFetch = fetchJSON;
+  let finishCatalog;
+  fetchJSON = url => {
+    if (!url.endsWith('view=summary')) return immediateFetch(url);
+    requests.push(url);
+    return new Promise(resolve => { finishCatalog = resolve; });
+  };
+  state.catalogLoaded = false;
+  state.datasets = [];
+  state.dataset = state.episode = state.folder = null;
   location.href = 'http://localhost/?source=benchmark&dataset=new_parent/jobs/tolerance/task&episode=rollout';
-  await loadDatasets();
+  const opening = loadDatasets();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests.splice(0), [
+    '/api/datasets?view=summary',
     '/api/datasets?dataset=new_parent%2Fjobs%2Ftolerance%2Ftask&source=benchmark',
   ]);
   assert.equal(state.dataset, older);
+  assert.equal(state.episode.path, 'rollout');
+  assert.equal(document.querySelector('#folderSelect').disabled, true);
+  assert.equal(document.querySelector('#folderSelect').children.at(-1).textContent, '正在读取全部目录…');
   const selectionCount = selected.length;
-  await selectFolder('history');
-  assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
+  mainVideo.currentTime = 2;
+  mainVideo.paused = false;
+  finishCatalog({datasets: [...entries]});
+  await opening;
+  fetchJSON = immediateFetch;
+  assert.equal(document.querySelector('#folderSelect').disabled, false);
+  assert.equal(datasetFolders().length, 3);
   assert.equal(state.dataset, older);
-  assert.equal(selected.length, selectionCount); // Opening history does not reload the video.
+  assert.equal(selected.length, selectionCount); // Loading the catalog does not reload the video.
+  assert.equal(mainVideo.currentTime, 2);
+  assert.equal(mainVideo.paused, false);
+  const newcomer = roll('newest/jobs/policy-predicted/task', 86400 + 150, 'policy-predicted');
+  entries.push(newcomer);
+  const playingPath = state.episode.path;
+  mainVideo.currentTime = 3;
+  mainVideo.paused = false;
+  await refreshCatalog();
+  assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
+  assert.equal(datasetFolders()[0].name, 'benchmark:newest/jobs/policy-predicted');
+  assert.match(document.querySelector('#folderSelect').children[0].children[0].textContent, /1970.*newest/);
+  assert.equal(state.dataset, older);
+  assert.equal(state.episode.path, playingPath);
+  assert.equal(mainVideo.currentTime, 3);
+  assert.equal(mainVideo.paused, false);
+  assert.equal(selected.length, selectionCount);
+  document.hidden = true;
+  await refreshCatalog();
+  assert.deepEqual(requests, []);
+  document.hidden = false;
+  entries.pop();
   await loadDatasets({followLatest: true});
   assert.deepEqual(requests.splice(0), ['/api/datasets?view=summary']);
   assert.equal(state.dataset, latest);

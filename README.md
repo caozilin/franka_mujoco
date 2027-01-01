@@ -242,14 +242,15 @@ uv run python view_dataset.py
 The same browser automatically unifies OpenPI rollouts in `benchmark_results/`,
 `analysis_results/`, and the sibling repository's `../openpi/analysis/`,
 including local/remote and legacy/parallel experiments.
-Open `http://127.0.0.1:8765/` to preview the latest playable rollout from
-recently modified result folders. A direct episode link looks up its task
-immediately. Both paths start loading the selected videos while fetching
-that episode's trajectory and charts. Choose **浏览全部目录…** in the folder
-menu to browse older results without interrupting playback. The sidebar
-refresh button searches the entire catalog and opens the latest result
+Open `http://127.0.0.1:8765/` to preview the latest playable rollout in the
+full catalog. A direct episode link looks up its task while the full catalog
+loads in parallel. Both paths start loading the selected videos while fetching
+that episode's trajectory and charts. The sidebar refresh button opens the latest result
 matching the execution filter, including runs resumed in older folders.
-Rollouts are ordered by benchmark summary or committed result file time.
+While the page is visible, the full catalog refreshes every 45 seconds and
+when you return to the tab. The current rollout keeps playing. The folder
+menu lists newest first using each folder's most recent committed result
+(or the legacy benchmark summary), with timestamps in the browser's time zone.
 Original videos stay in place.
 `--benchmark-root` remains an optional single-directory diagnostic override.
 

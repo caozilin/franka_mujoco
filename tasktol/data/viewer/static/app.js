@@ -2,6 +2,10 @@
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
+const CATALOG_REFRESH_MS = 45_000;
+const catalogTimeFormat = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 const COLORS = ["#ff6b72", "#73db9b", "#6ca7ff", "#ffb15a", "#c397ff", "#43d8d5", "#d6df75"];
 const PHASE_CLASS = {pregrasp: "pregrasp", grasp: "grasp", postgrasp: "postgrasp", release: "release"};
 const PHASE_NAME = {pregrasp: "PRE-GRASP", grasp: "GRASP", postgrasp: "POST-GRASP", release: "RELEASE"};
@@ -18,7 +22,7 @@ const DEFAULT_SPATIAL_PITCH_RAD = 12 * Math.PI / 180;
 const state = {
   datasets: [], folder: null, dataset: null, episode: null, payload: null, frames: [], annotations: [],
   frameIndex: 0, renderedFrame: -1, speed: 1, dragging: false, toleranceFilter: "all", episodeRequest: 0,
-  catalogRequest: 0, historyLoaded: false, episodeAbort: null,
+  catalogRequest: 0, catalogPending: false, catalogLoaded: false, episodeAbort: null,
   view: {...FALLBACK_MAIN_CAMERA, zoom: 1.0, mode: "FRONT_VIEW"}, chartCache: null,
 };
 
@@ -198,43 +202,41 @@ function buildDerivedFrames() {
   };
 }
 
-async function loadDatasets({followLatest = false, historyOnly = false} = {}) {
+async function loadDatasets({followLatest = false, historyOnly = false, background = false} = {}) {
   const request = ++state.catalogRequest;
+  state.catalogPending = true;
+  if (!state.catalogLoaded) renderFolderList();
   const previousSelection = state.episodeRequest;
   const query = new URLSearchParams(location.search);
   const requested = followLatest || historyOnly ? null : query.get("dataset");
   const requestedSource = query.get("source") || "dataset";
-  let fullHistory = followLatest || historyOnly;
-  if (!fullHistory) {
+  const requestedEpisode = query.get("episode");
+  if (!followLatest && !historyOnly) {
     const filter = query.get("execution");
     state.toleranceFilter = ["nominal", "tolerance"].includes(filter) ? filter : "all";
     $("#toleranceFilter").value = state.toleranceFilter;
   }
   try {
-    let payload;
-    if (requested) {
-      try {
-        payload = await fetchJSON(`/api/datasets?${encodeQuery({dataset: requested, source: requestedSource})}`);
-      } catch (error) {
-        if (error.status !== 404) throw error;
-      }
-    }
-    if (!payload) {
-      payload = await fetchJSON(`/api/datasets?view=${fullHistory ? "summary" : "recent"}`);
-      if (request !== state.catalogRequest) return;
-      if (!fullHistory && !payload.datasets.some(dataset => filteredEpisodes(dataset).length)) {
-        fullHistory = true;
-        payload = await fetchJSON("/api/datasets?view=summary");
-      }
-    }
+    const summary = fetchJSON("/api/datasets?view=summary");
+    const preview = requested && fetchJSON(
+      `/api/datasets?${encodeQuery({dataset: requested, source: requestedSource})}`
+    ).then(({datasets}) => {
+      if (request !== state.catalogRequest || previousSelection !== state.episodeRequest) return;
+      const [dataset] = datasets;
+      if (!dataset) return;
+      state.datasets = [dataset];
+      void selectDataset(0, requestedEpisode);
+    });
+    const [catalog] = await Promise.allSettled([summary, preview]);
     if (request !== state.catalogRequest) return;
-    state.historyLoaded = fullHistory;
-    state.datasets = payload.datasets.sort((a, b) => (
+    if (catalog.status === "rejected") throw catalog.reason;
+    state.catalogLoaded = true;
+    state.datasets = catalog.value.datasets.sort((a, b) => (
       Number(b.source_type === "benchmark") - Number(a.source_type === "benchmark")
       || (b.updated_at_unix_s || 0) - (a.updated_at_unix_s || 0)
       || a.relative_path.localeCompare(b.relative_path, undefined, {numeric: true})
     ));
-    if (historyOnly || (state.dataset && previousSelection !== state.episodeRequest)) {
+    if ((historyOnly && state.folder) || (state.dataset && previousSelection !== state.episodeRequest)) {
       if (state.dataset) {
         const active = state.datasets.find(item => (
           item.relative_path === state.dataset.relative_path && item.source_type === state.dataset.source_type
@@ -267,8 +269,21 @@ async function loadDatasets({followLatest = false, historyOnly = false} = {}) {
     ));
     const latestIndex = state.datasets.findIndex(item => filteredEpisodes(item).length > 0);
     const index = requestedIndex >= 0 ? requestedIndex : Math.max(0, latestIndex);
-    await selectDataset(index, requestedIndex >= 0 ? query.get("episode") : null);
-  } catch (error) { if (request === state.catalogRequest) showError(error.message); }
+    void selectDataset(index, requestedIndex >= 0 ? requestedEpisode : null);
+  } catch (error) {
+    if (request === state.catalogRequest && !background) showError(error.message);
+  } finally {
+    if (request === state.catalogRequest) {
+      state.catalogPending = false;
+      if (!state.catalogLoaded) renderFolderList();
+    }
+  }
+}
+
+function refreshCatalog() {
+  if (!document.hidden && !state.catalogPending) {
+    return loadDatasets({historyOnly: true, background: true});
+  }
 }
 
 function folderForDataset(dataset) {
@@ -358,21 +373,24 @@ async function selectToleranceFilter(filter) {
 
 function datasetFolders() {
   const folders = new Map();
-  // The first entry for each folder is its newest task. Keep insertion order
-  // so an old parent directory can't hide a recently completed rollout.
   state.datasets.forEach(dataset => {
     const name = folderForDataset(dataset);
     const path = name.slice(name.indexOf(":") + 1);
     const entry = folders.get(name) || {
       name, title: path, label: path.split("/").join(" / "),
       group: dataset.source_type === "benchmark" ? "Rollouts" : "Datasets",
-      datasets: 0, episodes: 0,
+      datasets: 0, episodes: 0, updatedAt: 0,
     };
     entry.datasets += 1;
     entry.episodes += filteredEpisodes(dataset).length;
+    entry.updatedAt = Math.max(entry.updatedAt, dataset.updated_at_unix_s || 0);
     folders.set(name, entry);
   });
-  return [...folders.values()];
+  return [...folders.values()].sort((a, b) => (
+    Number(b.group === "Rollouts") - Number(a.group === "Rollouts")
+    || b.updatedAt - a.updatedAt
+    || a.title.localeCompare(b.title, undefined, {numeric: true})
+  ));
 }
 
 function renderFolderList() {
@@ -391,19 +409,21 @@ function renderFolderList() {
     items.forEach(folder => {
       const option = document.createElement("option");
       option.value = folder.name;
-      option.textContent = `${folder.label} (${folder.datasets} items / ${folder.episodes} eps)`;
+      const date = folder.updatedAt > 0 ? `${catalogTimeFormat.format(folder.updatedAt * 1000)} · ` : "";
+      option.textContent = `${date}${folder.label} (${folder.datasets} items / ${folder.episodes} eps)`;
       option.title = folder.title;
       optgroup.appendChild(option);
     });
     select.appendChild(optgroup);
   });
-  if (!state.historyLoaded) {
+  if (!state.catalogLoaded) {
     const option = document.createElement("option");
-    option.value = "history";
-    option.textContent = "浏览全部目录…";
+    option.value = "";
+    option.textContent = state.catalogPending ? "正在读取全部目录…" : "目录加载失败，请点击刷新";
     select.appendChild(option);
   }
-  select.value = state.folder || "";
+  select.disabled = !state.catalogLoaded;
+  select.value = state.catalogLoaded ? state.folder || "" : "";
   const active = folders.find(folder => folder.name === state.folder);
   $("#folderSummary").textContent = active
     ? `${active.title} · ${active.datasets} items · ${active.episodes} episodes`
@@ -412,13 +432,6 @@ function renderFolderList() {
 }
 
 async function selectFolder(folder) {
-  if (folder === "history") {
-    $("#folderSelect").value = state.folder || "";
-    $("#folderSummary").textContent = "正在读取全部目录…";
-    await loadDatasets({historyOnly: true});
-    renderFolderList();
-    return;
-  }
   state.folder = folder;
   state.dataset = null;
   state.episode = null;
@@ -968,3 +981,5 @@ spatialCanvas.addEventListener("wheel",event=>{event.preventDefault();state.view
 window.addEventListener("resize",()=>{drawSpatial();drawCharts();});
 requestAnimationFrame(animationLoop);
 loadDatasets();
+setInterval(refreshCatalog, CATALOG_REFRESH_MS);
+document.addEventListener("visibilitychange", refreshCatalog);
