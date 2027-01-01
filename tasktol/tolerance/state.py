@@ -69,6 +69,7 @@ class RotationalToleranceState:
     tolerance_prediction_ema_alpha: float = 0.25
     active_stage: int = 0
     action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
+    bounds_only: bool = False
     _intent_signed: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_magnitude: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
     _intent_confidence: np.ndarray = field(default_factory=lambda: np.zeros((ROTATION_STAGE_COUNT, 3)), init=False, repr=False)
@@ -394,12 +395,11 @@ class RotationalToleranceState:
         axis: int,
     ) -> AxisTask:
         """Build the per-axis task from stage coefficients only."""
-        if self.active_stage in STRICT_ROTATION_STAGES:
+        if not self.bounds_only and self.active_stage in STRICT_ROTATION_STAGES:
             return AxisTask(TaskKind.SPECIFIC, goal=0.0)
-        if self.ranged[axis]:
+        if self.bounds_only or self.ranged[axis]:
             # The release step interprets these limits as a stage-relative
-            # SO(3) hard box. The objective separately uses its frozen
-            # physical R_loss reference and never treats the box as a wall.
+            # SO(3) hard box. The objective uses a frozen coordinate baseline.
             negative_limit = float(
                 self.negative_limits[axis]
                 if self._signed_limits_are_custom

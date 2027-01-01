@@ -23,6 +23,58 @@ from tasktol.simulation.layouts import capture_custom_layout, save_custom_layout
 from tasktol.simulation.scenes import SceneManager
 
 
+def test_recorded_bounds_do_not_filter_the_executed_limits_twice():
+    from tasktol.geometry import rotation_vector
+
+    spec = CounterfactualTrialSpec(
+        scene="Geometry Plate - Upright Box", task="Blue block -> plate",
+        execution_mode="kinematic", angle_deg=0, maximum_frames=4,
+        nominal_plan_selection_enabled=False,
+    )
+    model, data, handles, plan, _, meta = _setup_trial(spec, kinematic_only=True)
+    position, rotation = ee_pose(data, handles)
+    frames = tuple({
+        "action": [0.] * 6 + [-1.],
+        "phase": "pregrasp",
+        "nominal_target_pose": {
+            "position_m": position.tolist(),
+            "rotation_vector_base_rad": rotation_vector(rotation).tolist(),
+        },
+        "joint_state": {"position_rad": data.qpos[handles.qpos_ids].tolist()},
+        "gripper_state": {"finger_positions_m": [.04, .04]},
+    } for _ in range(4))
+    prepared = PreparedNominalTrial(model, data, "panda", tuple(plan.frames), meta)
+    bounds = np.array([[.1, .2, 0., 0., 0., 0.], [.4, .1, .2, 0., 0., 0.],
+                       [0.] * 6, [.1] * 6])
+    seen = []
+
+    def observe(ctx):
+        state = ctx.tolerance
+        assert state.bounds_only
+        seen.append(np.column_stack((state.negative_limits, state.positive_limits)).ravel())
+
+    with patch("mujoco.mj_step", side_effect=AssertionError("No physics")):
+        result = run_counterfactual_trial(
+            spec, prepared_nominal=prepared, dataset_nominal_frames=frames,
+            kinematic_executed_bounds_rad=bounds, kinematic_step_observer=observe,
+        )
+    assert result.success, result.evaluation
+    np.testing.assert_allclose(seen, bounds, atol=1e-12)
+    assert result.evaluation["kinematic_executed_bounds_rad"] == bounds.tolist()
+    assert not result.evaluation["zero_tolerance_nominal_reference"]
+
+
+@pytest.mark.parametrize("bad", [np.zeros((2, 6)), [[0.] * 5], [[-0.1] * 6],
+                                 [[np.nan] * 6], [[.6] * 6]])
+def test_reject_invalid_executed_bounds(bad):
+    spec = CounterfactualTrialSpec(execution_mode="kinematic")
+    with pytest.raises(ValueError, match="six finite"):
+        run_counterfactual_trial(spec, dataset_nominal_frames=({},),
+                                 kinematic_executed_bounds_rad=bad)
+    with pytest.raises(ValueError, match="full-rate"):
+        run_counterfactual_trial(spec, kinematic_executed_bounds_rad=bad)
+
+
 @pytest.mark.parametrize("action_damping_mode", ("ema", "leaky-envelope"))
 def test_kinematic_counterfactual_has_no_task_interaction(action_damping_mode) -> None:
     observed_modes = []

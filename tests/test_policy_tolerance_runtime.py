@@ -134,6 +134,28 @@ def test_decoder_rejects_predictions_in_strict_stages(phase: ManipulationPhase) 
         StagePredictionDecoder().decode(phase, np.ones(6))
 
 
+@pytest.mark.parametrize("phase", [ManipulationPhase.GRASP, ManipulationPhase.RELEASE])
+@pytest.mark.parametrize("alpha", [1.0, 0.25])
+def test_bounds_only_uses_filtered_numeric_bounds_in_every_phase(phase, alpha):
+    decoder = StagePredictionDecoder()
+    state = RotationalToleranceState(tolerance_prediction_ema_alpha=alpha, bounds_only=True)
+    rotation = np.eye(3)
+    for incoming in ((0., 0.4, 0., 0., 0.2, 0.), (0., 0., 0., 0., 0.2, 0.)):
+        prediction = decoder.decode(phase, np.array(incoming), all_phases=True)
+        bounds = prediction.tolerance_bounds_rad
+        state.configure_stage(
+            int(phase), rotation, rotation, np.maximum(bounds[0::2], bounds[1::2]),
+            negative_limits=bounds[0::2], positive_limits=bounds[1::2],
+        )
+    tasks, axes = configure_rotation_axis_tasks(state, ())
+    np.testing.assert_array_equal(axes, (alpha < 1.0, False, True))
+    assert tasks[1].kind is TaskKind.SPECIFIC
+    assert tasks[2].lower == pytest.approx(-0.2)
+    assert tasks[2].upper == 0.
+    if alpha < 1.0:
+        assert tasks[0].upper == pytest.approx(0.4 * (1.0 - alpha))
+
+
 def test_heading_code_uses_projected_x_axis_when_stage_y_is_vertical() -> None:
     stage_rotation = np.array((
         (1.0, 0.0, 0.0),

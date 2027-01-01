@@ -90,14 +90,28 @@ def test_prediction_zero_contraction_and_subtask_reset_use_ema(tmp_path, correct
         second = env._prediction_decoder.decode(ManipulationPhase.PREGRASP, np.full(6, .4))
         env._activate_tolerance_phase(ManipulationPhase.PREGRASP, second)
         np.testing.assert_allclose(state.negative_limits, .25)
-        env._activate_tolerance_phase(ManipulationPhase.GRASP, None)
-        assert not np.any(state.ranged)
+        grasp = ManipulationPhase.GRASP
+        prediction = env._decode_policy_prediction(
+            grasp, PolicyStep(action, rotation_tolerance_rad=np.full(6, .3)),
+        )
+        if correction == 'ema':
+            with pytest.raises(RuntimeError, match='requires 6D rotation_tolerance'):
+                env._activate_tolerance_phase(grasp, None)
+            env._activate_tolerance_phase(grasp, prediction)
+            assert np.all(state.ranged)
+            np.testing.assert_allclose(state.negative_limits, .3)
+            np.testing.assert_allclose(state.positive_limits, .3)
+        else:
+            assert prediction is None
+            env._activate_tolerance_phase(grasp, None)
+            assert not np.any(state.ranged)
         env._activate_tolerance_phase(ManipulationPhase.POSTGRASP, first)
         np.testing.assert_allclose(state.negative_limits, .2)
         env.mark_timeout()
         env.result()
         episode = json.loads((tmp_path / 'episode' / 'rollout.json').read_text())['episode']
         assert episode['tolerance_prediction_ema_alpha'] == .25
+        assert episode['predicted_tolerance_bounds_only'] is (correction == 'ema')
     finally:
         env.close()
 

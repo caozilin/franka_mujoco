@@ -50,9 +50,22 @@ Policy tolerance values use a stage-local EMA by default, with
 `--tolerance-ema-alpha 0.25`. Each executed action row updates the filter once;
 replanning does not reset it. Episode, phase and semantic subtask boundaries
 start fresh histories. A zero prediction decays the filtered bounds within
-Pre/Post rather than bypassing the EMA. Grasp/Release remain strict. The
-gravity-aligned tolerance frame is constructed from the current integrated
-nominal orientation without frame smoothing.
+the current phase. Default policy mode requires six predicted bounds in
+every phase, including Grasp and Release. An axis is locked when both
+filtered bounds are zero. With `--tolerance-correction ema-tsr` or
+`predicted_tolerance_bounds_only=False`, only Pre/Post use predictions
+and Grasp/Release remain strict. The gravity-aligned tolerance frame is
+constructed from the current integrated nominal orientation without frame
+smoothing.
+
+For a policy executing one semantic subtask, set
+`BenchmarkEnvironmentConfig(single_semantic_subtask=True)`. The gripper
+classifier then uses segment 0 throughout the episode, as in a one-segment
+preset. After opening, Release continues through the open hold or retraction.
+The controller carries the accepted rotation forward with nominal increments.
+The nominal pose stays independent. A new close command starts Grasp again.
+Leave this flag off for multi-subtask policies that need automatic subtask
+detection and nominal rotation rebasing.
 
 The clipped leaky integrator (`--action-damping leaky-envelope`) is the default
 in the UI, OpenPI benchmark, LIBERO client and replay, counterfactual searches,

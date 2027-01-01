@@ -212,7 +212,9 @@ class LiberoTaskTolSession:
             # The native adapter's guarded heading policy must be resolved
             # before the shared intent filter samples this action. The solve
             # below preserves these same frozen axes, including strict frames.
-            self.tolerance.update_intent(np.asarray(action[3:6]), self.dt)
+            self.tolerance.update_intent(
+                np.asarray(action[3:6]), self.dt, nominal_rotation=self.target.rotation,
+            )
         active = np.ones(6, dtype=bool)
         if tolerance_enabled:
             q, diagnostics, _, release_mask, release_step = solve_stage_relative_target(

@@ -194,6 +194,19 @@ class BenchmarkEnvironmentConfig:
     tolerance_prediction_ema_alpha: float = 0.25
     evaluator_factory: Callable[[mujoco.MjModel, mujoco.MjData], Any] | None = None
     action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
+    predicted_tolerance_bounds_only: bool = True
+    # One semantic segment. Stable open fingers after release do not start
+    # another approach. A new close command can still start a retry.
+    single_semantic_subtask: bool = False
+
+    @property
+    def use_predicted_bounds_only(self) -> bool:
+        return (
+            self.predicted_tolerance_bounds_only
+            and self.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
+            and self.so3_preprocessor is None
+            and self.maximum_release_coordinate_step_rad is None
+        )
 
     def __post_init__(self) -> None:
         if self.action_damping_mode not in ACTION_DAMPING_MODES:
@@ -524,6 +537,7 @@ class MuJoCoVLABenchmarkEnvironment:
             self._rotational_tolerance = RotationalToleranceState(
                 tolerance_prediction_ema_alpha=self.config.tolerance_prediction_ema_alpha,
                 action_damping_mode=self.config.action_damping_mode,
+                bounds_only=self.config.use_predicted_bounds_only,
             )
         self.target = TargetPose(position.copy(), rotation.copy())
         self._instantaneous_rotation_target = rotation.copy()
@@ -537,6 +551,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self._rotation_release_state = RotationReleaseState(
             maximum_release_coordinate_step_rad=self.config.maximum_release_coordinate_step_rad,
             so3_preprocessor=self.config.so3_preprocessor,
+            allow_bound_contraction_recovery=not self.config.use_predicted_bounds_only,
             rotation_for_joint=lambda q: self.ik.kinematics.evaluate(
                 q,
                 include_manipulability=False,
@@ -822,18 +837,20 @@ class MuJoCoVLABenchmarkEnvironment:
         phase: ManipulationPhase,
         policy_step: PolicyStep,
     ) -> DecodedStagePrediction | None:
-        """Decode six policy tolerance bounds only during Pre/Post stages."""
+        """Decode the policy bounds on each tolerance-controlled cycle."""
         self._decoded_prediction = None
         if self.config.tolerance_mode == TOLERANCE_MODE_FULL_30:
             return None
         if not policy_step.has_predicted_tolerance:
             return None
-        if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+        bounds_only = self.config.use_predicted_bounds_only
+        if not bounds_only and phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             return None
         assert policy_step.rotation_tolerance_rad is not None
         self._decoded_prediction = self._prediction_decoder.decode(
             phase,
             policy_step.rotation_tolerance_rad,
+            all_phases=bounds_only,
         )
         return self._decoded_prediction
 
@@ -856,10 +873,10 @@ class MuJoCoVLABenchmarkEnvironment:
             if (
                 self.config.tolerance_mode == TOLERANCE_MODE_POLICY_PREDICTED
                 and decoded_prediction is None
-                and phase in (
+                and (self.config.use_predicted_bounds_only or phase in (
                     ManipulationPhase.PREGRASP,
                     ManipulationPhase.POSTGRASP,
-                )
+                ))
             ):
                 raise RuntimeError(
                     "policy tolerance mode requires 6D rotation_tolerance "
@@ -899,7 +916,9 @@ class MuJoCoVLABenchmarkEnvironment:
                         nominal_rotation=self.target.rotation,
                     )
             stage = int(phase)
-            if phase in (ManipulationPhase.GRASP, ManipulationPhase.RELEASE):
+            if not self.config.use_predicted_bounds_only and phase in (
+                ManipulationPhase.GRASP, ManipulationPhase.RELEASE,
+            ):
                 state.active_stage = stage
                 state.ranged[:] = False
             else:
@@ -984,6 +1003,8 @@ class MuJoCoVLABenchmarkEnvironment:
                 "carried_coordinates_rad": baseline.tolist(),
                 "command_coordinates_rad": coordinates.tolist(),
                 "extra_coordinate_change_rad": (coordinates - baseline).tolist(),
+                "damping_baseline_rad": release_step.release_loss_baseline.tolist(),
+                "incremental_release_rad": (coordinates - release_step.release_loss_baseline).tolist(),
                 "reference_rotation_matrix": release_step.stage_reference_rotation().tolist(),
                 "carried_rotation_matrix": release_step.carried_rotation.tolist(),
                 "effective_lower_limits_rad": release_step.effective_lower_limits.tolist(),
@@ -1112,7 +1133,13 @@ class MuJoCoVLABenchmarkEnvironment:
         evaluation_start_position = self.target.position.copy()
         evaluation_start_rotation = self.target.rotation.copy()
         next_gripper_closed = bool(action[6] >= 0.0)
-        phase_observation = self.simulation_backend.observe_manipulation_phase(next_gripper_closed)
+        # Use the same segment boundary as a one-segment preset. Suppressing
+        # only the nominal rebase would still switch Release to Pregrasp and
+        # force a released rotation back to the nominal pose on locked axes.
+        phase_observation = self.simulation_backend.observe_manipulation_phase(
+            next_gripper_closed,
+            preset_subtask_index=0 if self.config.single_semantic_subtask else None,
+        )
         if phase_observation.subtask_changed:
             self._active_subtask_index = phase_observation.subtask_index
         phase = phase_observation.phase
@@ -1123,7 +1150,7 @@ class MuJoCoVLABenchmarkEnvironment:
         self._activate_tolerance_phase(
             phase,
             decoded_prediction,
-            semantic_changed=phase_observation.subtask_changed,
+            semantic_changed=phase_observation.subtask_changed and not self.config.single_semantic_subtask,
         )
         release_mask = np.zeros(3, dtype=bool)
         if self._rotational_tolerance is None:
@@ -1475,6 +1502,7 @@ class MuJoCoVLABenchmarkEnvironment:
                 "optimizer_backend": "ipopt",
                 "tolerance_mode": self.config.tolerance_mode,
                 "tolerance_prediction_ema_alpha": self.config.tolerance_prediction_ema_alpha,
+                "predicted_tolerance_bounds_only": self.config.use_predicted_bounds_only,
                 "action_damping_mode": self.config.action_damping_mode,
                 "so3_preprocessor": (
                     None if self.config.so3_preprocessor is None

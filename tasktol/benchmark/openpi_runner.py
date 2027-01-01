@@ -129,6 +129,7 @@ class OpenPIBenchmarkConfig:
     run_name: str | None = None
     model_name: str | None = None
     action_damping_mode: str = DEFAULT_ACTION_DAMPING_MODE
+    predicted_tolerance_bounds_only: bool = True
 
     def __post_init__(self) -> None:
         if self.action_damping_mode not in ACTION_DAMPING_MODES:
@@ -482,6 +483,7 @@ def run_openpi_episode(
         height=task.height,
         tolerance_mode=config.tolerance_mode,
         tolerance_prediction_ema_alpha=config.tolerance_prediction_ema_alpha,
+        predicted_tolerance_bounds_only=config.predicted_tolerance_bounds_only,
         action_damping_mode=config.action_damping_mode,
         so3_preprocessor=config.so3_preprocessor,
         dataset_task_id=task.directory.name,

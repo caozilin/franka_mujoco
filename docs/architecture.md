@@ -26,23 +26,25 @@ At each 10 Hz action step:
 2. the VLA or keyboard supplies a nominal 6-D Cartesian increment;
 3. the nominal increment first advances the independent nominal pose. In the
    maintained real-time mode, that advanced pose determines the frozen
-   tolerance frame. The nominal action is then expressed in these axes to
-   update the stage-local intent/activity EMA. Constraints, incremental
-   release loss, and that action sample all use these same cycle axes. The
-   directional limits are filtered separately by their stage-local EMA;
-4. constrained IPOPT transports the physical handoff by the nominal base-frame
-   motion, `R_ref,k = (R_nom,k @ R_nom,s.T) @ R_opt,s`, and evaluates fixed-XYZ
-   coordinates about that reference in the frozen cycle tolerance frame;
-5. Specific axes are hard zero equalities and tolerant axes are hard box
-   inequalities. If the accepted pose is outside a contracted predicted box,
-   only that violated side is enlarged to the current coordinate;
-6. The maintained single-step IPOPT solve optimizes direct joint angles. Its
-   active secondary objective contains exactly two terms: squared joint
-   increment (`Δq²`) and the nominal-action EMA scaling of only that cycle's
-   extra release (default
-   `0.1`). Acceleration and jerk are evaluation metrics only, not optimization
-   losses. The former conditioning term (`w_c`) is suspended and cannot be
-   enabled through maintained runtime paths;
+   tolerance frame `F`. APP decomposes the world rotation vector in the
+   basis `[F[:,0], R_nom[:,1], F[:,2]]` before taking absolute values.
+   EXEC uses the orthonormal frame `F`. Transition phases and near-vertical
+   closing axes (`abs(R_nom[2,1]) >= 0.98`) reset action history. The
+   default clipped leaky integrator uses decay 0.85 and smoothstep thresholds
+   0.2° and 3°. The directional limits have their own filter.
+4. APP uses the nominal reference and its ZXY chart with a body-axis spin.
+   EXEC uses the handoff reference `R_nom,k @ R_nom,s.T @ R_opt,s` and
+   extrinsic XYZ. The carry in either phase is
+   `R_nom,k @ R_nom,j.T @ R_cmd,j` for the last accepted pair at step j.
+5. Specific axes are hard zero equalities. Open axes use the final effective
+   bounds after any configured recovery. Keep the raw carry coordinates for
+   boundary processing. Clip them to this final box and zero strict axes to
+   freeze the damping baseline.
+6. The single-step objective adds weighted squared coordinate differences
+   to squared joint motion. Candidate coordinates and the clipped baseline
+   use the same stage reference and chart. The objective and constraints
+   share the coordinate Jacobian. The default maximum damping weight is 10.
+   Cache version 89 separates these replays from earlier rotation semantics.
 7. the resulting joint target is interpolated at the MuJoCo physics rate.
 
 UI execution, counterfactual simulation, dataset collection, and benchmark
@@ -152,9 +154,9 @@ again. Failure ends the preset in both UI and offline execution via the shared
 `PresetSimulationBackend.optimizer_should_abort` rule; the last command is held.
 
 Each knot gets its action-integrated nominal target, real-time nominal frame,
-and predicted action EMA. The current physical stage handoff and accepted
-spatial release are frozen and transported to future targets. The shared
-per-knot objective includes EMA release, and squared joint motion couples
+and predicted action activation. The current handoff and accepted command
+and nominal pair are frozen for transport to future targets. The shared
+per-knot objective includes incremental damping, and squared joint motion couples
 neighboring knots. The future accepted release is not simulated in the window.
 
 Warm starts initialize the next block by extrapolating the last joint increment

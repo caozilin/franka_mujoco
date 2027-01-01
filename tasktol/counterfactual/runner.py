@@ -922,6 +922,7 @@ def _run_kinematic_only_trial(
     dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
     step_observer: Callable[[KinematicStepContext], None] | None = None,
     stored_context: StoredKinematicContext | None = None,
+    executed_bounds_rad: np.ndarray | None = None,
 ) -> CounterfactualTrialResult:
     """Run the production tolerance controller over FK-only 10 Hz frames.
 
@@ -1131,8 +1132,14 @@ def _run_kinematic_only_trial(
     initial_masks, initial_negative, initial_positive = stage_values(0)
     first = resolved_subtask(0).pregrasp
     first_target_rotation, first_tolerance_frame = stage_rotations(first)
+    # Recorded policy limits already include clipping and stage-local EMA.
+    policy_bounds = executed_bounds_rad is not None
     tolerance = RotationalToleranceState(
         action_damping_mode=spec.action_damping_mode,
+        bounds_only=policy_bounds,
+        tolerance_prediction_ema_alpha=(
+            1.0 if policy_bounds else RotationalToleranceState.tolerance_prediction_ema_alpha
+        ),
         target=first_target_rotation,
         frame=first_tolerance_frame,
         limits=0.5 * (initial_negative[0] + initial_positive[0]),
@@ -1143,11 +1150,12 @@ def _run_kinematic_only_trial(
     # Decide once from the COMPLETE trial descriptor, not from the current
     # phase: a tolerance-enabled rollout must carry its accepted release
     # through strict transition phases and temporarily zero-width boxes.
-    zero_tolerance_nominal_reference = not np.any(
+    zero_tolerance_nominal_reference = not policy_bounds and not np.any(
         masks & ((negative_rad > 0.0) | (positive_rad > 0.0))
     )
     release_state = RotationReleaseState(
         inherit_stage_offset=not zero_tolerance_nominal_reference,
+        allow_bound_contraction_recovery=not policy_bounds,
         rotation_for_joint=lambda q: controller.kinematics.evaluate(
             q, include_manipulability=False, include_link_points=False,
         ).rotation,
@@ -1361,6 +1369,13 @@ def _run_kinematic_only_trial(
             previous_phase = active_phase
             previous_subtask_index = subtask_index
 
+        if executed_bounds_rad is not None:
+            bounds = executed_bounds_rad[frame_index]
+            tolerance.update_tolerance_limits(
+                bounds[0::2], bounds[1::2],
+                stage_key=(active_phase.key, int(phase_observation.subtask_index)),
+            )
+            tolerance.ranged = tolerance.limits > 0.0
         target.position, target.rotation = advance_reference_pose(
             target.position,
             target.rotation,
@@ -1368,6 +1383,8 @@ def _run_kinematic_only_trial(
             tolerance=tolerance,
             dt=control_dt,
         )
+        if policy_bounds:
+            tolerance.target = target.rotation.copy()
         # Advance phase observations at every original 10 Hz command, even
         # when expensive kinematic solves are sampled more sparsely.
         if not dataset_nominal_frames:
@@ -1597,6 +1614,9 @@ def _run_kinematic_only_trial(
         ),
         "trajectory_kinematics": metrics,
     }
+    if executed_bounds_rad is not None:
+        evaluation["kinematic_executed_bounds_rad"] = executed_bounds_rad.tolist()
+        evaluation["rotation_bounds_source"] = "recorded_policy_after_filter"
     evaluation["sqp_rotation_release"] = rotation_release_recorder.summary(
         trajectory_complete=evaluation["trajectory_complete"],
         sampling_stride=spec.kinematic_sampling_stride,
@@ -1669,8 +1689,15 @@ def run_counterfactual_trial(
     dataset_nominal_frames: tuple[dict[str, Any], ...] | None = None,
     prepared_nominal: PreparedNominalTrial | None = None,
     kinematic_step_observer: Callable[[KinematicStepContext], None] | None = None,
+    kinematic_executed_bounds_rad: np.ndarray | None = None,
 ) -> CounterfactualTrialResult:
-    """Run one deterministic no-render counterfactual rollout."""
+    """Run one deterministic no-render counterfactual rollout.
+
+    For recorded nominal actions, kinematic_executed_bounds_rad overrides
+    static stage limits with the policy's already filtered (frames, 6)
+    directional bounds in radians, including grasp and release cycles.
+    Omit it to use the normal stage profile or the strict zero baseline.
+    """
     stored = None if prepared_nominal is None else prepared_nominal.stored_context
     if stored is not None and (spec.execution_mode != "kinematic" or dataset_nominal_frames is None):
         raise ValueError("Stored scene context requires source frames and kinematic execution")
@@ -1722,6 +1749,16 @@ def run_counterfactual_trial(
         raise ValueError("execution_mode must be 'simulation' or 'kinematic'")
     if kinematic_step_observer is not None and spec.execution_mode != "kinematic":
         raise ValueError("Kinematic step observers require kinematic execution")
+    if kinematic_executed_bounds_rad is not None:
+        if (spec.execution_mode != "kinematic" or not dataset_nominal_frames
+                or spec.kinematic_sampling_stride != 1):
+            raise ValueError("Executed bounds require full-rate recorded kinematic frames")
+        bounds = np.array(kinematic_executed_bounds_rad, dtype=float, copy=True)
+        if (bounds.shape != (len(dataset_nominal_frames), 6)
+                or not np.isfinite(bounds).all() or np.any(bounds < 0)
+                or np.any(bounds > np.pi / 6 + 1e-7)):
+            raise ValueError("Expected six finite executed bounds in [0, 30 degrees] per frame")
+        kinematic_executed_bounds_rad = bounds
     if not spec.kinematic_check_table_collisions and spec.execution_mode != "kinematic":
         raise ValueError("Disabling table collision rejection requires kinematic execution")
     if not np.isfinite(spec.sqp_squared_acceleration_weight) or spec.sqp_squared_acceleration_weight < 0.0:
@@ -1910,6 +1947,7 @@ def run_counterfactual_trial(
                 dataset_nominal_frames,
                 step_observer=kinematic_step_observer,
                 stored_context=stored,
+                executed_bounds_rad=kinematic_executed_bounds_rad,
             )
         runtime_frames = list(plan.frames)
         robot = handles.spec

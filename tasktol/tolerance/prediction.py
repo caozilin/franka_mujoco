@@ -28,8 +28,10 @@ class StagePredictionDecoder:
         self,
         phase: ManipulationPhase,
         tolerance_bounds_rad: np.ndarray,
+        *,
+        all_phases: bool = False,
     ) -> DecodedStagePrediction:
-        if phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
+        if not all_phases and phase not in (ManipulationPhase.PREGRASP, ManipulationPhase.POSTGRASP):
             raise ValueError("Policy tolerances are decoded only in Pre/Post")
         raw_tolerance = np.asarray(tolerance_bounds_rad, dtype=float).copy()
         if raw_tolerance.shape != (6,) or not np.all(np.isfinite(raw_tolerance)):

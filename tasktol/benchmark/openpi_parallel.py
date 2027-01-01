@@ -101,6 +101,8 @@ def _config_from_dict(value):
             value[key] = Path(value[key])
     if value.get("so3_preprocessor") is not None:
         value["so3_preprocessor"] = SO3PreprocessorSettings(**value["so3_preprocessor"])
+    # Previously frozen requests have the original phase rules.
+    value.setdefault("predicted_tolerance_bounds_only", False)
     return OpenPIBenchmarkConfig(**value)
 
 
@@ -172,6 +174,9 @@ def build_parallel_plan(config: OpenPIBenchmarkConfig, parallel: ParallelBenchma
                     workspace_boundary=parallel.series == "workspace_boundary",
                 )
                 options = _jsonable(asdict(condition))
+                if (mode != TOLERANCE_MODE_POLICY_PREDICTED or correction is not None
+                        or not condition.predicted_tolerance_bounds_only):
+                    options.pop("predicted_tolerance_bounds_only")
                 if condition.action_damping_mode == "ema":
                     # Keep existing default-EMA plans resumable.
                     options.pop("action_damping_mode")
