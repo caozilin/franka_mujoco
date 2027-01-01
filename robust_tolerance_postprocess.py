@@ -28,6 +28,11 @@ RADIUS = 5.
 RAY_FACTORS = (.75, .85, .92)
 
 
+def requires_clearance(checkpoint):
+    """Only explicit record-only CBO histories (whiteboard) disable clearance."""
+    return checkpoint["configuration"].get("constraint_metric", "minimum_clearance_m") is not None
+
+
 class TravelPosteriorSearch(LiteratureJointSearch):
     objective_fields = ("observed_joint_travel_rad", "qualified_joint_travel_rad")
 
@@ -40,7 +45,7 @@ class ProjectedPosterior:
         self.maximum = torch.as_tensor(search.maximum[self.active], dtype=torch.double)
         draws = SobolEngine(len(self.active), scramble=True, seed=seed).draw(256, dtype=torch.double)
         self.offsets = RADIUS * (2*draws - 1)
-        self.clearance_cutoff = (1000*CLEARANCE-self.norm["clearance_offset_mm"])/self.norm["clearance_scale_mm"]
+        self.clearance_cutoff = (1000*search.clearance_m-self.norm["clearance_offset_mm"])/self.norm["clearance_scale_mm"]
 
     def unit(self, raw_caps):
         return torch.as_tensor(np.asarray(raw_caps).reshape(-1, 12)[:, self.active], dtype=torch.double) / self.maximum
@@ -54,12 +59,14 @@ class ProjectedPosterior:
         raw = points.unsqueeze(-2)*self.maximum + self.offsets
         clipped = torch.minimum(raw.clamp_min(0.), self.maximum)
         inputs = (clipped/self.maximum).reshape(-1, 1, len(self.active))
-        clearance = self.search.models["clearance"].posterior(inputs)
         solver = self.search.models["solver"].posterior(inputs)
-        z_clearance = ((clearance.mean.flatten()-self.clearance_cutoff)
-                     / clearance.variance.flatten().clamp_min(1e-18).sqrt())
         z_solver = solver.mean.flatten()/(1+solver.variance.flatten().clamp_min(0.)).sqrt()
-        failure = torch.logaddexp(log_ndtr(-z_solver), log_ndtr(z_solver)+log_ndtr(-z_clearance))
+        failure = log_ndtr(-z_solver)
+        if self.search.models["clearance"] is not None:
+            clearance = self.search.models["clearance"].posterior(inputs)
+            z_clearance = ((clearance.mean.flatten()-self.clearance_cutoff)
+                           / clearance.variance.flatten().clamp_min(1e-18).sqrt())
+            failure = torch.logaddexp(failure, log_ndtr(z_solver)+log_ndtr(-z_clearance))
         return failure.reshape(len(points), -1).logsumexp(-1) - math.log(len(self.offsets))
 
     def score(self, point):
@@ -77,6 +84,8 @@ class ProjectedPosterior:
             for name, value, prefix in (("objective", center.travel, "velocity"),
                                         ("clearance", center.clearance_mm, "clearance")):
                 gp = models[name]
+                if name == "clearance" and gp is None:
+                    continue
                 suffix = "_mm" if name == "clearance" else ""
                 y = ((value - self.norm[f"{prefix}_offset{suffix}"])
                      / self.norm[f"{prefix}_scale{suffix}"])
@@ -116,13 +125,15 @@ class ProjectedPosterior:
         """Log probability of meeting the center targets, for ordering only."""
         x = self.unit(points)
         mu, sigma = self.travel(x)
-        c = self.search.models["clearance"].posterior(x[:, None])
         v = self.search.models["solver"].posterior(x[:, None])
-        mm = c.mean.flatten() * self.norm["clearance_scale_mm"] + self.norm["clearance_offset_mm"]
-        sc = c.variance.flatten().clamp_min(1e-18).sqrt() * self.norm["clearance_scale_mm"]
         z = v.mean.flatten() / torch.sqrt(1 + v.variance.flatten().clamp_min(0))
-        log_q = (normal_log_cdf(z.numpy()) + normal_log_cdf(((mm-clearance_floor_mm)/sc).numpy())
-                 + normal_log_cdf(((travel_limit-mu)/sigma).numpy()))
+        log_q = normal_log_cdf(z.numpy())
+        if clearance_floor_mm is not None:
+            c = self.search.models["clearance"].posterior(x[:, None])
+            mm = c.mean.flatten() * self.norm["clearance_scale_mm"] + self.norm["clearance_offset_mm"]
+            sc = c.variance.flatten().clamp_min(1e-18).sqrt() * self.norm["clearance_scale_mm"]
+            log_q += normal_log_cdf(((mm-clearance_floor_mm)/sc).numpy())
+        log_q += normal_log_cdf(((travel_limit-mu)/sigma).numpy())
         if not np.isfinite(log_q).all():
             raise ValueError("Invalid center ordering probabilities")
         return list(zip(log_q.tolist(), mu.tolist()))
@@ -326,9 +337,13 @@ def travel(raw):
     return raw["trajectory_kinematics"]["total_joint_travel_rad"]
 
 
-def fit_posterior(checkpoint, history):
+def fit_posterior(checkpoint, history, *, clearance_minimum_m=CLEARANCE):
     config = checkpoint["configuration"]
     options = {key: config[key] for key in ("fit_maxiter", "sobol_points", "restarts", "optimizer_maxiter")}
+    if not requires_clearance(checkpoint):
+        options["constraint_metric"] = None
+    else:
+        options["clearance_m"] = clearance_minimum_m
     args = (config["maximum"], config["seed"], history[:checkpoint["initial_queries"]])
     model = TravelPosteriorSearch(*args, **options)
     model.state.update(observations=history, diagnostics=checkpoint["diagnostics"])
@@ -341,10 +356,17 @@ def fit_posterior(checkpoint, history):
     return ProjectedPosterior(model, seed), seed
 
 
-def postprocess(checkpoint, read_trial, replay):
+def postprocess(checkpoint, read_trial, replay, *, clearance_minimum_m=CLEARANCE):
     """Fit once on CBO history and use the same posterior for reference and sparse selection."""
     maximum = checkpoint["configuration"]["maximum"]
     observations = checkpoint["observations"]
+    require_clearance = requires_clearance(checkpoint)
+    if require_clearance and not math.isfinite(clearance_minimum_m):
+        raise ValueError("Expected a finite minimum clearance")
+
+    def valid(row):
+        return passes(row, require_clearance=require_clearance, clearance_minimum_m=clearance_minimum_m)
+
     if any(maximum) and len(observations) != checkpoint["initial_queries"] + 16:
         raise ValueError("CC-GP requires initialization and exactly 16 CBO queries")
     history, cache, replays = [], {}, []
@@ -352,8 +374,9 @@ def postprocess(checkpoint, read_trial, replay):
         raw = read_trial(row)
         value = travel(raw) if row["trajectory_complete"] else None
         center = Center(row, value)
-        history.append(dict(row, success=passes(row), observed_joint_travel_rad=value,
-                            qualified_joint_travel_rad=value if passes(row) else None))
+        qualified = valid(row)
+        history.append(dict(row, success=qualified, observed_joint_travel_rad=value,
+                            qualified_joint_travel_rad=value if qualified else None))
         if raw.get("counterfactual_cache_version") == COUNTERFACTUAL_CACHE_VERSION:
             cache[center.point] = center
 
@@ -373,13 +396,13 @@ def postprocess(checkpoint, read_trial, replay):
 
     selection = dict(caps_deg=None)
     reference = None
-    feasible = [r for r in history if passes(r)]
+    feasible = [r for r in history if r["success"]]
     if not any(maximum):
         status = "no_open_axes"
     elif not feasible:
         status = "no_feasible_history"
     else:
-        posterior, seed = fit_posterior(checkpoint, history)
+        posterior, seed = fit_posterior(checkpoint, history, clearance_minimum_m=clearance_minimum_m)
         selection = select(posterior, feasible, stable_seed(seed, "restart_screen"))
         selection["sobol_seed"] = seed
         status = "zero_no_95"
@@ -389,15 +412,21 @@ def postprocess(checkpoint, read_trial, replay):
                 reference = measure(point, "stage2")
                 status = "reference_failed"
 
-    if reference and passes(reference.row):
-        result = SparseSelection(posterior, maximum, history, reference, measure).run()
+    if reference and valid(reference.row):
+        result = SparseSelection(posterior, maximum, history, reference, measure,
+                                 require_clearance=require_clearance,
+                                 clearance_minimum_m=clearance_minimum_m).run()
     else:
         # This is an entry fallback, not a GP-qualified sparse solution.
         baseline = measure(ZERO, "strict")
-        ok = passes(baseline.row)
+        ok = valid(baseline.row)
         result = dict(status=status if ok else status+"_unverified",
                       accepted=baseline.row if ok else None, caps_deg=list(ZERO) if ok else None,
                       stage3=None, reliability=None, axes=None)
 
+    if not require_clearance:
+        result["clearance_policy"] = "record_only"
+    elif clearance_minimum_m != CLEARANCE:
+        result["clearance_minimum_m"] = clearance_minimum_m
     return dict(result, method=METHOD, stage2=reference.row if reference else None,
                 selection=selection, maximum_caps_deg=maximum, replays=replays)

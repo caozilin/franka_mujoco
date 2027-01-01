@@ -17,9 +17,11 @@ def caps(row):
     return list(row["actual_pre_caps_deg"] + row["actual_post_caps_deg"])
 
 
-def passes(row):
+def passes(row, *, require_clearance=True, clearance_minimum_m=CLEARANCE):
+    if not require_clearance:
+        return bool(row["solver_pass"])
     c = row["minimum_clearance_m"]
-    return bool(row["solver_pass"] and c is not None and c >= CLEARANCE)
+    return bool(row["solver_pass"] and c is not None and c >= clearance_minimum_m)
 
 
 def support(point, upper):
@@ -58,21 +60,28 @@ class Center:
 class SparseSelection:
     """Grow and prune the support while retaining the verified reference."""
 
-    def __init__(self, posterior, upper, history, reference, measure):
+    def __init__(self, posterior, upper, history, reference, measure, *, require_clearance=True,
+                 clearance_minimum_m=CLEARANCE):
         self.gp = posterior
         self.upper = tuple(upper)
         self.reference = reference
         self.measure = measure
         self.axes = support(reference.point, upper)
         self.limit = reference.travel + RELATIVE_TRAVEL * reference.travel
-        self.floor = max(1000 * CLEARANCE, reference.clearance_mm - CLEARANCE_DROP_MM)
-        self.starts = {tuple(caps(r)) for r in history if passes(r)}
+        self.clearance_minimum_m = clearance_minimum_m
+        self.floor = (max(1000 * clearance_minimum_m, reference.clearance_mm - CLEARANCE_DROP_MM)
+                      if require_clearance else None)
+        self.starts = {tuple(caps(r)) for r in history if self.valid(r)}
         self.centers = {}
         self.scores = {}
         self.attempted = set()
         self.trace = []
         self.visits = []
         self.order = []
+
+    def valid(self, row):
+        return passes(row, require_clearance=self.floor is not None,
+                      clearance_minimum_m=self.clearance_minimum_m)
 
     def score(self, point):
         if point not in self.scores:
@@ -84,7 +93,7 @@ class SparseSelection:
 
     def eligible(self, point):
         center = self.centers[point]
-        return (passes(center.row) and center.clearance_mm >= self.floor
+        return (center.row["solver_pass"] and (self.floor is None or center.clearance_mm >= self.floor)
                 and center.travel <= self.limit and self.score(point) >= TARGET)
 
     def rank(self, point):
@@ -103,7 +112,7 @@ class SparseSelection:
         self.centers[point] = center
         # Feasible observations can seed later solves. They never condition
         # the CBO posterior or invalidate its cached scores.
-        if passes(center.row):
+        if self.valid(center.row):
             self.starts.add(point)
         self.trace.append(dict(stage=stage, point=point, reliability=reliability,
                                eligible=self.eligible(point)))

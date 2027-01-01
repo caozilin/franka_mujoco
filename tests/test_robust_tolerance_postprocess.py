@@ -253,3 +253,103 @@ def test_restricted_posterior_keeps_all_noise_dimensions():
     assert full.tolist() == [[1., .3, 1., .4]]
     full.sum().backward()
     assert z.grad.tolist() == [[1., 1.]]
+
+
+def test_whiteboard_ignores_absolute_and_relative_clearance_but_checks_kinematics():
+    upper, ref = point(30), center(point(2), clearance=.01)
+    for trial, expected in ((center(upper, 9., -.006), upper), (center(upper, solver=False), ref.point)):
+        gp = Posterior()
+        result = SparseSelection(gp, upper, [trial.row], ref, lambda *_: trial,
+                                 require_clearance=False).run()
+        assert result["stage3"]["clearance_floor_mm"] is None
+        assert result["caps_deg"] == list(expected)
+
+
+def test_record_only_baseline_and_legacy_defaults():
+    row = center(ZERO, clearance=-.003).row
+    raw = dict(counterfactual_cache_version=robust.COUNTERFACTUAL_CACHE_VERSION,
+               trajectory_kinematics={"total_joint_travel_rad": 10.})
+    for config in ({}, {"constraint_metric": "clearance_margin_m"}, {"constraint_metric": None}):
+        cp = dict(configuration=dict(maximum=list(ZERO), **config), observations=[row], initial_queries=1)
+        result = robust.postprocess(cp, lambda _: raw, None)
+        if config.get("constraint_metric", "minimum_clearance_m") is None:
+            assert result["accepted"] == row and result["clearance_policy"] == "record_only"
+        else:
+            assert result["accepted"] is None
+
+
+def test_whiteboard_posterior_and_ordering_ignore_clearance():
+    cp = dict(configuration=dict(maximum=list(point(30)), seed=42, fit_maxiter=100, sobol_points=32,
+                                 constraint_metric=None, restarts=2, optimizer_maxiter=20),
+              initial_queries=4, diagnostics=[])
+    outputs = []
+    for sign in (-1, 1):
+        history = []
+        for i, x in enumerate([ZERO, point(30), point(5), point(10)]):
+            c = center(x, 10.-i*.5, sign*.01*(i+1))
+            history.append(dict(c.row, success=True, observed_joint_travel_rad=c.travel,
+                                qualified_joint_travel_rad=c.travel, index=i, query_index=i))
+        model, _ = robust.fit_posterior(cp, history)
+        assert model.search.models["clearance"] is None
+        before = model.score(point(10))
+        model.condition(center(point(4), clearance=sign*.012))
+        assert model.search.models["clearance"] is None
+        outputs.append((before, model.score(point(10)), model.order_scores([ZERO, point(7)], None, 10.)))
+    assert outputs[0] == outputs[1]
+
+
+def test_adaptive_postprocess_uses_episode_floor_for_baseline_and_center():
+    row = center(ZERO, clearance=.00245).row
+    raw = dict(counterfactual_cache_version=robust.COUNTERFACTUAL_CACHE_VERSION,
+               trajectory_kinematics={"total_joint_travel_rad": 10.})
+    cp = dict(configuration=dict(maximum=list(ZERO)), observations=[row], initial_queries=1)
+    baseline = robust.postprocess(cp, lambda _: raw, None, clearance_minimum_m=.00235)
+    assert baseline["accepted"] == row and baseline["clearance_minimum_m"] == .00235
+    assert robust.postprocess(cp, lambda _: raw, None)["accepted"] is None
+    ref = center(point(5), clearance=.00245)
+    u = point(30)
+    for clearance, chosen in ((.0024, u), (.0023, ref.point)):
+        trial = center(u, 9., clearance)
+        result = SparseSelection(Posterior(), u, [trial.row], ref, lambda *_: trial,
+                                 clearance_minimum_m=.00235).run()
+        assert result["stage3"]["clearance_floor_mm"] == pytest.approx(2.35)
+        assert result["caps_deg"] == list(chosen)
+    with pytest.raises(ValueError, match="finite minimum"):
+        robust.postprocess(cp, lambda _: raw, None, clearance_minimum_m=float("nan"))
+
+
+def test_adaptive_gp_threshold_matches_reference_and_posterior_update():
+    cp = dict(configuration=dict(maximum=list(point(30)), seed=42, fit_maxiter=100, sobol_points=32,
+                                 restarts=2, optimizer_maxiter=20), initial_queries=4, diagnostics=[])
+    history = []
+    for i, x in enumerate([ZERO, point(30), point(5), point(10)]):
+        c = center(x, 10.-i*.5, .0025)
+        history.append(dict(c.row, success=True, observed_joint_travel_rad=c.travel,
+                            qualified_joint_travel_rad=c.travel, index=i, query_index=i))
+    gp, _ = robust.fit_posterior(cp, history, clearance_minimum_m=.0024)
+    assert gp.search.clearance_m == .0024
+    assert gp.clearance_cutoff == pytest.approx(-.1)
+    gp.condition(center(point(8), 9., .0025))
+    assert gp.clearance_cutoff == pytest.approx(-.1)
+    assert gp.score(point(8)) >= .95
+
+
+def test_adaptive_floor_is_shared_by_frozen_fit_reference_and_sparse_selection(monkeypatch):
+    upper, ref = point(30), point(7)
+    row = center(ZERO, clearance=.0054).row
+    cp = dict(configuration={"maximum": list(upper)}, observations=[row]*17, initial_queries=1)
+    raw = dict(counterfactual_cache_version=robust.COUNTERFACTUAL_CACHE_VERSION,
+               trajectory_kinematics={"total_joint_travel_rad": 10.})
+    fit = Mock(return_value=(Posterior(), 42))
+    monkeypatch.setattr(robust, "fit_posterior", fit)
+    monkeypatch.setattr(robust, "select", lambda *_: dict(caps_deg=list(ref), reliability=.99))
+
+    def replay(x, stage):
+        return center(x, clearance=.00498 if stage == "stage2" else .00491).row, raw
+
+    result = robust.postprocess(cp, lambda _: raw, replay, clearance_minimum_m=.0049)
+    fit.assert_called_once()
+    assert fit.call_args.kwargs["clearance_minimum_m"] == .0049
+    assert result["status"] == "selected" and result["caps_deg"] == list(upper)
+    assert result["stage3"]["clearance_floor_mm"] == pytest.approx(4.9)
+    assert result["stage3"]["updates"] == 0

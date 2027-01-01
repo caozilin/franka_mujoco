@@ -154,11 +154,12 @@ def run_job(job, output):
             checkpoint, spec, prepared, frames, aliases = (
                 custom_inputs(job, folder, Path(job["search_path"])) if custom else archived_inputs(job)
             )
+            threshold = robust.CLEARANCE if robust.requires_clearance(checkpoint) else None
 
             def replay(caps, stage):
                 trial_spec = stage_caps(spec, caps, spec.sqp_stage_rotation_masks)
                 row, _ = evaluate(folder/stage, trial_spec, prepared, frames, caps,
-                                  dict(job=job, stage=stage), fixed_clearance={"threshold_m": robust.CLEARANCE})
+                                  dict(job=job, stage=stage), fixed_clearance={"threshold_m": threshold})
                 return row, verified_trial(row)
 
             result = robust.postprocess(checkpoint, verified_trial, replay)
@@ -219,6 +220,7 @@ def main():
            method=robust.METHOD, radius_deg=robust.RADIUS, target=robust.TARGET,
            posterior="frozen_after_cbo", subspace_max_starts=robust.SUBSPACE_MAX_STARTS,
            clearance_m=robust.CLEARANCE, clearance_drop_mm=robust.CLEARANCE_DROP_MM,
+           clearance_exception="constraint_metric=null in CBO checkpoint means record only",
            relative_travel_goal=robust.RELATIVE_TRAVEL,
            jobs=jobs, code_sha256={name:sha(ROOT/name) for name in (
                "label_franka_robust_postprocess.py", "robust_tolerance_postprocess.py",
