@@ -193,8 +193,10 @@ Other tasks use the first declared grasp template for placement. Normal
 candidate selection and feasibility checks still run during execution planning.
 Panda, xArm7 and UR5e each load their own
 `<robot>_workspace_boundary_v2.npz` surface. Factor 1 is the IK curve; every
-0.1 adds 5 cm along its XY normal. The complete object footprint is clipped to
-the far-50-cm, central-90% rectangle and may touch, but never cross, an edge.
+0.1 adds 5 cm along its XY normal. At factor 1 the sampler tries other curve
+points until the entire source fits on the live tabletop with clearance from
+the stationary objects. If none fits, initialization fails. For other factors
+only, clipping is a fallback after all exact candidates have failed.
 Every `rollout.json` records the requested/effective factor, signed offset,
 normal, saturation and final endpoint. Do not combine this suite with the
 legacy `--placement-difficulty` option.

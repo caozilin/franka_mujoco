@@ -3,9 +3,9 @@
   "version": 1,
   "scene": "Geometry Region - Lying Cylinder",
   "robot": "panda",
-  "source_seed": -1,
-  "variant_index": 0,
-  "created_at": "2026-09-22T13:37:29.121190+00:00",
+  "source_seed": 0,
+  "variant_index": 2,
+  "created_at": "2026-12-15T14:09:47.688937+00:00",
   "coordinate_frame": "mujoco_world",
   "editable_dofs": [
     "x",
@@ -14,34 +14,34 @@
   ],
   "objects": [
     {
-      "name": "paper_object_cylinder_small",
+      "name": "paper_object_cylinder_large",
       "position": [
-        0.2893731176047924,
-        0.007195908937052025,
-        0.6949472267798843
+        0.270619083794225,
+        0.4248166597167208,
+        0.7049642919038738
       ],
       "quaternion_wxyz": [
-        0.5000000000000004,
-        -0.49999999999999967,
-        0.5000000000000004,
-        0.49999999999999967
+        0.7064161171122025,
+        0.03107031127949251,
+        0.7064316151833757,
+        -0.031068928377423442
       ],
-      "yaw_rad": 0.0
+      "yaw_rad": 3.0086445288506996
     },
     {
-      "name": "paper_decal_cylinder_small",
+      "name": "paper_decal_cylinder_large",
       "position": [
-        0.711448884399237,
-        0.002768384682216934,
+        0.6988667189050666,
+        0.0019530068147686104,
         0.67535
       ],
       "quaternion_wxyz": [
-        1.0,
+        0.9995985665245691,
         0.0,
         0.0,
-        0.0
+        0.028332063144546567
       ],
-      "yaw_rad": 0.0
+      "yaw_rad": 0.05667170979919986
     }
   ]
 }

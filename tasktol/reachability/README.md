@@ -77,10 +77,11 @@ table with the same footprint, reach and separation checks.
 The boundary factor uses one physical scale for every robot and height:
 `signed offset = (factor - 1) * 0.50 m`. Factor 1 lies on the IK curve, 1.1 is
 5 cm outward, and 0.9 is 5 cm inward. The UI and benchmark accept a
-minimum/maximum in `[0, 2]` and sample uniformly per episode. Offset curves are
-clipped to the legal rectangle. The complete current collision footprint, not
-only the body centre, must remain inside both it and the tabletop; exact edge
-contact is allowed.
+minimum/maximum in `[0, 2]` and sample uniformly per episode. The scan rectangle
+defines the reference curve. The full visual and collision footprint may extend
+beyond that rectangle but must stay on the live tabletop. Factor 1 requires an
+exact curve point and fails if none fits. Other factors try exact placements
+before falling back to clipping at the tabletop edge.
 
 Use map-guided placement in the interactive worker, collector, or benchmark:
 

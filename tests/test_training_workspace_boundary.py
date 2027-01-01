@@ -84,6 +84,10 @@ def test_all_short_tasks_move_only_the_source_and_reproduce_the_boundary(scene, 
             model, data, manager, handles, task.runtime_task, "pre_boundary", seed,
         )
         placement, = result["placements"]
+        assert not placement["rectangle_saturated"]
+        np.testing.assert_allclose(
+            placement["actual_endpoint_m"], placement["boundary_point_m"], atol=1e-6,
+        )
         assert placement["body_names"] == list(source)
         assert placement["anchor_kind"] == (
             "press" if task.runtime_task == PRESS_BUTTON_TASK else "grasp"
@@ -180,6 +184,22 @@ def test_bottle_anchor_uses_the_planners_grasp_template_without_requiring_ik(rob
         data.qpos[handles.qpos_ids].copy(),
     )
     np.testing.assert_allclose(attempts[0], anchor + (0, 0, _PREGRASP_CLEARANCE_M))
+
+
+def test_boundary_outside_table_is_not_silently_clipped(monkeypatch):
+    scene, task = SHORT_TASKS[0]
+    model, data, handles, manager = _scene_case(scene, "panda")
+    ObjectLayoutRandomizer(model, manager).apply(data, -1)
+    before = {item.body_name: item.position.copy() for item in manager.layout_objects(data)}
+    surface = WorkspaceBoundarySurface.load(layout.default_boundary_surface_path("panda"))
+    outside = replace(surface, x_boundary_m=surface.x_boundary_m + 2.0)
+    monkeypatch.setattr(layout, "_load_boundary_surface", lambda path: outside)
+    with pytest.raises(RuntimeError, match="No legal pregrasp placement"):
+        layout.apply_training_workspace_boundary(
+            model, data, manager, handles, task.runtime_task, "pre_boundary", -1,
+        )
+    for item in manager.layout_objects(data):
+        np.testing.assert_array_equal(item.position, before[item.body_name])
 
 
 def test_out_of_range_anchor_is_rejected_without_moving_objects(monkeypatch):

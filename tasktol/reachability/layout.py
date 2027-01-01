@@ -326,8 +326,8 @@ def apply_training_workspace_boundary(
     """Place the source object on a signed offset of the dense IK boundary.
 
     The Post-grasp target remains at its normal pose. Buttons use the press
-    endpoint and move the complete device root. Complete footprints are constrained to
-    the far 50 cm x central 90% rectangle; equality at its edge is legal.
+    endpoint and move the complete device root. The surface limits the anchor
+    samples. The live tabletop limits the complete footprint.
     """
     if mode not in WORKSPACE_BOUNDARY_MODES:
         raise ValueError(f"Unknown workspace-boundary mode: {mode!r}")
@@ -403,7 +403,6 @@ def apply_training_workspace_boundary(
                 f"--z-min {min(surface.z_m[0], endpoint[2] - 0.03):.3f} "
                 f"--z-max {max(surface.z_m[-1], endpoint[2] + 0.03):.3f}",
             )
-        rectangle = surface.search_bounds_xy_m.copy()
         table_body = int(mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_BODY, "work_surface",
         ))
@@ -414,15 +413,10 @@ def apply_training_workspace_boundary(
         table_center = data.geom_xpos[table_geom]
         table_rotation = data.geom_xmat[table_geom].reshape(3, 3)
         table_half_xy = np.abs(table_rotation[:2]) @ model.geom_size[table_geom]
-        table_bounds = np.array((
+        rectangle = np.array((
             (table_center[0] - table_half_xy[0], table_center[0] + table_half_xy[0]),
             (table_center[1] - table_half_xy[1], table_center[1] + table_half_xy[1]),
         ))
-        # Intersect with the live tabletop as well as the authored rectangle.
-        # Equality is intentionally retained: the object's outermost point may
-        # touch either boundary but may never cross it.
-        rectangle[:, 0] = np.maximum(rectangle[:, 0], table_bounds[:, 0])
-        rectangle[:, 1] = np.minimum(rectangle[:, 1], table_bounds[:, 1])
         footprints = []
         for name in names:
             body_id = int(mujoco.mj_name2id(
@@ -459,18 +453,28 @@ def apply_training_workspace_boundary(
             zlib.crc32(f"workspace boundary {stage}".encode("utf-8")),
         ))))
         order = rng.permutation(len(valid_y))
+        def candidates():
+            # A clipped point is never a boundary sample. For explicit offsets
+            # retain the legacy fallback only after trying every exact point.
+            clipped = []
+            for index in order:
+                try:
+                    sample = surface.offset_sample(
+                        y_m=float(valid_y[index]),
+                        z_m=float(endpoint[2]),
+                        factor=requested_factor,
+                        legal_center_bounds_xy_m=legal_endpoint_bounds,
+                    )
+                except ValueError:
+                    continue
+                if not sample.saturated:
+                    yield index, sample
+                elif requested_factor != 1.0:
+                    clipped.append((index, sample))
+            yield from clipped
+
         accepted = None
-        for order_index in order:
-            curve_y = float(valid_y[int(order_index)])
-            try:
-                offset = surface.offset_sample(
-                    y_m=curve_y,
-                    z_m=float(endpoint[2]),
-                    factor=requested_factor,
-                    legal_center_bounds_xy_m=legal_endpoint_bounds,
-                )
-            except ValueError:
-                continue
+        for order_index, offset in candidates():
             requested = offset.clipped_point_m
             if any(
                 np.linalg.norm(requested[:2] - previous[:2]) < 0.08
@@ -531,7 +535,8 @@ def apply_training_workspace_boundary(
                 break
         if accepted is None:
             raise RuntimeError(
-                f"No surface-guided {stage} placement fits the legal rectangle",
+                f"No legal {stage} placement for {names} on the {handles.spec.uid} "
+                f"boundary at factor {requested_factor} (seed {seed})",
             )
         boundary_index, offset, actual, delta_xy = accepted
         accepted_endpoints.append(actual)
